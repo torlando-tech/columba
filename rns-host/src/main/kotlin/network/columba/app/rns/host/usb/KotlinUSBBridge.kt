@@ -452,6 +452,26 @@ class KotlinUSBBridge(
             else -> "Unknown"
         }
 
+    /**
+     * Positive evidence that [device] exposes a usable serial interface.
+     *
+     * A CDC-ACM communications interface (class 0x02, subclass 0x02) is serial by
+     * construction. Otherwise the device must both sit on a supported serial vendor
+     * VID and resolve to a driver in the usb-serial probe tables. Mass storage,
+     * CDC Ethernet and vendor-specific 0xFF phones/fastboot targets are rejected.
+     *
+     * This does not open the device, so it needs no USB permission.
+     */
+    fun isSerialDevice(device: UsbDevice): Boolean =
+        hasCdcAcmInterface(device) ||
+            (SUPPORTED_VIDS.contains(device.vendorId) && probeDriver(device) != null)
+
+    private fun hasCdcAcmInterface(device: UsbDevice): Boolean =
+        (0 until device.interfaceCount).any { index ->
+            val usbInterface = device.getInterface(index)
+            isCdcAcmSerialInterface(usbInterface.interfaceClass, usbInterface.interfaceSubclass)
+        }
+
     private fun Int.toHexString(): String = "0x${this.toString(16).uppercase()}"
 
     /**

@@ -4,6 +4,9 @@
 package network.columba.app.rns.host.usb
 
 import android.content.Context
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import io.mockk.clearAllMocks
 import io.mockk.every
@@ -424,6 +427,64 @@ class KotlinUSBBridgeTest {
         assertNull("Product name should be null", deviceInfo.productName)
         assertNull("Serial number should be null", deviceInfo.serialNumber)
         assertEquals("Driver type should match", "CH340", deviceInfo.driverType)
+    }
+
+    // ========== Serial Device Identification Tests ==========
+
+    @Test
+    fun `CDC ACM communications interface is a serial interface`() {
+        assertTrue(
+            "CDC ACM (class 0x02, subclass 0x02) must be serial",
+            isCdcAcmSerialInterface(UsbConstants.USB_CLASS_COMM, 0x02),
+        )
+    }
+
+    @Test
+    fun `mass storage and vendor specific interfaces are not serial interfaces`() {
+        assertFalse(
+            "Mass storage must not be serial",
+            isCdcAcmSerialInterface(UsbConstants.USB_CLASS_MASS_STORAGE, 0x06),
+        )
+        assertFalse(
+            "Vendor-specific 0xff must not be serial",
+            isCdcAcmSerialInterface(UsbConstants.USB_CLASS_VENDOR_SPEC, 0x00),
+        )
+    }
+
+    @Test
+    fun `CDC Ethernet is not a serial interface`() {
+        assertFalse(
+            "CDC Ethernet (class 0x02, subclass 0x06) must not be serial",
+            isCdcAcmSerialInterface(UsbConstants.USB_CLASS_COMM, 0x06),
+        )
+    }
+
+    @Test
+    fun `isSerialDevice accepts a CDC ACM device`() {
+        val bridge = KotlinUSBBridge(mockContext)
+        val usbInterface = mockk<UsbInterface>()
+        every { usbInterface.interfaceClass } returns UsbConstants.USB_CLASS_COMM
+        every { usbInterface.interfaceSubclass } returns 0x02
+        val device = mockk<UsbDevice>()
+        every { device.vendorId } returns 0x1234
+        every { device.interfaceCount } returns 1
+        every { device.getInterface(0) } returns usbInterface
+
+        assertTrue("CDC ACM device should be serial", bridge.isSerialDevice(device))
+    }
+
+    @Test
+    fun `isSerialDevice rejects an unknown vendor with a vendor specific interface`() {
+        val bridge = KotlinUSBBridge(mockContext)
+        val usbInterface = mockk<UsbInterface>()
+        every { usbInterface.interfaceClass } returns UsbConstants.USB_CLASS_VENDOR_SPEC
+        every { usbInterface.interfaceSubclass } returns 0x00
+        val device = mockk<UsbDevice>()
+        every { device.vendorId } returns 0x1234
+        every { device.interfaceCount } returns 1
+        every { device.getInterface(0) } returns usbInterface
+
+        assertFalse("Vendor-specific device with unknown VID should not be serial", bridge.isSerialDevice(device))
     }
 
     // ========== Supported VID Tests ==========

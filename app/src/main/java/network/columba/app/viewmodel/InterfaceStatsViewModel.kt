@@ -150,12 +150,13 @@ class InterfaceStatsViewModel
          */
         private fun observeReconnectSignal() {
             viewModelScope.launch {
-                InterfaceReconnectSignal.reconnectTimestamp.collect { timestamp ->
-                    if (timestamp > lastReconnectSignal && lastReconnectSignal > 0) {
+                InterfaceReconnectSignal.reconnectRequest.collect { request ->
+                    if (request == null || request.interfaceId != interfaceId) return@collect
+                    if (request.timestamp > lastReconnectSignal && lastReconnectSignal > 0) {
                         // New reconnect signal received - reset connecting state
                         signalReconnecting()
                     }
-                    lastReconnectSignal = timestamp
+                    lastReconnectSignal = request.timestamp
                 }
             }
         }

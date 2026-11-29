@@ -99,6 +99,7 @@ import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.host.ble.util.BlePermissionManager
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.host.ReticulumService
+import network.columba.app.rns.host.usb.KotlinUSBBridge
 import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.components.LocalWindowSize
@@ -188,6 +189,11 @@ class MainActivity : ComponentActivity() {
 
     // State to hold pending navigation from intent
     private val pendingNavigation = mutableStateOf<PendingNavigation?>(null)
+
+    /** USB bridge used for descriptor-level serial-device identification before auto-navigation. */
+    private val usbBridge by lazy {
+        KotlinUSBBridge.getInstance(this)
+    }
 
     // Track last handled USB device to avoid double-processing
     private var lastHandledUsbDeviceId: Int = -1
@@ -436,14 +442,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private data class UsbAttachmentClassification(
+        val kind: UsbAttachmentKind,
         val pyxisIdentity: network.columba.app.rns.host.flasher.PyxisDeviceIdentity?,
         val configuredRNode: InterfaceEntity?,
     )
 
     private suspend fun classifyAttachedUsbDevice(usbDevice: UsbDevice): UsbAttachmentClassification {
-        val pyxisIdentity = detectConnectedPyxis(usbDevice)
-        val isEsp32S3 = isEsp32S3Candidate(usbDevice)
-        val savedInterface = interfaceRepository.findRNodeByUsbVidPid(usbDevice.vendorId, usbDevice.productId)
+        // Absence of a configured interface is not evidence that a device is an RNode.
+        // Only positive evidence of a serial interface may enter the RNode/Pyxis flows.
+        val isSerialDevice = usbBridge.isSerialDevice(usbDevice)
+        val pyxisIdentity = if (isSerialDevice) detectConnectedPyxis(usbDevice) else null
+        val savedInterface =
+            if (isSerialDevice) {
+                interfaceRepository.findRNodeByUsbVidPid(usbDevice.vendorId, usbDevice.productId)
+            } else {
+                null
+            }
+        val isEsp32S3 = isSerialDevice && isEsp32S3Candidate(usbDevice)
         val shouldProbeRNode = isEsp32S3 && pyxisIdentity == null
         val confirmedRNode =
             shouldProbeRNode && savedInterface != null && detectConnectedRNode(usbDevice)
@@ -456,7 +471,13 @@ class MainActivity : ComponentActivity() {
             savedInterface?.takeIf {
                 !isEsp32S3 || firmwareClassification == SharedEsp32S3FirmwareClassification.RNODE
             }
-        return UsbAttachmentClassification(pyxisIdentity, configuredRNode)
+        val kind =
+            classifyUsbAttachmentKind(
+                isSerialDevice = isSerialDevice,
+                pyxisDetected = pyxisIdentity != null,
+                configuredRNodeMatched = configuredRNode != null,
+            )
+        return UsbAttachmentClassification(kind, pyxisIdentity, configuredRNode)
     }
 
     private fun isUsbDeviceAttached(deviceId: Int): Boolean =
@@ -518,7 +539,7 @@ class MainActivity : ComponentActivity() {
                 val existingInterface = classification.configuredRNode
                 Log.d(
                     TAG,
-                    "🔌 USB classification: pyxis=${pyxisIdentity?.version ?: "no"}, " +
+                    "🔌 USB classification: kind=${classification.kind}, pyxis=${pyxisIdentity?.version ?: "no"}, " +
                         "configuredRNode=${existingInterface?.name ?: "no"}",
                 )
 
@@ -527,46 +548,41 @@ class MainActivity : ComponentActivity() {
                     return@launch
                 }
 
-                if (existingInterface != null) {
-                    // Device is already configured - trigger reconnect and navigate to stats screen
-                    Log.d(TAG, "🔌 USB device is configured interface: ${existingInterface.name} (id=${existingInterface.id})")
-
-                    // Signal that a reconnection is starting (ViewModel will show connecting spinner)
-                    InterfaceReconnectSignal.triggerReconnect()
-
-                    // Navigate to stats screen immediately
-                    pendingNavigation.value = PendingNavigation.InterfaceStats(existingInterface.id)
-
-                    // Check if we have USB permission before attempting reconnect
-                    val usbManager = getSystemService(UsbManager::class.java)
-                    if (usbManager.hasPermission(usbDevice)) {
-                        // We have permission - reconnect immediately
-                        Log.d(TAG, "🔌 USB permission already granted, triggering reconnect")
-                        lastUsbReconnectAttempted = true
-                        try {
-                            transportAdmin.reconnectRNodeInterface()
-                        } catch (e: Exception) {
-                            Log.e(TAG, "🔌 Error triggering RNode reconnect", e)
-                        }
-                    } else {
-                        // No permission yet - the Activity intent (via processIntent) will handle
-                        // reconnection after Android grants permission through UsbResolverActivity
-                        Log.d(TAG, "🔌 No USB permission yet, skipping reconnect (will retry via Activity intent)")
-                        // lastUsbReconnectAttempted stays false, allowing retry after permission granted
-                    }
-                    Log.d(TAG, "🔌 pendingNavigation set to InterfaceStats(${existingInterface.id})")
-                } else {
-                    // Device is not configured - navigate to action screen to choose flash or configure
-                    Log.d(TAG, "🔌 USB device is not configured - launching action screen")
-                    pendingNavigation.value =
-                        PendingNavigation.UsbDeviceAction(
-                            usbDeviceId = usbDevice.deviceId,
-                            vendorId = usbDevice.vendorId,
-                            productId = usbDevice.productId,
-                            deviceName = usbDevice.deviceName,
-                            pyxisVersion = pyxisIdentity?.version,
+                when (classification.kind) {
+                    UsbAttachmentKind.NOT_A_SERIAL_DEVICE -> {
+                        // Absence of a matching interface is not evidence that this is an
+                        // unconfigured RNode. Leave unrelated USB devices alone.
+                        Log.d(
+                            TAG,
+                            "🔌 USB device is not a serial device - skipping navigation " +
+                                "(VID=0x${usbDevice.vendorId.toString(16)}, " +
+                                "PID=0x${usbDevice.productId.toString(16)}, name=${usbDevice.deviceName})",
                         )
-                    Log.d(TAG, "🔌 pendingNavigation set to UsbDeviceAction")
+                    }
+
+                    UsbAttachmentKind.CONFIGURED_RNODE -> {
+                        if (existingInterface == null) {
+                            Log.w(TAG, "🔌 Configured RNode classification without an interface; ignoring")
+                            return@launch
+                        }
+                        handleConfiguredRNodeAttached(usbDevice, existingInterface)
+                    }
+
+                    UsbAttachmentKind.UNCONFIGURED_SERIAL_DEVICE,
+                    UsbAttachmentKind.PYXIS,
+                    -> {
+                        // Serial device with no configured RNode - offer flash or configure.
+                        Log.d(TAG, "🔌 USB device is an unconfigured serial device - launching action screen")
+                        pendingNavigation.value =
+                            PendingNavigation.UsbDeviceAction(
+                                usbDeviceId = usbDevice.deviceId,
+                                vendorId = usbDevice.vendorId,
+                                productId = usbDevice.productId,
+                                deviceName = usbDevice.deviceName,
+                                pyxisVersion = pyxisIdentity?.version,
+                            )
+                        Log.d(TAG, "🔌 pendingNavigation set to UsbDeviceAction")
+                    }
                 }
                 Log.d(TAG, "🔌 pendingNavigation.value is now: ${pendingNavigation.value}")
             } catch (e: CancellationException) {
@@ -580,6 +596,42 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * A saved RNode interface matches the attached device: navigate to its stats
+     * screen and reconnect when USB permission is already granted.
+     */
+    private suspend fun handleConfiguredRNodeAttached(
+        usbDevice: UsbDevice,
+        existingInterface: InterfaceEntity,
+    ) {
+        Log.d(TAG, "🔌 USB device is configured interface: ${existingInterface.name} (id=${existingInterface.id})")
+
+        // Signal that a reconnection is starting (ViewModel shows the spinner for this interface only)
+        InterfaceReconnectSignal.triggerReconnect(existingInterface.id)
+
+        // Navigate to stats screen immediately
+        pendingNavigation.value = PendingNavigation.InterfaceStats(existingInterface.id)
+
+        // Check if we have USB permission before attempting reconnect
+        val usbManager = getSystemService(UsbManager::class.java)
+        if (usbManager.hasPermission(usbDevice)) {
+            // We have permission - reconnect immediately
+            Log.d(TAG, "🔌 USB permission already granted, triggering reconnect")
+            lastUsbReconnectAttempted = true
+            try {
+                transportAdmin.reconnectRNodeInterface()
+            } catch (e: Exception) {
+                Log.e(TAG, "🔌 Error triggering RNode reconnect", e)
+            }
+        } else {
+            // No permission yet - the Activity intent (via processIntent) will handle
+            // reconnection after Android grants permission through UsbResolverActivity
+            Log.d(TAG, "🔌 No USB permission yet, skipping reconnect (will retry via Activity intent)")
+            // lastUsbReconnectAttempted stays false, allowing retry after permission granted
+        }
+        Log.d(TAG, "🔌 pendingNavigation set to InterfaceStats(${existingInterface.id})")
     }
 }
 

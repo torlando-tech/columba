@@ -20,18 +20,26 @@ BUDGET_BLOCKS = 57
 FOUND = re.compile(r"Found a (\d+) line \((\d+) tokens\) duplication")
 
 
+def summarize(text):
+    """Return (duplicated lines, duplicate blocks) from a cpdCheck text report."""
+    blocks = FOUND.findall(text)
+    return sum(int(n) for n, _ in blocks), len(blocks)
+
+
+def within_budget(lines, blocks, line_budget=BUDGET_LINES, block_budget=BUDGET_BLOCKS):
+    return lines <= line_budget and blocks <= block_budget
+
+
 def main() -> int:
     if not REPORT.is_file():
         print(f"::error::{REPORT} missing — run ./gradlew cpdCheck first")
         return 1
 
-    text = REPORT.read_text(encoding="utf-8", errors="replace")
-    blocks = FOUND.findall(text)
-    lines = sum(int(n) for n, _ in blocks)
+    lines, block_count = summarize(REPORT.read_text(encoding="utf-8", errors="replace"))
     print(f"CPD duplicated lines: {lines} (budget {BUDGET_LINES})")
-    print(f"CPD duplicate blocks: {len(blocks)} (budget {BUDGET_BLOCKS})")
+    print(f"CPD duplicate blocks: {block_count} (budget {BUDGET_BLOCKS})")
 
-    if lines <= BUDGET_LINES and len(blocks) <= BUDGET_BLOCKS:
+    if within_budget(lines, block_count):
         print("✓ CPD duplication budget OK")
         return 0
 

@@ -149,8 +149,15 @@ fun budgetGate(name: String, script: String) =
 
 val cpdBudget = budgetGate("cpdBudget", "scripts/ci/check_cpd_budget.py")
 val cancellationBudget = budgetGate("cancellationBudget", "scripts/ci/check_cancellation_budget.py")
+val budgetTests =
+    tasks.register<Exec>("budgetTests") {
+        group = "verification"
+        description = "Unit-tests the backlog ratchet scripts."
+        workingDir = rootDir
+        commandLine("python3", "-m", "unittest", "discover", "-s", "scripts/ci", "-p", "test_*.py")
+    }
 tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
-    finalizedBy(cpdBudget, cancellationBudget)
+    finalizedBy(cpdBudget, cancellationBudget, budgetTests)
 }
 
 // Android Lint — progressive enforcement, NO baseline by design.

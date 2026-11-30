@@ -43,9 +43,9 @@ RUN_CATCHING = re.compile(r"\brunCatching\b")
 LOOKAHEAD = 14
 
 
-def kt_files():
+def kt_files(base="."):
     for root in ROOTS:
-        for dirpath, _dirnames, filenames in os.walk(root):
+        for dirpath, _dirnames, filenames in os.walk(pathlib.Path(base, root)):
             if "/build" in dirpath or "/generated" in dirpath:
                 continue
             for name in filenames:
@@ -71,6 +71,32 @@ def scopes(lines):
     return spans
 
 
+def analyze(lines):
+    """Count (swallowed catches, runCatching calls) inside coroutine scopes."""
+    spans = scopes(lines)
+    if not spans:
+        return 0, 0
+
+    def in_scope(idx):
+        return any(a <= idx <= b for a, b in spans)
+
+    catches = 0
+    for i, line in enumerate(lines):
+        if CATCH.search(line) and in_scope(i):
+            window = "\n".join(lines[i : i + LOOKAHEAD])
+            if "CancellationException" not in window and not re.search(r"\bthrow\b", window):
+                catches += 1
+
+    run_catching = sum(
+        1 for i, line in enumerate(lines) if RUN_CATCHING.search(line) and in_scope(i)
+    )
+    return catches, run_catching
+
+
+def within_budget(catches, run_catching, catch_budget=CATCH_BUDGET, run_catching_budget=RUNCATCHING_BUDGET):
+    return catches <= catch_budget and run_catching <= run_catching_budget
+
+
 def main() -> int:
     catches = 0
     run_catching = 0
@@ -78,28 +104,11 @@ def main() -> int:
 
     for path in kt_files():
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        spans = scopes(lines)
-        if not spans:
-            continue
-
-        def in_scope(idx: int) -> bool:
-            return any(a <= idx <= b for a, b in spans)
-
-        hits = 0
-        for i, line in enumerate(lines):
-            if CATCH.search(line) and in_scope(i):
-                window = "\n".join(lines[i : i + LOOKAHEAD])
-                if "CancellationException" not in window and not re.search(r"\bthrow\b", window):
-                    catches += 1
-                    hits += 1
-
-        for i, line in enumerate(lines):
-            if RUN_CATCHING.search(line) and in_scope(i):
-                run_catching += 1
-                hits += 1
-
-        if hits:
-            catch_hotspots.append((hits, str(path)))
+        file_catches, file_run_catching = analyze(lines)
+        catches += file_catches
+        run_catching += file_run_catching
+        if file_catches + file_run_catching:
+            catch_hotspots.append((file_catches + file_run_catching, str(path)))
 
     print(f"cancellation-swallow catch sites: {catches} (budget {CATCH_BUDGET})")
     print(f"runCatching in coroutine scopes: {run_catching} (budget {RUNCATCHING_BUDGET})")
@@ -107,8 +116,7 @@ def main() -> int:
     for hits, path in sorted(catch_hotspots, reverse=True)[:8]:
         print(f"  {hits:3d} {path}")
 
-    grew = catches > CATCH_BUDGET or run_catching > RUNCATCHING_BUDGET
-    if grew:
+    if not within_budget(catches, run_catching):
         print("::error::Cancellation-swallow backlog grew past the frozen budget")
         print("Rethrow CancellationException (or catch specific types) in new coroutine code.")
         return 1

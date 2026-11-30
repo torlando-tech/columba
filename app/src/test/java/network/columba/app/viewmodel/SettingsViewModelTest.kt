@@ -2965,6 +2965,31 @@ class SettingsViewModelTest {
     // region Location Sharing Tests
 
     @Test
+    fun `precise location prompt dismissal survives a settings state rebuild`() =
+        runTest {
+            val dismissedFlow = MutableStateFlow(true)
+            every { settingsRepository.preciseLocationPromptDismissedFlow } returns dismissedFlow
+            viewModel = createViewModel()
+
+            viewModel.state.test {
+                var state = awaitItem()
+                var attempts = 0
+                while (!state.preciseLocationPromptDismissed && attempts++ < 50) {
+                    state = awaitItem()
+                }
+                assertTrue(state.preciseLocationPromptDismissed)
+
+                // Any flow in the loadSettings() combine rebuilds the snapshot; that
+                // rebuild must not resurrect the dismissed prompt.
+                themePreferenceFlow.value = PresetTheme.FOREST
+                state = awaitItem()
+                assertTrue(state.preciseLocationPromptDismissed)
+
+                cancelAndConsumeRemainingEvents()
+            }
+        }
+
+    @Test
     fun `setLocationSharingEnabled true saves to repository`() =
         runTest {
             viewModel = createViewModel()

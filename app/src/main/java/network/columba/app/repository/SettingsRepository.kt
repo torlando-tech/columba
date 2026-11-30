@@ -77,6 +77,19 @@ data class NomadNetLastPage(
 )
 
 /**
+ * App lock settings: whether the UI requires a device-credential unlock when
+ * returning from the background, and how long it stays unlocked.
+ *
+ * [relockIntervalMinutes] semantics: `0` = lock immediately on background,
+ * `-1` = never re-lock while the process is alive (cold-start-only lock),
+ * otherwise the interval in minutes.
+ */
+data class AppLockSettings(
+    val enabled: Boolean,
+    val relockIntervalMinutes: Int,
+)
+
+/**
  * Repository for managing user settings using DataStore.
  * Currently handles display name persistence.
  */
@@ -253,10 +266,15 @@ class SettingsRepository
             // Whether the one-time crash-reporting opt-in prompt has been shown to an
             // existing user (who completed onboarding before the feature existed).
             val HAS_SEEN_CRASH_REPORTING_PROMPT = booleanPreferencesKey("has_seen_crash_reporting_prompt")
+
+            // App lock (screen-level re-lock via device credential).
+            val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+            // Minutes of background time before re-locking. 0 = immediately,
+            // -1 = never re-lock while the process is alive (cold-start-only lock).
+            val APP_LOCK_RELOCK_INTERVAL_MINUTES = intPreferencesKey("app_lock_relock_interval_minutes")
         }
 
         // Cross-process SharedPreferences for service communication
-        // DataStore does NOT support multi-process access, so we use SharedPreferences
         // with MODE_MULTI_PROCESS for values written by the service process.
         @Suppress("DEPRECATION") // MODE_MULTI_PROCESS is deprecated but necessary for cross-process
         private fun getCrossProcessPrefs(): SharedPreferences =
@@ -291,6 +309,41 @@ class SettingsRepository
                     prefs.unregisterOnSharedPreferenceChangeListener(listener)
                 }
             }.distinctUntilChanged()
+
+        // App lock settings
+
+        /**
+         * Flow of app lock settings (enabled + re-lock interval). Defaults to
+         * disabled with immediate re-lock (which is irrelevant while disabled).
+         */
+        fun appLockSettings(): Flow<AppLockSettings> =
+            context.dataStore.data
+                .map { preferences ->
+                    AppLockSettings(
+                        enabled = preferences[PreferencesKeys.APP_LOCK_ENABLED] ?: false,
+                        relockIntervalMinutes =
+                            preferences[PreferencesKeys.APP_LOCK_RELOCK_INTERVAL_MINUTES] ?: 0,
+                    )
+                }.distinctUntilChanged()
+
+        /**
+         * Enable or disable the app lock.
+         */
+        suspend fun setAppLockEnabled(enabled: Boolean) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.APP_LOCK_ENABLED] = enabled
+            }
+        }
+
+        /**
+         * Set the re-lock interval in minutes. `0` = immediately, `-1` = never
+         * re-lock while the process is alive.
+         */
+        suspend fun setAppLockRelockInterval(minutes: Int) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.APP_LOCK_RELOCK_INTERVAL_MINUTES] = minutes
+            }
+        }
 
         // Notification preferences
 

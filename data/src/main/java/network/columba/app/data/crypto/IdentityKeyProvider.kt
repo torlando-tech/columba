@@ -358,6 +358,17 @@ class IdentityKeyProvider
         }
 
         /**
+         * Whether a decrypted key for this identity is currently in the cache.
+         * Used by the Reticulum auto-init password gate: a password-verified
+         * unlock leaves the verified key cached, so init may proceed without
+         * re-prompting.
+         */
+        suspend fun hasCachedKey(identityHash: String): Boolean =
+            cacheLock.withLock {
+                keyCache.containsKey(identityHash)
+            }
+
+        /**
          * Clear all cached keys (called when app goes to background).
          */
         suspend fun clearAllCachedKeys() {

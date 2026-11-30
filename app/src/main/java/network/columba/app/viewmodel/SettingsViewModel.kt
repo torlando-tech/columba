@@ -37,6 +37,7 @@ import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.map.MapTileSourceManager
 import network.columba.app.navigation.NavTab
 import network.columba.app.notifications.NotificationHelper
+import network.columba.app.repository.AppLockSettings
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.BatteryProfile
@@ -2195,6 +2196,36 @@ class SettingsViewModel
             viewModelScope.launch {
                 settingsRepository.saveThreadsEnabled(enabled)
                 Log.d(TAG, "Threads ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * App lock settings. Exposed as a separate flow rather than through the
+         * big combined UiState (same rationale as threadsEnabled): toggling it
+         * must not recompose the whole settings screen.
+         */
+        val appLockSettings: StateFlow<AppLockSettings> =
+            settingsRepository
+                .appLockSettings()
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000L),
+                    initialValue = AppLockSettings(enabled = false, relockIntervalMinutes = 0),
+                )
+
+        /** Persist the App lock toggle. */
+        fun setAppLockEnabled(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.setAppLockEnabled(enabled)
+                Log.d(TAG, "App lock ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /** Persist the App lock re-lock interval (`0` = immediately, `-1` = never). */
+        fun setAppLockRelockInterval(minutes: Int) {
+            viewModelScope.launch {
+                settingsRepository.setAppLockRelockInterval(minutes)
+                Log.d(TAG, "App lock re-lock interval: $minutes min")
             }
         }
 

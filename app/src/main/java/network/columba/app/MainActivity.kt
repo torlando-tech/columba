@@ -13,11 +13,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -152,13 +152,15 @@ import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
 import network.columba.app.rns.api.model.CallState
+import network.columba.app.security.AppLockController
+import network.columba.app.ui.screens.LockScreen
 import javax.inject.Inject
 
 /**
  * Main activity for the Columba LXMF Messenger application.
  */
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     companion object {
         private const val TAG = "MainActivity"
 
@@ -185,6 +187,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var mainActivityVisibility: MainActivityVisibility
+
+    @Inject
+    lateinit var appLockController: AppLockController
 
     // State to hold pending navigation from intent
     private val pendingNavigation = mutableStateOf<PendingNavigation?>(null)
@@ -355,12 +360,20 @@ class MainActivity : ComponentActivity() {
                 LocalCapabilities provides capabilities,
                 LocalWindowSize provides windowSizeClass,
             ) {
-                ColumbaNavigation(
-                    pendingNavigation = pendingNavigation,
-                    interfaceRepository = interfaceRepository,
-                    crashReportManager = crashReportManager,
-                    detachedUsbDeviceEvents = detachedUsbDeviceEvents,
-                )
+                // Lock replaces (not overlays) the nav content: screens must not
+                // compose while locked, or their dialogs/sheets (separate popup
+                // windows) would render above the lock screen.
+                val isLocked by appLockController.isLocked.collectAsState()
+                if (isLocked) {
+                    LockScreen(appLockController = appLockController)
+                } else {
+                    ColumbaNavigation(
+                        pendingNavigation = pendingNavigation,
+                        interfaceRepository = interfaceRepository,
+                        crashReportManager = crashReportManager,
+                        detachedUsbDeviceEvents = detachedUsbDeviceEvents,
+                    )
+                }
             }
         }
     }
@@ -712,8 +725,8 @@ fun ColumbaNavigation(
         }
     }
 
-    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
+    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as FragmentActivity)
+    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as FragmentActivity)
 
     // Clear pending shared text/images deterministically if the user leaves Chats/Contacts
     // without selecting a destination.
@@ -1278,7 +1291,7 @@ fun ColumbaNavigation(
     fun DoubleBackToExitHandler(route: String) {
         BackHandler(enabled = currentRoute == route) {
             if (backPressedOnce) {
-                (context as? ComponentActivity)?.finish()
+                (context as? FragmentActivity)?.finish()
             } else {
                 backPressedOnce = true
                 Toast.makeText(context, context.getString(R.string.toast_press_back_to_exit), Toast.LENGTH_SHORT).show()

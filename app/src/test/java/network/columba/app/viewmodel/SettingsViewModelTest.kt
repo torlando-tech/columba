@@ -6,6 +6,7 @@ import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.map.MapTileSourceManager
+import network.columba.app.repository.AppLockSettings
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.NomadNetLastPage
 import network.columba.app.repository.SettingsRepository
@@ -199,6 +200,8 @@ class SettingsViewModelTest {
         every { settingsRepository.announceFilterAllowDiscoveryFlow } returns MutableStateFlow(true)
         every { settingsRepository.announceFilterCustomAspectsFlow } returns MutableStateFlow(emptyList())
         every { settingsRepository.announceFilterMaxHopsFlow } returns MutableStateFlow(0)
+        every { settingsRepository.appLockSettings() } returns
+            MutableStateFlow(AppLockSettings(enabled = false, relockIntervalMinutes = 0))
         every { settingsRepository.discoverInterfacesEnabledFlow } returns MutableStateFlow(false)
         coEvery { settingsRepository.getAnnounceFilterEnabled() } returns true
         coEvery { settingsRepository.getAnnounceFilterWhileHosting() } returns false

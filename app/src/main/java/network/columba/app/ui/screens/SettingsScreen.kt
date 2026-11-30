@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.PermissionChecker
+import androidx.biometric.BiometricManager
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -126,6 +127,7 @@ fun SettingsScreen(
     val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsState()
     val qrCodeData by debugViewModel.qrCodeData.collectAsState()
     val threadsEnabled by viewModel.threadsEnabled.collectAsState()
+    val appLockSettings by viewModel.appLockSettings.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -388,6 +390,32 @@ fun SettingsScreen(
                     onNavigateToBlockedUsers = onNavigateToBlockedUsers,
                     notificationPrivacyLevel = state.notificationPrivacyLevel,
                     onNotificationPrivacyLevelChange = { viewModel.setNotificationPrivacyLevel(it) },
+                    appLockEnabled = appLockSettings.enabled,
+                    onAppLockToggle = { enable ->
+                        if (!enable) {
+                            viewModel.setAppLockEnabled(false)
+                        } else {
+                            // Refuse to enable without a usable screen lock — the
+                            // lock screen's only non-password unlock path is the
+                            // device credential prompt.
+                            val canAuthenticate =
+                                BiometricManager.from(context).canAuthenticate(
+                                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                        BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                                ) == BiometricManager.BIOMETRIC_SUCCESS
+                            if (canAuthenticate) {
+                                viewModel.setAppLockEnabled(true)
+                            } else {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.app_lock_no_credential),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    appLockRelockIntervalMinutes = appLockSettings.relockIntervalMinutes,
+                    onAppLockRelockIntervalChange = { viewModel.setAppLockRelockInterval(it) },
                 )
 
                 NotificationSettingsCard(

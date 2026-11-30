@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import network.columba.app.data.repository.IdentityRepository
+import network.columba.app.repository.AppLockSettings
 import network.columba.app.repository.SettingsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -53,14 +54,49 @@ class AppLockController
         /** True while the UI must show the lock screen overlay. */
         val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
 
+        private val _decided = MutableStateFlow(false)
+
+        /**
+         * False until the first [recomputeLock] finished. The UI must render
+         * neither the app content nor the lock screen until then — an unlocked
+         * default would flash private content before the decision is read.
+         */
+        val decided: StateFlow<Boolean> = _decided.asStateFlow()
+
+        /**
+         * Last settings snapshot seen by [recomputeLock], kept so [onStop] can
+         * engage the lock synchronously — otherwise the previous unlocked state
+         * stays visible across a background/foreground round trip until the
+         * async recompute finishes reading DataStore.
+         */
+        @Volatile
+        private var cachedSettings: AppLockSettings? = null
+
+        /**
+         * Whether the active identity required a password at the last
+         * [recomputeLock]. Used by [onStop] for the same synchronous-engage
+         * reason as [cachedSettings]; refreshed by the unlock flow when the
+         * active identity changes.
+         */
+        @Volatile
+        private var cachedActiveIdentityRequiresPassword: Boolean = false
+
+        /** Active identity hash at the last [recomputeLock]; null when none is active. */
+        @Volatile
+        private var cachedActiveIdentityHash: String? = null
+
         /** When the app was last backgrounded; 0 before the first onStop (fresh process). */
         private var backgroundedAtMs: Long = 0
 
         /** True once the user passed a device-credential (or password) unlock this process. */
         private var credentialUnlockedThisProcess = false
 
-        /** True once the user supplied the active identity's correct password this process. */
-        private var passwordUnlockedThisSession = false
+        /**
+         * Identity hash whose password was verified this process, if any. Keyed
+         * to the identity so unlocking one protected identity cannot dismiss the
+         * lock for a different one that becomes active later.
+         */
+        private var passwordUnlockedForHash: String? = null
 
         init {
             // Same pattern as IdentityKeyProvider: process-lifecycle callbacks so the
@@ -70,6 +106,24 @@ class AppLockController
 
         override fun onStop(owner: LifecycleOwner) {
             backgroundedAtMs = System.currentTimeMillis()
+            // Engage synchronously when a re-lock is foreseeable: the async
+            // [recomputeLock] on the next onStart would otherwise leave the
+            // previous unlocked content on screen until its DataStore/DB reads
+            // finish. RELOCK_NEVER is cold-start-only, so backgrounding must
+            // not lock it.
+            val settings = cachedSettings
+            if (settings != null &&
+                settings.enabled &&
+                settings.relockIntervalMinutes != RELOCK_NEVER
+            ) {
+                _isLocked.value = true
+            }
+            if (cachedActiveIdentityRequiresPassword &&
+                cachedActiveIdentityHash != null &&
+                passwordUnlockedForHash != cachedActiveIdentityHash
+            ) {
+                _isLocked.value = true
+            }
         }
 
         override fun onStart(owner: LifecycleOwner) {
@@ -102,14 +156,18 @@ class AppLockController
                     }
 
                 val appLockEngaged = settings.enabled && expiredByInterval
-                val identityLock = requiresPassword && !passwordUnlockedThisSession
+                val identityLock = requiresPassword && passwordUnlockedForHash != activeHash
                 android.util.Log.d(
                     TAG,
                     "recomputeLock: enabled=${settings.enabled} interval=${settings.relockIntervalMinutes} " +
                         "activeHash=${activeHash?.take(8)} requiresPassword=$requiresPassword " +
                         "appLock=$appLockEngaged identityLock=$identityLock -> locked=${appLockEngaged || identityLock}",
                 )
+                cachedSettings = settings
+                cachedActiveIdentityRequiresPassword = requiresPassword
+                cachedActiveIdentityHash = activeHash
                 _isLocked.value = appLockEngaged || identityLock
+                _decided.value = true
             }
         }
 
@@ -124,12 +182,12 @@ class AppLockController
         }
 
         /**
-         * Record that the active identity's password was verified this process.
+         * Record that the given identity's password was verified this process.
          * Kept separate from [unlock] so a device-credential unlock on a
          * password-protected identity cannot falsely claim the password was
          * supplied (it was not — the key remains undecryptable without it).
          */
-        fun markPasswordUnlocked() {
-            passwordUnlockedThisSession = true
+        fun markPasswordUnlocked(identityHash: String) {
+            passwordUnlockedForHash = identityHash
         }
     }

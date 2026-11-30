@@ -962,6 +962,9 @@ private fun PasswordProtectionDialog(
     var protected by remember { mutableStateOf<Boolean?>(null) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    // Confirmation for the change form; separate from [confirmPassword] so the
+    // set and change forms validate independently.
+    var changeConfirmPassword by remember { mutableStateOf("") }
     var currentPassword by remember { mutableStateOf("") }
     var removePassword by remember { mutableStateOf("") }
 
@@ -1021,6 +1024,14 @@ private fun PasswordProtectionDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        OutlinedTextField(
+                            value = changeConfirmPassword,
+                            onValueChange = { changeConfirmPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_confirm)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Text(
                             stringResource(R.string.identity_password_remove),
                             style = MaterialTheme.typography.titleSmall,
@@ -1055,7 +1066,10 @@ private fun PasswordProtectionDialog(
                 true -> {
                     TextButton(
                         onClick = { onChange(currentPassword.toCharArray(), newPassword.toCharArray()) },
-                        enabled = currentPassword.isNotBlank() && newPassword.isNotBlank(),
+                        enabled =
+                            currentPassword.isNotBlank() &&
+                                newPassword.isNotBlank() &&
+                                newPassword == changeConfirmPassword,
                     ) {
                         Text(stringResource(R.string.identity_password_change))
                     }

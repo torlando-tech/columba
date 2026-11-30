@@ -65,6 +65,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
@@ -362,17 +363,26 @@ class MainActivity : FragmentActivity() {
             ) {
                 // Lock replaces (not overlays) the nav content: screens must not
                 // compose while locked, or their dialogs/sheets (separate popup
-                // windows) would render above the lock screen.
+                // windows) would render above the lock screen. The NavController
+                // is hoisted OUTSIDE the swap so unlocking does not rebuild the
+                // graph and drop the user back at the start screen; while the
+                // lock decision is still loading, render nothing — an unlocked
+                // default would flash private content before the first
+                // recompute finishes.
                 val isLocked by appLockController.isLocked.collectAsState()
-                if (isLocked) {
-                    LockScreen(appLockController = appLockController)
-                } else {
-                    ColumbaNavigation(
-                        pendingNavigation = pendingNavigation,
-                        interfaceRepository = interfaceRepository,
-                        crashReportManager = crashReportManager,
-                        detachedUsbDeviceEvents = detachedUsbDeviceEvents,
-                    )
+                val lockDecided by appLockController.decided.collectAsState()
+                val navController = rememberNavController()
+                when {
+                    !lockDecided -> Box(modifier = Modifier.fillMaxSize())
+                    isLocked -> LockScreen()
+                    else ->
+                        ColumbaNavigation(
+                            pendingNavigation = pendingNavigation,
+                            interfaceRepository = interfaceRepository,
+                            crashReportManager = crashReportManager,
+                            detachedUsbDeviceEvents = detachedUsbDeviceEvents,
+                            navController = navController,
+                        )
                 }
             }
         }
@@ -706,10 +716,10 @@ fun ColumbaNavigation(
     interfaceRepository: InterfaceRepository,
     crashReportManager: CrashReportManager,
     detachedUsbDeviceEvents: Flow<Int>,
+    navController: NavHostController,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val navController = rememberNavController()
 
     LaunchedEffect(detachedUsbDeviceEvents, navController) {
         detachedUsbDeviceEvents.collect { deviceId ->

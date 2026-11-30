@@ -34,47 +34,68 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import network.columba.app.R
-import network.columba.app.security.AppLockController
 import network.columba.app.viewmodel.AppUnlockViewModel
+import network.columba.app.viewmodel.IdentityProtection
 
 /**
- * Full-screen lock overlay shown while [AppLockController.isLocked] is true.
+ * Full-screen lock overlay shown while [network.columba.app.security.AppLockController.isLocked]
+ * is true.
  *
  * Auto-launches a BiometricPrompt (device credential with biometric fallback)
- * on first composition. When the active identity is password-protected, a
- * password field is also offered: the password verifies against the encrypted
- * key and resumes the Reticulum auto-init that startup deferred for the
- * password gate — device credential alone cannot do that.
+ * for device-credential-only identities. When the active identity is
+ * password-protected, only the password field is offered: the credential
+ * cannot decrypt a password-wrapped key, so the password is the sole path and
+ * a successful unlock resumes the deferred Reticulum auto-init.
  */
 @Composable
 fun LockScreen(
-    appLockController: AppLockController,
     viewModel: AppUnlockViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val requiresPassword by viewModel.requiresPassword.collectAsState()
+    val protection by viewModel.protection.collectAsState()
 
     var password by remember { mutableStateOf("") }
     var wrongPassword by remember { mutableStateOf(false) }
     var unlockAttempt by remember { mutableIntStateOf(0) }
     var biometricAttempt by remember { mutableIntStateOf(0) }
 
+    // Re-read protection on every lock-screen composition: it is cached from the
+    // previous lock engagement and may have changed while the app was unlocked
+    // (password removed, active identity switched).
+    LaunchedEffect(Unit) {
+        viewModel.refreshProtection()
+    }
+
+    // Re-check credential availability whenever the activity resumes: the user
+    // may have been sent to Security Settings to add a screen lock after App
+    // Lock was enabled, and a value remembered once would keep the unlock
+    // button hidden after they return.
+    var credentialCheck by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        credentialCheck++
+    }
     val canUseCredential =
-        remember {
+        remember(credentialCheck) {
             BiometricManager.from(context).canAuthenticate(
                 BiometricManager.Authenticators.BIOMETRIC_WEAK or
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL,
             ) == BiometricManager.BIOMETRIC_SUCCESS
         }
 
-    // Auto-launch the device-credential prompt on first composition; the
-    // [biometricAttempt] counter lets the button below re-launch it after a
+    // Auto-launch the device-credential prompt on first composition, but only
+    // once protection is known AND the identity is not password-protected: a
+    // password-protected key cannot be decrypted by device credential, so the
+    // prompt must never unlock it (the password field is the only path).
+    // [biometricAttempt] lets the button below re-launch it after a
     // cancel/failure without recomposing tricks.
-    LaunchedEffect(biometricAttempt) {
+    LaunchedEffect(biometricAttempt, protection) {
+        if (protection != IdentityProtection.NOT_PROTECTED) return@LaunchedEffect
         val activity = context as? FragmentActivity ?: return@LaunchedEffect
         if (!canUseCredential) return@LaunchedEffect
-        showCredentialUnlockPrompt(activity) { appLockController.unlock() }
+        showCredentialUnlockPrompt(activity) { viewModel.onCredentialUnlocked() }
     }
 
     // Verify the supplied password when the Unlock button is pressed.
@@ -110,7 +131,7 @@ fun LockScreen(
 
             Spacer(Modifier.height(32.dp))
 
-            if (requiresPassword) {
+            if (protection == IdentityProtection.PROTECTED) {
                 OutlinedTextField(
                     value = password,
                     onValueChange = {
@@ -136,7 +157,7 @@ fun LockScreen(
                 }
             }
 
-            if (canUseCredential && !requiresPassword) {
+            if (canUseCredential && protection != IdentityProtection.PROTECTED) {
                 // Re-prompt for identities that unlock with device credential
                 // alone. Password-protected identities don't show this: the
                 // prompt auto-launches on first composition, and the password
@@ -148,7 +169,7 @@ fun LockScreen(
                 ) {
                     Text(stringResource(R.string.app_lock_unlock_button))
                 }
-            } else if (!requiresPassword) {
+            } else if (protection == IdentityProtection.NOT_PROTECTED) {
                 // Degenerate state: app lock was enabled (or the identity is
                 // password-gated) but the device credential was since removed.
                 // Never auto-unlock here — send the user to security settings.

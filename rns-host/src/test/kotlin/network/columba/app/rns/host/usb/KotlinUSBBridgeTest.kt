@@ -21,6 +21,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,6 +36,8 @@ import java.util.concurrent.atomic.AtomicReference
  * Tests USB device enumeration, connection management, and callback functionality.
  * Note: These tests mock the Android USB system since we can't use real USB hardware.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class KotlinUSBBridgeTest {
     private lateinit var mockContext: Context
     private lateinit var mockUsbManager: UsbManager
@@ -485,6 +490,51 @@ class KotlinUSBBridgeTest {
         every { device.getInterface(0) } returns usbInterface
 
         assertFalse("Vendor-specific device with unknown VID should not be serial", bridge.isSerialDevice(device))
+    }
+
+    @Test
+    fun `isSerialDevice accepts a supported vendor serial adapter through probeDriver`() {
+        val bridge = KotlinUSBBridge(mockContext)
+        val device = mockk<UsbDevice>()
+        every { device.vendorId } returns 0x1A86
+        every { device.productId } returns 0x7523
+        every { device.interfaceCount } returns 0
+
+        assertTrue("CH340 adapter should be serial via the probe tables", bridge.isSerialDevice(device))
+    }
+
+    @Test
+    fun `isSerialDevice rejects mass storage from a supported vendor`() {
+        val bridge = KotlinUSBBridge(mockContext)
+        val usbInterface = mockk<UsbInterface>()
+        every { usbInterface.interfaceClass } returns UsbConstants.USB_CLASS_MASS_STORAGE
+        every { usbInterface.interfaceSubclass } returns 0x06
+        val device = mockk<UsbDevice>()
+        every { device.vendorId } returns 0x1A86
+        every { device.productId } returns 0x9999
+        every { device.interfaceCount } returns 1
+        every { device.getInterface(0) } returns usbInterface
+
+        assertFalse("Mass storage on a supported VID should not be serial", bridge.isSerialDevice(device))
+    }
+
+    @Test
+    fun `isSerialDevice rejects CDC Ethernet from a supported vendor`() {
+        val bridge = KotlinUSBBridge(mockContext)
+        val controlInterface = mockk<UsbInterface>()
+        every { controlInterface.interfaceClass } returns UsbConstants.USB_CLASS_COMM
+        every { controlInterface.interfaceSubclass } returns 0x06
+        val dataInterface = mockk<UsbInterface>()
+        every { dataInterface.interfaceClass } returns UsbConstants.USB_CLASS_CDC_DATA
+        every { dataInterface.interfaceSubclass } returns 0x00
+        val device = mockk<UsbDevice>()
+        every { device.vendorId } returns 0x1A86
+        every { device.productId } returns 0x9999
+        every { device.interfaceCount } returns 2
+        every { device.getInterface(0) } returns controlInterface
+        every { device.getInterface(1) } returns dataInterface
+
+        assertFalse("CDC Ethernet on a supported VID should not be serial", bridge.isSerialDevice(device))
     }
 
     // ========== Supported VID Tests ==========

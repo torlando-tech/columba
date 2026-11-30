@@ -149,7 +149,7 @@ class InterfaceConfigManager
                     if (activeIdentityEarly != null && earlyDeliveryKey == null) {
                         Log.w(
                             TAG,
-                            "Active identity ${activeIdentityEarly.identityHash.take(8)}... key not decryptable " +
+                            "Active identity key not decryptable (password-protected and locked?) " +
                                 "- refusing to apply before service shutdown",
                         )
                         throw UiMessageException(UiMessage.Text(R.string.iface_apply_requires_unlock))

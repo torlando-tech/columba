@@ -756,6 +756,7 @@ class SettingsViewModel
                             activeSharingSessions = _state.value.activeSharingSessions,
                             defaultSharingDuration = _state.value.defaultSharingDuration,
                             locationPrecisionRadius = _state.value.locationPrecisionRadius,
+                            preciseLocationPromptDismissed = _state.value.preciseLocationPromptDismissed,
                             // Preserve map source state from loadMapSourceSettings()
                             mapSourceHttpEnabled = _state.value.mapSourceHttpEnabled,
                             mapSourceRmspEnabled = _state.value.mapSourceRmspEnabled,

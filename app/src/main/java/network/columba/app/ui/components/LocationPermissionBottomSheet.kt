@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Button
@@ -38,6 +41,7 @@ import network.columba.app.util.LocationPermissionManager
  * @param onRequestPermissions Callback when user grants permission request
  * @param sheetState The state of the bottom sheet
  * @param rationale Optional custom rationale string resource (defaults to LocationPermissionManager rationale)
+ * @param title Optional custom title string resource (defaults to the general location disclosure title)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +50,7 @@ fun LocationPermissionBottomSheet(
     onRequestPermissions: () -> Unit,
     sheetState: SheetState,
     @StringRes rationale: Int = LocationPermissionManager.getPermissionRationale(),
+    @StringRes title: Int = R.string.loc_perm_title,
     primaryActionLabel: String? = null,
 ) {
     ModalBottomSheet(
@@ -58,7 +63,9 @@ fun LocationPermissionBottomSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = 24.dp)
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.Start,
         ) {
             // Icon and title
@@ -73,7 +80,7 @@ fun LocationPermissionBottomSheet(
                     modifier = Modifier.padding(end = 12.dp),
                 )
                 Text(
-                    text = stringResource(R.string.loc_perm_title),
+                    text = stringResource(title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -103,6 +110,8 @@ fun LocationPermissionBottomSheet(
                     Text(primaryActionLabel ?: stringResource(R.string.loc_perm_enable_location))
                 }
             }
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,11 +25,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.ui.components.IfacConfigCard
 import network.columba.app.R
 import network.columba.app.ui.components.InterfaceModeSelector
@@ -37,6 +44,9 @@ import network.columba.app.util.validation.InputValidator
 import network.columba.app.util.validation.ValidationResult
 import network.columba.app.util.validation.messageResource
 import network.columba.app.viewmodel.TcpClientWizardViewModel
+
+/** How long to follow the fixed-MTU card's expansion before settling the scroll. */
+private const val FIXED_MTU_REVEAL_TIMEOUT_MS = 600L
 
 /**
  * Step 2: Review and Configure
@@ -47,13 +57,29 @@ import network.columba.app.viewmodel.TcpClientWizardViewModel
 @Composable
 fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
     val state by viewModel.state.collectAsState()
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+
+    // Enabling KISS framing expands the fixed-MTU field at the bottom of the
+    // form; follow the expansion and settle at the bottom so the new field is
+    // not left hidden below the fold.
+    val revealFixedMtuField: () -> Unit = {
+        scope.launch {
+            withTimeoutOrNull(FIXED_MTU_REVEAL_TIMEOUT_MS) {
+                snapshotFlow { scrollState.maxValue }
+                    .drop(1)
+                    .collect { scrollState.animateScrollTo(it) }
+            }
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
     ) {
         // Server summary card
         Card(
@@ -288,7 +314,17 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .toggleable(
+                                value = state.kissFraming,
+                                role = Role.Switch,
+                                // Revealing the expanded fixed-MTU field here
+                                // (not in a state effect) keeps the scroll tied
+                                // to the user's toggle, not to screen loads.
+                                onValueChange = { enabled ->
+                                    viewModel.toggleKissFraming(enabled)
+                                    if (enabled) revealFixedMtuField()
+                                },
+                            ).padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -303,10 +339,8 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                         )
                     }
                     Spacer(Modifier.width(16.dp))
-                    Switch(
-                        checked = state.kissFraming,
-                        onCheckedChange = { viewModel.toggleKissFraming(it) },
-                    )
+                    // The row handles the toggle; the switch only reflects state.
+                    Switch(checked = state.kissFraming, onCheckedChange = null)
                 }
 
                 // RNS fixed_mtu: only meaningful for KISS modem links that

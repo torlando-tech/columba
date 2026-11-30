@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import network.columba.app.test.RegisterComponentActivityRule
@@ -195,6 +196,34 @@ class ReviewConfigureStepTest {
         // Then - the field sits below the fold in the scrollable form
         composeTestRule.onNodeWithText("Fixed MTU (bytes)").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("500").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun reviewStep_enablingKissFraming_scrollsToRevealFixedMtuField() {
+        // Given
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        val state = MutableStateFlow(TcpClientWizardTestFixtures.reviewConfigureState())
+        every { mockViewModel.state } returns state
+        every { mockViewModel.toggleKissFraming(any()) } answers {
+            state.value = state.value.copy(kissFraming = true)
+        }
+
+        composeTestRule.setContent {
+            ReviewConfigureStep(viewModel = mockViewModel)
+        }
+
+        // When - the toggle sits below the fold; enabling it must scroll the
+        // newly expanded fixed-MTU field into view on its own.
+        composeTestRule.onNodeWithText("KISS Framing (TNC / Modem)").performScrollTo().performClick()
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule
+                .onAllNodesWithText("Fixed MTU (bytes)")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        // Then - no explicit scroll between the toggle and this assertion
+        composeTestRule.onNodeWithText("Fixed MTU (bytes)").assertIsDisplayed()
     }
 
     @Test

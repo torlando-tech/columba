@@ -1,6 +1,7 @@
 package network.columba.app.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -60,15 +61,23 @@ class AppUnlockViewModel
          */
         fun refreshProtection() {
             viewModelScope.launch(Dispatchers.IO) {
-                val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
-                _protection.value =
-                    if (activeHash == null) {
-                        IdentityProtection.NOT_PROTECTED
-                    } else if (identityRepository.requiresPassword(activeHash)) {
-                        IdentityProtection.PROTECTED
-                    } else {
-                        IdentityProtection.NOT_PROTECTED
-                    }
+                try {
+                    val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
+                    _protection.value =
+                        if (activeHash == null) {
+                            IdentityProtection.NOT_PROTECTED
+                        } else if (identityRepository.requiresPassword(activeHash)) {
+                            IdentityProtection.PROTECTED
+                        } else {
+                            IdentityProtection.NOT_PROTECTED
+                        }
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Leave LOADING (no unlock path offered) rather than crash or
+                    // guess; the lock screen refreshes on the next composition.
+                    android.util.Log.e("AppUnlockVM", "Reading identity protection failed", e)
+                }
             }
         }
 
@@ -86,7 +95,11 @@ class AppUnlockViewModel
          */
         suspend fun unlockWithPassword(password: CharArray): Boolean {
             val activeHash = identityRepository.getActiveIdentitySync()?.identityHash ?: return false
-            if (!identityRepository.requiresPassword(activeHash)) return false
+            // Fail closed on a failed protection read: treat as protected and let
+            // the decrypt verdict decide (a wrong password then simply fails).
+            val protected = runCatching { identityRepository.requiresPassword(activeHash) }
+                .getOrDefault(true)
+            if (!protected) return false
             val ok = identityRepository.getDecryptedKeyData(activeHash, password).isSuccess
             if (ok) {
                 appLockController.markPasswordUnlocked(activeHash)

@@ -106,28 +106,45 @@ class AppLockController
 
         override fun onStop(owner: LifecycleOwner) {
             backgroundedAtMs = System.currentTimeMillis()
-            // Engage synchronously when a re-lock is foreseeable: the async
-            // [recomputeLock] on the next onStart would otherwise leave the
-            // previous unlocked content on screen until its DataStore/DB reads
-            // finish. RELOCK_NEVER is cold-start-only, so backgrounding must
-            // not lock it.
-            val settings = cachedSettings
-            if (settings != null &&
-                settings.enabled &&
-                settings.relockIntervalMinutes != RELOCK_NEVER
-            ) {
-                _isLocked.value = true
-            }
-            if (cachedActiveIdentityRequiresPassword &&
-                cachedActiveIdentityHash != null &&
-                passwordUnlockedForHash != cachedActiveIdentityHash
-            ) {
-                _isLocked.value = true
-            }
         }
 
         override fun onStart(owner: LifecycleOwner) {
+            // Synchronous pre-evaluation from the caches: engaging the lock here
+            // (interval expired, or identity password not supplied) means the
+            // lock is in effect the moment the content would reappear, with no
+            // async window. NOT locking here is equally deliberate: content was
+            // never uncomposed while the process was backgrounded, so a short
+            // absence under a long interval does not destroy in-progress state
+            // (half-filled forms); the async recompute below then confirms with
+            // fresh reads.
+            if (_decided.value) {
+                evaluateLockFromCaches()
+            }
             recomputeLock()
+        }
+
+        /**
+         * Lock-decision logic over the cached settings/identity snapshot. Never
+         * unlocks — only [recomputeLock] may, after fresh reads confirm.
+         */
+        private fun evaluateLockFromCaches() {
+            val settings = cachedSettings ?: return
+            val appLockDue =
+                settings.enabled &&
+                    when (val interval = settings.relockIntervalMinutes) {
+                        RELOCK_NEVER -> !credentialUnlockedThisProcess
+                        RELOCK_IMMEDIATELY -> true
+                        else ->
+                            System.currentTimeMillis() - backgroundedAtMs >=
+                                interval * 60_000L
+                    }
+            val identityLock =
+                cachedActiveIdentityRequiresPassword &&
+                    cachedActiveIdentityHash != null &&
+                    passwordUnlockedForHash != cachedActiveIdentityHash
+            if (appLockDue || identityLock) {
+                _isLocked.value = true
+            }
         }
 
         /**
@@ -136,45 +153,62 @@ class AppLockController
          * ColumbaApplication.onCreate.
          */
         fun recomputeLock() {
+            // Guard the singleton scope: a failed settings/identity read must not
+            // kill the process-wide coroutine scope. Cancellation still propagates.
             scope.launch {
-                val settings = settingsRepository.appLockSettings().first()
-                val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
-                val requiresPassword =
-                    activeHash != null && identityRepository.requiresPassword(activeHash)
-
-                val expiredByInterval =
-                    when (val interval = settings.relockIntervalMinutes) {
-                        RELOCK_NEVER -> !credentialUnlockedThisProcess
-                        RELOCK_IMMEDIATELY -> true
-                        else -> {
-                            // Fresh process (backgroundedAtMs == 0): elapsed is effectively
-                            // huge, so a restarted process always starts locked. That is
-                            // the safe default — a dead process loses its unlock flags.
-                            val elapsedMs = System.currentTimeMillis() - backgroundedAtMs
-                            elapsedMs >= interval * 60_000L
-                        }
-                    }
-
-                val appLockEngaged = settings.enabled && expiredByInterval
-                val identityLock = requiresPassword && passwordUnlockedForHash != activeHash
-                android.util.Log.d(
-                    TAG,
-                    "recomputeLock: enabled=${settings.enabled} interval=${settings.relockIntervalMinutes} " +
-                        "activeHash=${activeHash?.take(8)} requiresPassword=$requiresPassword " +
-                        "appLock=$appLockEngaged identityLock=$identityLock -> locked=${appLockEngaged || identityLock}",
-                )
-                cachedSettings = settings
-                cachedActiveIdentityRequiresPassword = requiresPassword
-                cachedActiveIdentityHash = activeHash
-                _isLocked.value = appLockEngaged || identityLock
-                _decided.value = true
+                try {
+                    val settings = settingsRepository.appLockSettings().first()
+                    val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
+                    val requiresPassword =
+                        activeHash != null && identityRepository.requiresPassword(activeHash)
+                    computeAndApplyLock(settings, activeHash, requiresPassword)
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Fail closed: if the lock state cannot be read, keep
+                    // whatever the previous decision was and surface the error.
+                    android.util.Log.e(TAG, "recomputeLock failed; keeping previous lock state", e)
+                }
             }
+        }
+
+        private fun computeAndApplyLock(
+            settings: AppLockSettings,
+            activeHash: String?,
+            requiresPassword: Boolean,
+        ) {
+            val expiredByInterval =
+                when (val interval = settings.relockIntervalMinutes) {
+                    RELOCK_NEVER -> !credentialUnlockedThisProcess
+                    RELOCK_IMMEDIATELY -> true
+                    else -> {
+                        // Fresh process (backgroundedAtMs == 0): elapsed is effectively
+                        // huge, so a restarted process always starts locked. That is
+                        // the safe default — a dead process loses its unlock flags.
+                        val elapsedMs = System.currentTimeMillis() - backgroundedAtMs
+                        elapsedMs >= interval * 60_000L
+                    }
+                }
+
+            val appLockEngaged = settings.enabled && expiredByInterval
+            val identityLock = requiresPassword && passwordUnlockedForHash != activeHash
+            android.util.Log.d(
+                TAG,
+                "recomputeLock: enabled=${settings.enabled} interval=${settings.relockIntervalMinutes} " +
+                    "hasActive=${activeHash != null} requiresPassword=$requiresPassword " +
+                    "appLock=$appLockEngaged identityLock=$identityLock -> locked=${appLockEngaged || identityLock}",
+            )
+            cachedSettings = settings
+            cachedActiveIdentityRequiresPassword = requiresPassword
+            cachedActiveIdentityHash = activeHash
+            _isLocked.value = appLockEngaged || identityLock
+            _decided.value = true
         }
 
         /**
          * Dismiss the lock screen after a successful device-credential
-         * authentication (or a verified identity password — callers that resume
-         * RNS init additionally call [markPasswordUnlocked]).
+         * authentication. Password verification additionally calls
+         * [markPasswordUnlocked] before this.
          */
         fun unlock() {
             _isLocked.value = false

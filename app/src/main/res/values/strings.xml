@@ -1033,7 +1033,6 @@
     <string name="update_network_error">Network error</string>
     <!-- InterfaceConfigManager -->
     <string name="iface_apply_requires_unlock">Active identity requires unlock before interface config can apply</string>
-    <string name="iface_apply_key_unavailable">Active identity key unavailable; aborting apply</string>
     <string name="iface_apply_init_failed">Failed to initialize Reticulum: %1$s</string>
     <!-- PageImageLoader -->
     <string name="page_image_malformed_url">Malformed image URL: %1$s</string>

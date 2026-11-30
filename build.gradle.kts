@@ -139,13 +139,15 @@ tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
 // these scripts fail the build when a count grows past the frozen main baseline.
 // They are finalized onto `cpdCheck` because CI's existing lint step already runs
 // it (and the CPD report must exist first), so no separate workflow step can drift.
-fun budgetGate(name: String, script: String) =
-    tasks.register<Exec>(name) {
-        group = "verification"
-        description = "Fails when the backlog tracked by $script grows past its frozen budget."
-        workingDir = rootDir
-        commandLine("python3", script)
-    }
+fun budgetGate(
+    name: String,
+    script: String,
+) = tasks.register<Exec>(name) {
+    group = "verification"
+    description = "Fails when the backlog tracked by $script grows past its frozen budget."
+    workingDir = rootDir
+    commandLine("python3", script)
+}
 
 val cpdBudget = budgetGate("cpdBudget", "scripts/ci/check_cpd_budget.py")
 val cancellationBudget = budgetGate("cancellationBudget", "scripts/ci/check_cancellation_budget.py")

@@ -1,0 +1,87 @@
+name: UI text equivalence
+
+on:
+  pull_request:
+    branches: [ main, 'v[0-9].[0-9]+.x', 'release/**' ]
+    # `labeled` re-runs this gate alone when a reviewer adds a label after a
+    # run started, instead of burning a full CI run.
+    types: [ opened, synchronize, reopened, labeled ]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ui-text-equivalence:
+    name: UI text equivalence (sink gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Diff base vs head UI-text skeletons
+        # Machine proof that a PR does not change rendered UI text (i18n
+        # ticket 23). The dumper runs from the HEAD checkout with
+        # -PdumpRoot pointed at each tree, so the base tree needs no
+        # uiTextDump task of its own. PRs that intentionally change strings
+        # carry the `string-changes-expected` label; reviewers approve the
+        # printed diff.
+        #
+        # The label is read live from the API, not from github.event:
+        # re-runs replay the original pull_request event payload, so labels
+        # added after a run started would be invisible there.
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          LABELS="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.labels[].name')"
+          if echo "$LABELS" | grep -qx 'string-changes-expected'; then
+            echo "Label 'string-changes-expected' present — string changes approved."
+            exit 0
+          fi
+          # Fetch the PR merge ref (depth 2 so both parents are present). The
+          # default shallow checkout only has the merge commit, so neither the
+          # base nor the head SHA is otherwise reachable; fetching the merge ref
+          # works for both same-repo and fork PRs.
+          git fetch -q origin "refs/pull/${PR_NUMBER}/merge" --depth=2
+          MERGE_SHA="$(git rev-parse FETCH_HEAD)"
+          BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
+          git worktree add -q ../base "$BASE_SHA"
+          # Resource value edits change rendered text even when no Kotlin file
+          # changes, so when any values*/ resource is touched, compare every
+          # main-source Kotlin file rather than only the changed ones.
+          if git diff --name-only "$BASE_SHA" "$MERGE_SHA" -- '*/src/main/res/values*/*' | grep -q .; then
+            mapfile -t FILES < <(git ls-files -- '*/src/main/*.kt' | grep -vE '(^|/)(test|androidTest)/')
+          else
+            mapfile -t FILES < <(git diff --name-only "$BASE_SHA" "$MERGE_SHA" -- '*.kt' | grep -vE '(^|/)(test|androidTest)/')
+          fi
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No main-source .kt files to compare."
+            exit 0
+          fi
+          IFS=,
+          ./gradlew -q :detekt-rules:uiTextDump -PdumpRoot=. -PdumpOut=/tmp/head.txt -PdumpFiles="${FILES[*]}"
+          ./gradlew -q :detekt-rules:uiTextDump -PdumpRoot=../base -PdumpOut=/tmp/base.txt -PdumpFiles="${FILES[*]}"
+          if ! diff -u /tmp/base.txt /tmp/head.txt > /tmp/gate.diff; then
+            echo "::error::UI text changed without the 'string-changes-expected' label. Diff below (base -> head). If the change is intentional, add that label and request review."
+            cat /tmp/gate.diff
+            exit 1
+          fi
+          echo "✓ UI text identical across base and head (${#FILES[@]} files checked)"

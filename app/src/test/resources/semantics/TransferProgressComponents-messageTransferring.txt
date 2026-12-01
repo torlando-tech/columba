@@ -1,0 +1,14 @@
+# OUT, TRANSFERRING, DIRECT, progress 0.64: 'Transferring Resource' label, 64% text, announced 'Transferring Resource, 64 percent', tagged progress bar
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'message_transfer_progress'
+   ContentDescription = '[Transferring Resource, 64 percent]'
+    |-Node
+    | Text = '[Transferring Resource]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Text = '[64%]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node, Tag: 'message_resource_progress_bar'
+      ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=0.64, range=0.0..1.0, steps=0)'
+      MergeDescendants = 'true'

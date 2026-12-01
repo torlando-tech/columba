@@ -526,6 +526,7 @@ class ContactLocationBottomSheetTest {
         composeTestRule.onNodeWithText("Directions").performClick()
 
         assertEquals("only the chosen launch is issued: $launched", 1, launched.size)
+        assertEquals(Intent.ACTION_VIEW, launched[0].action)
         assertEquals(
             "without Google Maps the generic geo URI must still be offered",
             "geo:$MARKER_LAT,$MARKER_LNG?q=$MARKER_LAT,$MARKER_LNG",

@@ -91,10 +91,20 @@ class Adb:
         return p.stdout + p.stderr
 
     def broadcast(self, action: str, extra: list[str] | None = None) -> str:
-        args = ["shell", "am", "broadcast", "-n", RECEIVER, "-a", action]
-        for token in (extra or []):
-            args.append(token)
-        return self.raw(*args, timeout=20)
+        toks = " ".join(extra or [])
+        # Bound the delivery wait ON-DEVICE: `am broadcast` blocks the adb
+        # call while AMS cold-starts a force-stopped target process, and a
+        # python-backend debug cold start (20-30s) exceeds any sane host cap -
+        # 2026-12-01 CI: both suite tests ERRORed here on RESTART_SERVICE while
+        # the restart itself was fine. toybox `timeout` kills only the am
+        # CLIENT; AMS keeps the enqueued broadcast, so a slow delivery surfaces
+        # as a missing logcat reply inside the caller's own windows (which is
+        # what this suite asserts on), never as a host-side TimeoutExpired
+        # that aborts the test with an unrelated message.
+        return self.a.shell(
+            f"timeout 12 am broadcast -n {RECEIVER} -a {action} {toks}".rstrip(),
+            timeout=25,
+        )
 
     def logcat(self, clear: bool = False) -> str:
         args = ["logcat", "-d", "-s", f"{LOGCAT_TAG}:V", "*:S"]
@@ -274,7 +284,32 @@ class Device:
         return last
 
     def restart_service(self) -> None:
-        self.a.broadcast("network.columba.test.RESTART_SERVICE")
+        """Fire-and-ACK the Restart path.
+
+        TestController logs `service_restart applied=…` once per delivered
+        broadcast (TestController.kt:987; COLUMBA_TEST tag). During the
+        post-swap boot storm the first delivery can race process startup;
+        resend ONCE if no ack appeared, then fail attributably. This
+        distinguishes "Restart never arrived" (this assertion) from "Restart
+        arrived but did not recover" (the caller's wait_live_state
+        assertion) - it does not widen any recovery window.
+        """
+        ack = "service_restart"
+        self.a.logcat(clear=True)
+        for attempt, wait in ((1, 20), (2, 30)):
+            self.a.broadcast("network.columba.test.RESTART_SERVICE")
+            deadline = time.time() + wait
+            while time.time() < deadline:
+                time.sleep(1.0)
+                if ack in self.a.logcat():
+                    return
+            if attempt == 1:
+                print("[#1127] no service_restart ack after 20s; resending once")
+        raise AssertionError(
+            "RESTART_SERVICE never reached TestReceiver: no `service_restart ` "
+            "ack within 20s+resend+30s - the app process is not delivering "
+            "broadcasts (check process state / TestReceiver registration)"
+        )
 
     # --- transport / process lifecycle (the identity-swap trigger) ---
     def trigger_profile_swap(self) -> str:

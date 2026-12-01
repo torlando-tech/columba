@@ -135,27 +135,83 @@ tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
     }
 }
 
+// Backlog ratchets. `cpdCheck` stays advisory so its report is always produced;
+// these scripts fail the build when a count grows past the frozen main baseline.
+// They are finalized onto `cpdCheck` because CI's existing lint step already runs
+// it (and the CPD report must exist first), so no separate workflow step can drift.
+fun budgetGate(
+    name: String,
+    script: String,
+) = tasks.register<Exec>(name) {
+    group = "verification"
+    description = "Fails when the backlog tracked by $script grows past its frozen budget."
+    workingDir = rootDir
+    commandLine("python3", script)
+}
+
+val cpdBudget = budgetGate("cpdBudget", "scripts/ci/check_cpd_budget.py")
+val cancellationBudget = budgetGate("cancellationBudget", "scripts/ci/check_cancellation_budget.py")
+val budgetTests =
+    tasks.register<Exec>("budgetTests") {
+        group = "verification"
+        description = "Unit-tests the backlog ratchet scripts."
+        workingDir = rootDir
+        commandLine("python3", "-m", "unittest", "discover", "-s", "scripts/ci", "-p", "test_*.py")
+    }
+tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
+    finalizedBy(cpdBudget, cancellationBudget, budgetTests)
+}
+
 // Android Lint — progressive enforcement, NO baseline by design.
 //
-// Round 1 enforces ONLY `NewApi` — the check that catches API-level/minSdk
-// mismatches like the readParcelable(ClassLoader, Class) crash (API 33 method on
-// minSdk 24). Each subsequent round widens `checkOnly` by one or a few checks,
-// fixing that set inline BEFORE enforcing it. Because un-enforced checks aren't
-// run, the backlog is faced check-by-check and there is never anything to baseline
-// (a baseline would just permanently hide the very issues we're trying to surface).
+// Round 1 enforces `NewApi` — the check that catches API-level/minSdk mismatches
+// like the readParcelable(ClassLoader, Class) crash (API 33 method on minSdk 24).
+// Round 2 adds the composition/flow and intent-launch flags listed below. Each
+// round widens `checkOnly` by one or a few checks, fixing that set inline BEFORE
+// enforcing it. Because un-enforced checks aren't run, the backlog is faced
+// check-by-check and there is never anything to baseline (a baseline would just
+// permanently hide the very issues we're trying to surface).
 subprojects {
     if (name == "detekt-rules") return@subprojects
-    val lintConfig: com.android.build.api.dsl.Lint.() -> Unit = {
+
+    // Checks every Android module resolves.
+    val baseLint: com.android.build.api.dsl.Lint.() -> Unit = {
         checkOnly += "NewApi"
+        // Round 2, part 1: intent/PendingIntent flags.
+        checkOnly += listOf("MutableImplicitPendingIntent", "UnsafeIntentLaunch")
         abortOnError = true
-        warningsAsErrors = false
+        warningsAsErrors = true
         checkReleaseBuilds = false // enforced via the dedicated `lint` task in CI, not release assembly
     }
+
+    // Compose checks only exist where the Compose lint registry is on the lint
+    // classpath; an unknown id fails the build (UnknownIssueId). These are the
+    // modules with `buildFeatures.compose = true` — add new Compose modules here.
+    // `UnspecifiedRegisterReceiverFlag` is deliberately NOT enabled: it only hits
+    // the deliberate USB-permission receiver (custom action) and mock receivers
+    // in tests today.
+    val composeModules = setOf("app", "rns-stats", "screenshot-tests")
+    val composeLint: com.android.build.api.dsl.Lint.() -> Unit = {
+        checkOnly +=
+            listOf(
+                "CoroutineCreationDuringComposition",
+                "StateFlowValueCalledInComposition",
+                "UnrememberedAnimatable",
+                "AutoboxingStateCreation",
+            )
+    }
+
     plugins.withType<com.android.build.gradle.AppPlugin> {
-        extensions.configure<com.android.build.api.dsl.ApplicationExtension> { lint(lintConfig) }
+        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
+            lint(baseLint)
+            if (this@subprojects.name in composeModules) lint(composeLint)
+        }
     }
     plugins.withType<com.android.build.gradle.LibraryPlugin> {
-        extensions.configure<com.android.build.api.dsl.LibraryExtension> { lint(lintConfig) }
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+            lint(baseLint)
+            if (this@subprojects.name in composeModules) lint(composeLint)
+        }
     }
 }
 

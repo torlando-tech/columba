@@ -30,13 +30,17 @@ plugins {
 // -PcolumbaVersionTag (or ORG_GRADLE_PROJECT_columbaVersionTag), and a local
 // build that cannot tell them apart fails loudly instead of guessing.
 val versionTagOverride: String? =
-    providers.gradleProperty("columbaVersionTag").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    providers
+        .gradleProperty("columbaVersionTag")
+        .orNull
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
 
 val versionTagPattern = Regex("""v\d+\.\d+\.\d+(-.+)?$""")
 val stableVersionCodeOffset = 10
 
-fun getVersionFromTag(): Pair<Int, String> {
-    return try {
+fun getVersionFromTag(): Pair<Int, String> =
+    try {
         val versionString =
             (versionTagOverride ?: versionTagAtHead()).removePrefix("v")
         check(versionTagPattern.matches("v$versionString")) {
@@ -46,14 +50,20 @@ fun getVersionFromTag(): Pair<Int, String> {
         val parts = versionString.split(".")
         val major = parts.getOrNull(0)?.toIntOrNull() ?: 0
         val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
-        val patch = parts.getOrNull(2)?.split("-")?.get(0)?.toIntOrNull() ?: 0
+        val patch =
+            parts
+                .getOrNull(2)
+                ?.split("-")
+                ?.get(0)
+                ?.toIntOrNull() ?: 0
         // Prerelease tags (v2.3.4-beta, v2.3.4-rc1) keep the base code; stable
         // tags take +10 so a patch's stable always outranks its beta in Play.
         val isPrerelease = parts.getOrNull(2)?.contains('-') == true
 
         // New scheme: major * 10M + minor * 100K + patch * 1K (+10 for stable)
-        val versionCode = major * 10_000_000 + minor * 100_000 + patch * 1_000 +
-            if (isPrerelease) 0 else stableVersionCodeOffset
+        val versionCode =
+            major * 10_000_000 + minor * 100_000 + patch * 1_000 +
+                if (isPrerelease) 0 else stableVersionCodeOffset
         Pair(versionCode, versionString)
     } catch (e: IllegalStateException) {
         // Ambiguous or unusable release tag: never fall through to the dev
@@ -63,9 +73,12 @@ fun getVersionFromTag(): Pair<Int, String> {
         // Not on exact tag - get nearest tag + commit count
         try {
             val describe =
-                providers.exec {
-                    commandLine("git", "describe", "--tags", "--long")
-                }.standardOutput.asText.get().trim()
+                providers
+                    .exec {
+                        commandLine("git", "describe", "--tags", "--long")
+                    }.standardOutput.asText
+                    .get()
+                    .trim()
 
             // Format: v0.6.4-beta-5-g1234abc or v0.6.4-5-g1234abc
             val parts = describe.removePrefix("v").split("-")
@@ -79,8 +92,9 @@ fun getVersionFromTag(): Pair<Int, String> {
             val minor = versionParts.getOrNull(1)?.toIntOrNull() ?: 0
             val patch = versionParts.getOrNull(2)?.toIntOrNull() ?: 0
 
-            val versionCode = major * 10_000_000 + minor * 100_000 + patch * 1_000 +
-                stableVersionCodeOffset + commitCount
+            val versionCode =
+                major * 10_000_000 + minor * 100_000 + patch * 1_000 +
+                    stableVersionCodeOffset + commitCount
             val versionName = "$major.$minor.$patch.${commitCount.toString().padStart(4, '0')}-dev"
 
             println("Dev build: $versionName (versionCode=$versionCode)")
@@ -91,14 +105,16 @@ fun getVersionFromTag(): Pair<Int, String> {
             Pair(1_000_000, "0.0.0-dev")
         }
     }
-}
 
 /** The single version tag pointing at HEAD, or throw when several do. */
 fun versionTagAtHead(): String {
     val versionTags =
-        providers.exec {
-            commandLine("git", "tag", "--points-at", "HEAD")
-        }.standardOutput.asText.get().lines()
+        providers
+            .exec {
+                commandLine("git", "tag", "--points-at", "HEAD")
+            }.standardOutput.asText
+            .get()
+            .lines()
             .map { it.trim() }
             .filter { versionTagPattern.matches(it) }
     check(versionTags.size <= 1) {
@@ -108,15 +124,17 @@ fun versionTagAtHead(): String {
     return versionTags.singleOrNull() ?: throw NoSuchElementException("HEAD is not tagged")
 }
 
-fun getGitCommitHash(): String {
-    return try {
-        providers.exec {
-            commandLine("git", "rev-parse", "--short=7", "HEAD")
-        }.standardOutput.asText.get().trim()
+fun getGitCommitHash(): String =
+    try {
+        providers
+            .exec {
+                commandLine("git", "rev-parse", "--short=7", "HEAD")
+            }.standardOutput.asText
+            .get()
+            .trim()
     } catch (e: Exception) {
         "unknown"
     }
-}
 
 /**
  * Return a deterministic build timestamp (epoch millis).
@@ -133,9 +151,10 @@ fun getGitCommitHash(): String {
 fun getReproducibleBuildTimestamp(): Long {
     System.getenv("SOURCE_DATE_EPOCH")?.toLongOrNull()?.let { return it * 1000L }
     return try {
-        providers.exec {
-            commandLine("git", "log", "-1", "--format=%ct")
-        }.standardOutput.asText
+        providers
+            .exec {
+                commandLine("git", "log", "-1", "--format=%ct")
+            }.standardOutput.asText
             .get()
             .trim()
             .toLong() * 1000L
@@ -242,8 +261,10 @@ android {
             val keyAlias = System.getenv("KEY_ALIAS")
             val keyPassword = System.getenv("KEY_PASSWORD")
 
-            !keystoreFile.isNullOrEmpty() && !keystorePassword.isNullOrEmpty() &&
-                !keyAlias.isNullOrEmpty() && !keyPassword.isNullOrEmpty()
+            !keystoreFile.isNullOrEmpty() &&
+                !keystorePassword.isNullOrEmpty() &&
+                !keyAlias.isNullOrEmpty() &&
+                !keyPassword.isNullOrEmpty()
         }
 
     signingConfigs {
@@ -381,7 +402,9 @@ android {
                 // replaces its results and reports, so the isolated run passes this suffix and
                 // writes to separate result/report directories instead of clobbering the shard.
                 val testTask = it
-                project.findProperty("testResultsSuffix")?.toString()
+                project
+                    .findProperty("testResultsSuffix")
+                    ?.toString()
                     ?.takeIf { suffix -> suffix.isNotBlank() }
                     ?.let { suffix ->
                         testTask.reports.junitXml.outputLocation.set(
@@ -443,7 +466,9 @@ android {
                 // forks: sharing a fork with the rest of a shard leaves Paging's lazy items
                 // unrendered for these Compose tests, while an isolated run is deterministic.
                 val shardExcluded =
-                    project.findProperty("testShardExcludeClasses")?.toString()
+                    project
+                        .findProperty("testShardExcludeClasses")
+                        ?.toString()
                         ?.split(',')
                         ?.map { it.trim() }
                         ?.filter { it.isNotEmpty() }
@@ -451,11 +476,13 @@ android {
                 if (shard != null && total != null && total > 1) {
                     val testSourceDir = project.file("src/test/java")
                     val allTestClasses =
-                        project.fileTree(testSourceDir) {
-                            include("**/*Test.kt")
-                        }.files
+                        project
+                            .fileTree(testSourceDir) {
+                                include("**/*Test.kt")
+                            }.files
                             .map { f ->
-                                f.relativeTo(testSourceDir)
+                                f
+                                    .relativeTo(testSourceDir)
                                     .path
                                     .replace(File.separatorChar, '.')
                                     .removeSuffix(".kt")

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.mockk
+import network.columba.app.data.model.FrequencyRegions
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.test.RegisterComponentActivityRule
@@ -51,6 +52,10 @@ class RNodeWizardScreenSemanticsTest {
     fun setup() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         viewModel = RNodeWizardViewModel(context, mockk<InterfaceRepository>(), mockk<InterfaceConfigManager>())
+        // Steps past REGION_SELECTION render from the selected region; without one,
+        // FrequencySlotStep returns before drawing any controls and the review step
+        // skips its region summary, so those goldens would pin empty scaffolds.
+        viewModel.selectFrequencyRegion(FrequencyRegions.findById("us_915")!!)
     }
 
     @Test
@@ -98,10 +103,10 @@ class RNodeWizardScreenSemanticsTest {
         val tree = rootTree()
         assertSnapshot(
             name = "RNodeWizardScreen-frequencySlot",
-            state = "step 4 FREQUENCY_SLOT: 'Select Frequency Slot' title with slot controls from the ViewModel",
+            state = "step 4 FREQUENCY_SLOT for the us_915 region: 'Select Frequency Slot' title with slot controls from the ViewModel",
             tree = tree,
         )
-        assertTreeHasContent(tree, "Select Frequency Slot", "Back")
+        assertTreeHasContent(tree, "Select Frequency Slot", "Back", "Slot 9", "of 104 available slots")
     }
 
     @Test
@@ -114,7 +119,7 @@ class RNodeWizardScreenSemanticsTest {
             state = "step 5 REVIEW_CONFIGURE: 'Review Settings' title, config summary, Save button",
             tree = tree,
         )
-        assertTreeHasContent(tree, "Review Settings", "Save", "Back")
+        assertTreeHasContent(tree, "Review Settings", "Save", "Back", "915.0 MHz", "Slot 50")
     }
 
     @Test

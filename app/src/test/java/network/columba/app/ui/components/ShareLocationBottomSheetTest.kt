@@ -376,6 +376,78 @@ class ShareLocationBottomSheetTest {
         composeTestRule.onNodeWithText("Start Sharing").assertIsNotEnabled()
     }
 
+    @Test
+    fun `shareLocationBottomSheet start sharing passes selected contacts and dismisses`() {
+        // Two contacts, one selected: if the sheet passed every contact the
+        // assertion below would see hash2 as well. (Three contacts push the
+        // button past the sheet's fold, which is not scrollable here.)
+        val contacts = createTestContactsForUI(2)
+        var sharedContacts: List<EnrichedContact>? = null
+        var dismissCount = 0
+
+        composeTestRule.setContent {
+            ShareLocationBottomSheet(
+                contacts = contacts,
+                onDismiss = { dismissCount++ },
+                onStartSharing = { selected, _ -> sharedContacts = selected },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                initialSelectedHashes = setOf("hash1"),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Start Sharing").performClick()
+
+        assertEquals(
+            listOf("hash1"),
+            sharedContacts?.map { it.destinationHash }?.sorted(),
+        )
+        assertEquals("Start Sharing must close the sheet after firing", 1, dismissCount)
+    }
+
+    @Test
+    fun `shareLocationBottomSheet removing selected chip disables start button`() {
+        val contacts = createTestContactsForUI(2)
+        var dismissCount = 0
+
+        composeTestRule.setContent {
+            ShareLocationBottomSheet(
+                contacts = contacts,
+                onDismiss = { dismissCount++ },
+                onStartSharing = { _, _ -> },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                initialSelectedHashes = setOf("hash1"),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Start Sharing").assertIsEnabled()
+
+        // Tapping the chip's area (its Remove icon lives inside it) deselects the contact.
+        composeTestRule.onNodeWithContentDescription("Remove Contact 1").performClick()
+
+        composeTestRule.onNodeWithContentDescription("Remove Contact 1").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Start Sharing").assertIsNotEnabled()
+        assertEquals("Removing a chip must not fire the dismiss callback", 0, dismissCount)
+    }
+
+    @Test
+    fun `shareLocationBottomSheet tapping contact row selects chip and enables button`() {
+        val contacts = createTestContactsForUI(2)
+
+        composeTestRule.setContent {
+            ShareLocationBottomSheet(
+                contacts = contacts,
+                onDismiss = {},
+                onStartSharing = { _, _ -> },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Contact 1").performClick()
+
+        composeTestRule.onNodeWithContentDescription("Remove Contact 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Start Sharing").assertIsEnabled()
+    }
+
     // ========== Helper Functions ==========
 
     private fun createTestContactsForUI(count: Int): List<EnrichedContact> {

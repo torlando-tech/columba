@@ -1,0 +1,165 @@
+package network.columba.app.test
+
+import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Self-test for the harness primitives in [ComposeUiHarness] that every
+ * equivalence characterization test is built on (plan-harness §2, §7.1).
+ *
+ * The point of this file is that those primitives must be able to go red.
+ * [fontScaleEnlargesRenderedBounds] is the mutation-sensitive assertion: if
+ * [WithFontScale] stops applying its `scale` argument, the two recorded bounds
+ * become identical and that test fails. A helper nobody can break is not a
+ * harness.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ComposeUiHarnessSelfTest {
+    private val registerActivityRule = RegisterComponentActivityRule()
+    private val composeRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
+
+    val composeTestRule get() = composeRule
+
+    /**
+     * The mutation-sensitive assertion. Two renderings of the same content — one
+     * at font scale 1f, one at 2f — compared inside a single composition:
+     *
+     *  - an `sp`-sized box pins the mechanism itself, that sp resolves through
+     *    [androidx.compose.ui.unit.Density.fontScale];
+     *  - a text node proves the effect reaches real text layout.
+     *
+     * Make [WithFontScale] ignore `scale` and both pairs collapse to identical
+     * rects, so every assertion below goes red.
+     *
+     * The glyph half needs [GraphicsMode.Mode.NATIVE]: under Robolectric's legacy
+     * text renderer `Paint.measureText` is stubbed — "hello" measures 5x35 at any
+     * font size — so font scale has no observable effect on text there. Phase 1
+     * screen tests assert real layout and need the same annotation.
+     */
+    @Test
+    fun fontScaleEnlargesRenderedBounds() {
+        composeTestRule.setContent {
+            Box {
+                WithFontScale(1f) { SpSizedBox(SCALE_ONE_TAG, FONT_SIZE_SP) }
+                WithFontScale(2f) { SpSizedBox(SCALE_TWO_TAG, FONT_SIZE_SP) }
+                WithFontScale(1f) {
+                    Text(TEXT, modifier = Modifier.testTag(TEXT_ONE_TAG), fontSize = FONT_SIZE_SP.sp)
+                }
+                WithFontScale(2f) {
+                    Text(TEXT, modifier = Modifier.testTag(TEXT_TWO_TAG), fontSize = FONT_SIZE_SP.sp)
+                }
+            }
+        }
+
+        val boxOne = composeTestRule.onNodeWithTag(SCALE_ONE_TAG).fetchSemanticsNode("sp box at 1f").boundsInRoot
+        val boxTwo = composeTestRule.onNodeWithTag(SCALE_TWO_TAG).fetchSemanticsNode("sp box at 2f").boundsInRoot
+        // Ordering, never a linear multiple: sp resolves through the platform's
+        // non-linear font-scale table, so fontScale 2f is an effective ~1.7x on
+        // this Compose version — the same curve a real device applies.
+        assertTrue("an sp-sized box must render wider at 2f (1f=$boxOne, 2f=$boxTwo)", boxTwo.width > boxOne.width)
+        assertTrue("an sp-sized box must render taller at 2f (1f=$boxOne, 2f=$boxTwo)", boxTwo.height > boxOne.height)
+
+        val textOne = composeTestRule.onNodeWithTag(TEXT_ONE_TAG).fetchSemanticsNode("text at 1f").boundsInRoot
+        val textTwo = composeTestRule.onNodeWithTag(TEXT_TWO_TAG).fetchSemanticsNode("text at 2f").boundsInRoot
+        assertTrue("text must render wider at font scale 2f (1f=$textOne, 2f=$textTwo)", textTwo.width > textOne.width)
+        assertTrue(
+            "text must render taller at font scale 2f (1f=$textOne, 2f=$textTwo)",
+            textTwo.height > textOne.height,
+        )
+    }
+
+    @Test
+    fun largeFontScale_recordsTreeAndKeepsActionOnScreen() {
+        composeTestRule.setContent {
+            WithFontScale(2f) {
+                Box(Modifier.fillMaxSize()) {
+                    Text(TEXT, modifier = Modifier.align(Alignment.Center), fontSize = FONT_SIZE_SP.sp)
+                }
+            }
+        }
+
+        assertWithinWindow(composeTestRule.onNodeWithText(TEXT))
+
+        val tree = composeTestRule.onNodeWithText(TEXT).snapshotTree()
+        assertTrue("snapshot tree should carry the rendered text, was:\n$tree", tree.contains(TEXT))
+    }
+
+    @Test
+    fun windowHeight_framesAndAssertsReachability() {
+        composeTestRule.setContent {
+            withWindowHeightDp(SHORT_WINDOW_DP) {
+                // A frame taller than the window: requiredSize centers the
+                // overflow, so the centered child is the on-window sample and
+                // the bottom-anchored one lands past the window's bottom edge
+                // with a non-zero area.
+                Box(Modifier.requiredSize(width = WINDOW_WIDTH_DP.dp, height = OVERFLOW_HEIGHT_DP.dp)) {
+                    Text("inside", modifier = Modifier.align(Alignment.Center).testTag(INSIDE_TAG))
+                    Text("below", modifier = Modifier.align(Alignment.BottomStart).testTag(BELOW_TAG))
+                }
+            }
+        }
+
+        assertWithinWindow(composeTestRule.onNodeWithTag(INSIDE_TAG))
+
+        val below =
+            assertThrows(AssertionError::class.java) {
+                assertWithinWindow(composeTestRule.onNodeWithTag(BELOW_TAG))
+            }
+        assertTrue(
+            "failure should name the window it missed, was: ${below.message}",
+            below.message?.contains("window bounds") == true,
+        )
+    }
+
+    companion object {
+        private const val TEXT = "hello"
+        private const val TEXT_ONE_TAG = "harness-text-one"
+        private const val TEXT_TWO_TAG = "harness-text-two"
+        private const val FONT_SIZE_SP = 20
+        private const val SCALE_ONE_TAG = "harness-scale-one"
+        private const val SCALE_TWO_TAG = "harness-scale-two"
+        private const val INSIDE_TAG = "harness-inside-window"
+        private const val BELOW_TAG = "harness-below-window"
+        private const val SHORT_WINDOW_DP = 320
+        private const val WINDOW_WIDTH_DP = 640
+        private const val OVERFLOW_HEIGHT_DP = 600
+    }
+}
+
+/** A box sized in sp, so its rendered bounds track the font scale in effect. */
+@Composable
+private fun SpSizedBox(
+    tag: String,
+    sizeSp: Int,
+) {
+    val size = with(LocalDensity.current) { sizeSp.sp.toDp() }
+    Box(modifier = Modifier.size(size).testTag(tag))
+}

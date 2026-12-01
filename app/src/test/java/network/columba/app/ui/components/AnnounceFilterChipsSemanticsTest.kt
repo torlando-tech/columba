@@ -178,9 +178,10 @@ class AnnounceFilterChipsSemanticsTest {
     ): String {
         val recorded = actual.lines()
         val current = expected.lines()
-        val firstDiff = (0 until maxOf(recorded.size, current.size)).firstOrNull {
-            recorded.getOrElse(it) { null } != current.getOrElse(it) { null }
-        } ?: 0
+        val firstDiff =
+            (0 until maxOf(recorded.size, current.size)).firstOrNull {
+                recorded.getOrElse(it) { null } != current.getOrElse(it) { null }
+            } ?: 0
         return "Semantics drift in $name (line ${firstDiff + 1}):\n" +
             "  recorded: ${recorded.getOrElse(firstDiff) { "<eof>" }}\n" +
             "  current:  ${current.getOrElse(firstDiff) { "<eof>" }}\n" +
@@ -195,7 +196,9 @@ class AnnounceFilterChipsSemanticsTest {
     private fun nodeBlocks(tree: String): List<String> {
         val blocks = mutableListOf<String>()
         for (line in tree.lines()) {
-            if (line.trimEnd().endsWith(NODE_HEADER_SUFFIX)) blocks.add(line) else if (blocks.isNotEmpty()) {
+            if (line.trimEnd().endsWith(NODE_HEADER_SUFFIX)) {
+                blocks.add(line)
+            } else if (blocks.isNotEmpty()) {
                 blocks[blocks.lastIndex] = "${blocks.last()}\n$line"
             }
         }

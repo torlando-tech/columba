@@ -100,8 +100,8 @@ class PreciseLocationPermissionPromptSemanticsTest {
      *
      * The first run writes the file and fails, so a snapshot can never pass
      * without having been read and committed; every later run compares
-     * byte-for-byte. Volatile node ids and bounds are already stripped by
-     * [snapshotTree].
+     * byte-for-byte after [stripIdentityHashes]. Volatile node ids and bounds
+     * are already stripped by [snapshotTree].
      */
     private fun assertSnapshotMatches(
         name: String,
@@ -109,7 +109,7 @@ class PreciseLocationPermissionPromptSemanticsTest {
         tree: String,
     ) {
         val file = File(semanticsDir(), "$name.txt")
-        val rendered = "# State: $state\n\n${tree.trimEnd()}\n"
+        val rendered = stripIdentityHashes("# State: $state\n\n${tree.trimEnd()}\n")
         if (!file.exists()) {
             file.parentFile?.mkdirs()
             file.writeText(rendered, Charsets.UTF_8)
@@ -121,10 +121,20 @@ class PreciseLocationPermissionPromptSemanticsTest {
         assertEquals(
             "Semantics tree drifted from snapshot '$name' — the accessibility shape of the " +
                 "sheet changed; re-record only when that change is intentional.",
-            file.readText(Charsets.UTF_8),
+            stripIdentityHashes(file.readText(Charsets.UTF_8)),
             rendered,
         )
     }
+
+    /**
+     * Collapse per-composition object identity hashes that Compose prints inside
+     * property lines — this sheet's scroll container emits
+     * `Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@5969d0ed'`,
+     * and the same tree hashes differently in every run, so a byte-for-byte
+     * golden would drift with no screen change. The class name stays, which is
+     * the part a real change can alter.
+     */
+    private fun stripIdentityHashes(tree: String): String = IDENTITY_HASH.replace(tree, "@[id]")
 
     /** `app/src/test/resources/semantics`, resolved from either the module or the repo root. */
     private fun semanticsDir(): File {
@@ -140,6 +150,9 @@ class PreciseLocationPermissionPromptSemanticsTest {
         return File(dir, "app/src/test/resources/semantics")
     }
 
-    private fun string(resId: Int): String =
-        ApplicationProvider.getApplicationContext<Application>().getString(resId)
+    private fun string(resId: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(resId)
+
+    private companion object {
+        val IDENTITY_HASH = Regex("""@[0-9a-fA-F]{1,16}\b""")
+    }
 }

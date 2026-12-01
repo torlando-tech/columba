@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config
  * activity's shadow, as in `NotificationSettingsScreenPermissionTest`.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [34], qualifiers = "w400dp-h800dp", application = Application::class)
 @OptIn(ExperimentalMaterial3Api::class)
 class PreciseLocationPermissionPromptTest {
     private val registerActivityRule = RegisterComponentActivityRule()
@@ -184,6 +184,11 @@ class PreciseLocationPermissionPromptTest {
         composeTestRule.onNodeWithText(string(R.string.enable_precise_location)).performClick()
         composeRule.waitForIdle()
         val request = shadowOf(composeRule.activity).nextStartedActivityForResult
+        // Robolectric keeps a `startActivityForResult` entry in both its plain
+        // and its for-result queue, so the plain one is drained here; without
+        // this the assertion below would re-read this very request and report a
+        // second permission dialog that never happened.
+        assertEquals(REQUEST_PERMISSIONS_ACTION, shadowOf(composeRule.activity).nextStartedActivity?.action)
 
         setLocationPermissions(fine = true, coarse = true)
         shadowOf(composeRule.activity)

@@ -84,4 +84,40 @@ class ThreadPillTest {
         composeTestRule.onNodeWithContentDescription("Switch thread: Main").performClick()
         assert(clicks == 1)
     }
+
+    @Test
+    fun `untitled thread with unread folds the fallback label into the unread description`() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                ThreadPill(
+                    pill = ThreadPillUi(isMain = false, title = null, unreadCount = 4),
+                    onClick = {},
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithContentDescription("Switch thread: New thread, 4 unread")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping the unread pill runs the click callback`() {
+        var clicks = 0
+        composeTestRule.setContent {
+            MaterialTheme {
+                ThreadPill(
+                    pill = ThreadPillUi(isMain = false, title = "Trip planning", unreadCount = 3),
+                    onClick = { clicks++ },
+                )
+            }
+        }
+
+        // The unread variant renders the extra leading dot; prove the dot does
+        // not swallow the tap that opens the threads sheet.
+        composeTestRule
+            .onNodeWithContentDescription("Switch thread: Trip planning, 3 unread")
+            .performClick()
+        assert(clicks == 1)
+    }
 }

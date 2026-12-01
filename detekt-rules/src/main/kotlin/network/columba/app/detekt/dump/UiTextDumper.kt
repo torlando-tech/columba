@@ -45,6 +45,25 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
  *  - anything else (variables, function calls, unknown conditionals) becomes
  *    `{}` — stable under renames; the gate cannot see inside without type
  *    resolution.
+ *
+ * The gate compares the **canonical inventory** produced from these entries
+ * (see [MainKt.renderCanonical]): a sorted multiset of resolvable rendered
+ * strings with file attribution and ordinals removed, and `{}` slots dropped.
+ * That keeps the gate refactor-proof — moving a sink between files, extracting
+ * it into a shared composable, or forwarding it through named parameters
+ * leaves the inventory unchanged — at two documented costs:
+ *  - a pure reordering of distinct strings is not detected;
+ *  - text reachable only through opaque slots (positional forwarding into a
+ *    non-sink composable, deep multi-level forwarding) is invisible; it was
+ *    already `{}` in the per-file skeleton, so detection does not regress.
+ *
+ * Named arguments of non-sink composables are emitted ("forwarding bindings")
+ * so a value passed at the forwarding site is counted even when the callee's
+ * own sink slot is opaque. The gate can therefore over-approximate: a literal
+ * string passed to a non-text parameter of an uppercase callee counts as text.
+ * False positives fail safe (human review + `string-changes-expected` label);
+ * the inverse — silently missing a rendered-text change — is limited to slots
+ * that are opaque on both sides of the diff.
  */
 class UiTextDumper(
     private val res: ResResolver,
@@ -119,8 +138,20 @@ class UiTextDumper(
                         // `labelRes = R.string.x` is the resource twin of
                         // `label = "x"`; normalize so base and head line up.
                         val sinkName = name.removeSuffix("Res")
-                        if (sinkName in UiSinkTable.namedSinks) {
-                            emit(arg.getArgumentExpression(), "$callee.$sinkName")
+                        when {
+                            sinkName in UiSinkTable.namedSinks ->
+                                emit(arg.getArgumentExpression(), "$callee.$sinkName")
+                            // Forwarding binding: a non-sink composable's named
+                            // argument may carry text into a sink inside the
+                            // callee's body (extract-shared-composable
+                            // refactorings). Emit it so the canonical inventory
+                            // keeps the rendered value at the forwarding site;
+                            // the callee's own sink slot resolves to `{}` there
+                            // and drops out, so the value is counted exactly
+                            // once. Unresolvable bindings drop out as `{}` too.
+                            callee !in UiSinkTable.positionalSinks &&
+                                callee !in UiSinkTable.lowercaseNamedSinkCallers ->
+                                emit(arg.getArgumentExpression(), "$callee.$sinkName")
                         }
                     }
                 }

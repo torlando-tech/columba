@@ -35,9 +35,9 @@ object DumpEnv {
  *
  * Usage: `--root <repoRoot> --out <file> [--files <rel,rel,…>]`
  *
- * Dumps, for each file (all `src/main` Kotlin under each module by default), the ordered
- * UI-text skeleton. Output is deterministic and diff-friendly; see
- * [UiTextDumper] for normalization rules.
+ * Dumps the canonical UI-text inventory (see [renderCanonical]) of the given
+ * files, or all `src/main` Kotlin under each module. Output is deterministic
+ * and diff-friendly; see [UiTextDumper] for normalization rules.
  */
 fun main(args: Array<String>) {
     val opts = parseArgs(args)
@@ -57,7 +57,8 @@ fun main(args: Array<String>) {
                 }
                 .sortedBy { it.relativeTo(root).path }
 
-    val sb = StringBuilder()
+    val values = ArrayList<String>()
+    val failures = ArrayList<String>()
     for (file in files) {
         val rel = file.relativeTo(root).path
         // A file missing from this tree (added or deleted between the compared
@@ -70,16 +71,42 @@ fun main(args: Array<String>) {
             try {
                 UiTextDumper(res, module).dump(DumpEnv.parse(file.name, file.readText()))
             } catch (e: Exception) {
-                sb.appendLine("### $rel")
-                sb.appendLine("!! dump failed: ${e.message}")
+                failures += "$rel: ${e.message}"
                 continue
             }
-        if (entries.isEmpty()) continue
-        sb.appendLine("### $rel")
-        entries.forEach { sb.appendLine("%03d %-45s | %s".format(it.ordinal, it.kind, it.skeleton)) }
+        entries.forEach { values += it.skeleton }
     }
-    out.writeText(sb.toString())
+    out.writeText(renderCanonical(values, failures))
     println("dumped ${files.size} files -> ${out.path}")
+}
+
+/**
+ * Canonical gate inventory: the sorted multiset of resolvable rendered strings,
+ * one per line, with no file attribution.
+ *
+ * Deliberately structural-detail-free so that refactors which move text sinks
+ * between files, extract them into a shared composable, or pass them through
+ * parameters diff empty when the rendered strings are unchanged:
+ *  - entries are sorted, so source/file order never diffs (a pure reordering
+ *    of distinct strings is not detected — accepted, documented trade-off);
+ *  - `"{}"` opaque slots are dropped: they mean "statically unresolvable text",
+ *    and counting them would fail parameter extractions that change nothing;
+ *  - duplicate lines are significant (a string rendered twice that becomes
+ *    rendered once is a UI change).
+ *
+ * Dump failures are kept as `!! <file>: <reason>` lines so a broken dump fails
+ * the gate instead of silently comparing partial inventories.
+ */
+internal fun renderCanonical(
+    values: List<String>,
+    failures: List<String>,
+): String {
+    val lines = failures.map { "!! $it" } +
+        values
+            .filter { it != "{}" }
+            .map { it.replace('\n', ' ') }
+            .sorted()
+    return if (lines.isEmpty()) "" else lines.joinToString(separator = "\n", postfix = "\n")
 }
 
 private fun parseArgs(args: Array<String>): Map<String, String> {

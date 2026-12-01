@@ -124,6 +124,31 @@ class UiTextDumperTest {
     }
 
     @Test
+    fun `forwarding binding on non-sink composable emits`() {
+        val code =
+            """
+            fun s() {
+                PermSheet(title = "Hello")
+            }
+            """.trimIndent()
+        val entries = dump("a", code)
+        assertEquals(listOf("PermSheet.title"), entries.map { it.kind })
+        assertEquals(listOf("Hello"), entries.map { it.skeleton })
+    }
+
+    @Test
+    fun `named sink on known sink callee emits once`() {
+        val code =
+            """
+            fun s() {
+                Text(text = "X")
+            }
+            """.trimIndent()
+        val entries = dump("a", code)
+        assertEquals(listOf("Text.text"), entries.map { it.kind })
+    }
+
+    @Test
     fun `ordinals follow source order`() {
         val code =
             """

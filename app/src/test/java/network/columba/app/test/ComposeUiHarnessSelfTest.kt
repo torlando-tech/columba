@@ -7,19 +7,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
@@ -214,10 +222,203 @@ class ComposeUiHarnessSelfTest {
         assertTrue("snapshot must not carry node ids, was:\n$rowSnapshot", "Node #" !in rowSnapshot.replace("Text = '[Node #7 beta]'", ""))
     }
 
+    /**
+     * Identity hashes are the last per-run value a snapshot can carry: a `LazyRow`
+     * prints its live clip shape (`Shape = '…ClipShape@4f44952c'`) and a Material
+     * `Switch` prints its autofill `FillableData`, so two JVMs disagree about one
+     * unchanged screen unless that token is rewritten.
+     *
+     * The load-bearing assertions are the three middle ones — a real hash in the raw
+     * print, none in the snapshot, the `@<id>` stand-in in its place with the
+     * property's key, class name and quotes intact. The two-rendering equality alone
+     * would pass even with a no-op normalizer, because within one JVM those shape
+     * objects share an identity; it is here to catch a normalizer that rewrites
+     * something per-composition instead.
+     */
+    @Test
+    fun lazyRowIdentityHash_isNormalizedOutOfTheSnapshot() {
+        val rebuildKey = mutableStateOf(0)
+        composeTestRule.setContent {
+            key(rebuildKey.value) {
+                LazyRow(modifier = Modifier.testTag(SCROLL_TAG)) { item { Text(TEXT) } }
+            }
+        }
+        val raw = composeTestRule.onRoot().printToString()
+        val snapshot = composeTestRule.onRoot().snapshotTree()
+
+        composeTestRule.runOnUiThread { rebuildKey.value = 1 }
+        composeTestRule.waitForIdle()
+        val rebuilt = composeTestRule.onRoot().snapshotTree()
+
+        val hash = RAW_IDENTITY.find(raw)
+        assertTrue("expected a live object with an identity hash in the printed tree:\n$raw", hash != null)
+        assertTrue(
+            "identity hash ${hash?.value} must not reach the snapshot:\n$snapshot",
+            RAW_IDENTITY.find(snapshot) == null,
+        )
+        assertTrue("the snapshot must record ${IDENTITY_MARKER} instead:\n$snapshot", snapshot.contains(IDENTITY_MARKER))
+        assertTrue(
+            "the rewritten property must keep its key, class name and quotes:\n$snapshot",
+            REWRITTEN_PROPERTY.containsMatchIn(snapshot),
+        )
+        assertEquals("rebuilding the same screen must not change the snapshot", snapshot, rebuilt)
+    }
+
+    /**
+     * The other half of the contract: normalization must not eat content. Rendered
+     * text is printed as a bracketed list inside the quotes, so an address, a
+     * handle, or a screen that literally displays a debug string stays in the golden
+     * byte-for-byte, and a `testTag` stays verbatim because that value is how a test
+     * finds the node. A blanket `@…` rewrite — the tempting shortcut — would erase
+     * text and turn `Tag: 'com.example.locator@1a2b3c4d'` into a locator that
+     * matches nothing.
+     */
+    @Test
+    fun textContainingAt_survivesNormalizationVerbatim() {
+        composeTestRule.setContent {
+            Column {
+                Text("user@host")
+                Text("user@deadbeef")
+                Text("com.example.Cls@1a2b3c4d")
+                Text("owner's com.example.Cls@deadbeef")
+                Text(TEXT, modifier = Modifier.testTag("com.example.locator@1a2b3c4d"))
+                Text(TEXT, modifier = Modifier.testTag("node@a1b2c3d"))
+                Text(TEXT, modifier = Modifier.semantics { set(HARNESS_RAW_KEY, "peer@deadbeef") })
+                Text(
+                    TEXT,
+                    modifier = Modifier.semantics { set(HARNESS_DOTTED_KEY, "alice.smith@deadbeef") },
+                )
+            }
+        }
+        val snapshot = composeTestRule.onRoot().snapshotTree()
+
+        assertTrue("an address must survive verbatim:\n$snapshot", snapshot.contains("Text = '[user@host]'"))
+        assertTrue(
+            "hex-looking handle text must survive verbatim:\n$snapshot",
+            snapshot.contains("Text = '[user@deadbeef]'"),
+        )
+        assertTrue(
+            "text that is itself shaped like an identity hash must survive verbatim:\n$snapshot",
+            snapshot.contains("Text = '[com.example.Cls@1a2b3c4d]'"),
+        )
+        assertTrue(
+            "a rendered value containing an apostrophe before a class-shaped token " +
+                "must survive byte-for-byte (the quote parser must not close on " +
+                "the apostrophe):\n$snapshot",
+            snapshot.contains("Text = '[owner's com.example.Cls@deadbeef]'"),
+        )
+        assertTrue(
+            "a testTag shaped like an object identity must stay verbatim:\n$snapshot",
+            snapshot.contains("Tag: 'com.example.locator@1a2b3c4d'"),
+        )
+        assertTrue(
+            "a testTag that is merely an @handle must stay verbatim:\n$snapshot",
+            snapshot.contains("Tag: 'node@a1b2c3d'"),
+        )
+        assertTrue(
+            "a custom semantics string that is not an object must survive verbatim:\n$snapshot",
+            snapshot.contains("peer@deadbeef"),
+        )
+        assertTrue(
+            "a dotted handle that is not a class name must survive verbatim:\n$snapshot",
+            snapshot.contains("alice.smith@deadbeef"),
+        )
+    }
+
+    /**
+     * `ModalBottomSheet` hosts its content in a compose root of its own, which is what
+     * makes `onRoot()` - and therefore [snapshotTree] - unusable on exactly the sheet
+     * and dialog screens this harness exists for, and [snapshotAllWindows] exists to
+     * fix. The helper has to be able to go red: the first assertion pins the
+     * ambiguous-root failure it replaces, the rest that every window's own label - the
+     * content worth characterizing - comes back, and in text order rather than the
+     * order the windows were opened. Two sheets are opened on purpose: with one, the
+     * text order and the creation order coincide, so nothing could tell whether the
+     * helper ordered the join at all.
+     */
+    @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun bottomSheetContent_isReachableOnlyThroughAllWindows() {
+        composeTestRule.setContent {
+            Column {
+                Text(TRIGGER_TEXT)
+                ModalBottomSheet(
+                    onDismissRequest = {},
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Text(FIRST_WINDOW_SHEET_TEXT)
+                }
+                ModalBottomSheet(
+                    onDismissRequest = {},
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Text(SECOND_WINDOW_SHEET_TEXT)
+                }
+            }
+        }
+        assertThrows(
+            "a second window must make the single-root snapshot ambiguous",
+            AssertionError::class.java,
+        ) { composeTestRule.onRoot().snapshotTree() }
+
+        val all = composeTestRule.snapshotAllWindows()
+
+        assertTrue("screen content missing:\n$all", all.contains("Text = '[$TRIGGER_TEXT]'"))
+        assertTrue(
+            "sheet opened first missing:\n$all",
+            all.contains("Text = '[$FIRST_WINDOW_SHEET_TEXT]'"),
+        )
+        assertTrue(
+            "sheet opened second missing:\n$all",
+            all.contains("Text = '[$SECOND_WINDOW_SHEET_TEXT]'"),
+        )
+        val blocks = all.split("\n\n")
+        assertTrue("expected one block per window:\n$all", blocks.size > 2)
+        val openedSecond = blocks.indexOfFirst { block -> block.contains(SECOND_WINDOW_SHEET_TEXT) }
+        val openedFirst = blocks.indexOfFirst { block -> block.contains(FIRST_WINDOW_SHEET_TEXT) }
+        assertTrue(
+            "window creation order leaked into the join: the second window landed at " +
+                "$openedSecond, the first at $openedFirst:\n$all",
+            openedSecond in 0 until openedFirst,
+        )
+        assertEquals(
+            "blocks must be joined in the documented text order:\n$all",
+            blocks.sorted(),
+            blocks,
+        )
+        assertEquals(
+            "two calls on one unchanged composition must agree",
+            all,
+            composeTestRule.snapshotAllWindows(),
+        )
+    }
+
+    /** The other half: with one window, the join must add nothing to a snapshot. */
+    @Test
+    fun singleWindow_isUnchangedByTheAllWindowsJoin() {
+        composeTestRule.setContent { Text(TEXT) }
+
+        assertEquals(
+            "one window must produce exactly the single-root snapshot",
+            composeTestRule.onRoot().snapshotTree(),
+            composeTestRule.snapshotAllWindows(),
+        )
+    }
+
     companion object {
         private const val TEXT = "hello"
         private const val TEXT_ONE_TAG = "harness-text-one"
         private const val TEXT_TWO_TAG = "harness-text-two"
+        private val HARNESS_RAW_KEY = SemanticsPropertyKey<String>("HarnessRawValue")
+        private val HARNESS_DOTTED_KEY = SemanticsPropertyKey<String>("HarnessDottedValue")
+
+        // Chosen so the two sheets sort the opposite way round to how they are created
+        // (the "Zzz" sheet is opened first): that is what lets the ordering assertions
+        // fail when [snapshotAllWindows] stops sorting. Renaming either string can
+        // silently un-bind them.
+        private const val TRIGGER_TEXT = "Screen label behind the sheets"
+        private const val FIRST_WINDOW_SHEET_TEXT = "Zzz sheet opened first"
+        private const val SECOND_WINDOW_SHEET_TEXT = "Aaa sheet opened second"
         private const val FONT_SIZE_SP = 20
         private const val SCALE_ONE_TAG = "harness-scale-one"
         private const val SCALE_TWO_TAG = "harness-scale-two"
@@ -226,6 +427,10 @@ class ComposeUiHarnessSelfTest {
         private const val SHORT_WINDOW_DP = 320
         private const val WINDOW_WIDTH_DP = 640
         private const val OVERFLOW_HEIGHT_DP = 600
+        private const val SCROLL_TAG = "harness-lazy-row"
+        private const val IDENTITY_MARKER = "@<id>"
+        private val RAW_IDENTITY = Regex("""@[0-9a-fA-F]{1,8}(?![0-9a-fA-F])""")
+        private val REWRITTEN_PROPERTY = Regex("""\w+ = '[^']*\Q$IDENTITY_MARKER\E'""")
     }
 }
 

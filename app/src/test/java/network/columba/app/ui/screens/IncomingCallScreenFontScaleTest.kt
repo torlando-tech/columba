@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Layer C, font-scale variant for [IncomingCallScreen] (issue 049): at 2x font
@@ -15,9 +16,13 @@ import org.robolectric.annotation.Config
  * displayed. The caption labels are deliberately not asserted: at 2x they are
  * clipped by the fixed bottom padding while the production layout defect
  * stands (see `findings/incoming-call-screen.md`).
+ * `@GraphicsMode(NATIVE)` gives real text measurement — the legacy renderer
+ * stubs glyph widths, so font scale would have no observable effect (see
+ * `ComposeUiHarnessSelfTest`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class IncomingCallScreenFontScaleTest : IncomingCallScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsCallActionsOnScreen() {

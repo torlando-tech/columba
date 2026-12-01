@@ -1,13 +1,23 @@
 package network.columba.app.ui.components
 
 import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
 import android.location.Location
+import android.net.Uri
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.ContactMarker
@@ -20,7 +30,9 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 /**
  * Unit tests for ContactLocationBottomSheet.
@@ -462,6 +474,86 @@ class ContactLocationBottomSheetTest {
         assertTrue(removeCalled)
     }
 
+    // ========== Directions button / openDirectionsInMaps Tests ==========
+
+    @Test
+    fun `directions button launches google maps when it is installed`() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val launched = mutableListOf<Intent>()
+        val googleMapsIntent =
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("google.navigation:q=$MARKER_LAT,$MARKER_LNG&mode=w"),
+            )
+        shadowOf(baseContext.packageManager)
+            .addResolveInfoForIntent(googleMapsIntent, mapsAppResolveInfo())
+
+        setSheetWithExternalContext(
+            createTestMarker("Mia", MarkerState.FRESH),
+            object : ContextWrapper(baseContext) {
+                override fun startActivity(intent: Intent) {
+                    launched += intent
+                }
+            },
+        )
+
+        composeTestRule.onNodeWithText("Directions").performClick()
+
+        assertEquals("only the chosen launch is issued: $launched", 1, launched.size)
+        assertEquals(Intent.ACTION_VIEW, launched[0].action)
+        assertEquals(
+            "Google Maps navigation must be preferred over the generic geo fallback",
+            "google.navigation:q=$MARKER_LAT,$MARKER_LNG&mode=w",
+            launched[0].data?.toString(),
+        )
+    }
+
+    @Test
+    fun `directions button falls back to geo uri when google maps is absent`() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val launched = mutableListOf<Intent>()
+        // Nothing registered for any intent: resolveActivity() returns null and the
+        // generic geo URI has to carry the request.
+        setSheetWithExternalContext(
+            createTestMarker("Noa", MarkerState.FRESH),
+            object : ContextWrapper(baseContext) {
+                override fun startActivity(intent: Intent) {
+                    launched += intent
+                }
+            },
+        )
+
+        composeTestRule.onNodeWithText("Directions").performClick()
+
+        assertEquals("only the chosen launch is issued: $launched", 1, launched.size)
+        assertEquals(Intent.ACTION_VIEW, launched[0].action)
+        assertEquals(
+            "without Google Maps the generic geo URI must still be offered",
+            "geo:$MARKER_LAT,$MARKER_LNG?q=$MARKER_LAT,$MARKER_LNG",
+            launched[0].data?.toString(),
+        )
+    }
+
+    @Test
+    fun `directions button toasts when no activity can handle the launch`() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        var launchAttempts = 0
+        setSheetWithExternalContext(
+            createTestMarker("Pam", MarkerState.FRESH),
+            object : ContextWrapper(baseContext) {
+                override fun startActivity(intent: Intent) {
+                    launchAttempts += 1
+                    throw ActivityNotFoundException("no maps application")
+                }
+            },
+        )
+
+        composeTestRule.onNodeWithText("Directions").performClick()
+
+        assertEquals(1, launchAttempts)
+        assertEquals("No maps application found", ShadowToast.getTextOfLatestToast())
+    }
+
     // ========== Helper Functions ==========
 
     private fun createTestLocation(
@@ -473,6 +565,37 @@ class ContactLocationBottomSheetTest {
             longitude = lng
         }
 
+    /**
+     * Renders the sheet with [context] published as `LocalContext`, so the Directions
+     * button's `openDirectionsInMaps` call runs against the recording/throwing seam -
+     * the same seam `AboutCardTest` establishes for external launches.
+     */
+    private fun setSheetWithExternalContext(
+        marker: ContactMarker,
+        context: Context,
+    ) {
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalContext provides context) {
+                ContactLocationBottomSheet(
+                    marker = marker,
+                    userLocation = null,
+                    onDismiss = {},
+                    onSendMessage = {},
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                )
+            }
+        }
+    }
+
+    private fun mapsAppResolveInfo(): ResolveInfo =
+        ResolveInfo().apply {
+            activityInfo =
+                ActivityInfo().apply {
+                    packageName = "com.google.android.apps.maps"
+                    name = "com.google.android.maps.driveDirections"
+                }
+        }
+
     private fun createTestMarker(
         name: String,
         state: MarkerState,
@@ -481,10 +604,14 @@ class ContactLocationBottomSheetTest {
         ContactMarker(
             destinationHash = "hash_$name",
             displayName = UiMessage.Raw(name),
-            latitude = 37.7749,
-            longitude = -122.4194,
+            latitude = MARKER_LAT,
+            longitude = MARKER_LNG,
             timestamp = timestamp,
             state = state,
             approximateRadius = 0,
         )
 }
+
+/** The single marker coordinate pair every fixture here shares. */
+private const val MARKER_LAT = 37.7749
+private const val MARKER_LNG = -122.4194

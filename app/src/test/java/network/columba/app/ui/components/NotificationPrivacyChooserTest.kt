@@ -104,6 +104,7 @@ class NotificationPrivacyChooserTest {
         composeTestRule.onNodeWithText("No name or message").performClick()
 
         radios[0].assertIsNotSelected()
+        radios[1].assertIsNotSelected()
         radios[2].assertIsSelected()
     }
 }

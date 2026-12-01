@@ -305,10 +305,18 @@ class Device:
             time.sleep(1.0)
             if ack in self.a.logcat():
                 return
+        # Attributable, but not accusatory: the ack can also be merely late
+        # (cold start + applyInterfaceChanges beyond this window), so the
+        # failure carries the process state and the receiver's own last lines.
+        pid = self.a.shell(f"pidof '{APP_ID}'").strip()
+        lines = self.a.logcat().strip().splitlines()
+        tail = " | ".join(lines[-3:]) if lines else "<none>"
         raise AssertionError(
-            "RESTART_SERVICE never reached TestReceiver: no `service_restart` "
-            "ack within 60s - the app process is not delivering broadcasts "
-            "(check process state / TestReceiver registration)"
+            f"no `service_restart` ack within 60s of RESTART_SERVICE "
+            f"(app pid={pid or 'NOT RUNNING'}; last {LOGCAT_TAG} lines: {tail}) - "
+            "either the broadcast was never delivered (dead process / "
+            "receiver not registered) or delivery+apply exceeded the 60s "
+            "window; re-check `adb logcat -s COLUMBA_TEST` for a late ack"
         )
 
     # --- transport / process lifecycle (the identity-swap trigger) ---

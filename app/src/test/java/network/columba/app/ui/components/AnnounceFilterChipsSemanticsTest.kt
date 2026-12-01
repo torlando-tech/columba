@@ -76,6 +76,15 @@ class AnnounceFilterChipsSemanticsTest {
             1,
             allChips.count { it.contains(SELECTED) },
         )
+
+        // …and nothing else is lit: a second highlight alongside All would
+        // contradict the exclusive contract this component exists to enforce.
+        val litChips = nodeBlocks(tree).filter { it.contains(SELECTED) }
+        assertEquals("exactly one lit chip per row, no more:\n$tree", 2, litChips.size)
+        assertTrue(
+            "the lit chips must be the aspect row's Sites and the interface row's All:\n${litChips.joinToString("\n")}",
+            litChips.all { block -> block.contains(chipText("Sites")) || block.contains(chipText("All")) },
+        )
     }
 
     @Test

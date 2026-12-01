@@ -1,0 +1,10 @@
+# preview bubble with no content and no attachments: italic 'Message' fallback label
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   Focused = 'false'
+   IsContainer = 'true'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+   Text = '[Frank, Message]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'

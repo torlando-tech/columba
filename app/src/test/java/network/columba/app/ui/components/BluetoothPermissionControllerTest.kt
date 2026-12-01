@@ -111,6 +111,14 @@ class BluetoothPermissionControllerTest {
             "a first request must not open the app-settings page, started $started",
             started.none { it.isAppSettingsIntent() },
         )
+
+        val requested = shadowOf(composeRule.activity).lastRequestedPermission
+        assertTrue(
+            "the first-request action must ask for the Bluetooth runtime permissions, got " +
+                requested?.requestedPermissions?.toList(),
+            requested != null &&
+                requested.requestedPermissions.toSet() == BLE_REQUIRED_PERMISSIONS.toSet(),
+        )
     }
 
     @Test

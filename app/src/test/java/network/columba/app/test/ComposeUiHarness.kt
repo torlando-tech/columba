@@ -86,17 +86,23 @@ fun SemanticsNodeInteraction.snapshotTree(): String = printToString().sanitizeSn
 private val NODE_HEADER = Regex("""^([ |`-]*Node)( #\d+)? at \([^()]*\)px""")
 
 /**
- * A JVM object identity, spelled the way `Object.toString()` spells it: a (dotted)
- * class name, `@`, then the hash — `Integer.toHexString` of an int, so lower-case
- * and unpadded, never more than 8 digits. The lookahead refuses a match inside a
- * longer hex run: text that merely ends in hex-looking characters stays text.
+ * A JVM object identity, spelled the way `Object.toString()` spells it: a
+ * package-qualified class name, `@`, then the hash — `Integer.toHexString` of an
+ * int, so lower-case and unpadded, never more than 8 digits. The package dot is
+ * required because a stable value that merely looks like this (`user@deadbeef`, an
+ * `@handle`) must not be mistaken for one, and every object the printer emits is
+ * package-qualified. The lookahead refuses a match inside a longer hex run.
  */
-private val IDENTITY_HASH = Regex("""[A-Za-z_][A-Za-z0-9_.]*@[0-9a-fA-F]{1,8}(?![0-9a-fA-F])""")
+private val IDENTITY_HASH =
+    Regex("""[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+@[0-9a-fA-F]{1,8}(?![0-9a-fA-F])""")
 
 /** Written in place of an identity hash, so two JVMs produce one golden. */
 private const val IDENTITY_PLACEHOLDER = "@<id>"
 
 private const val QUOTE = '\''
+
+/** The field `printToString` records a `testTag` in (`Tag: '…'`); it locates nodes. */
+private const val TAG_FIELD = "Tag: "
 
 /**
  * Removes the per-run volatile fragments [printToString] emits. Node header lines
@@ -127,10 +133,11 @@ private fun String.sanitizeSnapshot(): String =
  * against its golden on the next run.
  *
  * The scope is deliberately narrow, because rendered text may legitimately contain
- * an `@`: a token is rewritten only where it cannot be user-visible content, i.e.
- * outside a quoted value or as the entire content of one. User text is printed as a
- * bracketed list inside the quotes (`Text = '[user@deadbeef]'`), so addresses,
- * handles and on-screen debug strings survive byte-for-byte.
+ * an `@`: a token is rewritten only where it cannot be content — outside a quoted
+ * value, or as the entire content of one, and never inside a `Tag:` field, whose
+ * value is how a harness test locates the node. User text is printed as a bracketed
+ * list inside the quotes (`Text = '[user@deadbeef]'`), so addresses, handles,
+ * on-screen debug strings and node locators survive byte-for-byte.
  */
 private fun String.normalizeIdentityHashes(): String {
     if (!IDENTITY_HASH.containsMatchIn(this)) return this
@@ -149,8 +156,9 @@ private fun String.normalizeIdentityHashes(): String {
                 cursor = length
             } else {
                 val quoted = substring(open + 1, close)
+                val rewrite = !isTagValue(open) && IDENTITY_HASH.matches(quoted)
                 out.append(QUOTE)
-                out.append(if (IDENTITY_HASH.matches(quoted)) quoted.withoutIdentityHash() else quoted)
+                out.append(if (rewrite) quoted.withoutIdentityHash() else quoted)
                 out.append(QUOTE)
                 cursor = close + 1
             }
@@ -158,6 +166,9 @@ private fun String.normalizeIdentityHashes(): String {
     }
     return out.toString()
 }
+
+/** True when the quote at [open] opens a `Tag:` value, which must stay verbatim. */
+private fun String.isTagValue(open: Int): Boolean = open >= TAG_FIELD.length && startsWith(TAG_FIELD, open - TAG_FIELD.length)
 
 /** Appends `source[from, to)`, which lies outside any quoted value. */
 private fun StringBuilder.appendRewrittenOutsideQuotes(

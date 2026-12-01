@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -260,11 +262,13 @@ class ComposeUiHarnessSelfTest {
     }
 
     /**
-     * The other half of the contract: normalization must not eat text. Everything a
-     * user can read is printed as a bracketed list inside the quotes, so an address,
-     * a handle, or a screen that literally displays a debug string stays in the
-     * golden byte-for-byte. A blanket `@…` rewrite — the tempting shortcut — would
-     * erase the third line silently.
+     * The other half of the contract: normalization must not eat content. Rendered
+     * text is printed as a bracketed list inside the quotes, so an address, a
+     * handle, or a screen that literally displays a debug string stays in the golden
+     * byte-for-byte, and a `testTag` stays verbatim because that value is how a test
+     * finds the node. A blanket `@…` rewrite — the tempting shortcut — would erase
+     * text and turn `Tag: 'com.example.locator@1a2b3c4d'` into a locator that
+     * matches nothing.
      */
     @Test
     fun textContainingAt_survivesNormalizationVerbatim() {
@@ -273,6 +277,9 @@ class ComposeUiHarnessSelfTest {
                 Text("user@host")
                 Text("user@deadbeef")
                 Text("com.example.Cls@1a2b3c4d")
+                Text(TEXT, modifier = Modifier.testTag("com.example.locator@1a2b3c4d"))
+                Text(TEXT, modifier = Modifier.testTag("node@a1b2c3d"))
+                Text(TEXT, modifier = Modifier.semantics { set(HARNESS_RAW_KEY, "peer@deadbeef") })
             }
         }
         val snapshot = composeTestRule.onRoot().snapshotTree()
@@ -286,12 +293,25 @@ class ComposeUiHarnessSelfTest {
             "text that is itself shaped like an identity hash must survive verbatim:\n$snapshot",
             snapshot.contains("Text = '[com.example.Cls@1a2b3c4d]'"),
         )
+        assertTrue(
+            "a testTag shaped like an object identity must stay verbatim:\n$snapshot",
+            snapshot.contains("Tag: 'com.example.locator@1a2b3c4d'"),
+        )
+        assertTrue(
+            "a testTag that is merely an @handle must stay verbatim:\n$snapshot",
+            snapshot.contains("Tag: 'node@a1b2c3d'"),
+        )
+        assertTrue(
+            "a custom semantics string that is not an object must survive verbatim:\n$snapshot",
+            snapshot.contains("peer@deadbeef"),
+        )
     }
 
     companion object {
         private const val TEXT = "hello"
         private const val TEXT_ONE_TAG = "harness-text-one"
         private const val TEXT_TWO_TAG = "harness-text-two"
+        private val HARNESS_RAW_KEY = SemanticsPropertyKey<String>("HarnessRawValue")
         private const val FONT_SIZE_SP = 20
         private const val SCALE_ONE_TAG = "harness-scale-one"
         private const val SCALE_TWO_TAG = "harness-scale-two"

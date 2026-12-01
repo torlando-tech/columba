@@ -461,21 +461,35 @@ fun ChatsScreen(
                             }
                         val isCardExpanded = conversation.peerHash in expandedCards
 
+                        // The card preview is the conversation's newest message, which
+                        // may live in a thread: open that thread so the destination
+                        // shows what the preview showed. A Main draft replaces the
+                        // preview (the chat list only previews Main drafts), so a
+                        // draft opens Main where the user left it.
+                        val cardTargetThreadHex =
+                            if (draftText == null) threadsUi?.newestMessageThreadHex else null
+                        val openConversation: (threadIdHex: String?) -> Unit = { threadIdHex ->
+                            if (pendingSharedText != null) {
+                                sharedTextViewModel.assignToDestination(conversation.peerHash)
+                            }
+                            if (pendingSharedImages != null) {
+                                sharedImageViewModel.assignToDestination(conversation.peerHash)
+                            }
+                            if (threadIdHex != null) {
+                                onThreadClick(conversation.peerHash, conversation.displayName, threadIdHex)
+                            } else {
+                                onChatClick(conversation.peerHash, conversation.displayName)
+                            }
+                        }
+
                         // Wrap card and menu in Box to anchor menu to card
                         Box(modifier = Modifier.fillMaxWidth()) {
                             ConversationCard(
                                 conversation = conversation,
                                 isSaved = isSaved,
                                 draftText = draftText,
-                                onClick = {
-                                    if (pendingSharedText != null) {
-                                        sharedTextViewModel.assignToDestination(conversation.peerHash)
-                                    }
-                                    if (pendingSharedImages != null) {
-                                        sharedImageViewModel.assignToDestination(conversation.peerHash)
-                                    }
-                                    onChatClick(conversation.peerHash, conversation.displayName)
-                                },
+                                onClick = { openConversation(cardTargetThreadHex) },
+                                onMainRowClick = { openConversation(null) },
                                 onLongPress = {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                     showMenu = true
@@ -713,6 +727,7 @@ fun ConversationCard(
     isSaved: Boolean = false,
     draftText: String? = null,
     onClick: () -> Unit = {},
+    onMainRowClick: () -> Unit = onClick,
     onLongPress: () -> Unit = {},
     onStarClick: () -> Unit = {},
     threadsUi: ChatCardThreadsUi? = null,
@@ -892,7 +907,8 @@ fun ConversationCard(
                     preview = bundle.sheet.main.preview,
                     timestamp = bundle.sheet.main.timestamp,
                     unreadCount = bundle.sheet.main.unreadCount,
-                    onClick = onClick,
+                    // Explicit Main row: the card body may target another thread.
+                    onClick = onMainRowClick,
                 )
                 bundle.nonArchived.take(2).forEach { row ->
                     ChatCardThreadRow(

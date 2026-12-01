@@ -282,6 +282,11 @@ class ChatsViewModel
                                                         unreadCount = ThreadUiDerivation.mainUnreadCount(unreadRows),
                                                     ),
                                             ),
+                                        newestMessageThreadHex =
+                                            ThreadUiDerivation.newestMessageThreadHex(
+                                                lastByThread = lastRows,
+                                                mainLastTimestamp = mainRow?.timestamp,
+                                            ),
                                     )
                                 },
                         )

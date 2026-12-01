@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -86,10 +88,8 @@ class SimpleScrollbarTest {
 
     @Test
     fun `thumb is painted on the trailing edge after scrolling an overflowing list`() {
-        val frame =
-            PixelHostFixture(itemCount = OVERFLOWING_ITEMS)
-                .render()
-                .advanceUntilIdleAndCapture()
+        val host = PixelHostFixture(itemCount = OVERFLOWING_ITEMS)
+        val frame = host.render().advanceUntilIdleAndCapture()
 
         assertFrameCapturedInk(frame)
         val right = paintedRows(frame, Band.RIGHT)
@@ -108,13 +108,16 @@ class SimpleScrollbarTest {
 
         val thumbPixel = frame.firstInk(Band.RIGHT, right[right.size / 2]) ?: WHITE_ARGB
         val alpha = (thumbPixel ushr 24) and 0xFF
-        val channels = listOf((thumbPixel shr 16) and 0xFF, (thumbPixel shr 8) and 0xFF, thumbPixel and 0xFF)
+        val channels =
+            listOf((thumbPixel shr 16) and 0xFF, (thumbPixel shr 8) and 0xFF, thumbPixel and 0xFF)
+        val expected = host.thumbChannels
         assertTrue(
-            "Thumb pixel ${thumbPixel.hex()} (alpha $alpha, channels $channels) is not the " +
-                "gray the modifier paints: onSurface at 30% alpha over a white host composites " +
-                "to an opaque mid gray, so an opaque black bar, a white no-op or a colored bar " +
-                "all fail here.",
-            alpha == FULL_ALPHA && channels.all { channel -> channel in MID_GRAY_MIN..MID_GRAY_MAX },
+            "Thumb pixel ${thumbPixel.hex()} (alpha $alpha, channels $channels) is not the color " +
+                "the modifier paints: the live theme's onSurface at the modifier's 30% alpha over " +
+                "the white host composites to $expected (+-$COLOR_TOLERANCE per channel), so an " +
+                "opaque bar, a white no-op or a differently tinted bar all fail here.",
+            alpha == FULL_ALPHA &&
+                channels.zip(expected).all { (actual, want) -> abs(actual - want) <= COLOR_TOLERANCE },
         )
     }
 
@@ -143,8 +146,8 @@ class SimpleScrollbarTest {
 
         assertTrue(
             "Thumb bottom after scrolling to the last row: $bottom of a ${frame.height}px track; " +
-                "the thumb must sit at the far end of the track.",
-            bottom != null && bottom > frame.height / 2,
+                "the thumb must sit flush with the far end of the track.",
+            bottom != null && bottom >= frame.height - END_TOLERANCE_PX,
         )
     }
 
@@ -158,8 +161,8 @@ class SimpleScrollbarTest {
         assertTrue(
             "Thumb top after scrolling a reversed list to its last row: $top of a " +
                 "${frame.height}px track; reverseLayout mirrors the scroll fraction, so the " +
-                "thumb belongs at the top of the track here.",
-            top != null && top < frame.height / 2,
+                "thumb belongs flush with the top of the track here.",
+            top != null && top <= END_TOLERANCE_PX,
         )
     }
 
@@ -188,10 +191,20 @@ class SimpleScrollbarTest {
         val scrollTarget = mutableIntStateOf(SCROLL_TARGET)
         val reverseLayout = mutableStateOf(reverseLayoutStart)
 
+        /**
+         * The color the production modifier should paint, derived from the live theme
+         * while the host composes, so the expectation follows the theme rather than a
+         * pixel constant picked by hand.
+         */
+        var thumbChannels: List<Int> = emptyList()
+
         fun render(): PixelHostFixture {
             composeRule.mainClock.autoAdvance = false
             composeRule.setContent {
                 MaterialTheme {
+                    val onSurface = MaterialTheme.colorScheme.onSurface
+                    val rgb = listOf(onSurface.red, onSurface.green, onSurface.blue)
+                    thumbChannels = rgb.map { blendOverWhite(it, THUMB_ALPHA_FRACTION) }
                     PixelScrollbarHost(
                         state = listState,
                         itemCount = itemCount,
@@ -304,10 +317,14 @@ class SimpleScrollbarTest {
         /** Composited pixels are fully opaque over the white host. */
         const val FULL_ALPHA = 0xFF
 
-        /** Composited thumb channels: onSurface at 30% over white lands ~187. */
-        const val MID_GRAY_MIN = 100
+        /** The modifier paints `onSurface` at 30% alpha; mirrored to derive the expectation. */
+        const val THUMB_ALPHA_FRACTION = 0.3f
 
-        const val MID_GRAY_MAX = 240
+        /** Anti-aliasing and the tail of the fade tween leave a few levels per channel. */
+        const val COLOR_TOLERANCE = 12
+
+        /** The thumb's end face must land within this many pixels of the track's end. */
+        const val END_TOLERANCE_PX = 8
 
         val WHITE_ARGB: Int = Color.White.toArgb()
 
@@ -371,3 +388,9 @@ private const val ROW_HEIGHT_DP = 60
 private const val MARKER_DP = 10
 private const val MARKER_START_DP = 40
 private const val MARKER_TOP_DP = 20
+
+/** [channel] (0..1) at [fraction] alpha composited over the white host canvas, as 8-bit. */
+private fun blendOverWhite(
+    channel: Float,
+    fraction: Float,
+): Int = (channel * 255f * fraction + 255f * (1f - fraction)).roundToInt()

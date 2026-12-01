@@ -1,10 +1,9 @@
 package network.columba.app.ui.components
 
 import android.app.Application
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,7 +38,7 @@ class SearchableTopAppBarSemanticsTest {
     @Test
     fun collapsedBar_matchesSemanticsSnapshot() {
         renderBar(isSearching = false, searchQuery = "")
-        val tree = rootTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "SearchableTopAppBar-collapsed",
             state = "isSearching = false: title + subtitle, 'Search' action, no text field",
@@ -52,7 +51,7 @@ class SearchableTopAppBarSemanticsTest {
     @Test
     fun searchingEmptyBar_matchesSemanticsSnapshot() {
         renderBar(isSearching = true, searchQuery = "")
-        val tree = rootTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "SearchableTopAppBar-searchingEmpty",
             state = "isSearching = true, empty query: field with 'Search...' placeholder, 'Close search' action, no clear icon",
@@ -65,7 +64,7 @@ class SearchableTopAppBarSemanticsTest {
     @Test
     fun searchingWithQueryBar_matchesSemanticsSnapshot() {
         renderBar(isSearching = true, searchQuery = "nomad")
-        val tree = rootTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "SearchableTopAppBar-searchingWithQuery",
             state = "isSearching = true, query 'nomad': field carries the value, 'Clear search' trailing icon present",
@@ -90,15 +89,6 @@ class SearchableTopAppBarSemanticsTest {
         }
         composeRule.waitForIdle()
     }
-
-    /** The merged tree of the single rendered composition root. */
-    private fun rootTree(): String = composeRule.onAllNodes(isRoot())[0].snapshotTree().normalized()
-
-    // REMOVE-AFTER-#1332: printToString renders scroll-container shapes and autofill
-    // payloads via Object.toString(), so `…@<hex>` drifts per JVM; fold the hash to a
-    // fixed token until snapshotTree itself sanitizes it
-    // (findings/harness-wave1-006-007-013.md §1).
-    private fun String.normalized(): String = replace(IDENTITY_HASH) { "${it.groupValues[1]}@<id>" }
 
     /**
      * Guards against a snapshot that captured the wrong root: the tree must still
@@ -164,11 +154,5 @@ class SearchableTopAppBarSemanticsTest {
             dir = dir.parentFile
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
-    }
-
-    private companion object {
-        // Identity hashes are ints printed as 1-8 hex digits; anchoring on the
-        // closing quote keeps text that merely contains '@' untouched.
-        val IDENTITY_HASH = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
     }
 }

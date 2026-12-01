@@ -3,6 +3,7 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -152,6 +153,68 @@ class TransferProgressComponentsTest {
         composeRule.onNodeWithText("38%").assertIsDisplayed()
     }
 
+    @Test
+    fun `tray weights multiple direct transfers by byte size`() {
+        composeRule.setContent {
+            MaterialTheme {
+                ConversationTransferTray(
+                    incomingTransfers =
+                        listOf(
+                            incomingSized(progress = 0.5f, totalBytes = 1_000_000L),
+                            incomingSized(progress = 0.1f, totalBytes = 3_000_000L),
+                        ),
+                    syncProgress = SyncProgress.Idle,
+                )
+            }
+        }
+
+        // Byte-weighted: (0.5*1MB + 0.1*3MB) / 4MB = 20%, not the plain mean (30%).
+        composeRule.onNodeWithText("Receiving 2 messages directly").assertIsDisplayed()
+        composeRule.onNodeWithText("20%").assertIsDisplayed()
+    }
+
+    @Test
+    fun `tray averages transfers that report no byte size`() {
+        composeRule.setContent {
+            MaterialTheme {
+                ConversationTransferTray(
+                    incomingTransfers =
+                        listOf(
+                            incomingSized(progress = 0.2f, totalBytes = null),
+                            incomingSized(progress = 0.6f, totalBytes = null),
+                        ),
+                    syncProgress = SyncProgress.Idle,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Receiving 2 messages directly").assertIsDisplayed()
+        composeRule.onNodeWithText("40%").assertIsDisplayed()
+    }
+
+    @Test
+    fun `direct attempt without a known max is not mislabeled as a retry`() {
+        composeRule.setContent {
+            MaterialTheme {
+                MessageTransferProgress(
+                    outgoing(
+                        progress = 0.02f,
+                        phase = TransferPhase.PREPARING,
+                        currentAttempt = 2,
+                        maxAttempts = null,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sending directly").assertIsDisplayed()
+        assertEquals(
+            "Without a max-attempt count the sheet must not claim a retry",
+            0,
+            composeRule.onAllNodes(hasText("Retrying", substring = true)).fetchSemanticsNodes().size,
+        )
+    }
+
     private fun outgoing(
         progress: Float,
         phase: TransferPhase = TransferPhase.TRANSFERRING,
@@ -176,6 +239,18 @@ class TransferProgressComponentsTest {
         progress = progress,
         phase = TransferPhase.TRANSFERRING,
         totalBytes = 2_100_000,
+        deliveryMethod = DeliveryMethod.DIRECT,
+    )
+
+    private fun incomingSized(
+        progress: Float,
+        totalBytes: Long?,
+    ) = TransferProgressUpdate(
+        transferId = "resource-in",
+        direction = Direction.IN,
+        progress = progress,
+        phase = TransferPhase.TRANSFERRING,
+        totalBytes = totalBytes,
         deliveryMethod = DeliveryMethod.DIRECT,
     )
 }

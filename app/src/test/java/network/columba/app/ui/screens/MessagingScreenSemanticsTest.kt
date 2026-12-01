@@ -206,8 +206,8 @@ class MessagingScreenSemanticsTest {
 
     private fun semanticsDir(): File {
         var dir = File("").absoluteFile
-        while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
-            dir = dir.parentFile
+        while (!File(dir, "settings.gradle.kts").exists()) {
+            dir = requireNotNull(dir.parentFile) { "no Gradle root above ${dir.path}" }
         }
         return File(dir, "app/src/test/resources/semantics")
     }

@@ -95,7 +95,6 @@ class ThreadPillSemanticsTest {
         composeRule
             .onNodeWithContentDescription(description)
             .snapshotTree()
-            .normalized()
 
     /**
      * Guards against a snapshot that captured the wrong root: the tree must still
@@ -151,11 +150,4 @@ class ThreadPillSemanticsTest {
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
     }
-
-    // REMOVE-AFTER-#1332 (W1B recipe, findings/harness-wave1-006-007-013.md §1)
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
-
-    // REMOVE-AFTER-#1332 — identity hashes are ints printed as 1-8 hex digits;
-    // anchoring on the closing quote keeps ordinary text that contains '@' out.
-    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 }

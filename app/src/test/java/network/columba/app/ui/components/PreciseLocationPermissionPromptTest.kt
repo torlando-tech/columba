@@ -178,7 +178,36 @@ class PreciseLocationPermissionPromptTest {
     }
 
     @Test
+    fun decliningWithRationaleAvailable_dismissesOnceWithoutOpeningSettings() {
+        // A plain decline (Android would show the in-app rationale again) must
+        // settle with a single dismissal and stay inside the app: routing to the
+        // app-details page after *every* decline would pass the suppressed-dialog
+        // test alone.
+        setLocationPermissions(fine = false, coarse = true)
+        showPrompt()
+        composeTestRule.onNodeWithText(string(R.string.enable_precise_location)).performClick()
+        composeRule.waitForIdle()
+        val request = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertEquals(REQUEST_PERMISSIONS_ACTION, shadowOf(composeRule.activity).nextStartedActivity?.action)
+        shadowOf(application().packageManager)
+            .setShouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION, true)
+
+        shadowOf(composeRule.activity)
+            .callOnActivityResult(request.requestCode, Activity.RESULT_CANCELED, grantResult(PackageManager.PERMISSION_DENIED))
+        composeRule.waitForIdle()
+
+        assertEquals(1, dismissCount)
+        assertEquals(null, shadowOf(composeRule.activity).nextStartedActivity)
+    }
+
+    @Test
     fun grantingFineLocation_doesNotPersistDismissal() {
+        // `fineGranted` is `grants[FINE] == true || hasFineLocationPermission()`.
+        // Under Robolectric at sdk 34 the map operand is always empty — on API 30+
+        // `RequestMultiplePermissions.parseResult` reads the PermissionController
+        // result structure, and a probe of `parseResult(RESULT_OK, intentWithBothExtras)`
+        // returns `{}` — so this pins the permission-check operand, and the map
+        // operand is covered only on device (see the issue 030 findings note).
         setLocationPermissions(fine = false, coarse = true)
         showPrompt()
         composeTestRule.onNodeWithText(string(R.string.enable_precise_location)).performClick()
@@ -258,12 +287,26 @@ class PreciseLocationPermissionPromptTest {
         }
     }
 
-    /** Result data the platform permission dialog returns for a granted request. */
-    private fun grantResult(grant: Int) =
-        Intent().putExtra(
-            ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSION_GRANT_RESULTS,
-            intArrayOf(grant),
+    /**
+     * Result data the platform permission dialog returns for a FINE + COARSE
+     * request: both permission names travel with the grant array, which is what
+     * `RequestMultiplePermissions.parseResult` zips below API 30. On API 30+ the
+     * platform answers with a `PermissionController` result structure instead of
+     * these extras, so at sdk 34 the parsed map stays empty and the tests that
+     * deliver this data exercise the permission-check operand only.
+     */
+    private fun grantResult(grant: Int): Intent {
+        val intent = Intent()
+        intent.putStringArrayListExtra(
+            ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSIONS,
+            arrayListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
         )
+        intent.putExtra(
+            ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSION_GRANT_RESULTS,
+            intArrayOf(grant, grant),
+        )
+        return intent
+    }
 
     private fun application() = ApplicationProvider.getApplicationContext<Application>()
 

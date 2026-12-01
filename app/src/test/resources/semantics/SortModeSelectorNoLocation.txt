@@ -1,0 +1,16 @@
+# State: SortModeSelector(currentMode=AVAILABILITY_AND_QUALITY, hasUserLocation=false): the 'Proximity' segment is disabled (no user location), so its actionable semantics differ from the with-location tree
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Focused = 'false'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+ | Text = '[Quality]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+ | MergeDescendants = 'true'
+ |-Node
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+   Text = '[Proximity]'
+   [Disabled]
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'

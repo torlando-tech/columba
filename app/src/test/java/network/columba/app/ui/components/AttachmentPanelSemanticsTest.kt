@@ -116,9 +116,10 @@ class AttachmentPanelSemanticsTest {
     ): String {
         val recorded = actual.lines()
         val current = expected.lines()
-        val firstDiff = (0 until maxOf(recorded.size, current.size)).firstOrNull {
-            recorded.getOrElse(it) { null } != current.getOrElse(it) { null }
-        } ?: 0
+        val firstDiff =
+            (0 until maxOf(recorded.size, current.size)).firstOrNull {
+                recorded.getOrElse(it) { null } != current.getOrElse(it) { null }
+            } ?: 0
         return "Semantics drift in $name (line ${firstDiff + 1}):\n" +
             "  recorded: ${recorded.getOrElse(firstDiff) { "<eof>" }}\n" +
             "  current:  ${current.getOrElse(firstDiff) { "<eof>" }}\n" +

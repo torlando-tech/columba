@@ -2,11 +2,14 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.model.ThreadPillUi
 import org.junit.Rule
@@ -102,7 +105,7 @@ class ThreadPillTest {
     }
 
     @Test
-    fun `tapping the unread pill runs the click callback`() {
+    fun `tapping the unread pill on its leading dot runs the click callback`() {
         var clicks = 0
         composeTestRule.setContent {
             MaterialTheme {
@@ -113,11 +116,16 @@ class ThreadPillTest {
             }
         }
 
-        // The unread variant renders the extra leading dot; prove the dot does
-        // not swallow the tap that opens the threads sheet.
+        // The unread variant renders the extra leading dot: AssistChip's 16dp
+        // content padding plus the 8dp icon, so the dot occupies x = 16..24dp of
+        // the pill's bounds. Tap on the dot itself — a dot that intercepted taps
+        // would leave `clicks` at 0, which is what this pins.
         composeTestRule
             .onNodeWithContentDescription("Switch thread: Trip planning, 3 unread")
-            .performClick()
+            .performTouchInput {
+                down(Offset(20.dp.toPx(), center.y))
+                up()
+            }
         assert(clicks == 1)
     }
 }

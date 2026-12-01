@@ -1033,9 +1033,14 @@ class ReactionComponentsTest {
             }
         }
 
+        // Each callback is checked right after its own click, and the sibling is
+        // checked for NOT having fired: clicking both buttons and then asserting
+        // both flags would still pass if the two were wired to each other's actions.
         composeTestRule.onNodeWithText("Reply").performClick()
-        composeTestRule.onNodeWithText("Copy").performClick()
         assertTrue("Reply must call onReply", replied)
+        assertFalse("Reply must not call onCopy", copied)
+
+        composeTestRule.onNodeWithText("Copy").performClick()
         assertTrue("Copy must call onCopy", copied)
     }
 
@@ -1057,9 +1062,13 @@ class ReactionComponentsTest {
             }
         }
 
+        // Same per-click discipline as the reply/copy test: a swap of the two
+        // callbacks must not slip through.
         composeTestRule.onNodeWithText("Retry").performClick()
-        composeTestRule.onNodeWithText("Details").performClick()
         assertTrue("A failed message's Retry must call onRetry", retried)
+        assertFalse("Retry must not call onViewDetails", detailsOpened)
+
+        composeTestRule.onNodeWithText("Details").performClick()
         assertTrue("Details must call onViewDetails", detailsOpened)
     }
 

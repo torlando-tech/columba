@@ -12,7 +12,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -114,9 +113,10 @@ class AddContactConfirmationDialogTest {
         // callback — injected key events stop at the host view under
         // Robolectric — so the press is delivered to that window.
         showDialog()
-        val dialogWindow = requireNotNull(
-            ShadowDialog.getLatestDialog(),
-        ) { "the dialog must own a platform window" }
+        val dialogWindow =
+            requireNotNull(ShadowDialog.getLatestDialog()) {
+                "the dialog must own a platform window"
+            }
 
         dialogWindow.onBackPressed()
         composeRule.waitForIdle()

@@ -27,8 +27,10 @@ import java.io.File
  *
  * What this pins for the `:ui` extraction: which accessibility label each relay
  * status exposes — the strings are resolved from `@StringRes` at the UI edge, so a
- * remapped resource, a dropped `contentDescription` or a swapped icon changes the
- * recorded node.
+ * remapped resource or a dropped `contentDescription` changes the recorded node.
+ * `snapshotTree` carries no image data, so which `ImageVector` is drawn is out of
+ * reach here as well as in [MessageStatusIndicatorModelTest]; see
+ * `.scratch/ui-extraction-harness/findings/relay-icon-choice-is-pixel-only.md`.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
  * `-PrecordTexts` to rewrite the files under `app/src/test/resources/semantics/`

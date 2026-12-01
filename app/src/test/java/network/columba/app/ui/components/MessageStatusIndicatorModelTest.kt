@@ -28,6 +28,13 @@ import org.robolectric.annotation.Config
  * localized `contentDescription` and no text) are pinned, together with the guard
  * that an unrecognized status renders nothing at all.
  *
+ * Which `ImageVector` a relay status picks is deliberately not pinned here: the ink of
+ * `Icons.Default.CloudUpload` and `Icons.Default.CloudDone` rasterizes identically under
+ * Robolectric, so neither a semantics snapshot nor a captured frame can tell the two
+ * apart. A swap of the two vectors while their labels stay put is covered only by the
+ * on-device screenshot suites, not by this harness — see
+ * `.scratch/ui-extraction-harness/findings/relay-icon-choice-is-pixel-only.md`.
+ *
  * The mapping itself (`getMessageStatusIndicator`) is already pinned by
  * `MessageStatusIconTest`; these tests cover what the composable renders for it —
  * no duplication of the mapping table.

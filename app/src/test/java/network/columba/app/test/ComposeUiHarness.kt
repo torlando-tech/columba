@@ -74,10 +74,23 @@ fun WithFontScale(
 
 /**
  * The subtree rooted at this node as text — the recorded shape of a screen for
- * characterization tests. Text content and node structure only; no pixel data,
- * so the golden stays stable across machines and diffable in review.
+ * characterization tests. Volatile debug values are stripped: node ids
+ * (`Node #17`), position (`at (x, y) px`) and size (`size: W x Hpx`) differ
+ * between otherwise identical compositions, so leaving them in would make
+ * saved goldens drift without any screen change. What remains is structure,
+ * semantics properties and text — stable across runs and diffable in review.
  */
-fun SemanticsNodeInteraction.snapshotTree(): String = printToString()
+fun SemanticsNodeInteraction.snapshotTree(): String = printToString().sanitizeSnapshot()
+
+private val NODE_ID = Regex("""Node #\d+""")
+private val POSITION = Regex(""" at \([^()]*\)px""")
+
+/** Removes the per-run volatile fragments [printToString] emits. */
+private fun String.sanitizeSnapshot(): String =
+    replace(NODE_ID, "Node")
+        .replace(POSITION, "")
+        .lines()
+        .joinToString("\n") { line -> line.trimEnd().trimEnd(',').trimEnd() }
 
 /**
  * Renders [content] inside a fixed short window of [HARNESS_WINDOW_WIDTH_DP] x

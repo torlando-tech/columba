@@ -2,20 +2,27 @@ package network.columba.app.test
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -137,6 +144,62 @@ class ComposeUiHarnessSelfTest {
             "failure should name the window it missed, was: ${below.message}",
             below.message?.contains("window bounds") == true,
         )
+    }
+
+    @Test
+    fun helpers_exposeOverriddenConfiguration() {
+        var seenFontScale = 0f
+        var seenWidthDp = 0
+        var seenHeightDp = 0
+        composeTestRule.setContent {
+            WithFontScale(2f) {
+                withWindowHeightDp(SHORT_WINDOW_DP) {
+                    val config = LocalConfiguration.current
+                    SideEffect {
+                        seenFontScale = config.fontScale
+                        seenWidthDp = config.screenWidthDp
+                        seenHeightDp = config.screenHeightDp
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        assertEquals(2f, seenFontScale)
+        assertEquals(WINDOW_WIDTH_DP, seenWidthDp)
+        assertEquals(SHORT_WINDOW_DP, seenHeightDp)
+    }
+
+    @Test
+    fun equivalentLayouts_produceIdenticalSnapshots() {
+        val useColumn = mutableStateOf(false)
+        composeTestRule.setContent {
+            if (useColumn.value) {
+                Column {
+                    Text("alpha")
+                    Text("beta")
+                }
+            } else {
+                Row {
+                    Text("alpha")
+                    Text("beta")
+                }
+            }
+        }
+        val rowSnapshot = composeTestRule.onRoot().snapshotTree()
+
+        composeTestRule.runOnUiThread { useColumn.value = true }
+        composeTestRule.waitForIdle()
+        val columnSnapshot = composeTestRule.onRoot().snapshotTree()
+
+        // Row and Column differ only in pixel bounds; if the sanitizer missed
+        // any per-run value (ids, positions, sizes) these are not equal.
+        assertEquals(rowSnapshot, columnSnapshot)
+        assertTrue(
+            "snapshot must carry text content, was:\n$rowSnapshot",
+            rowSnapshot.contains("alpha") && rowSnapshot.contains("beta"),
+        )
+        assertTrue("snapshot must not carry node ids, was:\n$rowSnapshot", "Node #" !in rowSnapshot)
     }
 
     companion object {

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -55,6 +56,12 @@ class MicronImageBlockSemanticsTest {
     @Test
     fun snapshot_loadedStateRendersBareImageWithAltAsDescription() {
         show(PageImageStatus.LOADED, file = imageFile)
+        // The LOADED branch decodes the cached file on Dispatchers.IO, so Compose can already
+        // be idle while the row still holds the same-width blank that stands in during the
+        // decode. Wait for the image node itself rather than racing it for the golden.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithContentDescription(ALT).fetchSemanticsNodes().isNotEmpty()
+        }
 
         val tree = blockTree("micron-image-loaded")
         // Upstream parity: the image itself, no card, no scrim, alt as the only text.

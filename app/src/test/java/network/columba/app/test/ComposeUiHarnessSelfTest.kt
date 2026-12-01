@@ -280,6 +280,7 @@ class ComposeUiHarnessSelfTest {
                 Text("user@host")
                 Text("user@deadbeef")
                 Text("com.example.Cls@1a2b3c4d")
+                Text("owner's com.example.Cls@deadbeef")
                 Text(TEXT, modifier = Modifier.testTag("com.example.locator@1a2b3c4d"))
                 Text(TEXT, modifier = Modifier.testTag("node@a1b2c3d"))
                 Text(TEXT, modifier = Modifier.semantics { set(HARNESS_RAW_KEY, "peer@deadbeef") })
@@ -299,6 +300,12 @@ class ComposeUiHarnessSelfTest {
         assertTrue(
             "text that is itself shaped like an identity hash must survive verbatim:\n$snapshot",
             snapshot.contains("Text = '[com.example.Cls@1a2b3c4d]'"),
+        )
+        assertTrue(
+            "a rendered value containing an apostrophe before a class-shaped token " +
+                "must survive byte-for-byte (the quote parser must not close on " +
+                "the apostrophe):\n$snapshot",
+            snapshot.contains("Text = '[owner's com.example.Cls@deadbeef]'"),
         )
         assertTrue(
             "a testTag shaped like an object identity must stay verbatim:\n$snapshot",

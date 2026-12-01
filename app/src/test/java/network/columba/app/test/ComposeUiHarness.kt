@@ -186,8 +186,12 @@ private fun String.normalizeIdentityHashes(): String {
             cursor = length
         } else {
             out.appendRewrittenOutsideQuotes(this, cursor, open)
-            val close = indexOf(QUOTE, open + 1)
-            if (close < 0) {
+            // Values print to end-of-line, so the closing quote is the LAST one:
+            // a greedy close stops apostrophes inside rendered text (`[owner's …]`)
+            // from slicing the value open and letting its tail be rewritten as
+            // outside-quotes content.
+            val close = lastIndexOf(QUOTE)
+            if (close <= open) {
                 out.append(this, open, length)
                 cursor = length
             } else {

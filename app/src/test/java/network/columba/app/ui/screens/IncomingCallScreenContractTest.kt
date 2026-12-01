@@ -2,10 +2,11 @@ package network.columba.app.ui.screens
 
 import android.Manifest
 import android.app.Application
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.coEvery
@@ -25,6 +26,8 @@ import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.CallViewModel
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -52,7 +55,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class IncomingCallScreenContractTest {
     private val registerActivityRule = RegisterComponentActivityRule()
-    private val composeRule = createComposeRule()
+    private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
@@ -134,6 +137,19 @@ class IncomingCallScreenContractTest {
 
         composeRule.onNodeWithContentDescription("Answer call").performSemanticsAction(SemanticsActions.OnClick)
 
+        // the deferral must be observable: Answer launches the system request for
+        // RECORD_AUDIO rather than silently doing nothing
+        val started = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertNotNull("Answer with RECORD_AUDIO denied must launch the permission request", started)
+        assertEquals(
+            "android.content.pm.action.REQUEST_PERMISSIONS",
+            started.intent.action,
+        )
+        val requested = started.intent.getStringArrayExtra("android.content.pm.extra.REQUEST_PERMISSIONS_NAMES")
+        assertTrue(
+            "the request must ask for RECORD_AUDIO, got ${requested?.contentToString()}",
+            requested?.contentEquals(arrayOf(Manifest.permission.RECORD_AUDIO)) == true,
+        )
         coVerify(exactly = 0) { telephony.answerCall() }
         // the screen stays ringing: the permission flow defers, it does not answer silently
         composeRule.onNodeWithContentDescription("Answer call").assertExists()

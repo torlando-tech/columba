@@ -1,7 +1,5 @@
 package network.columba.app.ui.screens
 
-import android.app.Application
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -23,31 +21,22 @@ import network.columba.app.data.repository.ContactRepository
 import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.CallViewModel
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.RuleChain
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
- * Layer C for [IncomingCallScreen] (issue 049): the answer/decline actions and
- * the caller label must stay inside the window a user actually has — at font
- * scale 2 and on a short landscape screen. The screen places caller info at the
- * top and actions at the bottom of a `SpaceBetween` column, so these variants
- * pin that the action row is reachable, not just present in the tree.
+ * Shared wiring for the layer-C variants of [IncomingCallScreen] (issue 049):
+ * the real screen over a real ViewModel, ringing from a known contact.
  *
  * The caller resolves to a contact nickname ("Alice"): the realistic best case
- * for label length; a failure here is a layout problem, not a long-hash artifact.
- * Shared wiring lives in [IncomingCallScreenReachabilityFixture]; the two
- * subclasses are the rendering conditions (the landscape one pins the device
- * shape per the harness helper's Robolectric caveat).
+ * for label length; a failure in a variant is a layout problem, not a
+ * long-hash artifact. The runners live in `IncomingCallScreenFontScaleTest` /
+ * `IncomingCallScreenLandscapeTest` — one class per file so CI's filename-based
+ * test-shard discovery selects them.
  */
 abstract class IncomingCallScreenReachabilityFixture {
     protected val registerActivityRule = RegisterComponentActivityRule()
@@ -136,41 +125,5 @@ abstract class IncomingCallScreenReachabilityFixture {
 
     protected companion object {
         const val IDENTITY_HASH = "0102030405060708090a0b0c0d0e0f10"
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
-class IncomingCallScreenFontScaleTest : IncomingCallScreenReachabilityFixture() {
-    @Test
-    fun largeFont_keepsCallActionsOnScreen() {
-        composeRule.setContent {
-            MaterialTheme {
-                withWindowHeightDp(800) {
-                    WithFontScale(2f) {
-                        IncomingCallRinging()
-                    }
-                }
-            }
-        }
-        composeRule.waitForIdle()
-        assertActionsReachable("Alice", strictButtons = true)
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp-xhdpi")
-class IncomingCallScreenLandscapeTest : IncomingCallScreenReachabilityFixture() {
-    @Test
-    fun shortLandscape_keepsCallActionsOnScreen() {
-        composeRule.setContent {
-            MaterialTheme {
-                withWindowHeightDp(320) {
-                    IncomingCallRinging()
-                }
-            }
-        }
-        composeRule.waitForIdle()
-        assertActionsReachable("Alice", strictButtons = false)
     }
 }

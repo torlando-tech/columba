@@ -3,7 +3,12 @@ package network.columba.app.ui.components
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -77,5 +82,29 @@ class NotificationPrivacyChooserTest {
         composeTestRule.onNodeWithText("Name only").performClick()
 
         assertTrue("Disabled chooser must not emit a selection", changes.isEmpty())
+    }
+
+    @Test
+    fun chooser_marksOnlyTheSelectedLevelAsSelected() {
+        val selected = mutableStateOf(NotificationPrivacyLevel.FULL)
+        composeTestRule.setContent {
+            NotificationPrivacyChooser(
+                selected = selected.value,
+                onSelect = { selected.value = it },
+            )
+        }
+
+        // One merged node per selectable row (the child radio merges into it).
+        val radios =
+            composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        radios[0].assertIsSelected()
+        radios[1].assertIsNotSelected()
+        radios[2].assertIsNotSelected()
+
+        composeTestRule.onNodeWithText("No name or message").performClick()
+
+        radios[0].assertIsNotSelected()
+        radios[1].assertIsNotSelected()
+        radios[2].assertIsSelected()
     }
 }

@@ -866,6 +866,7 @@ class CompletePageTest {
         assertEquals(Intent.ACTION_CHOOSER, started.action)
         val inner = started.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
         assertEquals(Intent.ACTION_SEND, inner.action)
+        assertEquals("text/plain", inner.type)
         assertTrue(inner.getStringExtra(Intent.EXTRA_TEXT)!!.contains("lxst://test-identity-hash"))
     }
 

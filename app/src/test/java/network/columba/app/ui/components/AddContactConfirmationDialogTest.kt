@@ -12,12 +12,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * Layer B (interaction contract) of the extraction-equivalence harness for
@@ -26,8 +28,9 @@ import org.robolectric.annotation.Config
  * State in → UI out, plus every callback the dialog owns:
  * `onConfirm` with the trimmed nickname (and `null` when blank, the guard that
  * keeps an all-whitespace nickname out of the contacts database), `onDismiss`
- * from Cancel, and the internal collapsed/expanded hash toggle — which must
- * never reach either callback.
+ * from the Cancel button *and* from `onDismissRequest` (system back, a separate
+ * exit the caller must not be able to lose), and the internal collapsed/expanded
+ * hash toggle — which must never reach either callback.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -96,6 +99,26 @@ class AddContactConfirmationDialogTest {
         showDialog()
 
         composeTestRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, dismissCount)
+        assertEquals(emptyList<String?>(), confirmations)
+    }
+
+    @Test
+    fun backPressDismissal_firesOnDismissWithoutConfirming() {
+        // `AlertDialog.onDismissRequest` is an exit independent of the Cancel
+        // button, so it gets its own pin: leaving with the system back gesture
+        // must run the same "walked away" dismissal and must never add a
+        // contact. Compose handles back through the dialog window's own
+        // callback — injected key events stop at the host view under
+        // Robolectric — so the press is delivered to that window.
+        showDialog()
+        val dialogWindow = requireNotNull(
+            ShadowDialog.getLatestDialog(),
+        ) { "the dialog must own a platform window" }
+
+        dialogWindow.onBackPressed()
         composeRule.waitForIdle()
 
         assertEquals(1, dismissCount)

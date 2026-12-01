@@ -88,6 +88,25 @@ class DumpMainTest {
     }
 
     @Test
+    fun `shared composable counts one entry per use site`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        // Base: two inline sinks render "Hello" twice.
+        src.resolve("Screen.kt").writeText(
+            "package p\n\nfun s1() {\n    Text(\"Hello\")\n}\n\nfun s2() {\n    Text(\"Hello\")\n}",
+        )
+        val base = dumpMain("a/src/main/Screen.kt", "a/src/main/Greeting.kt")
+        // Head: both call sites forward to one shared composable whose body
+        // holds the sink once — the inventory must expand to one entry per use.
+        src.resolve("Screen.kt").writeText(
+            "package p\n\nfun s1() {\n    Greeting()\n}\n\nfun s2() {\n    Greeting()\n}",
+        )
+        src.resolve("Greeting.kt").writeText("package p\n\nfun Greeting() {\n    Text(\"Hello\")\n}")
+        val head = dumpMain("a/src/main/Screen.kt", "a/src/main/Greeting.kt")
+        assertEquals("Hello\nHello\n", head)
+        assertEquals(base, head)
+    }
+
+    @Test
     fun `added text-free file dumps identically on both trees`() {
         // base tree: only A.kt; head tree: A.kt + New.kt, neither with text.
         val src = root.resolve("a/src/main").apply { mkdirs() }

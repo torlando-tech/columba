@@ -149,6 +149,19 @@ class UiTextDumperTest {
     }
 
     @Test
+    fun `carrier argument is not double counted by forwarding binding`() {
+        module("a", "p", "<string name=\"err\">Boom</string>")
+        val code =
+            """
+            fun s() {
+                PageImageState(error = UiMessage.Text(R.string.err))
+            }
+            """.trimIndent()
+        val entries = dump("a", code)
+        assertEquals(listOf("Boom"), entries.map { it.skeleton })
+    }
+
+    @Test
     fun `ordinals follow source order`() {
         val code =
             """

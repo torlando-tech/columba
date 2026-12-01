@@ -73,9 +73,14 @@ class UiTextDumper(
         val ordinal: Int,
         val kind: String,
         val skeleton: String,
+        /** Name of the outermost enclosing function, for use-count expansion. */
+        val owner: String? = null,
     )
 
     private val entries = ArrayList<Entry>()
+
+    /** Outermost enclosing function name stack; see [Entry.owner]. */
+    private val fnStack = ArrayDeque<String>()
 
     /**
      * Per-function `val name -> skeleton` for locals whose initializer is a
@@ -91,6 +96,7 @@ class UiTextDumper(
 
     fun dump(file: KtFile): List<Entry> {
         entries.clear()
+        fnStack.clear()
         localVals.clear()
         aliasPkg.clear()
         file.importDirectives.forEach { dir ->
@@ -103,6 +109,12 @@ class UiTextDumper(
     }
     private fun visitor(): KtTreeVisitorVoid =
         object : KtTreeVisitorVoid() {
+            override fun visitNamedFunction(function: KtNamedFunction) {
+                fnStack.addLast(function.name ?: "")
+                super.visitNamedFunction(function)
+                fnStack.removeLast()
+            }
+
             override fun visitCallExpression(expression: KtCallExpression) {
                 super.visitCallExpression(expression)
                 if (isInPreview(expression)) return
@@ -150,8 +162,16 @@ class UiTextDumper(
                             // and drops out, so the value is counted exactly
                             // once. Unresolvable bindings drop out as `{}` too.
                             callee !in UiSinkTable.positionalSinks &&
-                                callee !in UiSinkTable.lowercaseNamedSinkCallers ->
-                                emit(arg.getArgumentExpression(), "$callee.$sinkName")
+                                callee !in UiSinkTable.lowercaseNamedSinkCallers -> {
+                                // A carrier construction (`UiMessage.Text(…)`,
+                                // `FlashText.Resource(…)`) already contributes
+                                // its own entry when the visitor reaches it —
+                                // emitting the forwarding binding too would
+                                // count the message twice.
+                                if (!containsCarrierConstruction(arg.getArgumentExpression())) {
+                                    emit(arg.getArgumentExpression(), "$callee.$sinkName")
+                                }
+                            }
                         }
                     }
                 }
@@ -248,7 +268,39 @@ class UiTextDumper(
         kind: String,
         skeleton: String,
     ) {
-        entries.add(Entry(entries.size, kind, skeleton))
+        entries.add(Entry(entries.size, kind, skeleton, fnStack.firstOrNull()?.takeIf { it.isNotEmpty() }))
+    }
+
+    /** True when the expression constructs a message carrier anywhere inside it. */
+    private fun containsCarrierConstruction(expression: KtExpression?): Boolean {
+        if (expression == null) return false
+        if (expression is KtCallExpression && carrierName(expression) != null) return true
+        return PsiTreeUtil.findChildrenOfType(expression, KtCallExpression::class.java).any { carrierName(it) != null }
+    }
+
+    /**
+     * Calls, per callee, of non-sink composables within [file] — the use count
+     * the canonical inventory expands a function's resolvable body sinks by,
+     * so a shared composable rendered N times contributes N entries, not one.
+     * Call sites outside the dumped set are invisible by design; base and head
+     * dump the same file list, so the blind spot is symmetric.
+     */
+    fun forwardingCallCounts(file: KtFile): Map<String, Int> {
+        val counts = HashMap<String, Int>()
+        file.accept(
+            object : KtTreeVisitorVoid() {
+                override fun visitCallExpression(expression: KtCallExpression) {
+                    super.visitCallExpression(expression)
+                    if (isInPreview(expression)) return
+                    val callee = expression.calleeExpression?.text ?: return
+                    if (callee.firstOrNull()?.isUpperCase() != true) return
+                    if (callee in UiSinkTable.positionalSinks || callee in UiSinkTable.lowercaseNamedSinkCallers) return
+                    if (carrierName(expression) != null) return
+                    counts[callee] = (counts[callee] ?: 0) + 1
+                }
+            },
+        )
+        return counts
     }
 
     /**

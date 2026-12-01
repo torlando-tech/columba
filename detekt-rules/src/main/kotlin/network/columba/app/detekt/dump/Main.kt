@@ -57,7 +57,7 @@ fun main(args: Array<String>) {
                 }
                 .sortedBy { it.relativeTo(root).path }
 
-    val values = ArrayList<String>()
+    val dumps = ArrayList<Pair<List<UiTextDumper.Entry>, Map<String, Int>>>()
     val failures = ArrayList<String>()
     for (file in files) {
         val rel = file.relativeTo(root).path
@@ -67,14 +67,33 @@ fun main(args: Array<String>) {
         // changes, so compare entries only.
         if (!file.isFile) continue
         val module = rel.substringBefore('/')
+        val dumper = UiTextDumper(res, module)
+        val parsed = DumpEnv.parse(file.name, file.readText())
         val entries =
             try {
-                UiTextDumper(res, module).dump(DumpEnv.parse(file.name, file.readText()))
+                dumper.dump(parsed)
             } catch (e: Exception) {
                 failures += "$rel: ${e.message}"
                 continue
             }
-        entries.forEach { values += it.skeleton }
+        dumps += entries to dumper.forwardingCallCounts(parsed)
+    }
+    // Use counts must be aggregated across the whole dumped set before
+    // expansion: a shared composable and its call sites can live in different
+    // changed files.
+    val calls = HashMap<String, Int>()
+    dumps.forEach { (_, fileCalls) ->
+        fileCalls.forEach { (callee, n) -> calls[callee] = (calls[callee] ?: 0) + n }
+    }
+    val values = ArrayList<String>()
+    dumps.forEach { (entries, _) ->
+        entries.forEach { entry ->
+            if (entry.skeleton == "{}") return@forEach
+            // A shared composable's body renders once per use, so multiply by
+            // the call sites in the dumped set (never below one).
+            val times = entry.owner?.let { owner -> maxOf(1, calls[owner] ?: 0) } ?: 1
+            repeat(times) { values += entry.skeleton }
+        }
     }
     out.writeText(renderCanonical(values, failures))
     println("dumped ${files.size} files -> ${out.path}")

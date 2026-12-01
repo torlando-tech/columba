@@ -220,6 +220,56 @@ class CollapsibleSettingsCardTest {
         assertTrue(clicked)
     }
 
+    @Test
+    fun collapsibleSettingsCard_titleClick_whenCollapsed_requestsExpandExactlyOnce() {
+        // The two tests above only assert that tapping the title fires the
+        // callback. From that seat a header row that asks to collapse while
+        // collapsed, or that toggles twice because a second handler was added on
+        // top of the existing one, is invisible — and both leave the card visibly
+        // frozen for the user.
+        // Given
+        val requested = mutableListOf<Boolean>()
+        composeTestRule.setContent {
+            CollapsibleSettingsCard(
+                title = "Notifications",
+                icon = Icons.Default.Notifications,
+                isExpanded = false,
+                onExpandedChange = { requested += it },
+            ) {
+                Text("Content")
+            }
+        }
+
+        // When - click the title
+        composeTestRule.onNodeWithText("Notifications").performClick()
+
+        // Then - exactly one request, to expand
+        assertEquals(listOf(true), requested)
+    }
+
+    @Test
+    fun collapsibleSettingsCard_titleClick_whenExpanded_requestsCollapseExactlyOnce() {
+        // Given
+        val requested = mutableListOf<Boolean>()
+        composeTestRule.setContent {
+            CollapsibleSettingsCard(
+                title = "Notifications",
+                icon = Icons.Default.Notifications,
+                isExpanded = true,
+                onExpandedChange = { requested += it },
+            ) {
+                Text("Content")
+            }
+        }
+
+        // When - click the title
+        composeTestRule.onNodeWithText("Notifications").performClick()
+
+        // Then - exactly one request, to collapse: a title that expands an
+        // expanded card is how a settings section stops closing
+        assertEquals(listOf(false), requested)
+    }
+
     // ========== State Change Tests ==========
 
     @Test

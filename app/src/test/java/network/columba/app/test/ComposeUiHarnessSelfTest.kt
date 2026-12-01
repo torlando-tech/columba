@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
@@ -214,6 +217,77 @@ class ComposeUiHarnessSelfTest {
         assertTrue("snapshot must not carry node ids, was:\n$rowSnapshot", "Node #" !in rowSnapshot.replace("Text = '[Node #7 beta]'", ""))
     }
 
+    /**
+     * Identity hashes are the last per-run value a snapshot can carry: a `LazyRow`
+     * prints its live clip shape (`Shape = '…ClipShape@4f44952c'`) and a Material
+     * `Switch` prints its autofill `FillableData`, so two JVMs disagree about one
+     * unchanged screen unless that token is rewritten.
+     *
+     * The load-bearing assertions are the three middle ones — a real hash in the raw
+     * print, none in the snapshot, the `@<id>` stand-in in its place with the
+     * property's key, class name and quotes intact. The two-rendering equality alone
+     * would pass even with a no-op normalizer, because within one JVM those shape
+     * objects share an identity; it is here to catch a normalizer that rewrites
+     * something per-composition instead.
+     */
+    @Test
+    fun lazyRowIdentityHash_isNormalizedOutOfTheSnapshot() {
+        val rebuildKey = mutableStateOf(0)
+        composeTestRule.setContent {
+            key(rebuildKey.value) {
+                LazyRow(modifier = Modifier.testTag(SCROLL_TAG)) { item { Text(TEXT) } }
+            }
+        }
+        val raw = composeTestRule.onRoot().printToString()
+        val snapshot = composeTestRule.onRoot().snapshotTree()
+
+        composeTestRule.runOnUiThread { rebuildKey.value = 1 }
+        composeTestRule.waitForIdle()
+        val rebuilt = composeTestRule.onRoot().snapshotTree()
+
+        val hash = RAW_IDENTITY.find(raw)
+        assertTrue("expected a live object with an identity hash in the printed tree:\n$raw", hash != null)
+        assertTrue(
+            "identity hash ${hash?.value} must not reach the snapshot:\n$snapshot",
+            RAW_IDENTITY.find(snapshot) == null,
+        )
+        assertTrue("the snapshot must record ${IDENTITY_MARKER} instead:\n$snapshot", snapshot.contains(IDENTITY_MARKER))
+        assertTrue(
+            "the rewritten property must keep its key, class name and quotes:\n$snapshot",
+            REWRITTEN_PROPERTY.containsMatchIn(snapshot),
+        )
+        assertEquals("rebuilding the same screen must not change the snapshot", snapshot, rebuilt)
+    }
+
+    /**
+     * The other half of the contract: normalization must not eat text. Everything a
+     * user can read is printed as a bracketed list inside the quotes, so an address,
+     * a handle, or a screen that literally displays a debug string stays in the
+     * golden byte-for-byte. A blanket `@…` rewrite — the tempting shortcut — would
+     * erase the third line silently.
+     */
+    @Test
+    fun textContainingAt_survivesNormalizationVerbatim() {
+        composeTestRule.setContent {
+            Column {
+                Text("user@host")
+                Text("user@deadbeef")
+                Text("com.example.Cls@1a2b3c4d")
+            }
+        }
+        val snapshot = composeTestRule.onRoot().snapshotTree()
+
+        assertTrue("an address must survive verbatim:\n$snapshot", snapshot.contains("Text = '[user@host]'"))
+        assertTrue(
+            "hex-looking handle text must survive verbatim:\n$snapshot",
+            snapshot.contains("Text = '[user@deadbeef]'"),
+        )
+        assertTrue(
+            "text that is itself shaped like an identity hash must survive verbatim:\n$snapshot",
+            snapshot.contains("Text = '[com.example.Cls@1a2b3c4d]'"),
+        )
+    }
+
     companion object {
         private const val TEXT = "hello"
         private const val TEXT_ONE_TAG = "harness-text-one"
@@ -226,6 +300,10 @@ class ComposeUiHarnessSelfTest {
         private const val SHORT_WINDOW_DP = 320
         private const val WINDOW_WIDTH_DP = 640
         private const val OVERFLOW_HEIGHT_DP = 600
+        private const val SCROLL_TAG = "harness-lazy-row"
+        private const val IDENTITY_MARKER = "@<id>"
+        private val RAW_IDENTITY = Regex("""@[0-9a-fA-F]{1,8}(?![0-9a-fA-F])""")
+        private val REWRITTEN_PROPERTY = Regex("""\w+ = '[^']*\Q$IDENTITY_MARKER\E'""")
     }
 }
 

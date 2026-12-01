@@ -27,7 +27,7 @@ Node
              |    MergeDescendants = 'true'
              |-Node
                IsTraversalGroup = 'true'
-               Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@7fd7316d'
+               Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
                VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
                Actions = [ScrollBy, ScrollByOffset]
                 |-Node

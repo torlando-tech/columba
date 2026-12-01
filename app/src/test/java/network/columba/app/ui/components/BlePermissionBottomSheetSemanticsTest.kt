@@ -88,7 +88,10 @@ class BlePermissionBottomSheetSemanticsTest {
     private fun sheetTree(): String {
         val collection = composeRule.onAllNodes(isRoot())
         val count = collection.fetchSemanticsNodes().size
-        val trees = (0 until count).map { collection[it].snapshotTree() }
+        // REMOVE-AFTER-#1332 — the sheet's verticalScroll Column leaks a per-JVM
+        // identity hash into its clip shape (ScrollableClipShape@…); normalized()
+        // folds them so recording and comparison agree across runs.
+        val trees = (0 until count).map { collection[it].snapshotTree().normalized() }
         val sheetTrees = trees.filter { it.contains(TITLE) }
         assertTrue(
             "No semantics root carried the sheet title '$TITLE'; the snapshot captured the wrong " +
@@ -152,6 +155,13 @@ class BlePermissionBottomSheetSemanticsTest {
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
     }
+
+    // REMOVE-AFTER-#1332 (W1B recipe, findings/harness-wave1-006-007-013.md §1)
+    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
+
+    // REMOVE-AFTER-#1332 — identity hashes are ints printed as 1-8 hex digits;
+    // anchoring on the closing quote keeps ordinary text that contains '@' out.
+    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     private companion object {
         const val TITLE = "Bluetooth Permissions Required"

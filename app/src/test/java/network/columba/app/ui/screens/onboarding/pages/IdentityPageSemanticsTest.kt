@@ -58,11 +58,7 @@ class IdentityPageSemanticsTest {
         assertTreeLacksContent(tree, "Alice")
         // The placeholder text is not part of the semantics tree, so the
         // anonymous path is pinned at the field itself: it must be empty.
-        assertEquals(
-            "",
-            composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
-                .config[SemanticsProperties.EditableText].text,
-        )
+        assertEquals("", editableText())
     }
 
     @Test
@@ -75,11 +71,13 @@ class IdentityPageSemanticsTest {
             tree = tree,
         )
         assertTreeHasContent(tree, "Alice")
-        assertEquals(
-            "Alice",
-            composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
-                .config[SemanticsProperties.EditableText].text,
-        )
+        assertEquals("Alice", editableText())
+    }
+
+    /** The display-name field's live editable value (placeholders are not semantics). */
+    private fun editableText(): String {
+        val node = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
+        return node.config[SemanticsProperties.EditableText].text
     }
 
     private fun render(displayName: String) {

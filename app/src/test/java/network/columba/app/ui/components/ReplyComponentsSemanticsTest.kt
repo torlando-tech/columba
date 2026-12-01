@@ -111,13 +111,18 @@ class ReplyComponentsSemanticsTest {
 
     @Test
     fun previewBubbleDeletedPlaceholder_matchesSemanticsSnapshot() {
+        // Real deleted placeholders carry no sender name (MessagingViewModel builds
+        // them empty), which is the branch ReplyPreviewBubble uses to hide the sender
+        // row entirely. Capturing it here pins that no stray sender text leaks back in
+        // when the original is gone.
+        val deleted = resText(R.string.message_deleted)
         composeTestRule.setContent {
             MaterialTheme {
                 ReplyPreviewBubble(
                     replyPreview =
                         ReplyPreviewUi(
                             messageId = "msg-deleted",
-                            senderName = "Carol",
+                            senderName = "",
                             contentPreview = "original gone",
                             isDeletedPlaceholder = true,
                         ),
@@ -127,13 +132,18 @@ class ReplyComponentsSemanticsTest {
             }
         }
         composeTestRule.waitForIdle()
-        val tree = treeOf("Carol")
+        val tree = treeOf(deleted)
         assertSnapshot(
             name = "ReplyComponents-previewBubbleDeleted",
-            state = "preview bubble over a deleted original: sender kept, body shows the deleted-message label",
+            state = "preview bubble over a deleted original with no sender: sender row hidden, body shows only the deleted-message label",
             tree = tree,
         )
-        assertSnapshotHasContent(tree, "Carol", resText(R.string.message_deleted))
+        assertSnapshotHasContent(tree, deleted)
+        assertTrue(
+            "Empty-sender deleted placeholder must merge to just the deleted label with no sender text; " +
+                "tree was:\n$tree",
+            tree.contains("Text = '[$deleted]'"),
+        )
     }
 
     @Test

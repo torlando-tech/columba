@@ -122,6 +122,26 @@ class KtFilesWalkTest(unittest.TestCase):
             found = {p.name for p in cancel.kt_files(tmp)}
             self.assertEqual(found, {"Good.kt"})
 
+    def test_scans_flavor_and_build_type_sets_skips_test_sets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for source_set, name in (
+                ("main", "Main.kt"),
+                ("sentry", "Flavor.kt"),
+                ("pythonBackend", "FlavorRns.kt"),
+                ("debug", "DebugSet.kt"),
+                ("test", "UnitTest.kt"),
+                ("testSentry", "FlavorUnitTest.kt"),
+                ("androidTest", "InstrTest.kt"),
+            ):
+                dirpath = Path(tmp, "app", "src", source_set)
+                dirpath.mkdir(parents=True)
+                (dirpath / name).write_text("suspend fun x() {}", encoding="utf-8")
+
+            found = {p.name for p in cancel.kt_files(tmp)}
+            self.assertEqual(
+                found, {"Main.kt", "Flavor.kt", "FlavorRns.kt", "DebugSet.kt"}
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

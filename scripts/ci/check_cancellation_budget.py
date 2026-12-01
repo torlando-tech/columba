@@ -4,8 +4,9 @@
 Greptile's #1 recurring P1 in this repo is cancellation/lifecycle: a
 `catch (e: Exception)` or `runCatching` inside a suspend/coroutine scope that
 swallows `CancellationException` keeps work alive (or reports failure) after the
-scope is cancelled. 335 such catch sites and 140 runCatching-in-scope uses
-existed on `github/main` 2026-11-30.
+scope is cancelled. 335 catch sites and 140 runCatching-in-scope uses existed
+on `github/main` 2026-11-30; with all production source sets (main, build
+types, flavors) it is 342 / 146 (measured 2026-12-01).
 
 This is a ratchet, not a detekt rule: the heuristic below is deliberately
 conservative (it only counts, never auto-fails a specific line as "fixed"), so it
@@ -22,20 +23,20 @@ import pathlib
 import re
 import sys
 
-ROOTS = [
-    "app/src/main",
-    "data/src/main",
-    "domain/src/main",
-    "rns-api/src/main",
-    "rns-host/src/main",
-    "rns-ipc/src/main",
-    "rns-stats/src/main",
-    "rns-backend-kt/src/main",
-    "rns-backend-py/src/main",
+MODULES = [
+    "app",
+    "data",
+    "domain",
+    "rns-api",
+    "rns-host",
+    "rns-ipc",
+    "rns-stats",
+    "rns-backend-kt",
+    "rns-backend-py",
 ]
 
-CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "335"))
-RUNCATCHING_BUDGET = int(os.environ.get("RUNCATCHING_BUDGET", "140"))
+CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "342"))
+RUNCATCHING_BUDGET = int(os.environ.get("RUNCATCHING_BUDGET", "146"))
 
 CATCH = re.compile(r"catch \(\s*(\w+)\s*:\s*(Exception|Throwable)\s*\)")
 SCOPE = re.compile(r"suspend fun |\blaunch\s*[({]|\basync\s*[({]")
@@ -44,13 +45,27 @@ LOOKAHEAD = 14
 
 
 def kt_files(base="."):
-    for root in ROOTS:
-        for dirpath, _dirnames, filenames in os.walk(pathlib.Path(base, root)):
-            if "/build" in dirpath or "/generated" in dirpath:
+    """Kotlin files of every production source set.
+
+    Covers `main`, build-type sets (`debug`) and flavor sets
+    (`sentry`/`noSentry`, `kotlinBackend`/`pythonBackend`) - flavor code
+    ships and carries the same cancellation hazards. Unit and instrumented
+    test sets (`test*`, `androidTest*`) are excluded.
+    """
+    for module in MODULES:
+        src = pathlib.Path(base, module, "src")
+        if not src.is_dir():
+            continue
+        for source_set in sorted(p for p in src.iterdir() if p.is_dir()):
+            name = source_set.name
+            if name.startswith("test") or name.startswith("androidTest"):
                 continue
-            for name in filenames:
-                if name.endswith(".kt"):
-                    yield pathlib.Path(dirpath, name)
+            for dirpath, _dirnames, filenames in os.walk(source_set):
+                if "/build" in dirpath or "/generated" in dirpath:
+                    continue
+                for fname in filenames:
+                    if fname.endswith(".kt"):
+                        yield pathlib.Path(dirpath, fname)
 
 
 def scopes(lines):

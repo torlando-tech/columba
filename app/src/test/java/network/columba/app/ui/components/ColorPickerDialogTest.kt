@@ -306,15 +306,18 @@ class ColorPickerDialogTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Hex Color").performTextReplacement("#4CAF50")
+        composeTestRule.onNodeWithText("Hex Color").performTextReplacement("#4caf50")
         composeTestRule.waitForIdle()
 
         // The readout proves the hex was parsed into the HSL state (green is
         // hue 122.4, truncated to 122 for display) ...
         composeTestRule.onNodeWithText("122°").assertExists()
-        // ... and the field still holding the typed text proves isEditingHex
-        // suppresses the slider->hex sync effect while the user is typing.
-        composeTestRule.onNode(editableValue("#4CAF50")).assertExists()
+        // ... and the field still holding exactly what was typed proves
+        // isEditingHex suppresses the slider->hex sync effect while the user is
+        // typing. The input is deliberately lowercase: the suppressed sync would
+        // have written argbToHex's uppercase "#4CAF50", so an uppercase input
+        // could not distinguish "kept my text" from "overwritten by the sync".
+        composeTestRule.onNode(editableValue("#4caf50")).assertExists()
 
         composeTestRule.onNodeWithText("Confirm").performClick()
         assertEquals(Color(0xFF4CAF50), confirmed)

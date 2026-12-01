@@ -1,11 +1,10 @@
 package network.columba.app.ui.components
 
 import android.app.Application
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.service.ConversationLinkManager
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,7 +49,7 @@ class QualitySelectionDialogSemanticsTest {
             recommendedOption = "high",
             transferTimeEstimates = mapOf("high" to "12s", "medium" to "6s"),
         )
-        val tree = allRootsTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QualitySelectionDialog-options",
             state = "subtitle, three options (high selected + recommended, experimental passthrough), transfer times, Confirm/Cancel",
@@ -84,7 +83,7 @@ class QualitySelectionDialogSemanticsTest {
             recommendedOption = "high",
             isProbing = true,
         )
-        val tree = allRootsTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QualitySelectionDialog-probing",
             state = "isProbing = true with no link state: spinner + 'Probing link...' card above the options",
@@ -109,7 +108,7 @@ class QualitySelectionDialogSemanticsTest {
                     nextHopBitrateBps = 115200L,
                 ),
         )
-        val tree = allRootsTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QualitySelectionDialog-activeLink",
             state = "active link with 2 hops, 115200 bps next hop, MTU 250: metrics line in the path-info card",
@@ -144,21 +143,6 @@ class QualitySelectionDialogSemanticsTest {
         }
         composeRule.waitForIdle()
     }
-
-    /** Merged tree of every window (activity root + the dialog window), sorted for stability. */
-    private fun allRootsTree(): String {
-        val roots = composeRule.onAllNodes(isRoot())
-        val windowCount = roots.fetchSemanticsNodes().size
-        return (0 until windowCount)
-            .map { roots[it].snapshotTree().normalized() }
-            .sorted()
-            .joinToString("\n\n")
-    }
-
-    // REMOVE-AFTER-#1332: snapshotTree() prints scrollable-container shapes via
-    // Object.toString(), so `…Shape@<hex>` drifts per JVM; fold the hash to a fixed
-    // token until snapshotTree itself sanitizes it (findings/harness-wave1-006-007-013.md §1).
-    private fun String.normalized(): String = replace(IDENTITY_HASH) { "${it.groupValues[1]}@<id>" }
 
     /**
      * Guards against a snapshot that captured the wrong root: the tree must still
@@ -241,10 +225,6 @@ class QualitySelectionDialogSemanticsTest {
     }
 
     private companion object {
-        // Identity hashes are ints printed as 1-8 hex digits; anchoring on the
-        // closing quote keeps text that merely contains '@' untouched.
-        val IDENTITY_HASH = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
-
         val TEST_OPTIONS =
             listOf(
                 QualityOption(value = "high", displayName = "High", description = "Sharpest detail"),

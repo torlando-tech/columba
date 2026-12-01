@@ -1,0 +1,33 @@
+# Layer A semantics snapshot for ReactionDisplayRow (harness issue 036).
+# State: three chips on a received message with myIdentityHash = "me": 👍 (mine, count 1, no count text), ❤️ (others, count 2), 😂 (mine + one other, count 2)
+# Rendering: merged semantics tree of every window, device qualifiers
+#   w480dp-h1040dp-xxxhdpi (same shape as ReactionComponentsTest); node ids,
+#   bounds and the autofill payload's identity hash stripped.
+#
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | IsContainer = 'true'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+ |  |-Node
+ |    Text = '[👍]'
+ |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+ | IsContainer = 'true'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+ |  |-Node
+ |  | Text = '[❤️]'
+ |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |  |-Node
+ |    Text = '[2]'
+ |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |-Node
+    | Text = '[😂]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+      Text = '[2]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

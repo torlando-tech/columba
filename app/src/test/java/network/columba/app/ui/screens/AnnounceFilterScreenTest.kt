@@ -61,6 +61,45 @@ class AnnounceFilterScreenTest {
     }
 
     @Test
+    fun callsToggle_enabled_persistsFalse() {
+        val viewModel = render(SettingsState(announceFilterAllowCalls = true))
+
+        composeRule
+            .onNodeWithTag("announce_filter_calls_toggle")
+            .performScrollTo()
+            .assertIsOn()
+            .performClick()
+
+        verify(exactly = 1) { viewModel.setAnnounceFilterAllowCalls(false) }
+    }
+
+    @Test
+    fun discoveryToggle_enabled_persistsFalse() {
+        val viewModel = render(SettingsState(announceFilterAllowDiscovery = true))
+
+        composeRule
+            .onNodeWithTag("announce_filter_discovery_toggle")
+            .performScrollTo()
+            .assertIsOn()
+            .performClick()
+
+        verify(exactly = 1) { viewModel.setAnnounceFilterAllowDiscovery(false) }
+    }
+
+    @Test
+    fun whileHostingToggle_on_persistsTrue() {
+        val viewModel = render(SettingsState(announceFilterWhileHosting = false))
+
+        composeRule
+            .onNodeWithTag("announce_filter_while_hosting_toggle")
+            .performScrollTo()
+            .assertIsOff()
+            .performClick()
+
+        verify(exactly = 1) { viewModel.setAnnounceFilterWhileHosting(true) }
+    }
+
+    @Test
     fun nodesToggle_on_persistsTrue() {
         val viewModel = render(SettingsState(announceFilterAllowNodes = false))
 
@@ -79,7 +118,7 @@ class AnnounceFilterScreenTest {
         val viewModel = render(state)
 
         // forced through by Auto Discovery: checked but not actionable
-        composeRule.onNodeWithTag("announce_filter_discovery_toggle").assertIsOn().assertIsNotEnabled()
+        composeRule.onNodeWithTag("announce_filter_discovery_toggle").performScrollTo().assertIsOn().assertIsNotEnabled()
 
         composeRule.onNodeWithTag("announce_filter_discovery_toggle").performClick()
 

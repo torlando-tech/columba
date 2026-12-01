@@ -378,6 +378,9 @@ class ShareLocationBottomSheetTest {
 
     @Test
     fun `shareLocationBottomSheet start sharing passes selected contacts and dismisses`() {
+        // Two contacts, one selected: if the sheet passed every contact the
+        // assertion below would see hash2 as well. (Three contacts push the
+        // button past the sheet's fold, which is not scrollable here.)
         val contacts = createTestContactsForUI(2)
         var sharedContacts: List<EnrichedContact>? = null
         var dismissCount = 0
@@ -388,14 +391,14 @@ class ShareLocationBottomSheetTest {
                 onDismiss = { dismissCount++ },
                 onStartSharing = { selected, _ -> sharedContacts = selected },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                initialSelectedHashes = setOf("hash1", "hash2"),
+                initialSelectedHashes = setOf("hash1"),
             )
         }
 
         composeTestRule.onNodeWithText("Start Sharing").performClick()
 
         assertEquals(
-            listOf("hash1", "hash2"),
+            listOf("hash1"),
             sharedContacts?.map { it.destinationHash }?.sorted(),
         )
         assertEquals("Start Sharing must close the sheet after firing", 1, dismissCount)

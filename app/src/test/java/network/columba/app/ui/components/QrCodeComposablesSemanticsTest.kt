@@ -4,9 +4,8 @@ import android.app.Application
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onRoot
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,10 +25,9 @@ import java.io.File
  * section's title, monospace value and Copy button.
  *
  * None of these composables opens its own window in the states captured here,
- * so the golden is taken from the single test root rather than by walking all
- * roots. Volatile per-run values are folded out by the shared
- * [snapshotTree] sanitizer plus [normalized] (same `REMOVE-AFTER-#1332`
- * stopgap as the sibling wave-1 semantics tests).
+ * so every golden is taken through the shared `snapshotAllWindows()` helper,
+ * which dumps each window deterministically and folds volatile per-run values
+ * (node ids, bounds and `Class@hex` identity hashes) centrally.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
  * `-PrecordTexts` to rewrite the files under `app/src/test/resources/semantics/`
@@ -48,7 +46,7 @@ class QrCodeComposablesSemanticsTest {
     fun qrCodeImageLoaded_matchesSemanticsSnapshot() {
         composeRule.setContent { QrCodeImage(data = QR_DATA) }
         waitForQrBitmap()
-        val tree = composeRule.onRoot().snapshotTree().normalized()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QrCodeImage-loaded",
             state = "QR code generated for 'columba:identity:0123456789abcdef': image node with " +
@@ -67,7 +65,7 @@ class QrCodeComposablesSemanticsTest {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        val tree = composeRule.onRoot().snapshotTree().normalized()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QrCodeImage-blank",
             state = "data = \"\": error branch shows 'No data to encode'; no image, no spinner",
@@ -86,7 +84,7 @@ class QrCodeComposablesSemanticsTest {
             )
         }
         composeRule.waitForIdle()
-        val tree = composeRule.onRoot().snapshotTree().normalized()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "HashSection-default",
             state = "Title 'Public Key Hash', monospace hash value, copy IconButton with " +
@@ -163,13 +161,6 @@ class QrCodeComposablesSemanticsTest {
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
     }
-
-    // REMOVE-AFTER-#1332 (W1B recipe, findings/harness-wave1-006-007-013.md §1)
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
-
-    // REMOVE-AFTER-#1332 — identity hashes are ints printed as 1-8 hex digits;
-    // anchoring on the closing quote keeps ordinary text that contains '@' out.
-    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     private companion object {
         const val QR_DATA = "columba:identity:0123456789abcdef"

@@ -1,0 +1,31 @@
+# Host at rest: 200 x 60dp rows in a 200x300dp viewport with Modifier.simpleVerticalScrollbar applied; first 5 rows visible
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'simple-scrollbar-host'
+   Shape = 'RectangleShape'
+    |-Node
+      CollectionInfo = 'CollectionInfo(rowCount=200, columnCount=1)'
+      IsTraversalGroup = 'true'
+      Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+      VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=100.0, reverseScrolling=false)'
+      Actions = [GetScrollViewportLength, IndexForKey, ScrollBy, ScrollByOffset, ScrollToIndex]
+       |-Node
+       | Shape = 'RectangleShape'
+       | Text = '[Row 0]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Shape = 'RectangleShape'
+       | Text = '[Row 1]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Shape = 'RectangleShape'
+       | Text = '[Row 2]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Shape = 'RectangleShape'
+       | Text = '[Row 3]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+         Shape = 'RectangleShape'
+         Text = '[Row 4]'
+         Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

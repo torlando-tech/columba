@@ -1,0 +1,13 @@
+# collapsed; aspect = Sites, interface = TCP
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RectangleShape'
+    |-Node
+       |-Node
+         ContentDescription = '[Active filters: Sites • TCP. Tap to edit.]'
+         Focused = 'false'
+         Text = '[Filtering: , Sites • TCP]'
+         Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+         MergeDescendants = 'true'

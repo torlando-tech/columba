@@ -194,4 +194,21 @@ class CallProfileSheetTest {
 
         assertNull(selected)
     }
+
+    @Test
+    fun `picker has no selection when the backend reports a code it does not model`() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                CallProfileSheetContent(
+                    activeProfileCode = 0x9F,
+                    onProfileSelected = {},
+                )
+            }
+        }
+
+        CodecProfile.entries.forEach { profile ->
+            composeTestRule.onNodeWithTag("profileOption_${profile.abbreviation}")
+                .assertIsNotSelected()
+        }
+    }
 }

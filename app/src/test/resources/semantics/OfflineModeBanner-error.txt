@@ -1,0 +1,17 @@
+# ERROR, not restarting: 'Connection error' copy plus the Reconnect button
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+    |-Node
+      IsContainer = 'true'
+      Shape = 'RectangleShape'
+       |-Node
+       | Text = '[Connection error]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+         Focused = 'false'
+         Role = 'Button'
+         Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+         Text = '[Reconnect]'
+         Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+         MergeDescendants = 'true'

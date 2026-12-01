@@ -1,0 +1,14 @@
+# isRestarting = true: 'Reconnecting…' copy, spinner with 'Reconnecting in progress' description, no Reconnect button
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+    |-Node
+      IsContainer = 'true'
+      Shape = 'RectangleShape'
+       |-Node
+       | Text = '[Reconnecting…]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+         ContentDescription = '[Reconnecting in progress]'
+         ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=0.0, range=0.0..0.0, steps=0)'
+         MergeDescendants = 'true'

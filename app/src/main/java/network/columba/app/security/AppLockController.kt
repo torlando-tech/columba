@@ -102,6 +102,13 @@ class AppLockController
             // Same pattern as IdentityKeyProvider: process-lifecycle callbacks so the
             // lock decision is independent of any single Activity.
             ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+            // Keep the settings snapshot continuously fresh: the synchronous
+            // foreground-return evaluation reads this cache, and a stale
+            // enabled=true -> false (or vice versa) would make the wrong call
+            // for the few frames before the async recompute finishes.
+            scope.launch {
+                settingsRepository.appLockSettings().collect { cachedSettings = it }
+            }
         }
 
         override fun onStop(owner: LifecycleOwner) {

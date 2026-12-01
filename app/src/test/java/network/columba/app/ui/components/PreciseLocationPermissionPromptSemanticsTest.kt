@@ -3,15 +3,11 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import network.columba.app.util.LocationPermissionManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,6 +56,13 @@ class PreciseLocationPermissionPromptSemanticsTest {
         }
         composeRule.waitForIdle()
 
+        val tree = composeRule.snapshotAllWindows()
+        assertTrue(
+            "the captured windows must carry the precise-location sheet " +
+                "('$PRECISE_TITLE') before the golden is written; an empty capture would " +
+                "record a vacuous snapshot:\n$tree",
+            tree.contains(string(R.string.location_precise_title)),
+        )
         assertSnapshotMatches(
             name = "PreciseLocationPermissionPrompt",
             state =
@@ -67,41 +70,19 @@ class PreciseLocationPermissionPromptSemanticsTest {
                     "enabled = true, dismissed = false) with ACCESS_FINE_LOCATION denied: the " +
                     "precise-location bottom sheet is open with the precise title, rationale, " +
                     "'Not Now' and 'Enable Precise Location'",
-            tree = windowRootHosting(string(R.string.location_precise_title)).snapshotTree(),
+            tree = tree,
         )
     }
 
-    /**
-     * The semantics root that hosts the sheet.
-     *
-     * Compose publishes one semantics root per window, so a sheet or dialog is a
-     * root alongside the test activity's own content root and `onRoot()` is not
-     * usable here. The root holding [text] is the sheet's, which stays correct
-     * whichever window surfaces on top.
-     */
-    private fun windowRootHosting(text: String): SemanticsNodeInteraction {
-        val roots = composeTestRule.onAllNodes(isRoot()).fetchSemanticsNodes()
-        val index = roots.indexOfFirst { it.containsText(text) }
-        assertTrue(
-            "No semantics root renders '$text' (${roots.size} root(s) found); the sheet under " +
-                "test is not in the tree.",
-            index >= 0,
-        )
-        return composeTestRule.onAllNodes(isRoot())[index]
-    }
-
-    private fun SemanticsNode.containsText(text: String): Boolean =
-        config.contains(SemanticsProperties.Text) &&
-            config[SemanticsProperties.Text].any { value -> value.text.contains(text) } ||
-            children.any { child -> child.containsText(text) }
+    private fun string(resId: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(resId)
 
     /**
      * Compare [tree] against `app/src/test/resources/semantics/<name>.txt`.
      *
      * The first run writes the file and fails, so a snapshot can never pass
      * without having been read and committed; every later run compares
-     * byte-for-byte after [stripIdentityHashes]. Volatile node ids and bounds
-     * are already stripped by [snapshotTree].
+     * byte-for-byte, with identity hashes, node ids and bounds normalized
+     * centrally by `ComposeUiHarness`.
      */
     private fun assertSnapshotMatches(
         name: String,
@@ -109,7 +90,7 @@ class PreciseLocationPermissionPromptSemanticsTest {
         tree: String,
     ) {
         val file = File(semanticsDir(), "$name.txt")
-        val rendered = stripIdentityHashes("# State: $state\n\n${tree.trimEnd()}\n")
+        val rendered = "# State: $state\n\n${tree.trimEnd()}\n"
         if (!file.exists()) {
             file.parentFile?.mkdirs()
             file.writeText(rendered, Charsets.UTF_8)
@@ -121,20 +102,10 @@ class PreciseLocationPermissionPromptSemanticsTest {
         assertEquals(
             "Semantics tree drifted from snapshot '$name' — the accessibility shape of the " +
                 "sheet changed; re-record only when that change is intentional.",
-            stripIdentityHashes(file.readText(Charsets.UTF_8)),
+            file.readText(Charsets.UTF_8),
             rendered,
         )
     }
-
-    /**
-     * Collapse per-composition object identity hashes that Compose prints inside
-     * property lines — this sheet's scroll container emits
-     * `Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@5969d0ed'`,
-     * and the same tree hashes differently in every run, so a byte-for-byte
-     * golden would drift with no screen change. The class name stays, which is
-     * the part a real change can alter.
-     */
-    private fun stripIdentityHashes(tree: String): String = IDENTITY_HASH.replace(tree, "@[id]")
 
     /** `app/src/test/resources/semantics`, resolved from either the module or the repo root. */
     private fun semanticsDir(): File {
@@ -150,9 +121,8 @@ class PreciseLocationPermissionPromptSemanticsTest {
         return File(dir, "app/src/test/resources/semantics")
     }
 
-    private fun string(resId: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(resId)
-
     private companion object {
-        val IDENTITY_HASH = Regex("""@[0-9a-fA-F]{1,16}\b""")
+        /** Title the prompt must publish; guards a golden against an empty capture. */
+        const val PRECISE_TITLE = "Precise Location"
     }
 }

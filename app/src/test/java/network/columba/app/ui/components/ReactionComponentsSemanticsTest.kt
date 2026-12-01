@@ -1,10 +1,9 @@
 package network.columba.app.ui.components
 
 import android.app.Application
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import network.columba.app.ui.model.ReactionUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
@@ -58,7 +57,7 @@ class ReactionComponentsSemanticsTest {
             )
         }
 
-        assertMatchesRecordedSnapshot("InlineReactionBar", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("InlineReactionBar", composeRule.snapshotAllWindows())
     }
 
     @Test
@@ -74,7 +73,7 @@ class ReactionComponentsSemanticsTest {
             )
         }
 
-        assertMatchesRecordedSnapshot("MessageActionBar", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("MessageActionBar", composeRule.snapshotAllWindows())
     }
 
     @Test
@@ -86,7 +85,7 @@ class ReactionComponentsSemanticsTest {
             )
         }
 
-        assertMatchesRecordedSnapshot("ReactionPickerDialog", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("ReactionPickerDialog", composeRule.snapshotAllWindows())
     }
 
     @Test
@@ -98,7 +97,7 @@ class ReactionComponentsSemanticsTest {
             )
         }
 
-        assertMatchesRecordedSnapshot("FullEmojiPickerDialog", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("FullEmojiPickerDialog", composeRule.snapshotAllWindows())
     }
 
     @Test
@@ -116,7 +115,7 @@ class ReactionComponentsSemanticsTest {
             )
         }
 
-        assertMatchesRecordedSnapshot("ReactionDisplayRow", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("ReactionDisplayRow", composeRule.snapshotAllWindows())
     }
 
     @Test
@@ -145,7 +144,7 @@ class ReactionComponentsSemanticsTest {
         }
 
         awaitEntranceAnimation()
-        assertMatchesRecordedSnapshot("ReactionModeOverlay", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("ReactionModeOverlay", composeRule.snapshotAllWindows())
     }
 
     @Test
@@ -154,7 +153,7 @@ class ReactionComponentsSemanticsTest {
             SelectableMessageText(text = "Standing by at the relay node.")
         }
 
-        assertMatchesRecordedSnapshot("SelectableMessageText", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("SelectableMessageText", composeRule.snapshotAllWindows())
     }
 
     @Test
@@ -166,7 +165,7 @@ class ReactionComponentsSemanticsTest {
             )
         }
 
-        assertMatchesRecordedSnapshot("SelectableTextDialog", snapshotAllWindows())
+        assertMatchesRecordedSnapshot("SelectableTextDialog", composeRule.snapshotAllWindows())
     }
 
     /**
@@ -180,39 +179,6 @@ class ReactionComponentsSemanticsTest {
         composeRule.mainClock.advanceTimeBy(ENTRANCE_SETTLE_MS)
         composeRule.waitForIdle()
     }
-
-    /**
-     * The merged (what TalkBack sees) semantics tree of every window.
-     *
-     * Dialogs and popups are their own compose roots, so `onRoot()` is not usable
-     * — it resolves exactly one root. Root dumps are sorted so a golden does not
-     * depend on the order the windows happened to register in.
-     */
-    private fun snapshotAllWindows(): String {
-        val roots = composeRule.onAllNodes(isRoot())
-        val windowCount = roots.fetchSemanticsNodes().size
-        return (0 until windowCount)
-            .map { roots[it].snapshotTree() }
-            .map(::withoutVolatileIdentity)
-            .sorted()
-            .joinToString("\n\n")
-    }
-
-    /**
-     * Removes the per-composition volatile fragments from a tree dump:
-     * - the `FillableData` line, because Compose attaches an autofill payload to
-     *   text fields and `printToString` renders it by object identity
-     *   (`AndroidFillableData@2cade027`);
-     * - the identity suffix of `ScrollableClipShape` (e.g.
-     *   `VerticalScrollableClipShape@3823a816`), which Compose 1.11 emits for
-     *   scrollable containers and which changes with every composition. The
-     *   property name itself is kept: it is what marks the node as scrollable.
-     */
-    private fun withoutVolatileIdentity(dump: String): String =
-        dump.lines()
-            .filterNot { it.contains("FillableData = ") }
-            .joinToString("\n")
-            .replace(Regex("(ScrollableClipShape)@\\p{XDigit}+"), "$1")
 
     /**
      * Compares [actual] with `app/src/test/resources/semantics/ReactionComponents.[composable].txt`.

@@ -178,10 +178,10 @@ class MicronImageBlockSemanticsTest {
         tree: String,
     ) {
         val file = goldenFile(name)
-        val normalized = tree.normalized()
+        val snapshot = tree
         if (recording) {
             file.parentFile?.mkdirs()
-            file.writeText(normalized)
+            file.writeText(snapshot)
             return
         }
         assertTrue(
@@ -190,20 +190,13 @@ class MicronImageBlockSemanticsTest {
                 "'${javaClass.name}' -PrecordTexts, review the recorded tree, and re-run.",
             file.exists(),
         )
-        val expected = file.readText().normalized()
+        val expected = file.readText()
         assertTrue(
             "Semantics tree differs from snapshot '$name'\n" +
-                "--- expected (${file.path}) ---\n$expected\n--- actual ---\n$normalized",
-            expected == normalized,
+                "--- expected (${file.path}) ---\n$expected\n--- actual ---\n$snapshot",
+            expected == snapshot,
         )
     }
-
-    // REMOVE-AFTER-#1332 - local copy of the central sanitizer, same shape as the copies
-    // in the earlier wave-1 layer-A tests (findings/harness-wave1-snapshot-recipe.md §1).
-    // printToString() renders some property values with Object.toString(), which carries a
-    // per-JVM identity hash; folding it keeps a golden recorded in one test JVM from
-    // drifting in the next.
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
 
     private fun goldenFile(name: String): File {
         val workingDir = File(System.getProperty("user.dir"))
@@ -219,8 +212,6 @@ class MicronImageBlockSemanticsTest {
         const val ALT = "Node map"
         const val LOADED_TAG = "micron-image-loaded"
         const val SHEET_TAG = "micron-image-sheet"
-
-        val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
         val recording: Boolean
             get() =

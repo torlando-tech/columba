@@ -1,10 +1,9 @@
 package network.columba.app.ui.components
 
 import android.app.Application
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,6 +26,9 @@ import java.io.File
  * row, and that dismissal exists at all: `onDismiss` is reachable only through the
  * `Close sheet` scrim node and the drag handle. A swapped string resource or a dropped
  * supporting line still satisfies every display assertion.
+ *
+ * The tree comes from the shared `snapshotAllWindows()` helper, which dumps every
+ * compose window (host + sheet) deterministically.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -49,7 +51,7 @@ class ImageOptionsSheetSemanticsTest {
             )
         }
         composeTestRule.waitForIdle()
-        val tree = sheetTree(TITLE)
+        val tree = composeTestRule.snapshotAllWindows()
 
         assertSemanticsSnapshot(
             name = "ImageOptionsSheet",
@@ -72,26 +74,6 @@ class ImageOptionsSheetSemanticsTest {
     }
 
     // --- snapshot plumbing (plan-harness §3)
-
-    /**
-     * The semantics tree of the sheet's own window. A [androidx.compose.material3.ModalBottomSheet]
-     * hosts its content in a window of its own, so the composition root the rule reports
-     * first is the empty host: every root is snapshotted and the one carrying [title] is
-     * kept (the handling [TextGoldens.dumpTexts] applies to dialogs and popups). Grabbing
-     * the wrong root would record a blank golden that passes forever.
-     */
-    private fun sheetTree(title: String): String {
-        val collection = composeTestRule.onAllNodes(isRoot())
-        val trees = (0 until collection.fetchSemanticsNodes().size).map { collection[it].snapshotTree().normalized() }
-        val matches = trees.filter { it.contains(title) }
-        assertEquals(
-            "exactly one compose window should carry the sheet content ('$title'); " +
-                "root line counts were ${trees.map { it.lines().size }}:\n${trees.joinToString("\n---\n")}",
-            1,
-            matches.size,
-        )
-        return matches.single()
-    }
 
     /**
      * Compares [tree] with the snapshot recorded as [name] under
@@ -130,28 +112,9 @@ class ImageOptionsSheetSemanticsTest {
         return File(dir, "app/src/test/resources/semantics")
     }
 
-    /**
-     * Folds the per-JVM identity hash `printToString` emits for live objects (a bottom
-     * sheet publishes its scroll clip shape and its drag handle's autofill data this way)
-     * so a golden recorded in one test JVM still matches in the next. Applied before both
-     * recording and comparing, so the file and the comparison agree; anchoring on the
-     * closing quote leaves rendered text that merely contains `@` alone. Local copy of a
-     * fold pending in `ComposeUiHarness`
-     * (`.scratch/ui-extraction-harness/findings/harness-wave1-snapshot-recipe.md` §1).
-     * REMOVE-AFTER-#1332: delete this function and [IDENTITY_HASH] once
-     * `ComposeUiHarness.sanitizeSnapshot()` folds identity hashes itself.
-     */
-    private fun String.normalized(): String = replace(IDENTITY_HASH) { "${it.groupValues[1]}@<id>" }
-
     private companion object {
         /** `printToString` marks a click action inside a node's `Actions` list. */
         val CLICK_ACTION = Regex("OnClick")
-
-        /**
-         * A `Class@hex` property value, as `printToString` prints a live object.
-         * REMOVE-AFTER-#1332 — see [normalized].
-         */
-        val IDENTITY_HASH = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
         /** The sheet header, which also identifies its window among the test's roots. */
         const val TITLE = "Image"

@@ -2,10 +2,9 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -49,38 +48,8 @@ class ColorPickerDialogSemanticsTest {
             )
         }
 
-        assertMatchesRecordedSnapshot(snapshotAllWindows())
+        assertMatchesRecordedSnapshot(composeRule.snapshotAllWindows())
     }
-
-    /**
-     * The merged (what TalkBack sees) semantics tree of every window.
-     *
-     * `AlertDialog` composes into its own window, i.e. a second semantics root
-     * next to the activity's empty one, so `onRoot()` is not usable — it
-     * resolves exactly one root. Root dumps are sorted so the golden does not
-     * depend on the order the windows happened to register in.
-     */
-    private fun snapshotAllWindows(): String {
-        val roots = composeRule.onAllNodes(isRoot())
-        val windowCount = roots.fetchSemanticsNodes().size
-        return (0 until windowCount)
-            .map { roots[it].snapshotTree() }
-            .map(::withoutVolatileIdentity)
-            .sorted()
-            .joinToString("\n\n")
-    }
-
-    /**
-     * Drops the `FillableData` property line from a tree dump. Compose attaches
-     * an autofill payload to the hex field, and [printToString] renders that
-     * object by identity (`AndroidFillableData@2cade027`), so the line changes
-     * with every composition and would make the golden drift without any screen
-     * change. Nothing else in the dialog prints an object identity.
-     */
-    private fun withoutVolatileIdentity(dump: String): String =
-        dump.lines()
-            .filterNot { it.contains("FillableData = ") }
-            .joinToString("\n")
 
     /**
      * Compares [actual] with `app/src/test/resources/semantics/ColorPickerDialog.txt`.

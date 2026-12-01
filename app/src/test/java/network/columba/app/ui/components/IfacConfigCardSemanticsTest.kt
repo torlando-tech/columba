@@ -168,10 +168,10 @@ class IfacConfigCardSemanticsTest {
         tree: String,
     ) {
         val file = goldenFile(name)
-        val normalized = tree.normalized()
+        val snapshot = tree
         if (recording) {
             file.parentFile?.mkdirs()
-            file.writeText(normalized)
+            file.writeText(snapshot)
             return
         }
         assertTrue(
@@ -180,20 +180,13 @@ class IfacConfigCardSemanticsTest {
                 "'${javaClass.name}' -PrecordTexts, review the recorded tree, and re-run.",
             file.exists(),
         )
-        val expected = file.readText().normalized()
+        val expected = file.readText()
         assertTrue(
             "Semantics tree differs from snapshot '$name'\n" +
-                "--- expected (${file.path}) ---\n$expected\n--- actual ---\n$normalized",
-            normalized == expected,
+                "--- expected (${file.path}) ---\n$expected\n--- actual ---\n$snapshot",
+            snapshot == expected,
         )
     }
-
-    // printToString() renders some property values with Object.toString(), which
-    // carries a per-JVM identity hash; fold it so a golden recorded in one test JVM
-    // does not drift in the next with no screen change. Local copy until the central
-    // fix lands in ComposeUiHarness (`.scratch/ui-extraction-harness/findings/
-    // harness-wave1-006-007-013.md` 1).
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
 
     private fun goldenFile(name: String): File {
         val workingDir = File(System.getProperty("user.dir"))
@@ -211,7 +204,5 @@ class IfacConfigCardSemanticsTest {
                 System.getProperty("recordTexts")?.toBooleanStrictOrNull() ?:
                     System.getenv("RECORD_TEXTS")?.toBooleanStrictOrNull() ?:
                     false
-
-        private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
     }
 }

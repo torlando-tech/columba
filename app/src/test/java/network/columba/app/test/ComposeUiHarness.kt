@@ -82,15 +82,20 @@ fun WithFontScale(
  */
 fun SemanticsNodeInteraction.snapshotTree(): String = printToString().sanitizeSnapshot()
 
-private val NODE_ID = Regex("""Node #\d+""")
-private val POSITION = Regex(""" at \([^()]*\)px""")
+private val NODE_HEADER = Regex("""^([ |`-]*Node)( #\d+)? at \([^()]*\)px""")
 
-/** Removes the per-run volatile fragments [printToString] emits. */
+/**
+ * Removes the per-run volatile fragments [printToString] emits. Only node
+ * header lines are rewritten — property values (`Text = '…'`, tags) are left
+ * byte-for-byte intact, so real content that happens to look like a node id
+ * survives into the golden.
+ */
 private fun String.sanitizeSnapshot(): String =
-    replace(NODE_ID, "Node")
-        .replace(POSITION, "")
-        .lines()
-        .joinToString("\n") { line -> line.trimEnd().trimEnd(',').trimEnd() }
+    lines()
+        .joinToString("\n") { line ->
+            val header = NODE_HEADER.find(line)
+            if (header == null) line.trimEnd().trimEnd(',').trimEnd() else header.groupValues[1]
+        }
 
 /**
  * Renders [content] inside a fixed short window of [HARNESS_WINDOW_WIDTH_DP] x

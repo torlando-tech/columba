@@ -177,12 +177,12 @@ class ComposeUiHarnessSelfTest {
             if (useColumn.value) {
                 Column {
                     Text("alpha")
-                    Text("beta")
+                    Text("Node #7 beta")
                 }
             } else {
                 Row {
                     Text("alpha")
-                    Text("beta")
+                    Text("Node #7 beta")
                 }
             }
         }
@@ -199,7 +199,13 @@ class ComposeUiHarnessSelfTest {
             "snapshot must carry text content, was:\n$rowSnapshot",
             rowSnapshot.contains("alpha") && rowSnapshot.contains("beta"),
         )
-        assertTrue("snapshot must not carry node ids, was:\n$rowSnapshot", "Node #" !in rowSnapshot)
+        // A node header rewrite must never eat real text: content that looks
+        // like a debug node id survives byte-for-byte on its property line.
+        assertTrue(
+            "snapshot must preserve text that resembles a node id, was:\n$rowSnapshot",
+            rowSnapshot.contains("Text = '[Node #7 beta]'"),
+        )
+        assertTrue("snapshot must not carry node ids, was:\n$rowSnapshot", "Node #" !in rowSnapshot.replace("Text = '[Node #7 beta]'", ""))
     }
 
     companion object {

@@ -4,10 +4,13 @@ import android.app.Application
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.util.LocationPermissionManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -53,6 +56,13 @@ class PreciseLocationPermissionPromptSemanticsTest {
         }
         composeRule.waitForIdle()
 
+        val tree = composeRule.snapshotAllWindows()
+        assertTrue(
+            "the captured windows must carry the precise-location sheet " +
+                "('$PRECISE_TITLE') before the golden is written; an empty capture would " +
+                "record a vacuous snapshot:\n$tree",
+            tree.contains(string(R.string.location_precise_title)),
+        )
         assertSnapshotMatches(
             name = "PreciseLocationPermissionPrompt",
             state =
@@ -60,9 +70,11 @@ class PreciseLocationPermissionPromptSemanticsTest {
                     "enabled = true, dismissed = false) with ACCESS_FINE_LOCATION denied: the " +
                     "precise-location bottom sheet is open with the precise title, rationale, " +
                     "'Not Now' and 'Enable Precise Location'",
-            tree = composeRule.snapshotAllWindows(),
+            tree = tree,
         )
     }
+
+    private fun string(resId: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(resId)
 
     /**
      * Compare [tree] against `app/src/test/resources/semantics/<name>.txt`.
@@ -107,5 +119,10 @@ class PreciseLocationPermissionPromptSemanticsTest {
             dir = dir.parentFile
         }
         return File(dir, "app/src/test/resources/semantics")
+    }
+
+    private companion object {
+        /** Title the prompt must publish; guards a golden against an empty capture. */
+        const val PRECISE_TITLE = "Precise Location"
     }
 }

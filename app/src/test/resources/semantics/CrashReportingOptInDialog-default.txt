@@ -1,6 +1,9 @@
 # One-time consent prompt: title 'Help improve Columba?', full Sentry privacy description, Enable and Not now text buttons
 Printing with useUnmergedTree = 'false'
 Node
+
+Printing with useUnmergedTree = 'false'
+Node
  |-Node
    [IsDialog]
     |-Node

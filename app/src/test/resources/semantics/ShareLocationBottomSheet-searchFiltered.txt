@@ -1,6 +1,9 @@
 # Typing 'Ali' in the search field: list narrowed to Alice; Bob and Charlie rows gone
 Printing with useUnmergedTree = 'false'
 Node
+
+Printing with useUnmergedTree = 'false'
+Node
  |-Node
    [IsDialog]
     |-Node

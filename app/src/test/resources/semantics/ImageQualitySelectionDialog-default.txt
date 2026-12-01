@@ -1,6 +1,9 @@
 # Default: single image, MEDIUM recommended, no link state; title 'Choose Image Quality', preset rows, Cancel and Send buttons
 Printing with useUnmergedTree = 'false'
 Node
+
+Printing with useUnmergedTree = 'false'
+Node
  |-Node
    [IsDialog]
     |-Node

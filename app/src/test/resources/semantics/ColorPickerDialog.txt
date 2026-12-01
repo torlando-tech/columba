@@ -70,6 +70,7 @@ Node
           |-Node
           | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
           | EditableText = '#2196F3'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
           | Focused = 'false'
           | ImeAction = 'Default'
           | InputText = '#2196F3'

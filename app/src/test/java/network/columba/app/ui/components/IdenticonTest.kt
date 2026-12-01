@@ -83,6 +83,10 @@ class IdenticonTest {
             "Identicon must not expose text",
             config.contains(SemanticsProperties.Text),
         )
+        assertFalse(
+            "Identicon must not expose a testTag",
+            config.contains(SemanticsProperties.TestTag),
+        )
     }
 
     private companion object {

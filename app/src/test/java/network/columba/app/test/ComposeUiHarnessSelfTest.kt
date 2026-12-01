@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
@@ -315,12 +318,100 @@ class ComposeUiHarnessSelfTest {
         )
     }
 
+    /**
+     * `ModalBottomSheet` hosts its content in a compose root of its own, which is what
+     * makes `onRoot()` - and therefore [snapshotTree] - unusable on exactly the sheet
+     * and dialog screens this harness exists for, and [snapshotAllWindows] exists to
+     * fix. The helper has to be able to go red: the first assertion pins the
+     * ambiguous-root failure it replaces, the rest that every window's own label - the
+     * content worth characterizing - comes back, and in text order rather than the
+     * order the windows were opened. Two sheets are opened on purpose: with one, the
+     * text order and the creation order coincide, so nothing could tell whether the
+     * helper ordered the join at all.
+     */
+    @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun bottomSheetContent_isReachableOnlyThroughAllWindows() {
+        composeTestRule.setContent {
+            Column {
+                Text(TRIGGER_TEXT)
+                ModalBottomSheet(
+                    onDismissRequest = {},
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Text(FIRST_WINDOW_SHEET_TEXT)
+                }
+                ModalBottomSheet(
+                    onDismissRequest = {},
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Text(SECOND_WINDOW_SHEET_TEXT)
+                }
+            }
+        }
+        assertThrows(
+            "a second window must make the single-root snapshot ambiguous",
+            AssertionError::class.java,
+        ) { composeTestRule.onRoot().snapshotTree() }
+
+        val all = composeTestRule.snapshotAllWindows()
+
+        assertTrue("screen content missing:\n$all", all.contains("Text = '[$TRIGGER_TEXT]'"))
+        assertTrue(
+            "sheet opened first missing:\n$all",
+            all.contains("Text = '[$FIRST_WINDOW_SHEET_TEXT]'"),
+        )
+        assertTrue(
+            "sheet opened second missing:\n$all",
+            all.contains("Text = '[$SECOND_WINDOW_SHEET_TEXT]'"),
+        )
+        val blocks = all.split("\n\n")
+        assertTrue("expected one block per window:\n$all", blocks.size > 2)
+        val openedSecond = blocks.indexOfFirst { block -> block.contains(SECOND_WINDOW_SHEET_TEXT) }
+        val openedFirst = blocks.indexOfFirst { block -> block.contains(FIRST_WINDOW_SHEET_TEXT) }
+        assertTrue(
+            "window creation order leaked into the join: the second window landed at " +
+                "$openedSecond, the first at $openedFirst:\n$all",
+            openedSecond in 0 until openedFirst,
+        )
+        assertEquals(
+            "blocks must be joined in the documented text order:\n$all",
+            blocks.sorted(),
+            blocks,
+        )
+        assertEquals(
+            "two calls on one unchanged composition must agree",
+            all,
+            composeTestRule.snapshotAllWindows(),
+        )
+    }
+
+    /** The other half: with one window, the join must add nothing to a snapshot. */
+    @Test
+    fun singleWindow_isUnchangedByTheAllWindowsJoin() {
+        composeTestRule.setContent { Text(TEXT) }
+
+        assertEquals(
+            "one window must produce exactly the single-root snapshot",
+            composeTestRule.onRoot().snapshotTree(),
+            composeTestRule.snapshotAllWindows(),
+        )
+    }
+
     companion object {
         private const val TEXT = "hello"
         private const val TEXT_ONE_TAG = "harness-text-one"
         private const val TEXT_TWO_TAG = "harness-text-two"
         private val HARNESS_RAW_KEY = SemanticsPropertyKey<String>("HarnessRawValue")
         private val HARNESS_DOTTED_KEY = SemanticsPropertyKey<String>("HarnessDottedValue")
+
+        // Chosen so the two sheets sort the opposite way round to how they are created
+        // (the "Zzz" sheet is opened first): that is what lets the ordering assertions
+        // fail when [snapshotAllWindows] stops sorting. Renaming either string can
+        // silently un-bind them.
+        private const val TRIGGER_TEXT = "Screen label behind the sheets"
+        private const val FIRST_WINDOW_SHEET_TEXT = "Zzz sheet opened first"
+        private const val SECOND_WINDOW_SHEET_TEXT = "Aaa sheet opened second"
         private const val FONT_SIZE_SP = 20
         private const val SCALE_ONE_TAG = "harness-scale-one"
         private const val SCALE_TWO_TAG = "harness-scale-two"

@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -82,6 +84,34 @@ fun WithFontScale(
  * properties and text — stable across runs and diffable in review.
  */
 fun SemanticsNodeInteraction.snapshotTree(): String = printToString().sanitizeSnapshot()
+
+/**
+ * The sanitized semantics tree of every window the rule shows, joined by blank
+ * lines, so `ModalBottomSheet`, `Dialog` and `Popup` content can be characterized too.
+ *
+ * Those components host their content in a compose root of its own, so `onRoot()`
+ * matches several nodes and refuses to resolve: a sheet screen cannot be snapshotted
+ * through a single-root interaction at all, and the content worth pinning - the
+ * sheet's own labels and actions - is exactly what lives in the extra window.
+ *
+ * The order of the blocks is neither creation nor z-order: popup hosting order is a
+ * Compose implementation detail, and a golden that followed it would drift when the
+ * framework changed. The per-window blocks are therefore sorted by their own
+ * snapshot text, which makes the join a function of the trees alone. A test that
+ * means one particular window should match a node inside it and use
+ * [SemanticsNodeInteraction.snapshotTree] instead.
+ *
+ * Enumerating the windows is also the seam for behaviour that belongs to the window
+ * rather than the composition - a scrim tap that fires `onDismiss`, the dim layer
+ * behind a sheet - which no single-root interaction can reach.
+ */
+fun SemanticsNodeInteractionsProvider.snapshotAllWindows(): String {
+    val roots = onAllNodes(isRoot())
+    return (0 until roots.fetchSemanticsNodes().size)
+        .map { index -> roots[index].snapshotTree() }
+        .sorted()
+        .joinToString("\n\n")
+}
 
 private val NODE_HEADER = Regex("""^([ |`-]*Node)( #\d+)? at \([^()]*\)px""")
 

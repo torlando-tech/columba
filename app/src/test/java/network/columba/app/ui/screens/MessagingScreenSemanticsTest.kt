@@ -4,14 +4,13 @@ import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import io.mockk.every
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.MessagingScreenHarnessFixtures
 import network.columba.app.test.MessagingTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.waitForCondition
 import network.columba.app.viewmodel.MessagingViewModel
 import org.junit.Assert.assertEquals
@@ -168,18 +167,7 @@ class MessagingScreenSemanticsTest {
     }
 
     /** The merged tree - what a screen reader actually walks. */
-    private fun screenTree(): String = composeTestRule.onRoot().snapshotTree().normalized()
-
-    /**
-     * Folds the per-JVM identity hash `printToString` emits for live objects (the pager's
-     * scroll state and the lazy list's clip shape are printed this way) so a golden recorded in
-     * one test JVM still matches in the next. Applied before both recording and comparing, so
-     * the file and the comparison agree. Local copy of a fold pending in `ComposeUiHarness`
-     * (`.scratch/ui-extraction-harness/findings/harness-wave1-snapshot-recipe.md` §1).
-     * REMOVE-AFTER-#1332: delete this function and [IDENTITY_HASH] once
-     * `ComposeUiHarness.sanitizeSnapshot()` folds identity hashes itself.
-     */
-    private fun String.normalized(): String = replace(IDENTITY_HASH) { "${it.groupValues[1]}@<id>" }
+    private fun screenTree(): String = composeTestRule.snapshotAllWindows()
 
     private fun assertSemanticsSnapshot(
         name: String,
@@ -238,7 +226,5 @@ class MessagingScreenSemanticsTest {
 
         /** Each bubble announces its swipe-to-reply shortcut; two bubbles, two affordances. */
         val REPLIES = Regex("ContentDescription = '\\[Reply\\]'")
-
-        val IDENTITY_HASH = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
     }
 }

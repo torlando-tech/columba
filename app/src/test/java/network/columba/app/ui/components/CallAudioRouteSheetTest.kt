@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -159,5 +161,50 @@ class CallAudioRouteSheetTest {
         }
 
         composeTestRule.onNodeWithText(resText(R.string.call_audio_unknown_device)).assertExists()
+    }
+
+    @Test
+    fun `tapping the route that is already active still reports its device id`() {
+        var selectedDeviceId: Int? = null
+        composeTestRule.setContent {
+            MaterialTheme {
+                CallAudioRouteSheetContent(
+                    routes = listOf(earpiece, speaker, headset),
+                    onRouteSelected = { selectedDeviceId = it },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("callAudioRoute-2").performClick()
+
+        assertEquals(2, selectedDeviceId)
+    }
+
+    @Test
+    fun `call control labels every call-capable class by type and unlisted types by name`() {
+        val routes =
+            listOf(
+                headset,
+                headset.copy(deviceId = 43, type = AudioDeviceInfo.TYPE_BLE_HEADSET),
+                headset.copy(deviceId = 44, type = AudioDeviceInfo.TYPE_BLE_SPEAKER),
+                headset.copy(deviceId = 45, type = AudioDeviceInfo.TYPE_HEARING_AID),
+                headset.copy(deviceId = 46, type = AudioDeviceInfo.TYPE_WIRED_HEADSET),
+                headset.copy(deviceId = 47, type = AudioDeviceInfo.TYPE_WIRED_HEADPHONES),
+                headset.copy(deviceId = 48, type = AudioDeviceInfo.TYPE_USB_HEADSET),
+                headset.copy(deviceId = 49, type = AudioDeviceInfo.TYPE_USB_DEVICE),
+                // A2DP is not a call route, so it has no short name and keeps the product name.
+                headset.copy(deviceId = 50, type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+            )
+        composeTestRule.setContent {
+            MaterialTheme {
+                routes.forEach { route -> Text(callAudioRouteShortLabel(route)) }
+            }
+        }
+
+        composeTestRule.onAllNodesWithText(resText(R.string.call_audio_bluetooth)).assertCountEquals(3)
+        composeTestRule.onAllNodesWithText(resText(R.string.call_audio_hearing_aid)).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText(resText(R.string.call_audio_wired)).assertCountEquals(2)
+        composeTestRule.onAllNodesWithText(resText(R.string.call_audio_usb)).assertCountEquals(2)
+        composeTestRule.onAllNodesWithText(headset.name).assertCountEquals(1)
     }
 }

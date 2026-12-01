@@ -1,0 +1,6 @@
+# State: ProfileIcon(iconName=null, size=48.dp, fallbackHash=<16-byte hash>): the Identicon fallback, no 'Profile icon' content description
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'

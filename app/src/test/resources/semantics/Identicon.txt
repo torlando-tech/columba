@@ -1,0 +1,6 @@
+# State: Identicon(hash=<16-byte valid hash>, size=48.dp): the 5x5 pattern path, a sized Box wrapping the Canvas; no content description or text exposed
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'

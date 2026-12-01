@@ -177,6 +177,19 @@ class UiTextDumperTest {
     }
 
     @Test
+    fun `forwarding follows braced conditional branches`() {
+        module("a", "p", "")
+        val code =
+            """
+            fun s(flag: Boolean) {
+                PermSheet(notNowLabel = if (flag) { "Later" } else { "Now" })
+            }
+            """.trimIndent()
+        val entries = dump("a", code)
+        assertEquals(listOf("Later", "Now").sorted(), entries.map { it.skeleton }.sorted())
+    }
+
+    @Test
     fun `ordinals follow source order`() {
         val code =
             """

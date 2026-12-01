@@ -284,14 +284,16 @@ class UiTextDumper(
         expression: KtExpression?,
         kind: String,
     ) {
-        val branches = conditionalBranches(expression)
+        val expr = unwrapBlock(expression)
+        val branches = conditionalBranches(expr)
         if (branches == null) {
-            if (!isCarrierConstruction(expression)) emit(expression, kind)
+            if (!isCarrierConstruction(expr)) emit(expr, kind)
             return
         }
         branches.forEach { (suffix, branch) ->
-            if (isCarrierConstruction(branch)) return@forEach
-            emitForwardingArg(branch, "$kind$suffix")
+            val unbraced = unwrapBlock(branch) ?: return@forEach
+            if (isCarrierConstruction(unbraced)) return@forEach
+            emitForwardingArg(unbraced, "$kind$suffix")
         }
     }
 

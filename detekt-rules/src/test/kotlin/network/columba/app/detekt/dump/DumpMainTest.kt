@@ -147,6 +147,19 @@ class DumpMainTest {
     }
 
     @Test
+    fun `extracting a sink out of a shared helper is count-neutral`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        src.resolve("Screen.kt").writeText("package p\n\nfun screen() {\n    Wrapper()\n    Wrapper()\n}")
+        src.resolve("Wrapper.kt").writeText("package p\n\nfun Wrapper() {\n    Text(\"Hello\")\n}")
+        val base = dumpMain("a/src/main/Screen.kt", "a/src/main/Wrapper.kt", "a/src/main/Greeting.kt")
+        src.resolve("Wrapper.kt").writeText("package p\n\nfun Wrapper() {\n    Greeting()\n}")
+        src.resolve("Greeting.kt").writeText("package p\n\nfun Greeting() {\n    Text(\"Hello\")\n}")
+        val head = dumpMain("a/src/main/Screen.kt", "a/src/main/Wrapper.kt", "a/src/main/Greeting.kt")
+        assertEquals("Hello\nHello\n", head)
+        assertEquals(base, head)
+    }
+
+    @Test
     fun `added text-free file dumps identically on both trees`() {
         // base tree: only A.kt; head tree: A.kt + New.kt, neither with text.
         val src = root.resolve("a/src/main").apply { mkdirs() }

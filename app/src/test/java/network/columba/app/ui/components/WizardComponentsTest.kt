@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -252,5 +253,49 @@ class WizardComponentsTest {
 
         // Then
         composeTestRule.onNodeWithText("Save").assertIsDisplayed()
+    }
+
+    @Test
+    fun wizardBottomBar_cannotProceed_clickDoesNotInvokeCallback() {
+        // Given
+        var clicked = false
+        composeTestRule.setContent {
+            WizardBottomBar(
+                currentStepIndex = 0,
+                totalSteps = 2,
+                buttonText = "Next",
+                canProceed = false,
+                isSaving = false,
+                onButtonClick = { clicked = true },
+            )
+        }
+
+        // When - a user taps the guarded button anyway
+        composeTestRule.onNodeWithText("Next").performClick()
+
+        // Then - the guard must swallow it
+        assertFalse("Button must not fire onButtonClick while canProceed is false", clicked)
+    }
+
+    @Test
+    fun wizardBottomBar_isSaving_clickDoesNotDoubleInvokeCallback() {
+        // Given
+        var clicked = false
+        composeTestRule.setContent {
+            WizardBottomBar(
+                currentStepIndex = 1,
+                totalSteps = 2,
+                buttonText = "Save",
+                canProceed = true,
+                isSaving = true,
+                onButtonClick = { clicked = true },
+            )
+        }
+
+        // When - a user taps Save again while the save is in flight
+        composeTestRule.onNodeWithText("Save").performClick()
+
+        // Then
+        assertFalse("Button must not fire onButtonClick while a save is in progress", clicked)
     }
 }

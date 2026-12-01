@@ -203,6 +203,7 @@ class MessagingScreenTest {
         every { mockViewModel.threadHooks } returns MutableStateFlow(emptyMap())
         every { mockViewModel.threadView } returns MutableStateFlow(null)
         every { mockViewModel.threadComposerPrefill } returns MutableSharedFlow()
+        every { mockViewModel.threadsSettingsLoaded } returns MutableStateFlow(true)
     }
 
     // ========== Empty State Tests ==========
@@ -393,6 +394,67 @@ class MessagingScreenTest {
 
         composeTestRule.onNodeWithContentDescription("More options").performClick()
         composeTestRule.onNodeWithText("Rename").assertExists()
+    }
+
+    @Test
+    fun `shared content waits for the thread the route asked for`() {
+        val threadHex = "b2".repeat(16)
+        // Pending thread route, the VM has not applied the selection yet.
+        assertEquals(
+            false,
+            sharedContentMayBeConsumed(
+                initialThreadId = threadHex,
+                threadsSettingsLoaded = true,
+                threadsEnabled = true,
+                activeThread = null,
+                routeThreadHex = threadHex,
+            ),
+        )
+        // The requested thread is the visible target: the batch may latch to it.
+        assertEquals(
+            true,
+            sharedContentMayBeConsumed(
+                initialThreadId = threadHex,
+                threadsSettingsLoaded = true,
+                threadsEnabled = true,
+                activeThread = threadHex,
+                routeThreadHex = threadHex,
+            ),
+        )
+        // The flag reads false until the setting loads; a thread route must not
+        // use that window to send on Main.
+        assertEquals(
+            false,
+            sharedContentMayBeConsumed(
+                initialThreadId = threadHex,
+                threadsSettingsLoaded = false,
+                threadsEnabled = false,
+                activeThread = null,
+                routeThreadHex = threadHex,
+            ),
+        )
+        // Threads off: Main is the only surface, so the request cannot be honoured.
+        assertEquals(
+            true,
+            sharedContentMayBeConsumed(
+                initialThreadId = threadHex,
+                threadsSettingsLoaded = true,
+                threadsEnabled = false,
+                activeThread = null,
+                routeThreadHex = threadHex,
+            ),
+        )
+        // A plain open never waits.
+        assertEquals(
+            true,
+            sharedContentMayBeConsumed(
+                initialThreadId = null,
+                threadsSettingsLoaded = false,
+                threadsEnabled = false,
+                activeThread = null,
+                routeThreadHex = null,
+            ),
+        )
     }
 
     @Test

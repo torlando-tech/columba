@@ -91,6 +91,7 @@ object MessagingScreenHarnessFixtures {
         every { viewModel.threadHooks } returns MutableStateFlow(emptyMap())
         every { viewModel.threadView } returns MutableStateFlow(null)
         every { viewModel.threadComposerPrefill } returns MutableSharedFlow()
+        every { viewModel.threadsSettingsLoaded } returns MutableStateFlow(true)
 
         every { viewModel.loadMessages(any(), any()) } just Runs
         every { viewModel.syncFromPropagationNode() } just Runs

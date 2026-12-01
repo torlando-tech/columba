@@ -416,6 +416,7 @@ fun MessagingScreen(
     val conversationLinkState by viewModel.conversationLinkState.collectAsStateWithLifecycle()
     // Threads P2 state (every surface is gated by threads_enabled).
     val threadsEnabled by viewModel.threadsEnabled.collectAsStateWithLifecycle()
+    val threadsSettingsLoaded by viewModel.threadsSettingsLoaded.collectAsStateWithLifecycle()
     val selectedThread by viewModel.selectedThread.collectAsStateWithLifecycle()
     val threadPill by viewModel.threadPill.collectAsStateWithLifecycle()
     val threadSheetState by viewModel.threadSheetState.collectAsStateWithLifecycle()
@@ -496,7 +497,32 @@ fun MessagingScreen(
     val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     val sharedImagesFromViewModel by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
-    LaunchedEffect(destinationHash, sharedTextFromViewModel) {
+    // Threads P2: the target this route asked to open, resolved to a real thread
+    // id. "+ New" resolves to the id its effect below saves, and that id is
+    // remembered so activity recreation re-selects it instead of starting a
+    // second thread.
+    var startedThreadHex by rememberSaveable(destinationHash, initialThreadId) {
+        mutableStateOf<String?>(null)
+    }
+    val routeThreadHex: String? =
+        when {
+            initialThreadId == ConversationNavigation.NEW_THREAD_ARG -> startedThreadHex
+            else -> initialThreadId
+        }
+    // Shared text and image batches latch their destination at consumption time,
+    // so neither may be consumed before the route's target is on screen; the rule
+    // and its reasons live in [sharedContentMayBeConsumed].
+    val sharedContentTargetReady =
+        sharedContentMayBeConsumed(
+            initialThreadId = initialThreadId,
+            threadsSettingsLoaded = threadsSettingsLoaded,
+            threadsEnabled = threadsEnabled,
+            activeThread = activeThread,
+            routeThreadHex = routeThreadHex,
+        )
+
+    LaunchedEffect(destinationHash, sharedTextFromViewModel, sharedContentTargetReady) {
+        if (!sharedContentTargetReady) return@LaunchedEffect
         val pending = sharedTextViewModel.consumeForDestination(destinationHash)
         if (!pending.isNullOrBlank()) {
             val trimmed = pending.trim()
@@ -522,7 +548,8 @@ fun MessagingScreen(
     // For a single image, processImageWithCompression reads _currentConversation which may
     // not be set yet from the loadMessages LaunchedEffect — it falls back to the saved
     // compression preset, which is functionally safe (just skips link-based recommendation).
-    LaunchedEffect(destinationHash, sharedImagesFromViewModel) {
+    LaunchedEffect(destinationHash, sharedImagesFromViewModel, sharedContentTargetReady) {
+        if (!sharedContentTargetReady) return@LaunchedEffect
         val pendingUris = sharedImageViewModel.consumeForDestination(destinationHash)
         if (!pendingUris.isNullOrEmpty()) {
             if (pendingUris.size == 1) {
@@ -530,9 +557,9 @@ fun MessagingScreen(
                 viewModel.processImageWithCompression(context, pendingUris.first())
             } else {
                 // Multiple images: show one quality dialog, then compress+send each as a message.
-                // The thread travels with the batch: if the saved selection has not been
-                // restored yet this is null and the batch lands in Main (prior behaviour).
-                viewModel.processSharedImages(context, pendingUris, destinationHash, viewModel.selectedThread.value)
+                // The batch carries the thread that is on screen, which the wait above
+                // guarantees is the target the route asked for.
+                viewModel.processSharedImages(context, pendingUris, destinationHash, activeThread)
             }
         }
     }
@@ -1072,12 +1099,6 @@ fun MessagingScreen(
     // the message a notification was tapped for). Keyed on [initialThreadId]
     // too: a notification can reuse the entry that is already showing this
     // conversation, and only its argument changes.
-    // "+ New" must create exactly one thread per saved entry: activity
-    // recreation re-runs the effect, and the reload resets the selection to
-    // Main, so the created id is saved and re-selected instead of re-created.
-    var startedThreadHex by rememberSaveable(destinationHash, initialThreadId) {
-        mutableStateOf<String?>(null)
-    }
     // Keyed on threadsEnabled too: a notification tap that lands before the
     // setting loads must still reach its thread once the flag says threads are
     // on. With the flag off there is one flat list, so the app shows Main -

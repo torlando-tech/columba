@@ -101,7 +101,7 @@ class Adb:
         # as a missing logcat reply inside the caller's own windows (which is
         # what this suite asserts on), never as a host-side TimeoutExpired
         # that aborts the test with an unrelated message.
-        return self.a.shell(
+        return self.shell(
             f"timeout 12 am broadcast -n {RECEIVER} -a {action} {toks}".rstrip(),
             timeout=25,
         )
@@ -284,31 +284,31 @@ class Device:
         return last
 
     def restart_service(self) -> None:
-        """Fire-and-ACK the Restart path.
+        """Fire the Restart path and wait once for its delivery ack.
 
         TestController logs `service_restart applied=…` once per delivered
-        broadcast (TestController.kt:987; COLUMBA_TEST tag). During the
-        post-swap boot storm the first delivery can race process startup;
-        resend ONCE if no ack appeared, then fail attributably. This
-        distinguishes "Restart never arrived" (this assertion) from "Restart
-        arrived but did not recover" (the caller's wait_live_state
-        assertion) - it does not widen any recovery window.
+        broadcast (TestController.kt:987; COLUMBA_TEST tag). The ack can
+        legitimately need 30-40s: AMS may have to cold-start the force-stopped
+        app before the receiver runs at all. WAIT IN A SINGLE WINDOW - a
+        resend could deliver a second RESTART_SERVICE while the first is
+        still applying, and each delivery starts its own
+        `applyInterfaceChanges()` coroutine (overlapping restarts). Distinguishes
+        "Restart never arrived" (this assertion) from "Restart arrived but did
+        not recover" (the caller's wait_live_state assertion) - it does not
+        widen any recovery window.
         """
         ack = "service_restart"
         self.a.logcat(clear=True)
-        for attempt, wait in ((1, 20), (2, 30)):
-            self.a.broadcast("network.columba.test.RESTART_SERVICE")
-            deadline = time.time() + wait
-            while time.time() < deadline:
-                time.sleep(1.0)
-                if ack in self.a.logcat():
-                    return
-            if attempt == 1:
-                print("[#1127] no service_restart ack after 20s; resending once")
+        self.a.broadcast("network.columba.test.RESTART_SERVICE")
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            time.sleep(1.0)
+            if ack in self.a.logcat():
+                return
         raise AssertionError(
-            "RESTART_SERVICE never reached TestReceiver: no `service_restart ` "
-            "ack within 20s+resend+30s - the app process is not delivering "
-            "broadcasts (check process state / TestReceiver registration)"
+            "RESTART_SERVICE never reached TestReceiver: no `service_restart` "
+            "ack within 60s - the app process is not delivering broadcasts "
+            "(check process state / TestReceiver registration)"
         )
 
     # --- transport / process lifecycle (the identity-swap trigger) ---

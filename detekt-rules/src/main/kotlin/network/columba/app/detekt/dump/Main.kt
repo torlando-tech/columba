@@ -57,7 +57,7 @@ fun main(args: Array<String>) {
                 }
                 .sortedBy { it.relativeTo(root).path }
 
-    val dumps = ArrayList<Pair<List<UiTextDumper.Entry>, Map<String, Int>>>()
+    val dumps = ArrayList<UiFileDump>()
     val failures = ArrayList<String>()
     for (file in files) {
         val rel = file.relativeTo(root).path
@@ -76,22 +76,51 @@ fun main(args: Array<String>) {
                 failures += "$rel: ${e.message}"
                 continue
             }
-        dumps += entries to dumper.forwardingCallCounts(parsed)
+        dumps += UiFileDump(rel, entries, dumper.forwardingCalls(parsed), dumper.declaredFunctions(parsed))
     }
-    // Use counts must be aggregated across the whole dumped set before
-    // expansion: a shared composable and its call sites can live in different
-    // changed files.
-    val calls = HashMap<String, Int>()
-    dumps.forEach { (_, fileCalls) ->
-        fileCalls.forEach { (callee, n) -> calls[callee] = (calls[callee] ?: 0) + n }
+
+    // Resolve each forwarding call to the definition it binds to: a
+    // same-file declaration wins, then a uniquely named declaration in the
+    // dumped set; ambiguous names do not expand (both sides of the diff
+    // count one, so the blind spot is symmetric).
+    val declaredIn = HashMap<String, MutableSet<String>>() // name -> declaring rel paths
+    dumps.forEach { dump ->
+        dump.declaredFunctions.forEach { name -> declaredIn.getOrPut(name) { HashSet() }.add(dump.rel) }
+    }
+    val edges = ArrayList<CallEdge>()
+    dumps.forEach { dump ->
+        dump.forwardingCalls.forEach { (name, byOwner) ->
+            val declFiles = declaredIn[name] ?: return@forEach
+            val target =
+                when {
+                    dump.rel in declFiles -> "${dump.rel}:$name"
+                    declFiles.size == 1 -> "${declFiles.single()}:$name"
+                    else -> return@forEach
+                }
+            byOwner.forEach { (fn, count) ->
+                edges += CallEdge(fn?.let { "${dump.rel}:$it" }, target, count)
+            }
+        }
+    }
+    // Transitive use counts: a shared composable renders once per use, and a
+    // use inside another shared composable renders with its host. Bounded
+    // iteration covers nesting depth 3; deeper chains under-count symmetric
+    // on both sides of the diff.
+    val uses = HashMap<String, Int>()
+    repeat(3) {
+        val next = HashMap<String, Int>()
+        for (edge in edges) {
+            val weight = edge.count * (edge.source?.let { uses[it] } ?: 1)
+            next[edge.target] = (next[edge.target] ?: 0) + weight
+        }
+        uses.putAll(next)
     }
     val values = ArrayList<String>()
-    dumps.forEach { (entries, _) ->
-        entries.forEach { entry ->
+    dumps.forEach { dump ->
+        dump.entries.forEach { entry ->
             if (entry.skeleton == "{}") return@forEach
-            // A shared composable's body renders once per use, so multiply by
-            // the call sites in the dumped set (never below one).
-            val times = entry.owner?.let { owner -> maxOf(1, calls[owner] ?: 0) } ?: 1
+            val key = entry.owner?.let { "${dump.rel}:${it}" }
+            val times = if (key != null) uses[key] ?: 1 else 1
             repeat(times) { values += entry.skeleton }
         }
     }
@@ -138,3 +167,16 @@ private fun parseArgs(args: Array<String>): Map<String, String> {
     }
     return map
 }
+
+private data class UiFileDump(
+    val rel: String,
+    val entries: List<UiTextDumper.Entry>,
+    val forwardingCalls: Map<String, Map<String?, Int>>,
+    val declaredFunctions: Set<String>,
+)
+
+private data class CallEdge(
+    val source: String?,
+    val target: String,
+    val count: Int,
+)

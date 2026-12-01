@@ -162,6 +162,21 @@ class UiTextDumperTest {
     }
 
     @Test
+    fun `forwarding keeps non-carrier fallback branch of conditional argument`() {
+        module("a", "p", "<string name=\"a_str\">From resource</string>")
+        val code =
+            """
+            fun s(flag: Boolean) {
+                PermSheet(notNowLabel = if (flag) UiMessage.Text(R.string.a_str).resolve(null) else "Later")
+            }
+            """.trimIndent()
+        val entries = dump("a", code)
+        // The opaque then-branch emits a `{}` entry that the canonical
+        // inventory drops; the fallback must survive it.
+        assertEquals(listOf("From resource", "Later"), entries.map { it.skeleton }.filter { it != "{}" })
+    }
+
+    @Test
     fun `ordinals follow source order`() {
         val code =
             """

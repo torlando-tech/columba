@@ -162,16 +162,8 @@ class UiTextDumper(
                             // and drops out, so the value is counted exactly
                             // once. Unresolvable bindings drop out as `{}` too.
                             callee !in UiSinkTable.positionalSinks &&
-                                callee !in UiSinkTable.lowercaseNamedSinkCallers -> {
-                                // A carrier construction (`UiMessage.Text(…)`,
-                                // `FlashText.Resource(…)`) already contributes
-                                // its own entry when the visitor reaches it —
-                                // emitting the forwarding binding too would
-                                // count the message twice.
-                                if (!containsCarrierConstruction(arg.getArgumentExpression())) {
-                                    emit(arg.getArgumentExpression(), "$callee.$sinkName")
-                                }
-                            }
+                                callee !in UiSinkTable.lowercaseNamedSinkCallers ->
+                                emitForwardingArg(arg.getArgumentExpression(), "$callee.$sinkName")
                         }
                     }
                 }
@@ -271,24 +263,56 @@ class UiTextDumper(
         entries.add(Entry(entries.size, kind, skeleton, fnStack.firstOrNull()?.takeIf { it.isNotEmpty() }))
     }
 
-    /** True when the expression constructs a message carrier anywhere inside it. */
-    private fun containsCarrierConstruction(expression: KtExpression?): Boolean {
-        if (expression == null) return false
-        if (expression is KtCallExpression && carrierName(expression) != null) return true
-        return PsiTreeUtil.findChildrenOfType(expression, KtCallExpression::class.java).any { carrierName(it) != null }
+    /** True when the expression is itself a message-carrier construction. */
+    private fun isCarrierConstruction(expression: KtExpression?): Boolean =
+        expression != null && (
+            (expression is KtCallExpression && carrierName(expression) != null) ||
+                (
+                    expression is KtDotQualifiedExpression &&
+                        (expression.selectorExpression as? KtCallExpression)?.let { carrierName(it) } != null
+                )
+        )
+
+    /**
+     * Resolves a forwarding-site argument, skipping only a carrier
+     * construction's own contribution — the constructor visit already emits
+     * it. Conditional arguments are followed branch-by-branch, so a fallback
+     * string next to a carrier branch still lands in the inventory, and
+     * unresolvable parts drop to `{}` (removed by the canonical inventory).
+     */
+    private fun emitForwardingArg(
+        expression: KtExpression?,
+        kind: String,
+    ) {
+        val branches = conditionalBranches(expression)
+        if (branches == null) {
+            if (!isCarrierConstruction(expression)) emit(expression, kind)
+            return
+        }
+        branches.forEach { (suffix, branch) ->
+            if (isCarrierConstruction(branch)) return@forEach
+            emitForwardingArg(branch, "$kind$suffix")
+        }
     }
 
     /**
-     * Calls, per callee, of non-sink composables within [file] — the use count
-     * the canonical inventory expands a function's resolvable body sinks by,
-     * so a shared composable rendered N times contributes N entries, not one.
-     * Call sites outside the dumped set are invisible by design; base and head
-     * dump the same file list, so the blind spot is symmetric.
+     * Forwarding calls within [file]: callee name -> (enclosing function name
+     * or null) -> call count. Resolution to definitions happens in the caller,
+     * which sees the whole dumped set: same-file definitions win, then a
+     * uniquely named definition, and ambiguous names do not expand.
      */
-    fun forwardingCallCounts(file: KtFile): Map<String, Int> {
-        val counts = HashMap<String, Int>()
+    fun forwardingCalls(file: KtFile): Map<String, Map<String?, Int>> {
+        val counts = HashMap<String, HashMap<String?, Int>>()
         file.accept(
             object : KtTreeVisitorVoid() {
+                private val stack = ArrayDeque<String>()
+
+                override fun visitNamedFunction(function: KtNamedFunction) {
+                    stack.addLast(function.name ?: "")
+                    super.visitNamedFunction(function)
+                    stack.removeLast()
+                }
+
                 override fun visitCallExpression(expression: KtCallExpression) {
                     super.visitCallExpression(expression)
                     if (isInPreview(expression)) return
@@ -296,11 +320,32 @@ class UiTextDumper(
                     if (callee.firstOrNull()?.isUpperCase() != true) return
                     if (callee in UiSinkTable.positionalSinks || callee in UiSinkTable.lowercaseNamedSinkCallers) return
                     if (carrierName(expression) != null) return
-                    counts[callee] = (counts[callee] ?: 0) + 1
+                    val owner = stack.firstOrNull()?.takeIf { it.isNotEmpty() }
+                    val byOwner = counts.getOrPut(callee) { HashMap() }
+                    byOwner[owner] = (byOwner[owner] ?: 0) + 1
                 }
             },
         )
         return counts
+    }
+
+    /**
+     * Every function name declared in [file], for resolving forwarding calls
+     * to the file that defines them. Includes nested and unused functions: a
+     * helper with no resolvable text of its own must still be resolvable as a
+     * call target so use counts chain through it.
+     */
+    fun declaredFunctions(file: KtFile): Set<String> {
+        val names = HashSet<String>()
+        file.accept(
+            object : KtTreeVisitorVoid() {
+                override fun visitNamedFunction(function: KtNamedFunction) {
+                    function.name?.let { names += it }
+                    super.visitNamedFunction(function)
+                }
+            },
+        )
+        return names
     }
 
     /**

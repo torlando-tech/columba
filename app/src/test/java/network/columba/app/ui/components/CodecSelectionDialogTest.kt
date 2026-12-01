@@ -18,6 +18,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * Unit tests for CodecSelectionDialog composable.
@@ -470,5 +471,29 @@ class CodecSelectionDialogTest {
         assertFalse(CodecProfile.DEFAULT.isExperimental)
         // The recommended chip should exist
         composeTestRule.onNodeWithContentDescription("Recommended").assertExists()
+    }
+
+    @Test
+    fun `dismissing the dialog calls onDismiss without selecting`() {
+        var dismissCalled = false
+        var profileSelectedCalled = false
+
+        composeTestRule.setContent {
+            CodecSelectionDialog(
+                onDismiss = { dismissCalled = true },
+                onProfileSelected = { profileSelectedCalled = true },
+            )
+        }
+
+        // The dialog's own dismiss request (back / scrim tap) is a second path to
+        // onDismiss, distinct from the Cancel button, so drive the dialog window
+        // directly rather than the button.
+        val dialog = ShadowDialog.getLatestDialog()
+        assertTrue("Expected a dialog window to dismiss", dialog != null)
+        dialog!!.onBackPressed()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Dismissing the dialog should call onDismiss", dismissCalled)
+        assertFalse("Dismissing the dialog should not select a profile", profileSelectedCalled)
     }
 }

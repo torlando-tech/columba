@@ -20,6 +20,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * UI tests for LocationPermissionBottomSheet.
@@ -162,6 +163,29 @@ class LocationPermissionBottomSheetTest {
         }
 
         composeTestRule.onNodeWithText(string(R.string.loc_perm_not_now)).performClick()
+
+        assertTrue(dismissCalled)
+    }
+
+    @Test
+    fun `locationPermissionBottomSheet sheet dismissal invokes dismiss`() {
+        var dismissCalled = false
+
+        composeTestRule.setContent {
+            LocationPermissionBottomSheet(
+                onDismiss = { dismissCalled = true },
+                onRequestPermissions = {},
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            )
+        }
+
+        // The sheet's own dismiss request (back / scrim tap) is a second path to
+        // onDismiss, distinct from the Not Now button above, so drive the dialog
+        // window directly rather than the button.
+        val dialog = ShadowDialog.getLatestDialog()
+        assertTrue("Expected a bottom-sheet dialog window to dismiss", dialog != null)
+        dialog!!.onBackPressed()
+        composeTestRule.waitForIdle()
 
         assertTrue(dismissCalled)
     }

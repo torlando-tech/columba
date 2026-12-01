@@ -86,15 +86,19 @@ fun SemanticsNodeInteraction.snapshotTree(): String = printToString().sanitizeSn
 private val NODE_HEADER = Regex("""^([ |`-]*Node)( #\d+)? at \([^()]*\)px""")
 
 /**
- * A JVM object identity, spelled the way `Object.toString()` spells it: a
- * package-qualified class name, `@`, then the hash — `Integer.toHexString` of an
- * int, so lower-case and unpadded, never more than 8 digits. The package dot is
- * required because a stable value that merely looks like this (`user@deadbeef`, an
- * `@handle`) must not be mistaken for one, and every object the printer emits is
- * package-qualified. The lookahead refuses a match inside a longer hex run.
+ * A JVM object identity, spelled the way `Object.toString()` spells it: a lower-case
+ * package, a class name that starts upper-case, `@`, then the hash —
+ * `Integer.toHexString` of an int, so lower-case and unpadded, never more than 8
+ * digits. Requiring that shape, not just a dot, is what keeps stable strings out:
+ * `user@deadbeef` and `alice.smith@deadbeef` both look like an identity at a glance
+ * and neither is a class. Every object the printer emits carries its package, so
+ * tightening costs nothing real. The lookahead refuses a match inside a longer hex
+ * run.
  */
 private val IDENTITY_HASH =
-    Regex("""[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+@[0-9a-fA-F]{1,8}(?![0-9a-fA-F])""")
+    Regex(
+        """[a-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*\.[A-Z][A-Za-z0-9_$]*@[0-9a-fA-F]{1,8}(?![0-9a-fA-F])""",
+    )
 
 /** Written in place of an identity hash, so two JVMs produce one golden. */
 private const val IDENTITY_PLACEHOLDER = "@<id>"
@@ -134,10 +138,12 @@ private fun String.sanitizeSnapshot(): String =
  *
  * The scope is deliberately narrow, because rendered text may legitimately contain
  * an `@`: a token is rewritten only where it cannot be content — outside a quoted
- * value, or as the entire content of one, and never inside a `Tag:` field, whose
- * value is how a harness test locates the node. User text is printed as a bracketed
- * list inside the quotes (`Text = '[user@deadbeef]'`), so addresses, handles,
- * on-screen debug strings and node locators survive byte-for-byte.
+ * value, or as the entire content of one in the exact `package.Class@hex` shape, and
+ * never inside a `Tag:` field, whose value is how a harness test locates the node.
+ * User text is printed as a bracketed list inside the quotes (`Text =
+ * '[user@deadbeef]'`), so addresses, handles, on-screen debug strings and node
+ * locators survive byte-for-byte, and a bare string value that merely happens to have
+ * a dot and hex after the `@` (`alice.smith@deadbeef`) is not class-shaped either.
  */
 private fun String.normalizeIdentityHashes(): String {
     if (!IDENTITY_HASH.containsMatchIn(this)) return this

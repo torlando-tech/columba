@@ -280,6 +280,10 @@ class ComposeUiHarnessSelfTest {
                 Text(TEXT, modifier = Modifier.testTag("com.example.locator@1a2b3c4d"))
                 Text(TEXT, modifier = Modifier.testTag("node@a1b2c3d"))
                 Text(TEXT, modifier = Modifier.semantics { set(HARNESS_RAW_KEY, "peer@deadbeef") })
+                Text(
+                    TEXT,
+                    modifier = Modifier.semantics { set(HARNESS_DOTTED_KEY, "alice.smith@deadbeef") },
+                )
             }
         }
         val snapshot = composeTestRule.onRoot().snapshotTree()
@@ -305,6 +309,10 @@ class ComposeUiHarnessSelfTest {
             "a custom semantics string that is not an object must survive verbatim:\n$snapshot",
             snapshot.contains("peer@deadbeef"),
         )
+        assertTrue(
+            "a dotted handle that is not a class name must survive verbatim:\n$snapshot",
+            snapshot.contains("alice.smith@deadbeef"),
+        )
     }
 
     companion object {
@@ -312,6 +320,7 @@ class ComposeUiHarnessSelfTest {
         private const val TEXT_ONE_TAG = "harness-text-one"
         private const val TEXT_TWO_TAG = "harness-text-two"
         private val HARNESS_RAW_KEY = SemanticsPropertyKey<String>("HarnessRawValue")
+        private val HARNESS_DOTTED_KEY = SemanticsPropertyKey<String>("HarnessDottedValue")
         private const val FONT_SIZE_SP = 20
         private const val SCALE_ONE_TAG = "harness-scale-one"
         private const val SCALE_TWO_TAG = "harness-scale-two"

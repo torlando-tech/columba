@@ -1,0 +1,18 @@
+# Received bubble playing at 1000ms of 5000ms: 'Pause voice message' action, '0:01 of 0:05' progress line, waveform range 0.2
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[Voice message]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+ | ContentDescription = '[Pause voice message]'
+ | Focused = 'false'
+ | Role = 'Button'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ | Actions = [OnClick, RequestFocus]
+ | MergeDescendants = 'true'
+ |-Node
+ | ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=0.2, range=0.0..1.0, steps=0)'
+ |-Node
+   Text = '[0:01 of 0:05]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

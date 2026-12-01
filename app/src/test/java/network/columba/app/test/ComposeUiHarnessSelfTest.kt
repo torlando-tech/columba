@@ -176,12 +176,12 @@ class ComposeUiHarnessSelfTest {
         composeTestRule.setContent {
             if (useColumn.value) {
                 Column {
-                    Text("alpha")
+                    Text("alpha", Modifier.testTag("harness-eq-tag"))
                     Text("Node #7 beta")
                 }
             } else {
                 Row {
-                    Text("alpha")
+                    Text("alpha", Modifier.testTag("harness-eq-tag"))
                     Text("Node #7 beta")
                 }
             }
@@ -204,6 +204,12 @@ class ComposeUiHarnessSelfTest {
         assertTrue(
             "snapshot must preserve text that resembles a node id, was:\n$rowSnapshot",
             rowSnapshot.contains("Text = '[Node #7 beta]'"),
+        )
+        // Tags must survive sanitization too — they are how harness tests
+        // locate nodes, and a dropped tag would hide a real screen change.
+        assertTrue(
+            "snapshot must preserve the test tag, was:\n$rowSnapshot",
+            rowSnapshot.contains("harness-eq-tag"),
         )
         assertTrue("snapshot must not carry node ids, was:\n$rowSnapshot", "Node #" !in rowSnapshot.replace("Text = '[Node #7 beta]'", ""))
     }

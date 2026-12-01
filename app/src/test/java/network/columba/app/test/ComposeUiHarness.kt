@@ -86,15 +86,19 @@ private val NODE_HEADER = Regex("""^([ |`-]*Node)( #\d+)? at \([^()]*\)px""")
 
 /**
  * Removes the per-run volatile fragments [printToString] emits. Only node
- * header lines are rewritten — property values (`Text = '…'`, tags) are left
- * byte-for-byte intact, so real content that happens to look like a node id
- * survives into the golden.
+ * header lines are rewritten, and only the id + bounds part: any suffix after
+ * the bounds (e.g. a `tag: '…'` field) is kept, and property lines
+ * (`Text = '…'`, tags) are left byte-for-byte intact, so real content that
+ * happens to look like a node id survives into the golden.
  */
 private fun String.sanitizeSnapshot(): String =
     lines()
         .joinToString("\n") { line ->
             val header = NODE_HEADER.find(line)
-            if (header == null) line.trimEnd().trimEnd(',').trimEnd() else header.groupValues[1]
+            when {
+                header == null -> line.trimEnd().trimEnd(',').trimEnd()
+                else -> header.groupValues[1] + line.substring(header.range.last + 1)
+            }
         }
 
 /**

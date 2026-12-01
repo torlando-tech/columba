@@ -96,6 +96,7 @@ class MarkdownMessageTextTest {
     @Test
     fun blockImage_rendersPlaceholderLabel() {
         showMarkdown("![Alt text](https://example.invalid/photo.png)")
+        awaitNode(remoteImagePlaceholder())
 
         composeRule.onNodeWithTag(MARKDOWN_TAG).assertExists()
         assertEquals(
@@ -114,6 +115,7 @@ class MarkdownMessageTextTest {
             ```
             """.trimIndent(),
         )
+        awaitNode("**not bold**")
 
         assertEquals(
             "fence content must survive verbatim, markers included",
@@ -143,6 +145,17 @@ class MarkdownMessageTextTest {
             MaterialTheme { MarkdownMessageText(markdown = markdown, isFromMe = false) }
         }
         composeRule.waitForIdle()
+    }
+
+    /**
+     * Wait until a node carrying [text] exists. The renderer can finish its parse after
+     * the first idle frame (the reason `MessagingTextGoldenTest` waits too), so a
+     * content-counting assertion must not run before the content it counts is there.
+     */
+    private fun awaitNode(text: String) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     /**

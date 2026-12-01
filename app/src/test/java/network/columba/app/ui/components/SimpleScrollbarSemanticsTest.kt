@@ -16,11 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -66,7 +65,7 @@ class SimpleScrollbarSemanticsTest {
             }
         }
         composeRule.waitForIdle()
-        val tree = hostTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "SimpleScrollbar",
             state =
@@ -91,7 +90,7 @@ class SimpleScrollbarSemanticsTest {
             }
         }
         composeRule.waitForIdle()
-        val tree = hostTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "SimpleScrollbar-allVisible",
             state =
@@ -104,22 +103,6 @@ class SimpleScrollbarSemanticsTest {
             "Row 0",
             "Row 4",
         )
-    }
-
-    /** The host subtree; the modifier must contribute no node of its own to it. */
-    private fun hostTree(): String {
-        val collection = composeRule.onAllNodes(isRoot())
-        val count = collection.fetchSemanticsNodes().size
-        // REMOVE-AFTER-#1332 — ripple/autofill data leaks a per-JVM identity hash
-        // (AndroidFillableData@…); normalized() folds it so recording and
-        // comparison agree across runs.
-        val trees = (0 until count).map { collection[it].snapshotTree().normalized() }
-        val hostTrees = trees.filter { it.contains("Row 0") }
-        assertTrue(
-            "No semantics root carried the host list rows; the snapshot captured the wrong root.",
-            hostTrees.isNotEmpty(),
-        )
-        return hostTrees.joinToString("\n")
     }
 
     /**
@@ -175,13 +158,6 @@ class SimpleScrollbarSemanticsTest {
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
     }
-
-    // REMOVE-AFTER-#1332 (W1B recipe, findings/harness-wave1-006-007-013.md §1)
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
-
-    // REMOVE-AFTER-#1332 — identity hashes are ints printed as 1-8 hex digits;
-    // anchoring on the closing quote keeps ordinary text that contains '@' out.
-    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     private companion object {
         const val ALL_VISIBLE_ITEMS = 5

@@ -1227,33 +1227,60 @@ class ChatsScreenTest {
     }
 
     @Test
-    fun blockDialog_optionsChecked_passBothOptionsToConfirm() {
-        // Given - the dialog on its own: its two options are the only toggleables in frame
-        var deleteMessages: Boolean? = null
-        var blackholeEnabled: Boolean? = null
+    fun chatsScreen_blockFlow_deleteOptionChecked_blocksConversationToo() {
+        // Given - the block dialog opened through the screen, not rendered on its own
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
 
         composeTestRule.setContent {
-            BlockUserDialog(
-                peerName = "Alice",
-                onConfirm = { delete, blackhole ->
-                    deleteMessages = delete
-                    blackholeEnabled = blackhole
-                },
-                onDismiss = {},
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
             )
         }
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Block User").performClick()
 
-        // When - both options are checked. The labels are not clickable, so the checkboxes are
-        // the controls; asserting the first one flipped keeps the confirmation below from
-        // passing on a dialog nobody changed.
+        // When - "Also delete conversation and messages" is ticked. The labels are not
+        // clickable, so the checkbox is the control, and asserting it flipped keeps the
+        // verification below from passing on a dialog nobody changed.
         val options = composeTestRule.onAllNodes(isToggleable())
-        options.assertCountEquals(2)
         options[0].performClick()
         options[0].assertIsOn()
-        options[1].performClick()
+        composeTestRule.onNodeWithText("Block").performClick()
 
-        // Blackholing is announced as deferred while transport is down - the host is asked to
-        // enable it, not told the identity is being silenced now.
+        // Then - the choice survives the screen's dialog wiring, not just the dialog itself
+        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", true, false) }
+    }
+
+    @Test
+    fun chatsScreen_blockFlow_blackholeOptionChecked_passesBlackholeAndNotesDeferral() {
+        // Given - the same dialog, second option
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Block User").performClick()
+
+        // When - only "Also blackhole" is ticked
+        val options = composeTestRule.onAllNodes(isToggleable())
+        options[1].performClick()
+        options[1].assertIsOn()
+
+        // Blackholing is announced as deferred while transport is down: the identity is not
+        // silenced now, it is silenced whenever transport comes back.
         composeTestRule
             .onNodeWithText(
                 "Transport is currently disabled. This identity will be blackholed " +
@@ -1262,9 +1289,8 @@ class ChatsScreenTest {
 
         composeTestRule.onNodeWithText("Block").performClick()
 
-        // Then - both switches reach the host as arguments
-        assertEquals(true, deleteMessages)
-        assertEquals(true, blackholeEnabled)
+        // Then - exactly the option the user chose reaches the view model
+        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", false, true) }
     }
 
     @Test

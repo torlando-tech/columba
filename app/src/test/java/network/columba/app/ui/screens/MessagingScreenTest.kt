@@ -2718,11 +2718,17 @@ class MessagingScreenTest {
         }
         composeTestRule.onNodeWithContentDescription("Voice call").performClick()
         composeTestRule.onNodeWithText("Select Call Quality").assertIsDisplayed()
+        // The dialog opened on the recommendation (DEFAULT); the user overrides it, so the value
+        // below can only be the pick rather than whatever the screen prefilled
+        composeTestRule
+            .onNodeWithText("High Quality")
+            .performScrollTo()
+            .performClick()
         composeTestRule.onNodeWithText("Call").performClick()
 
-        // Then - the codec the user confirmed is what the call UI is asked to open with
+        // Then - the codec the user chose is what the call UI is asked to open with
         composeTestRule.waitForCondition(timeoutMillis = 5_000) { dialed.isNotEmpty() }
-        assertEquals(listOf(CodecProfile.DEFAULT.code), dialed)
+        assertEquals(listOf(CodecProfile.QUALITY_HIGH.code), dialed)
     }
 
     @Test
@@ -2818,9 +2824,9 @@ class MessagingScreenTest {
 
     @Test
     fun messageActions_onDeliveredMessage_hidesRetry() {
-        // Given - a message that arrived
-        val sent = MessagingTestFixtures.createSentMessage()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(sent)))
+        // Given - a message the peer has received
+        val delivered = MessagingTestFixtures.createDeliveredMessage()
+        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(delivered)))
         stubReactionModeOverlay()
 
         // When
@@ -2833,7 +2839,7 @@ class MessagingScreenTest {
             )
         }
         composeTestRule.awaitMessageRows()
-        openMessageActions(MessagingTestFixtures.Constants.TEST_MESSAGE_CONTENT)
+        openMessageActions("Delivered message")
 
         // Then - the overlay is up, minus an action that would re-send a delivered message
         composeTestRule.onNodeWithContentDescription("Copy").assertIsDisplayed()

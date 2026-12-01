@@ -28,10 +28,14 @@ import org.robolectric.annotation.Config
  * (`.scratch/ui-extraction-harness/plan-harness.md` §6.6).
  *
  * A landscape conversation window is 400dp tall before the IME, so the composer's row and the
- * newest bubble have almost nothing to share: the top bar's second line (link status) plus a
+ * conversation have almost nothing to share: the top bar's second line (link status) plus a
  * twelve-message thread is enough to push the composer's send control out of a window this short.
  * The extraction replaces this screen's `Scaffold`/`Column` arrangement wholesale, and no existing
  * test renders it in landscape, so nothing else would notice.
+ *
+ * As in the font-scale class, the page is newest-first and the list `reverseLayout`, so the newest
+ * row is already on screen; what is tested is the far end - the oldest loaded row of a long
+ * history, the position a short list never reaches.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -49,7 +53,8 @@ class MessagingScreenLandscapeTest {
     fun primaryActionsReachable_inShortLandscape() {
         val viewModel =
             MessagingScreenHarnessFixtures.messagingViewModel(
-                messages = MessagingTestFixtures.createMultipleMessages(MESSAGE_COUNT),
+                // Newest first, the order the view model pages them in
+                messages = MessagingTestFixtures.createMultipleMessages(MESSAGE_COUNT).reversed(),
             )
         composeTestRule.setContent {
             MessagingScreen(
@@ -61,19 +66,23 @@ class MessagingScreenLandscapeTest {
         }
         composeTestRule.waitForIdle()
 
+        // Position and height both matter: a control squeezed to zero height is inside the window
+        // and untappable.
         for (label in PRIMARY_ACTION_LABELS) {
-            assertWithinWindow(composeTestRule.onNodeWithContentDescription(label))
+            val action = composeTestRule.onNodeWithContentDescription(label)
+            assertWithinWindow(action)
+            action.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
         }
 
-        // Twelve bubbles do not fit in 400dp, so the newest one counts as reachable when the list
-        // can bring it to a position inside the window - not merely into the tree.
+        // The oldest loaded row is the one that costs something to reach in a bottom-anchored
+        // conversation; it must come to a position inside the window, not merely into the tree.
         composeTestRule
             .onNode(messageListMatcher())
             .performScrollToIndex(MESSAGE_COUNT - 1)
 
-        val newest = composeTestRule.onAllNodesWithText(LAST_BUBBLE_TEXT).onFirst()
-        assertWithinWindow(newest)
-        newest.assertHeightIsAtLeast(MIN_BUBBLE_HEIGHT)
+        val farthest = composeTestRule.onAllNodesWithText(FARTHEST_ROW_TEXT).onFirst()
+        assertWithinWindow(farthest)
+        farthest.assertHeightIsAtLeast(MIN_ROW_HEIGHT)
     }
 
     /**
@@ -86,11 +95,13 @@ class MessagingScreenLandscapeTest {
     private companion object {
         const val MESSAGE_COUNT = 12
 
-        /** `createMultipleMessages` numbers its rows, and its even rows are the sent ones. */
-        const val LAST_BUBBLE_TEXT = "Sent message 12"
+        /** `createMultipleMessages(12).reversed()` ends on its oldest row. */
+        const val FARTHEST_ROW_TEXT = "Received message 1"
 
         val PRIMARY_ACTION_LABELS = listOf("Send message", "Attach", "Voice call")
 
-        val MIN_BUBBLE_HEIGHT = 24.dp
+        val MIN_ACTION_HEIGHT = 24.dp
+
+        val MIN_ROW_HEIGHT = 24.dp
     }
 }

@@ -25,8 +25,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Layer C of the UI extraction harness for [MessagingScreen]: the composer's actions and the
- * newest message must stay reachable and non-zero-height at font scale 2
+ * Layer C of the UI extraction harness for [MessagingScreen]: the composer's actions and the far
+ * end of a long conversation must stay reachable and non-zero-height at font scale 2
  * (`.scratch/ui-extraction-harness/plan-harness.md` §1, §6.6).
  *
  * This is the one screen in the app where a control can genuinely leave the viewport: a full
@@ -36,8 +36,10 @@ import org.robolectric.annotation.Config
  * send button - the app's whole purpose on this screen - are invisible to the suite. Font scale 2
  * is the condition the manual release checklist names; here it is a build-failing assertion.
  *
- * The last bubble, not the first: a bottom-anchored conversation survives the `LazyColumn`
- * extraction while an unreachable newest message does not.
+ * The conversation is fed newest-first, as the view model delivers it, and the list is
+ * `reverseLayout`, so index 0 - the newest - sits at the bottom beside the composer. The test
+ * therefore checks the *other* end: a long history must still scroll back to its oldest loaded
+ * row, which is the position no shorter list exercises.
  *
  * `WithFontScale(2f)` reproduces the framework's non-linear font-scale curve, i.e. the ~1.7x a
  * real device applies at `fontScale = 2` (see `ComposeUiHarness`'s note on [WithFontScale]).
@@ -60,10 +62,14 @@ class MessagingScreenFontScaleTest {
 
         // The composer's controls are the last row of the Scaffold: with twelve messages and
         // 1.7x type in an 800dp-tall window, a layout regression that pushes them out fails here.
+        // Height matters as much as position: a zero-height control is inside the window and
+        // untappable.
         for (label in PRIMARY_ACTION_LABELS) {
-            assertWithinWindow(composeTestRule.onNodeWithContentDescription(label))
+            val action = composeTestRule.onNodeWithContentDescription(label)
+            assertWithinWindow(action)
+            action.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
         }
-        scrollToLastBubble()
+        scrollToFarEndOfHistory()
     }
 
     // ========== Helpers ==========
@@ -71,7 +77,8 @@ class MessagingScreenFontScaleTest {
     private fun renderLongConversation() {
         val viewModel =
             MessagingScreenHarnessFixtures.messagingViewModel(
-                messages = MessagingTestFixtures.createMultipleMessages(MESSAGE_COUNT),
+                // Newest first, the order the view model pages them in
+                messages = MessagingTestFixtures.createMultipleMessages(MESSAGE_COUNT).reversed(),
             )
         composeTestRule.setContent {
             WithFontScale(FONT_SCALE) {
@@ -87,19 +94,20 @@ class MessagingScreenFontScaleTest {
     }
 
     /**
-     * The newest row, brought to the viewport by index: twelve bubbles at 1.7x type do not fit in
-     * 800dp, so "reachable" has to mean the list can scroll it into view - and once scrolled it
-     * must land inside the window a thumb can actually hit, not merely into the tree.
+     * The conversation is `reverseLayout` and fed newest-first, so index 0 (the newest) is already
+     * on screen next to the composer. The row that costs something to reach is the last one - the
+     * oldest of the page - so that is where this scrolls, and once there the row must land inside
+     * the window a thumb can hit, not merely into the tree.
      */
-    private fun scrollToLastBubble() {
+    private fun scrollToFarEndOfHistory() {
         composeTestRule
             .onNode(messageListMatcher())
             .performScrollToIndex(MESSAGE_COUNT - 1)
 
-        val newest = composeTestRule.onAllNodesWithText(LAST_BUBBLE_TEXT).onFirst()
-        newest.assertIsDisplayed()
-        assertWithinWindow(newest)
-        newest.assertHeightIsAtLeast(MIN_BUBBLE_HEIGHT)
+        val farthest = composeTestRule.onAllNodesWithText(FARTHEST_ROW_TEXT).onFirst()
+        farthest.assertIsDisplayed()
+        assertWithinWindow(farthest)
+        farthest.assertHeightIsAtLeast(MIN_ROW_HEIGHT)
     }
 
     /**
@@ -115,12 +123,14 @@ class MessagingScreenFontScaleTest {
         /** Enough messages that the conversation overflows a large-font window. */
         const val MESSAGE_COUNT = 12
 
-        /** `createMultipleMessages` numbers its rows, and its even rows are the sent ones. */
-        const val LAST_BUBBLE_TEXT = "Sent message 12"
+        /** `createMultipleMessages(12).reversed()` ends on its oldest row. */
+        const val FARTHEST_ROW_TEXT = "Received message 1"
 
         /** The controls needed to reply or to call. */
         val PRIMARY_ACTION_LABELS = listOf("Send message", "Attach", "Voice call")
 
-        val MIN_BUBBLE_HEIGHT = 24.dp
+        val MIN_ACTION_HEIGHT = 24.dp
+
+        val MIN_ROW_HEIGHT = 24.dp
     }
 }

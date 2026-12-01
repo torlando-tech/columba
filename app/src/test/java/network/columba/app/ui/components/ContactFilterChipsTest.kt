@@ -52,6 +52,23 @@ class ContactFilterChipsTest {
     }
 
     @Test
+    fun expanded_otherTypeChipClick_replacesTheActiveFilterInsteadOfAddingToIt() {
+        // Switching from one filter to another: starting with Peers selected, tapping
+        // Sites must hand the host exactly NODE. An implementation that unions the
+        // selection would keep Peers lit while the list narrowed to sites, and the
+        // empty-start case above would not notice.
+        show(selectedTypes = setOf(NodeType.PEER))
+
+        composeTestRule.onNodeWithText("Sites").performClick()
+
+        assertEquals(
+            "switching types must emit the new type alone, not the old filter plus it",
+            setOf(NodeType.NODE),
+            emittedTypes,
+        )
+    }
+
+    @Test
     fun expanded_activeTypeChipClick_snapsBackToAll() {
         // The guarded path: the active chip is also the way out of the filter. Without
         // this branch a user who taps their current filter has no way back.

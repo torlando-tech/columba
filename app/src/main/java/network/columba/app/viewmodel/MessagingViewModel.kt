@@ -211,6 +211,17 @@ class MessagingViewModel
                 )
 
         /**
+         * `threads_enabled` has emitted its stored value. [threadsEnabled] reads
+         * `false` until its flow is subscribed, so that value alone cannot tell
+         * "threads are off" from "the setting has not loaded yet" - and the
+         * difference decides whether a route that asked for a thread may consume
+         * shared content on Main. Collected from the raw setting, whose first
+         * emission is the stored value.
+         */
+        private val _threadsSettingsLoaded = MutableStateFlow(false)
+        val threadsSettingsLoaded: StateFlow<Boolean> = _threadsSettingsLoaded.asStateFlow()
+
+        /**
          * The thread the screen shows and the composer targets. A stored
          * selection counts only while threads are enabled: with the flag off the
          * app has one flat list, so display, draft, and send all read Main
@@ -346,6 +357,12 @@ class MessagingViewModel
         val threadView: StateFlow<ThreadViewUi?> = _threadView.asStateFlow()
 
         init {
+            // The raw flow (not the stateIn placeholder) answers "is the setting
+            // known yet"; see [threadsSettingsLoaded].
+            viewModelScope.launch {
+                settingsRepository.threadsEnabledFlow.collect { _threadsSettingsLoaded.value = true }
+            }
+
             // Turning the flag off collapses the app to Main. Switch through the
             // normal path so the composer's text is saved to the thread it was
             // typed for and Main's own draft comes back; otherwise the composer

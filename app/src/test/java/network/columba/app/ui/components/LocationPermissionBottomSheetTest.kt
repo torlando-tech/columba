@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -170,11 +171,12 @@ class LocationPermissionBottomSheetTest {
     @Test
     fun `locationPermissionBottomSheet sheet dismissal invokes dismiss`() {
         var dismissCalled = false
+        var requestCalled = false
 
         composeTestRule.setContent {
             LocationPermissionBottomSheet(
                 onDismiss = { dismissCalled = true },
-                onRequestPermissions = {},
+                onRequestPermissions = { requestCalled = true },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             )
         }
@@ -187,7 +189,8 @@ class LocationPermissionBottomSheetTest {
         dialog!!.onBackPressed()
         composeTestRule.waitForIdle()
 
-        assertTrue(dismissCalled)
+        assertTrue("Dismissing the sheet must invoke onDismiss", dismissCalled)
+        assertFalse("Dismissing the sheet must not invoke onRequestPermissions", requestCalled)
     }
 
     // ========== Large Font Tests ==========

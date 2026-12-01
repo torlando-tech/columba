@@ -2,10 +2,9 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -24,11 +23,10 @@ import java.io.File
  * texts (the leading icons are `contentDescription = null` on purpose).
  *
  * The sheet is a [androidx.compose.material3.ModalBottomSheet], whose content
- * may live in a window the plain test root does not cover. Rather than grab
- * one root blindly (which can capture an empty host window instead of the
- * sheet), this test walks every reachable semantics root and keeps only the
- * roots that carry the sheet title, so a snapshot that captured the wrong tree
- * fails loudly instead of recording a blank golden.
+ * lives in its own window; the golden is therefore taken through the shared
+ * `snapshotAllWindows()` helper, which dumps every window deterministically.
+ * [assertSnapshotHasContent] still fails the test loudly if the captured tree
+ * is an empty scaffold rather than the sheet.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
  * `-PrecordTexts` to rewrite the file under `app/src/test/resources/semantics/`
@@ -54,7 +52,7 @@ class QrCodeBottomSheetSemanticsTest {
             )
         }
         composeRule.waitForIdle()
-        val tree = sheetTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QrCodeBottomSheet-default",
             state = "Sheet fully expanded: title 'QR Code', Scan QR Code and Show QR Code " +
@@ -69,29 +67,6 @@ class QrCodeBottomSheetSemanticsTest {
             SHOW_TITLE,
             SHOW_SUPPORTING,
         )
-    }
-
-    /**
-     * The sheet's merged semantics tree. A [androidx.compose.material3.ModalBottomSheet]
-     * can contribute a semantics root separate from the host window, so rather
-     * than assume which root the content landed in (grabbing the wrong one
-     * records a blank golden) every root is snapshotted and only the roots that
-     * carry the sheet title are kept.
-     */
-    private fun sheetTree(): String {
-        val collection = composeRule.onAllNodes(isRoot())
-        val count = collection.fetchSemanticsNodes().size
-        // REMOVE-AFTER-#1332 — M3 sheet internals can leak per-JVM identity
-        // hashes into the dump (ScrollableClipShape@…); normalized() folds them
-        // so recording and comparison agree across runs.
-        val trees = (0 until count).map { collection[it].snapshotTree().normalized() }
-        val sheetTrees = trees.filter { it.contains(TITLE) }
-        assertTrue(
-            "No semantics root carried the sheet title '$TITLE'; the snapshot captured the wrong " +
-                "root.\nTrees were:\n${trees.joinToString("\n---\n")}",
-            sheetTrees.isNotEmpty(),
-        )
-        return sheetTrees.joinToString("\n")
     }
 
     /**
@@ -148,13 +123,6 @@ class QrCodeBottomSheetSemanticsTest {
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
     }
-
-    // REMOVE-AFTER-#1332 (W1B recipe, findings/harness-wave1-006-007-013.md §1)
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
-
-    // REMOVE-AFTER-#1332 — identity hashes are ints printed as 1-8 hex digits;
-    // anchoring on the closing quote keeps ordinary text that contains '@' out.
-    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     private companion object {
         const val TITLE = "QR Code"

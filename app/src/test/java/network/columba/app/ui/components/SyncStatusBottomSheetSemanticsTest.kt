@@ -4,13 +4,12 @@ import android.app.Application
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.service.SyncProgress
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,7 +55,7 @@ class SyncStatusBottomSheetSemanticsTest {
     @Test
     fun idleSheet_matchesSemanticsSnapshot() {
         renderSheet(SyncProgress.Idle)
-        val tree = sheetTree()
+        val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "SyncStatusBottomSheet-idle",
             state = "Idle: header, 'Ready' title and 'Not currently syncing' subtitle, no progress bar",
@@ -68,7 +67,7 @@ class SyncStatusBottomSheetSemanticsTest {
     @Test
     fun startingSheet_matchesSemanticsSnapshot() {
         renderSheet(SyncProgress.Starting)
-        val tree = sheetTree()
+        val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "SyncStatusBottomSheet-starting",
             state = "Starting: header, 'Starting sync...' title and 'Initiating connection to relay' subtitle",
@@ -85,7 +84,7 @@ class SyncStatusBottomSheetSemanticsTest {
     @Test
     fun inProgressWithPercent_matchesSemanticsSnapshot() {
         renderSheet(SyncProgress.InProgress(stateName = "downloading", progress = 0.75f))
-        val tree = sheetTree()
+        val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "SyncStatusBottomSheet-inProgress75",
             state = "InProgress downloading 0.75: 'Downloading' title, 'Downloading messages...' subtitle and a 75% label",
@@ -103,7 +102,7 @@ class SyncStatusBottomSheetSemanticsTest {
     @Test
     fun inProgressWithoutPercent_matchesSemanticsSnapshot() {
         renderSheet(SyncProgress.InProgress(stateName = "path_requested", progress = 0f))
-        val tree = sheetTree()
+        val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "SyncStatusBottomSheet-inProgressNoPercent",
             state = "InProgress path_requested progress 0: 'Path_requested' title and discovery subtitle, no percentage label",
@@ -124,7 +123,7 @@ class SyncStatusBottomSheetSemanticsTest {
     @Test
     fun completeSheet_matchesSemanticsSnapshot() {
         renderSheet(SyncProgress.Complete)
-        val tree = sheetTree()
+        val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "SyncStatusBottomSheet-complete",
             state = "Complete: header, 'Download complete' title and 'Messages received' subtitle",
@@ -149,28 +148,6 @@ class SyncStatusBottomSheetSemanticsTest {
             }
         }
         composeTestRule.waitForIdle()
-    }
-
-    /**
-     * The sheet's merged semantics tree. A [androidx.compose.material3.ModalBottomSheet]
-     * can contribute a semantics root separate from the host window, so rather than
-     * assume which of [isRoot] the content landed in (grabbing the wrong one records
-     * a blank golden) every root is snapshotted and only the roots that actually
-     * carry the sheet header are kept — the same dialog/popups handling
-     * [TextGoldens.dumpTexts] applies.
-     */
-    private fun sheetTree(): String {
-        val header = titleText()
-        val collection = composeTestRule.onAllNodes(isRoot())
-        val count = collection.fetchSemanticsNodes().size
-        val trees = (0 until count).map { collection[it].snapshotTree() }
-        val sheetTrees = trees.filter { it.contains(header) }
-        assertTrue(
-            "No semantics root carried the sheet header '$header'; the snapshot captured the wrong " +
-                "root.\nTrees were:\n${trees.joinToString("\n---\n")}",
-            sheetTrees.isNotEmpty(),
-        )
-        return sheetTrees.joinToString("\n")
     }
 
     private fun titleText(): String = resText(R.string.sync_sheet_title)

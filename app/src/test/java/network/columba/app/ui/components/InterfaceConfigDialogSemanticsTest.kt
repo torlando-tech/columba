@@ -1,13 +1,12 @@
 package network.columba.app.ui.components
 
 import android.app.Application
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.InterfaceConfigState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,7 +50,7 @@ class InterfaceConfigDialogSemanticsTest {
     fun snapshot_addAutoInterfaceExpanded() {
         showAdvanced(InterfaceConfigState(), isEditing = false)
 
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         expects(
             tree,
             "Add Interface",
@@ -77,7 +76,7 @@ class InterfaceConfigDialogSemanticsTest {
             isEditing = true,
         )
 
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         expects(
             tree,
             "Edit Interface",
@@ -101,7 +100,7 @@ class InterfaceConfigDialogSemanticsTest {
             isEditing = false,
         )
 
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         expects(
             tree,
             "SOCKS5 Proxy",
@@ -116,7 +115,7 @@ class InterfaceConfigDialogSemanticsTest {
     fun snapshot_addTcpServerExpanded() {
         showAdvanced(InterfaceConfigState(type = "TCPServer"), isEditing = false)
 
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         expects(
             tree,
             "TCP Server Configuration",
@@ -132,7 +131,7 @@ class InterfaceConfigDialogSemanticsTest {
     fun snapshot_addAndroidBleExpanded() {
         showAdvanced(InterfaceConfigState(type = "AndroidBLE"), isEditing = false)
 
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         expects(tree, "Bluetooth LE Configuration", "Power Profile", "Interface Mode")
         assertTrue(
             "AndroidBLE is an out-of-band transport, so the IP restriction selector " +
@@ -149,7 +148,7 @@ class InterfaceConfigDialogSemanticsTest {
             isEditing = false,
         )
 
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         expects(
             tree,
             "Leave blank unless the RNode network requires an IFAC network name",
@@ -170,7 +169,7 @@ class InterfaceConfigDialogSemanticsTest {
             isEditing = false,
         )
 
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         expects(
             tree,
             "Leave blank unless the RNode network requires an IFAC network name",
@@ -200,21 +199,6 @@ class InterfaceConfigDialogSemanticsTest {
         composeRule.waitForIdle()
     }
 
-    /**
-     * `AlertDialog` content lives in its own window, so the compose test root may be a
-     * separate, empty tree. Pick the root that actually hosts the dialog.
-     */
-    private fun dialogTree(): String {
-        val roots = composeRule.onAllNodes(isRoot())
-        val trees = roots.fetchSemanticsNodes().indices.map { roots[it].snapshotTree() }
-        val dialog =
-            checkNotNull(trees.firstOrNull { it.contains("Advanced Options") }) {
-                "AlertDialog content never reached the semantics tree (root sizes: " +
-                    "${trees.map { it.lines().size }})"
-            }
-        return dialog
-    }
-
     private fun restrictionLines(tree: String): List<String> =
         tree.lines().filter { line ->
             line.contains("Active On Network") || line.contains("Network restriction")
@@ -232,10 +216,10 @@ class InterfaceConfigDialogSemanticsTest {
         tree: String,
     ) {
         val file = goldenFile(name)
-        val normalized = tree.normalized()
+        val snapshot = tree
         if (recording) {
             file.parentFile?.mkdirs()
-            file.writeText(normalized)
+            file.writeText(snapshot)
             return
         }
         assertTrue(
@@ -244,19 +228,13 @@ class InterfaceConfigDialogSemanticsTest {
                 "'${javaClass.name}' -PrecordTexts, review the recorded tree, and re-run.",
             file.exists(),
         )
-        val expected = file.readText().normalized()
+        val expected = file.readText()
         assertTrue(
             "Semantics tree differs from snapshot '$name'\n" +
-                "--- expected (${file.path}) ---\n$expected\n--- actual ---\n$normalized",
-            normalized == expected,
+                "--- expected (${file.path}) ---\n$expected\n--- actual ---\n$snapshot",
+            snapshot == expected,
         )
     }
-
-    // printToString() renders some property values with Object.toString(), which carries a
-    // per-JVM identity hash; fold it so a golden recorded in one test JVM does not drift in
-    // the next. Local copy until the central fix lands in ComposeUiHarness
-    // (`.scratch/ui-extraction-harness/findings/harness-wave1-006-007-013.md` 1).
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
 
     private fun goldenFile(name: String): File {
         val workingDir = File(System.getProperty("user.dir"))
@@ -274,7 +252,5 @@ class InterfaceConfigDialogSemanticsTest {
                 System.getProperty("recordTexts")?.toBooleanStrictOrNull()
                     ?: System.getenv("RECORD_TEXTS")?.toBooleanStrictOrNull()
                     ?: false
-
-        private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
     }
 }

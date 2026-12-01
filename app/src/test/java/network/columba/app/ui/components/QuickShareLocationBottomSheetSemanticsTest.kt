@@ -5,12 +5,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,7 +53,7 @@ class QuickShareLocationBottomSheetSemanticsTest {
     @Test
     fun defaultSheet_matchesSemanticsSnapshot() {
         renderSheet()
-        val tree = sheetTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QuickShareLocationBottomSheet-default",
             state = "Default: title, 'with Alice' subtitle, duration label, all five chips with '1 hour' selected, enabled Start Sharing",
@@ -80,7 +79,7 @@ class QuickShareLocationBottomSheetSemanticsTest {
         renderSheet()
         composeRule.onNodeWithText("15 min").performClick()
         composeRule.waitForIdle()
-        val tree = sheetTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "QuickShareLocationBottomSheet-duration15Min",
             state = "After tapping the '15 min' chip: the selected state has moved off '1 hour' onto '15 min'",
@@ -102,27 +101,6 @@ class QuickShareLocationBottomSheetSemanticsTest {
             }
         }
         composeRule.waitForIdle()
-    }
-
-    /**
-     * The sheet's merged semantics tree. A [androidx.compose.material3.ModalBottomSheet]
-     * can contribute a semantics root separate from the host window, so rather than
-     * assume which of [isRoot] the content landed in (grabbing the wrong one records
-     * a blank golden) every root is snapshotted and only the roots that actually
-     * carry the sheet title are kept — the same dialog/popups handling
-     * [TextGoldens.dumpTexts] applies.
-     */
-    private fun sheetTree(): String {
-        val collection = composeRule.onAllNodes(isRoot())
-        val count = collection.fetchSemanticsNodes().size
-        val trees = (0 until count).map { collection[it].snapshotTree() }
-        val sheetTrees = trees.filter { it.contains(SHEET_TITLE) }
-        assertTrue(
-            "No semantics root carried the sheet title '$SHEET_TITLE'; the snapshot captured the wrong " +
-                "root.\nTrees were:\n${trees.joinToString("\n---\n")}",
-            sheetTrees.isNotEmpty(),
-        )
-        return sheetTrees.joinToString("\n")
     }
 
     /**

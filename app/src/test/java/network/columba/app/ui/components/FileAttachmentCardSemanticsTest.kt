@@ -2,12 +2,11 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import network.columba.app.ui.model.FileAttachmentUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -63,7 +62,7 @@ class FileAttachmentCardSemanticsTest {
         }
         composeTestRule.waitForIdle()
 
-        val tree = renderedTree()
+        val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "FileAttachmentCard",
             state = "2.4 MB application/pdf attachment named quarterly-report.pdf",
@@ -94,7 +93,7 @@ class FileAttachmentCardSemanticsTest {
         }
         composeTestRule.waitForIdle()
 
-        val tree = renderedTree()
+        val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "FileAttachmentCard-unknownType",
             state = "512 byte attachment with a MIME type the icon map does not know",
@@ -102,32 +101,6 @@ class FileAttachmentCardSemanticsTest {
         )
         assertSnapshotHasContent(tree, "payload.bin", "512 B")
     }
-
-    /**
-     * The composition root of the merged tree, which is what an accessibility
-     * service walks. `ComposeTestRule.onRoot` is hidden in the Compose version
-     * this repo pins, so take the single root node through the same matcher the
-     * text-goldens harness uses ([TextGoldens.dumpTexts]).
-     */
-    private fun renderedTree(): String = composeTestRule.onAllNodes(isRoot())[0].snapshotTree().normalized()
-
-    /**
-     * Folds the `Object.toString()` identity hash a semantics property value can
-     * carry (the scroll container of the sheet-style components reports one;
-     * `RoundedCornerShape` prints its corners by value and so has none) to a
-     * fixed placeholder: [snapshotTree] strips node ids and bounds, but a hash
-     * left in a property value rewrites the golden on every fresh test JVM
-     * without the screen having changed. The property and its class stay pinned.
-     */
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
-
-    /**
-     * A `Class@hash` suffix printed by `Object.toString()`. Identity hashes are
-     * 32-bit, so the hex run is one to eight digits wide, and the tail is
-     * anchored to the closing quote of the property value so ordinary text that
-     * merely contains an `@` (`Text = 'user@example'`) is never rewritten.
-     */
-    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     /**
      * Guards against a snapshot that captured the wrong root: the tree must still

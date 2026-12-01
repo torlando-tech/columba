@@ -1,10 +1,9 @@
 package network.columba.app.ui.screens.settings.dialogs
 
 import android.app.Application
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,11 +22,10 @@ import java.io.File
  * description (what is and is not sent to Sentry), and the Enable / Not now
  * actions (the leading bug icon is `contentDescription = null` on purpose).
  *
- * `AlertDialog` composes into its own window, i.e. a second semantics root next
- * to the host activity's one. Rather than grab a root blindly (which can
- * capture the empty host window and record a blank golden), this test walks
- * every reachable root and keeps only the roots that carry the dialog title,
- * so a wrong-root capture fails loudly.
+ * `AlertDialog` composes into its own window; the golden is taken through the
+ * shared `snapshotAllWindows()` helper, which dumps every window
+ * deterministically. [assertSnapshotHasContent] still fails the test loudly if
+ * the captured tree lacks the dialog's strings.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
  * `-PrecordTexts` to rewrite the file under `app/src/test/resources/semantics/`
@@ -51,7 +49,7 @@ class CrashReportingOptInDialogSemanticsTest {
             )
         }
         composeRule.waitForIdle()
-        val tree = dialogTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "CrashReportingOptInDialog-default",
             state = "One-time consent prompt: title 'Help improve Columba?', full Sentry privacy " +
@@ -65,27 +63,6 @@ class CrashReportingOptInDialogSemanticsTest {
             ENABLE_LABEL,
             NOT_NOW_LABEL,
         )
-    }
-
-    /**
-     * The dialog's merged semantics tree. [androidx.compose.material3.AlertDialog]
-     * composes into its own window, so every root is snapshotted and only roots
-     * carrying the dialog title are kept.
-     */
-    private fun dialogTree(): String {
-        val collection = composeRule.onAllNodes(isRoot())
-        val count = collection.fetchSemanticsNodes().size
-        // REMOVE-AFTER-#1332 — the AlertDialog's scrolling text column leaks a
-        // per-JVM identity hash into its clip shape (ScrollableClipShape@…);
-        // normalized() folds them so recording and comparison agree across runs.
-        val trees = (0 until count).map { collection[it].snapshotTree().normalized() }
-        val dialogTrees = trees.filter { it.contains(TITLE) }
-        assertTrue(
-            "No semantics root carried the dialog title '$TITLE'; the snapshot captured the wrong " +
-                "root.\nTrees were:\n${trees.joinToString("\n---\n")}",
-            dialogTrees.isNotEmpty(),
-        )
-        return dialogTrees.joinToString("\n")
     }
 
     /**
@@ -141,13 +118,6 @@ class CrashReportingOptInDialogSemanticsTest {
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
     }
-
-    // REMOVE-AFTER-#1332 (W1B recipe, findings/harness-wave1-006-007-013.md §1)
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
-
-    // REMOVE-AFTER-#1332 — identity hashes are ints printed as 1-8 hex digits;
-    // anchoring on the closing quote keeps ordinary text that contains '@' out.
-    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     private companion object {
         const val TITLE = "Help improve Columba?"

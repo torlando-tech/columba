@@ -4,14 +4,13 @@ import android.app.Application
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import network.columba.app.data.db.entity.ContactStatus
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -55,7 +54,7 @@ class ShareLocationBottomSheetSemanticsTest {
     @Test
     fun defaultSheet_matchesSemanticsSnapshot() {
         renderSheet(contacts = CONTACTS)
-        val tree = sheetTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "ShareLocationBottomSheet-default",
             state = "Nothing selected: title, search field, contact rows sorted most-recent-first (Bob, Charlie, Alice), duration chips with '1 hour' selected, disabled Start Sharing",
@@ -80,7 +79,7 @@ class ShareLocationBottomSheetSemanticsTest {
             contacts = CONTACTS,
             initialSelectedHashes = setOf("hash_Alice", "hash_Bob"),
         )
-        val tree = sheetTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "ShareLocationBottomSheet-preselected",
             state = "Alice and Bob pre-selected: removable 'Remove Alice' / 'Remove Bob' input chips above the list, Start Sharing enabled",
@@ -100,7 +99,7 @@ class ShareLocationBottomSheetSemanticsTest {
         renderSheet(contacts = CONTACTS)
         composeRule.onNodeWithText("Search contacts").performTextInput("Ali")
         composeRule.waitForIdle()
-        val tree = sheetTree()
+        val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
             name = "ShareLocationBottomSheet-searchFiltered",
             state = "Typing 'Ali' in the search field: list narrowed to Alice; Bob and Charlie rows gone",
@@ -131,38 +130,6 @@ class ShareLocationBottomSheetSemanticsTest {
         }
         composeRule.waitForIdle()
     }
-
-    /**
-     * The sheet's merged semantics tree. A [androidx.compose.material3.ModalBottomSheet]
-     * can contribute a semantics root separate from the host window, so rather than
-     * assume which of [isRoot] the content landed in (grabbing the wrong one records
-     * a blank golden) every root is snapshotted and only the roots that actually
-     * carry the sheet title are kept — the same dialog/popups handling
-     * [TextGoldens.dumpTexts] applies.
-     */
-    private fun sheetTree(): String {
-        val collection = composeRule.onAllNodes(isRoot())
-        val count = collection.fetchSemanticsNodes().size
-        // REMOVE-AFTER-#1332 — the search field and the LazyColumn leak per-JVM
-        // identity hashes into property values (AndroidFillableData@…,
-        // VerticalScrollableClipShape@…); normalized() folds them, recording and
-        // comparing alike. Delete once ComposeUiHarness.sanitizeSnapshot() does it.
-        val trees = (0 until count).map { collection[it].snapshotTree().normalized() }
-        val sheetTrees = trees.filter { it.contains(SHEET_TITLE) }
-        assertTrue(
-            "No semantics root carried the sheet title '$SHEET_TITLE'; the snapshot captured the wrong " +
-                "root.\nTrees were:\n${trees.joinToString("\n---\n")}",
-            sheetTrees.isNotEmpty(),
-        )
-        return sheetTrees.joinToString("\n")
-    }
-
-    // REMOVE-AFTER-#1332 (W1B recipe, findings/harness-wave1-006-007-013.md §1)
-    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
-
-    // REMOVE-AFTER-#1332 — identity hashes are ints printed as 1-8 hex digits;
-    // anchoring on the closing quote keeps ordinary text that contains '@' out.
-    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     /**
      * Guards against a snapshot that captured the wrong root: the tree must still

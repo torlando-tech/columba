@@ -3,11 +3,10 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onRoot
 import network.columba.app.test.ChatsScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
-import network.columba.app.test.snapshotTree
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -178,23 +177,7 @@ class ChatsScreenSemanticsTest {
     }
 
     /** The merged tree — what a screen reader actually walks. */
-    private fun screenTree(): String =
-        composeTestRule
-            .onRoot()
-            .snapshotTree()
-            .normalized()
-
-    /**
-     * Folds the per-JVM identity hash `printToString` emits for live objects (the lazy list
-     * publishes its scroll state and the scrollbar its shape this way) so a golden recorded in
-     * one test JVM still matches in the next. Applied before both recording and comparing, so
-     * the file and the comparison agree; anchoring on the closing quote leaves rendered text
-     * that merely contains `@` alone. Local copy of a fold pending in `ComposeUiHarness`
-     * (`.scratch/ui-extraction-harness/findings/harness-wave1-snapshot-recipe.md` §1).
-     * REMOVE-AFTER-#1332: delete this function and [IDENTITY_HASH] once
-     * `ComposeUiHarness.sanitizeSnapshot()` folds identity hashes itself.
-     */
-    private fun String.normalized(): String = replace(IDENTITY_HASH) { "${it.groupValues[1]}@<id>" }
+    private fun screenTree(): String = composeTestRule.snapshotAllWindows()
 
     private fun assertSemanticsSnapshot(
         name: String,
@@ -256,7 +239,5 @@ class ChatsScreenSemanticsTest {
         const val EMPTY_NODE = "Text = '[No conversations yet]'"
 
         const val CLEAR_ACTION = "Text = '[Clear search]'"
-
-        val IDENTITY_HASH = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
     }
 }

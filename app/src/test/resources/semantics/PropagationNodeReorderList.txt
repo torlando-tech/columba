@@ -1,0 +1,120 @@
+# State: PropagationNodeReorderList(relayactive01/Alpha/ANY isActive, relayfailing02/Beta/WIFI_ONLY with failure 'No path to relay' code 9 at now, relayplain0003/Gamma/CELLULAR_ONLY): the active relay shows the 'Current relay' indicator and no 'Set active now'; the failed relay shows a short-hash line and the 'No path to relay (NO_PATH) · Just now' warning; restriction chips read 'Any', 'Wi-Fi only', 'Cellular only'
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | IsContainer = 'true'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+ |  |-Node, Tag: 'prop_node_handle_relayactive01'
+ |  |  |-Node
+ |  |    ContentDescription = '[Reorder Alpha]'
+ |  |    Role = 'Image'
+ |  |-Node
+ |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ |  |  |-Node
+ |  |    Text = '[1]'
+ |  |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |  |-Node
+ |  | Text = '[Alpha]'
+ |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |  |-Node
+ |  | ContentDescription = '[Current relay]'
+ |  | Role = 'Image'
+ |  |-Node, Tag: 'prop_node_chip_relayactive01'
+ |  | Focused = 'false'
+ |  | Role = 'Checkbox'
+ |  | Selected = 'false'
+ |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+ |  | Text = '[Any]'
+ |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+ |  | MergeDescendants = 'true'
+ |  |-Node, Tag: 'prop_node_remove_relayactive01'
+ |    Focused = 'false'
+ |    Role = 'Button'
+ |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ |    Text = '[Remove]'
+ |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+ |    MergeDescendants = 'true'
+ |-Node
+ | IsContainer = 'true'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+ |  |-Node, Tag: 'prop_node_handle_relayfailing02'
+ |  |  |-Node
+ |  |    ContentDescription = '[Reorder Beta]'
+ |  |    Role = 'Image'
+ |  |-Node
+ |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ |  |  |-Node
+ |  |    Text = '[2]'
+ |  |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |  |-Node
+ |  | Text = '[Beta]'
+ |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |  |-Node
+ |  | Text = '[relayfai]'
+ |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |  |-Node, Tag: 'prop_node_failure_relayfailing02'
+ |  | Text = '[No path to relay (NO_PATH) · Just now]'
+ |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |  |-Node, Tag: 'prop_node_chip_relayfailing02'
+ |  | Focused = 'false'
+ |  | Role = 'Checkbox'
+ |  | Selected = 'false'
+ |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+ |  | Text = '[Wi-Fi only]'
+ |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+ |  | MergeDescendants = 'true'
+ |  |-Node, Tag: 'prop_node_setactive_relayfailing02'
+ |  | ContentDescription = '[Set active now]'
+ |  | Focused = 'false'
+ |  | Role = 'Button'
+ |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ |  | Actions = [OnClick, RequestFocus]
+ |  | MergeDescendants = 'true'
+ |  |-Node, Tag: 'prop_node_remove_relayfailing02'
+ |    Focused = 'false'
+ |    Role = 'Button'
+ |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ |    Text = '[Remove]'
+ |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+ |    MergeDescendants = 'true'
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |-Node, Tag: 'prop_node_handle_relayplain0003'
+    |  |-Node
+    |    ContentDescription = '[Reorder Gamma]'
+    |    Role = 'Image'
+    |-Node
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  |-Node
+    |    Text = '[3]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Text = '[Gamma]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Text = '[relaypla]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node, Tag: 'prop_node_chip_relayplain0003'
+    | Focused = 'false'
+    | Role = 'Checkbox'
+    | Selected = 'false'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+    | Text = '[Cellular only]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node, Tag: 'prop_node_setactive_relayplain0003'
+    | ContentDescription = '[Set active now]'
+    | Focused = 'false'
+    | Role = 'Button'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    | Actions = [OnClick, RequestFocus]
+    | MergeDescendants = 'true'
+    |-Node, Tag: 'prop_node_remove_relayplain0003'
+      Focused = 'false'
+      Role = 'Button'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+      Text = '[Remove]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+      MergeDescendants = 'true'

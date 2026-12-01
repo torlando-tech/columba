@@ -1,10 +1,13 @@
 package network.columba.app.ui.components
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,6 +18,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * UI tests for ImageOptionsSheet composable.
@@ -198,5 +202,67 @@ class ImageOptionsSheetTest {
         // Both should have been invoked once
         assertTrue("Save should be invoked once", saveCount == 1)
         assertTrue("Share should be invoked once", shareCount == 1)
+    }
+
+    // ========== Dismiss Contract ==========
+
+    @Test
+    fun `tap scrim invokes onDismiss callback`() {
+        composeTestRule.setContent {
+            ImageOptionsSheet(
+                onSaveToDevice = { saveCallbackInvoked = true },
+                onShare = { shareCallbackInvoked = true },
+                onDismiss = { dismissCallbackInvoked = true },
+            )
+        }
+
+        // Material3 publishes the modal sheet's scrim as a "Close sheet" node. The scrim
+        // spans the whole screen, so a pointer tap at its centre lands on the sheet that
+        // covers it - the dismiss is dispatched through the node's own click action, which
+        // is also what an accessibility service performs.
+        composeTestRule
+            .onNodeWithContentDescription("Close sheet")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        settleSheetDismissal()
+
+        assertTrue("onDismiss callback should be invoked when the scrim is tapped", dismissCallbackInvoked)
+        assertFalse("the scrim must not save on the way out", saveCallbackInvoked)
+        assertFalse("the scrim must not share on the way out", shareCallbackInvoked)
+    }
+
+    @Test
+    fun `back press invokes onDismiss callback`() {
+        composeTestRule.setContent {
+            ImageOptionsSheet(
+                onSaveToDevice = { saveCallbackInvoked = true },
+                onShare = { shareCallbackInvoked = true },
+                onDismiss = { dismissCallbackInvoked = true },
+            )
+        }
+
+        // The sheet hosts its content in a dialog window, so system back lands on that
+        // window and must reach onDismissRequest instead of escaping the screen behind.
+        ShadowDialog.getLatestDialog().onBackPressed()
+        settleSheetDismissal()
+
+        assertTrue("onDismiss callback should be invoked on back press", dismissCallbackInvoked)
+        assertFalse("back must not save on the way out", saveCallbackInvoked)
+        assertFalse("back must not share on the way out", shareCallbackInvoked)
+    }
+
+    /**
+     * A modal sheet reports dismissal only after it has animated out, so the tap (or the
+     * back press) alone does not land the callback: run the composition and the test clock
+     * until that hand-back arrives.
+     */
+    private fun settleSheetDismissal() {
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(SHEET_HIDE_MS)
+        composeTestRule.waitForIdle()
+    }
+
+    private companion object {
+        /** Generous upper bound for the sheet's hide animation. */
+        const val SHEET_HIDE_MS = 2_000L
     }
 }

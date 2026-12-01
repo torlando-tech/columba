@@ -165,11 +165,14 @@ class AnnounceFilterChipsSemanticsTest {
     }
 
     /**
-     * Pins down the one part of [snapshotTree] that is not content: some
-     * semantics values print a live object with its identity hash (the
-     * scrollable clip `Shape` does), which differs per JVM for the same screen.
+     * Pins down the one part of [snapshotTree] that is not content: some semantics
+     * values are a live object's default `toString()` — both chip rows' scrollable
+     * clip `Shape` does this — and that identity hash differs per JVM for an
+     * unchanged screen. Matched only when a whole quoted value has that form, so no
+     * rendered text can be rewritten, and without a length floor because Java does
+     * not pad identity hashes.
      */
-    private fun String.stableForSnapshot(): String = replace(OBJECT_IDENTITY, "@<id>")
+    private fun String.stableForSnapshot(): String = OBJECT_TO_STRING.replace(this) { "'${it.groupValues[1]}@<id>'" }
 
     private fun driftMessage(
         name: String,
@@ -237,6 +240,8 @@ class AnnounceFilterChipsSemanticsTest {
 
         const val NODE_HEADER_SUFFIX = "Node"
 
-        val OBJECT_IDENTITY = Regex("@[0-9a-fA-F]{6,}")
+        /** A semantics value that is entirely a Java `toString()`: `com.foo.Bar@1f2e3`. */
+        val OBJECT_TO_STRING =
+            Regex("'([A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*)@[0-9a-fA-F]+'")
     }
 }

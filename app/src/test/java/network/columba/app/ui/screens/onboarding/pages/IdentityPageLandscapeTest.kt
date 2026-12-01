@@ -14,6 +14,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Layer C, short-landscape variant for [IdentityPage] (issue 055): in a
@@ -22,9 +23,12 @@ import org.robolectric.annotation.Config
  * above it must be reachable by scrolling back. The short-screen *device*
  * shape is pinned with the class-level qualifier per
  * `ComposeUiHarness.withWindowHeightDp`'s Robolectric caveat.
+ * `@GraphicsMode(NATIVE)` gives real text measurement — the legacy renderer
+ * stubs glyph widths, so wrapped text would occupy the wrong space.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class IdentityPageLandscapeTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()

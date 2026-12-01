@@ -2,6 +2,8 @@ package network.columba.app.ui.screens.onboarding.pages
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
@@ -54,6 +56,13 @@ class IdentityPageSemanticsTest {
             "Continue",
         )
         assertTreeLacksContent(tree, "Alice")
+        // The placeholder text is not part of the semantics tree, so the
+        // anonymous path is pinned at the field itself: it must be empty.
+        assertEquals(
+            "",
+            composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
+                .config[SemanticsProperties.EditableText].text,
+        )
     }
 
     @Test
@@ -66,6 +75,11 @@ class IdentityPageSemanticsTest {
             tree = tree,
         )
         assertTreeHasContent(tree, "Alice")
+        assertEquals(
+            "Alice",
+            composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
+                .config[SemanticsProperties.EditableText].text,
+        )
     }
 
     private fun render(displayName: String) {

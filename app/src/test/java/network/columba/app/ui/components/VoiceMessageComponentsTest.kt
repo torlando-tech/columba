@@ -14,12 +14,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import network.columba.app.R
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import network.columba.app.audio.VoiceMessagePlayerState
 import network.columba.app.audio.VoiceMessageRecordingState
+import network.columba.app.viewmodel.UiMessage
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -275,5 +277,95 @@ class VoiceMessageComponentsTest {
             )
         }
         composeRule.onNodeWithText("Voice message unavailable").assertIsDisplayed()
+    }
+
+    @Test
+    fun `ready recorder exposes working start action`() {
+        var started = false
+        composeRule.setContent {
+            VoiceRecordingControls(
+                state = VoiceMessageRecordingState(),
+                hasPermission = true,
+                isSupported = true,
+                onRequestPermission = {},
+                onStart = { started = true },
+                onStop = {},
+                onCancel = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Ready to record a voice message").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Start recording").performClick()
+        assertTrue(started)
+    }
+
+    @Test
+    fun `finalizing recorder keeps cancel available without start or stop`() {
+        var cancelled = false
+        composeRule.setContent {
+            VoiceRecordingControls(
+                state = VoiceMessageRecordingState(recorderState = RecorderState.Finalizing, elapsedMillis = 12_000L),
+                hasPermission = true,
+                isSupported = true,
+                onRequestPermission = {},
+                onStart = {},
+                onStop = {},
+                onCancel = { cancelled = true },
+            )
+        }
+
+        composeRule.onNodeWithText("Finalizing").assertIsDisplayed()
+        composeRule.onNodeWithText("0:12").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Cancel recording").performClick()
+        assertTrue(cancelled)
+        composeRule.onNodeWithContentDescription("Start recording").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Stop recording").assertDoesNotExist()
+    }
+
+    @Test
+    fun `ready recorder surfaces the last recorder error`() {
+        composeRule.setContent {
+            VoiceRecordingControls(
+                state = VoiceMessageRecordingState(errorMessage = UiMessage.Text(R.string.message_voice_unavailable)),
+                hasPermission = true,
+                isSupported = true,
+                onRequestPermission = {},
+                onStart = {},
+                onStop = {},
+                onCancel = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Recording error: Voice message unavailable").assertIsDisplayed()
+    }
+
+    @Test
+    fun `playing draft preview toggles back through the pause action`() {
+        var toggled = false
+        composeRule.setContent {
+            VoiceDraftPreview(
+                durationMillis = 65_000L,
+                state = VoiceMessagePlayerState(playing = true, progressMs = 13_000, durationMs = 65_000),
+                onToggle = { toggled = true },
+                onRemove = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Pause voice message").performClick()
+        assertTrue("Pause click must route to onToggle", toggled)
+    }
+
+    @Test
+    fun `voice bubble loading state replaces the player with a label`() {
+        composeRule.setContent {
+            VoiceMessageBubble(
+                title = "Voice message",
+                state = VoiceMessagePlayerState(loading = true),
+                onToggle = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Loading voice message").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Play voice message").assertDoesNotExist()
     }
 }

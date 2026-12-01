@@ -112,15 +112,22 @@ class FileAttachmentCardSemanticsTest {
     private fun renderedTree(): String = composeTestRule.onAllNodes(isRoot())[0].snapshotTree().normalized()
 
     /**
-     * Folds the `Object.toString()` identity hash some semantics property values
-     * carry (rounded-corner `Shape`s report one) to a fixed placeholder:
-     * [snapshotTree] strips node ids and bounds, but a hash left in a property
-     * value rewrites the golden on every fresh test JVM without the screen having
-     * changed. The property and its class stay pinned.
+     * Folds the `Object.toString()` identity hash a semantics property value can
+     * carry (the scroll container of the sheet-style components reports one;
+     * `RoundedCornerShape` prints its corners by value and so has none) to a
+     * fixed placeholder: [snapshotTree] strips node ids and bounds, but a hash
+     * left in a property value rewrites the golden on every fresh test JVM
+     * without the screen having changed. The property and its class stay pinned.
      */
-    private fun String.normalized(): String = replace(identityHash, "@<id>")
+    private fun String.normalized(): String = replace(identityHash) { "${it.groupValues[1]}@<id>" }
 
-    private val identityHash = Regex("""@[0-9a-fA-F]{6,12}\b""")
+    /**
+     * A `Class@hash` suffix printed by `Object.toString()`. Identity hashes are
+     * 32-bit, so the hex run is one to eight digits wide, and the tail is
+     * anchored to the closing quote of the property value so ordinary text that
+     * merely contains an `@` (`Text = 'user@example'`) is never rewritten.
+     */
+    private val identityHash = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
 
     /**
      * Guards against a snapshot that captured the wrong root: the tree must still

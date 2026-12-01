@@ -120,7 +120,7 @@ class ContactSelectionRowSemanticsTest {
         tree: String,
     ) {
         val file = File(semanticsDir(), "$name.txt")
-        val rendered = "# $state\n${tree.normalized().trim()}\n"
+        val rendered = "# $state\n${tree.trim()}\n"
         if (!file.exists()) {
             file.parentFile?.mkdirs()
             file.writeText(rendered)
@@ -145,19 +145,6 @@ class ContactSelectionRowSemanticsTest {
         return File(dir, "app/src/test/resources/semantics")
     }
 
-    /**
-     * Folds the per-JVM identity hash `printToString` emits for live objects (a Material
-     * `Checkbox` carries its autofill data this way) so a golden recorded in one test JVM
-     * still matches in the next. Applied to the rendered tree before both recording and
-     * comparing, so the file and the comparison agree. Anchoring on the closing quote
-     * leaves rendered text that merely contains `@` alone. Local copy of a fold pending
-     * in `ComposeUiHarness`
-     * (`.scratch/ui-extraction-harness/findings/harness-wave1-snapshot-recipe.md` §1).
-     * REMOVE-AFTER-#1332: delete this function and [IDENTITY_HASH] once
-     * `ComposeUiHarness.sanitizeSnapshot()` folds identity hashes itself.
-     */
-    private fun String.normalized(): String = replace(IDENTITY_HASH) { "${it.groupValues[1]}@<id>" }
-
     private companion object {
         /** `printToString` marks a click action inside a node's `Actions` list. */
         val CLICK_ACTION = Regex("OnClick")
@@ -167,11 +154,5 @@ class ContactSelectionRowSemanticsTest {
 
         /** A destination-hash-shaped key so the identicon fallback has real input. */
         const val DESTINATION_HASH = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
-
-        /**
-         * A `Class@hex` property value, as `printToString` prints a live object.
-         * REMOVE-AFTER-#1332 — see [normalized].
-         */
-        val IDENTITY_HASH = Regex("""([A-Z][A-Za-z0-9_$.]*)@([0-9a-fA-F]{1,8})(?=')""")
     }
 }

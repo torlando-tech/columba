@@ -5,7 +5,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import network.columba.app.test.RegisterComponentActivityRule
@@ -23,8 +25,8 @@ import org.robolectric.annotation.GraphicsMode
  * with the device reporting a `w640dp-h320dp` screen (the qualifier pins the *device*
  * shape per plan §2.1) the page's copy is taller than the frame, so the contract here is
  * that everything a user needs stays *reachable* inside it: the title without scrolling,
- * the consent card's helper line (the promise that the choice is reversible in Settings)
- * and — after scrolling the page — both navigation actions, which are the only way out
+ * the consent switch and its helper line (the promise that the choice is reversible in
+ * Settings), and — after scrolling the page — both navigation actions, the only way out
  * of onboarding.
  *
  * The buttons genuinely sit below the fold at rest in this shape (the recorded tree puts
@@ -61,7 +63,8 @@ class CrashReportingPageLandscapeTest {
         composeRule.onNodeWithText(TITLE).assertIsDisplayed()
 
         val page = composeRule.onNode(hasScrollAction())
-        page.performScrollToNode(hasText(TOGGLE_HELPER))
+        page.performScrollToNode(isToggleable())
+        assertWithinWindow(composeRule.onAllNodes(isToggleable()).onFirst()).assertIsDisplayed()
         composeRule.onNodeWithText(TOGGLE_HELPER).assertIsDisplayed()
 
         page.performScrollToNode(hasText(CONTINUE))

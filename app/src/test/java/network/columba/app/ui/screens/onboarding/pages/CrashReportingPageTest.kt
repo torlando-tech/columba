@@ -60,6 +60,8 @@ class CrashReportingPageTest {
         clickSwitch()
 
         assertEquals(listOf(false), toggled)
+        assertEquals(0, backCalls)
+        assertEquals(0, continueCalls)
     }
 
     @Test

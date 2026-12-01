@@ -5,7 +5,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import network.columba.app.test.RegisterComponentActivityRule
@@ -23,11 +25,11 @@ import org.robolectric.annotation.GraphicsMode
  * Layer C (harness plan §1/§4.6) for [CrashReportingPage]: at the accessibility
  * font-scale condition (`WithFontScale(2f)` — an effective ~1.7x through Android's
  * non-linear font-scale table) the consent screen must stay operable. The title has to
- * be readable without any scrolling, the consent card's helper line — the promise that
- * opting in is reversible — has to be scrollable into view, and both navigation actions,
- * the only way forward or back, have to land inside the user's window once the page is
- * scrolled to them. A consent screen whose accept button ends up permanently off-frame
- * at large type is exactly what this class turns into a build failure.
+ * be readable without any scrolling; the consent switch and the helper line beside it —
+ * the promise that opting in is reversible — have to be scrollable into the window; and
+ * both navigation actions, the only way forward or back, have to land inside the user's
+ * window once the page is scrolled to them. A consent screen whose accept button ends up
+ * permanently off-frame at large type is exactly what this class turns into a build failure.
  *
  * `@GraphicsMode(NATIVE)` per plan §2.1: text measurement, and therefore what
  * overflows, is unobservable under Robolectric's legacy text stubs.
@@ -61,7 +63,8 @@ class CrashReportingPageFontScaleTest {
         composeRule.onNodeWithText(TITLE).assertIsDisplayed()
 
         val page = composeRule.onNode(hasScrollAction())
-        page.performScrollToNode(hasText(TOGGLE_HELPER))
+        page.performScrollToNode(isToggleable())
+        assertWithinWindow(composeRule.onAllNodes(isToggleable()).onFirst()).assertIsDisplayed()
         composeRule.onNodeWithText(TOGGLE_HELPER).assertIsDisplayed()
 
         page.performScrollToNode(hasText(CONTINUE))

@@ -1,0 +1,151 @@
+# persisted filter diverges from the applied snapshot: '8 hops' value plus the inline 'Restart required to apply' bar
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RectangleShape'
+    |-Node
+    | IsTraversalGroup = 'true'
+    | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+    | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=748.0, reverseScrolling=false)'
+    | Actions = [ScrollBy, ScrollByOffset]
+    |  |-Node
+    |  | Text = '[Filter Announces]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Unlisted announce types are dropped at the interface edge, before further processing.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node, Tag: 'announce_filter_master_toggle'
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | Role = 'Switch'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  | ToggleableState = 'On'
+    |  | Actions = [OnClick, OnFillData, RequestFocus]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |  | Text = '[Always Received]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Peers (LXMF delivery)]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Relays (LXMF Propagation Nodes)]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Optional]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Sites (NomadNetwork Node)]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Needed for discovering NomadNet sites to browse]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node, Tag: 'announce_filter_nodes_toggle'
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | Role = 'Switch'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  | ToggleableState = 'On'
+    |  | Actions = [OnClick, OnFillData, RequestFocus]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |  | Text = '[Voice Calls]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Needed for discovering audio destinations to call]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node, Tag: 'announce_filter_calls_toggle'
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | Role = 'Switch'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  | ToggleableState = 'On'
+    |  | Actions = [OnClick, OnFillData, RequestFocus]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |  | Text = '[Interface Discovery]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Announces from Discoverable Interfaces]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node, Tag: 'announce_filter_discovery_toggle'
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | Role = 'Switch'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  | ToggleableState = 'On'
+    |  | Actions = [OnClick, OnFillData, RequestFocus]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |  | Shape = 'RectangleShape'
+    |  |-Node, Tag: 'announce_filter_hops_row'
+    |  | Focused = 'false'
+    |  | Text = '[Max Announce Hops, 8 hops]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |  | Shape = 'RectangleShape'
+    |  |-Node
+    |  | Text = '[Shared Instance]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Filter While Sharing]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Keep filtering while hosting. Joined apps then only receive the types listed here. Add their aspects under Custom Types.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node, Tag: 'announce_filter_while_hosting_toggle'
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | Role = 'Switch'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  | ToggleableState = 'Off'
+    |  | Actions = [OnClick, OnFillData, RequestFocus]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |  | Text = '[Custom Types · While Sharing Only]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node, Tag: 'announce_filter_add_aspect'
+    |  | Focused = 'false'
+    |  | Role = 'Button'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  | Text = '[Add Announce Type]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |  | Text = '[Kept when sharing turns off; dormant until on.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    IsContainer = 'true'
+    |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |     |-Node
+    |     | Text = '[Restart required to apply]'
+    |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |     |-Node, Tag: 'announce_filter_restart'
+    |       Focused = 'false'
+    |       Role = 'Button'
+    |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |       Text = '[Restart]'
+    |       Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |       MergeDescendants = 'true'
+    |-Node
+      IsTraversalGroup = 'true'
+       |-Node
+         Shape = 'RectangleShape'
+          |-Node
+          | ContentDescription = '[Navigate up]'
+          | Focused = 'false'
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Actions = [OnClick, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+             |-Node
+               Text = '[Announce Filtering]'
+               Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -110,8 +110,7 @@ class AttachmentPanelSemanticsTest {
      * that form, so no rendered text can be rewritten, and without a length floor
      * because Java does not pad identity hashes.
      */
-    private fun String.stableForSnapshot(): String =
-        OBJECT_TO_STRING.replace(this) { "'${it.groupValues[1]}@<id>'" }
+    private fun String.stableForSnapshot(): String = OBJECT_TO_STRING.replace(this) { "'${it.groupValues[1]}@<id>'" }
 
     private fun driftMessage(
         name: String,

@@ -45,6 +45,25 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
  *  - anything else (variables, function calls, unknown conditionals) becomes
  *    `{}` — stable under renames; the gate cannot see inside without type
  *    resolution.
+ *
+ * The gate compares the **canonical inventory** produced from these entries
+ * (see [MainKt.renderCanonical]): a sorted multiset of resolvable rendered
+ * strings with file attribution and ordinals removed, and `{}` slots dropped.
+ * That keeps the gate refactor-proof — moving a sink between files, extracting
+ * it into a shared composable, or forwarding it through named parameters
+ * leaves the inventory unchanged — at two documented costs:
+ *  - a pure reordering of distinct strings is not detected;
+ *  - text reachable only through opaque slots (positional forwarding into a
+ *    non-sink composable, deep multi-level forwarding) is invisible; it was
+ *    already `{}` in the per-file skeleton, so detection does not regress.
+ *
+ * Named arguments of non-sink composables are emitted ("forwarding bindings")
+ * so a value passed at the forwarding site is counted even when the callee's
+ * own sink slot is opaque. The gate can therefore over-approximate: a literal
+ * string passed to a non-text parameter of an uppercase callee counts as text.
+ * False positives fail safe (human review + `string-changes-expected` label);
+ * the inverse — silently missing a rendered-text change — is limited to slots
+ * that are opaque on both sides of the diff.
  */
 class UiTextDumper(
     private val res: ResResolver,
@@ -54,9 +73,14 @@ class UiTextDumper(
         val ordinal: Int,
         val kind: String,
         val skeleton: String,
+        /** Name of the outermost enclosing function, for use-count expansion. */
+        val owner: String? = null,
     )
 
     private val entries = ArrayList<Entry>()
+
+    /** Outermost enclosing function name stack; see [Entry.owner]. */
+    private val fnStack = ArrayDeque<String>()
 
     /**
      * Per-function `val name -> skeleton` for locals whose initializer is a
@@ -72,6 +96,7 @@ class UiTextDumper(
 
     fun dump(file: KtFile): List<Entry> {
         entries.clear()
+        fnStack.clear()
         localVals.clear()
         aliasPkg.clear()
         file.importDirectives.forEach { dir ->
@@ -84,6 +109,12 @@ class UiTextDumper(
     }
     private fun visitor(): KtTreeVisitorVoid =
         object : KtTreeVisitorVoid() {
+            override fun visitNamedFunction(function: KtNamedFunction) {
+                fnStack.addLast(function.name ?: "")
+                super.visitNamedFunction(function)
+                fnStack.removeLast()
+            }
+
             override fun visitCallExpression(expression: KtCallExpression) {
                 super.visitCallExpression(expression)
                 if (isInPreview(expression)) return
@@ -119,8 +150,20 @@ class UiTextDumper(
                         // `labelRes = R.string.x` is the resource twin of
                         // `label = "x"`; normalize so base and head line up.
                         val sinkName = name.removeSuffix("Res")
-                        if (sinkName in UiSinkTable.namedSinks) {
-                            emit(arg.getArgumentExpression(), "$callee.$sinkName")
+                        when {
+                            sinkName in UiSinkTable.namedSinks ->
+                                emit(arg.getArgumentExpression(), "$callee.$sinkName")
+                            // Forwarding binding: a non-sink composable's named
+                            // argument may carry text into a sink inside the
+                            // callee's body (extract-shared-composable
+                            // refactorings). Emit it so the canonical inventory
+                            // keeps the rendered value at the forwarding site;
+                            // the callee's own sink slot resolves to `{}` there
+                            // and drops out, so the value is counted exactly
+                            // once. Unresolvable bindings drop out as `{}` too.
+                            callee !in UiSinkTable.positionalSinks &&
+                                callee !in UiSinkTable.lowercaseNamedSinkCallers ->
+                                emitForwardingArg(arg.getArgumentExpression(), "$callee.$sinkName")
                         }
                     }
                 }
@@ -217,7 +260,94 @@ class UiTextDumper(
         kind: String,
         skeleton: String,
     ) {
-        entries.add(Entry(entries.size, kind, skeleton))
+        entries.add(Entry(entries.size, kind, skeleton, fnStack.firstOrNull()?.takeIf { it.isNotEmpty() }))
+    }
+
+    /** True when the expression is itself a message-carrier construction. */
+    private fun isCarrierConstruction(expression: KtExpression?): Boolean =
+        expression != null && (
+            (expression is KtCallExpression && carrierName(expression) != null) ||
+                (
+                    expression is KtDotQualifiedExpression &&
+                        (expression.selectorExpression as? KtCallExpression)?.let { carrierName(it) } != null
+                )
+        )
+
+    /**
+     * Resolves a forwarding-site argument, skipping only a carrier
+     * construction's own contribution — the constructor visit already emits
+     * it. Conditional arguments are followed branch-by-branch, so a fallback
+     * string next to a carrier branch still lands in the inventory, and
+     * unresolvable parts drop to `{}` (removed by the canonical inventory).
+     */
+    private fun emitForwardingArg(
+        expression: KtExpression?,
+        kind: String,
+    ) {
+        val expr = unwrapBlock(expression)
+        val branches = conditionalBranches(expr)
+        if (branches == null) {
+            if (!isCarrierConstruction(expr)) emit(expr, kind)
+            return
+        }
+        branches.forEach { (suffix, branch) ->
+            val unbraced = unwrapBlock(branch) ?: return@forEach
+            if (isCarrierConstruction(unbraced)) return@forEach
+            emitForwardingArg(unbraced, "$kind$suffix")
+        }
+    }
+
+    /**
+     * Forwarding calls within [file]: callee name -> (enclosing function name
+     * or null) -> call count. Resolution to definitions happens in the caller,
+     * which sees the whole dumped set: same-file definitions win, then a
+     * uniquely named definition, and ambiguous names do not expand.
+     */
+    fun forwardingCalls(file: KtFile): Map<String, Map<String?, Int>> {
+        val counts = HashMap<String, HashMap<String?, Int>>()
+        file.accept(
+            object : KtTreeVisitorVoid() {
+                private val stack = ArrayDeque<String>()
+
+                override fun visitNamedFunction(function: KtNamedFunction) {
+                    stack.addLast(function.name ?: "")
+                    super.visitNamedFunction(function)
+                    stack.removeLast()
+                }
+
+                override fun visitCallExpression(expression: KtCallExpression) {
+                    super.visitCallExpression(expression)
+                    if (isInPreview(expression)) return
+                    val callee = expression.calleeExpression?.text ?: return
+                    if (callee.firstOrNull()?.isUpperCase() != true) return
+                    if (callee in UiSinkTable.positionalSinks || callee in UiSinkTable.lowercaseNamedSinkCallers) return
+                    if (carrierName(expression) != null) return
+                    val owner = stack.firstOrNull()?.takeIf { it.isNotEmpty() }
+                    val byOwner = counts.getOrPut(callee) { HashMap() }
+                    byOwner[owner] = (byOwner[owner] ?: 0) + 1
+                }
+            },
+        )
+        return counts
+    }
+
+    /**
+     * Every function name declared in [file], for resolving forwarding calls
+     * to the file that defines them. Includes nested and unused functions: a
+     * helper with no resolvable text of its own must still be resolvable as a
+     * call target so use counts chain through it.
+     */
+    fun declaredFunctions(file: KtFile): Set<String> {
+        val names = HashSet<String>()
+        file.accept(
+            object : KtTreeVisitorVoid() {
+                override fun visitNamedFunction(function: KtNamedFunction) {
+                    function.name?.let { names += it }
+                    super.visitNamedFunction(function)
+                }
+            },
+        )
+        return names
     }
 
     /**

@@ -28,6 +28,38 @@ allprojects {
     }
 }
 
+// Robolectric fetches its instrumented Android SDK jars when a test JVM starts,
+// not during dependency resolution, so neither the Gradle dependency cache nor
+// the "Resolve dependencies (with retry)" CI step covers them — only the
+// `~/.m2/repository/org/robolectric` cache does. When that cache misses (9 of 54
+// failed jobs in one 12 h window missed both the exact and the prefix key), every
+// shard downloads the same 151 MB jar from repo1.maven.org at once and Maven
+// Central answers HTTP 429. The fetcher does not retry, so the whole shard is
+// reported as `<Class> > classMethod FAILED` (72 classes in one job) with zero
+// tests executed. Route the resolver through Maven Central's Google Cloud Storage
+// mirror, which serves the identical artifacts without that per-IP limit.
+// `-ProbolectricRepoUrl` overrides it (an internal mirror, or repo1 to revert).
+val robolectricRepoUrl =
+    findProperty("robolectricRepoUrl")?.toString()
+        ?: "https://maven-central.storage-download.googleapis.com/maven2"
+
+subprojects {
+    tasks.withType<Test>().configureEach {
+        systemProperty("robolectric.dependency.repo.url", robolectricRepoUrl)
+        // :app needs the same value on the environment channel: AGP's Robolectric
+        // fork drops Test.systemProperty there (see app/build.gradle.kts's
+        // JAVA_TOOL_OPTIONS block, which exists for the same reason). doFirst so
+        // this appends to whatever a module configured instead of racing it.
+        val repoUrlArg = "-Drobolectric.dependency.repo.url=$robolectricRepoUrl"
+        doFirst {
+            val existing = environment["JAVA_TOOL_OPTIONS"]?.toString().orEmpty()
+            if (!existing.contains(repoUrlArg)) {
+                environment("JAVA_TOOL_OPTIONS", "$existing $repoUrlArg".trim())
+            }
+        }
+    }
+}
+
 // Apply JaCoCo, ktlint, and detekt to all subprojects (except detekt-rules)
 subprojects {
     // Skip detekt-rules module - it's a pure JVM module for detekt custom rules

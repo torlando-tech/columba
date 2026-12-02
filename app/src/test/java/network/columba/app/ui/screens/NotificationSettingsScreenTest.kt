@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.Runs
 import io.mockk.clearAllMocks
@@ -201,9 +202,11 @@ class NotificationSettingsScreenTest {
         composeRule.waitForIdle()
         composeRule
             .onNodeWithText(resText(R.string.settings_notif_type_direct_only))
+            .performScrollTo()
             .assertIsDisplayed()
         composeRule
             .onNodeWithText(resText(R.string.settings_notif_type_exclude_tcp))
+            .performScrollTo()
             .assertIsDisplayed()
     }
 
@@ -313,10 +316,11 @@ class NotificationSettingsScreenTest {
      */
     private fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
-    private fun switchAt(index: Int) = composeRule.onAllNodes(hasRole(Role.Switch))[index]
+    /** The switches in declaration order (master first), scrolled into the window before use. */
+    private fun switchAt(index: Int) = composeRule.onAllNodes(hasRole(Role.Switch))[index].performScrollTo()
 
-    /** The three privacy rows in enum order: one merged node each, the decoration RadioButton absorbed into it. */
-    private fun radioAt(index: Int) = composeRule.onAllNodes(hasRole(Role.RadioButton) and hasClickAction())[index]
+    /** The privacy rows in enum order, scrolled into the window; each is one merged node. */
+    private fun radioAt(index: Int) = composeRule.onAllNodes(hasRole(Role.RadioButton) and hasClickAction())[index].performScrollTo()
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 

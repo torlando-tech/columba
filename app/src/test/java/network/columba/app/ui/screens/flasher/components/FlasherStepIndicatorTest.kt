@@ -49,7 +49,8 @@ class FlasherStepIndicatorTest {
         assertTrue(
             "The step circles must read left to right as ${CIRCLE_NUMBERS.joinToString()}, got " +
                 lefts.map { it.toInt() }.joinToString(),
-            lefts == lefts.sorted(),
+            // Strictly: equal edges (items stacked in a column) must not read as an order.
+            lefts.zipWithNext().all { (left, right) -> left < right },
         )
     }
 
@@ -64,7 +65,8 @@ class FlasherStepIndicatorTest {
         assertTrue(
             "The label row must read ${LABELS.joinToString()} left to right, got " +
                 lefts.map { it.toInt() }.joinToString(),
-            lefts == lefts.sorted(),
+            // Strictly: equal edges (items stacked in a column) must not read as an order.
+            lefts.zipWithNext().all { (left, right) -> left < right },
         )
     }
 

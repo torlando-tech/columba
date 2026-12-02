@@ -3,7 +3,8 @@ package network.columba.app.ui.screens
 import android.Manifest
 import android.app.Application
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.test.hasAnyRole
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -67,6 +68,9 @@ abstract class NotificationSettingsScreenReachabilityFixture {
 
     protected fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
+    /** Roles via [SemanticsMatcher.expectValue]: this Compose version exposes no role matcher function. */
+    protected fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
     /** The production ViewModel over a repository pinned to every preference on. */
     protected fun allPreferencesOnViewModel(): NotificationSettingsViewModel {
         val repository =
@@ -102,7 +106,7 @@ abstract class NotificationSettingsScreenReachabilityFixture {
      */
     protected fun assertReachability() {
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)))
-        assertWithinWindow(composeRule.onAllNodes(hasAnyRole(Role.Switch))[0])
+        assertWithinWindow(composeRule.onAllNodes(hasRole(Role.Switch))[0])
 
         val maxValue = publishedScrollMaxValue()
         assertTrue(

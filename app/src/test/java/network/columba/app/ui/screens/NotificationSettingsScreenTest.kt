@@ -3,6 +3,8 @@ package network.columba.app.ui.screens
 import android.Manifest
 import android.app.Application
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,7 +13,6 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.hasAnyRole
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -56,7 +57,7 @@ import org.robolectric.annotation.Config
  * [NotificationSettingsViewModel] over a faked `SettingsRepository` / `NotificationHelper`; the
  * composable under test is always the real one.
  *
- * Switch selectors are positional (`hasAnyRole(Role.Switch)`: master, then the type rows in declaration
+ * Switch selectors are positional (`hasRole(Role.Switch)`: master, then the type rows in declaration
  * order). The layout with the announce sub-options expanded has 8 switches; the indices below are
  * that layout, and every test names the exact value it expects persisted, so a layout shift fails on
  * the recorded value instead of quietly driving a neighbouring row.
@@ -242,9 +243,11 @@ class NotificationSettingsScreenTest {
     @Test
     fun privacyRadio_persistsTheTappedLevelAndSelectsIt() {
         showScreen()
-        // Each level is a selectable row carrying Role.RadioButton, with a decoration RadioButton
-        // inside it that takes no click action, so the role plus a click action selects the rows.
-        composeRule.onAllNodes(hasAnyRole(Role.RadioButton) and hasClickAction()).assertCountEquals(PRIVACY_ROW_COUNT)
+        // Each level renders as one merged node: the row's selectable(Role.RadioButton) absorbs the
+        // decoration RadioButton inside it, so the role matches the rows exactly and the click action
+        // distinguishes the enabled ones from the disabled ones.
+        composeRule.onAllNodes(hasRole(Role.RadioButton) and hasClickAction()).assertCountEquals(PRIVACY_ROW_COUNT)
+        radioAt(PRIVACY_FULL).assertIsNotSelected()
         radioAt(PRIVACY_NAME_ONLY).assertIsSelected()
 
         radioAt(PRIVACY_NONE).performClick()
@@ -260,16 +263,16 @@ class NotificationSettingsScreenTest {
         heardAnnounce.value = false
         showScreen()
         // Announce off removes the two indented rows, so the switches are master + five rows.
-        composeRule.onAllNodes(hasAnyRole(Role.Switch)).assertCountEquals(6)
+        composeRule.onAllNodes(hasRole(Role.Switch)).assertCountEquals(6)
 
         (TYPE_RECEIVED_MESSAGE..BLE_DISCONNECTED_WITHOUT_SUBOPTIONS).forEach { index ->
             switchAt(index).assertIsNotEnabled()
         }
-        // Master off must reach every privacy control: the selectable rows lose their click action
-        // and the decoration radios lose their enabled state, so nothing with the radio role stays
-        // enabled.
-        composeRule.onAllNodes(hasAnyRole(Role.RadioButton)).assertCountEquals(PRIVACY_CONTROL_COUNT)
-        composeRule.onAllNodes(hasAnyRole(Role.RadioButton) and isEnabled()).assertCountEquals(0)
+        // Master off must reach every privacy control: each merged radio-row node carries the
+        // [Disabled] marker (the decoration RadioButton merged into it included), so no node with the
+        // radio role stays enabled.
+        composeRule.onAllNodes(hasRole(Role.RadioButton)).assertCountEquals(PRIVACY_CONTROL_COUNT)
+        composeRule.onAllNodes(hasRole(Role.RadioButton) and isEnabled()).assertCountEquals(0)
 
         assertPersisted(emptyList())
     }
@@ -302,10 +305,17 @@ class NotificationSettingsScreenTest {
         )
     }
 
-    private fun switchAt(index: Int) = composeRule.onAllNodes(hasAnyRole(Role.Switch))[index]
+    /**
+     * Role-based matcher. This Compose version dropped the `hasRole` / `hasAnyRole` matcher
+     * functions, so roles are matched through [SemanticsMatcher.expectValue], the idiom
+     * `NotificationPrivacyChooserTest` already uses.
+     */
+    private fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
-    /** The selectable privacy rows, in enum order (the decoration radios inside them take no click action). */
-    private fun radioAt(index: Int) = composeRule.onAllNodes(hasAnyRole(Role.RadioButton) and hasClickAction())[index]
+    private fun switchAt(index: Int) = composeRule.onAllNodes(hasRole(Role.Switch))[index]
+
+    /** The three privacy rows in enum order: one merged node each, the decoration RadioButton absorbed into it. */
+    private fun radioAt(index: Int) = composeRule.onAllNodes(hasRole(Role.RadioButton) and hasClickAction())[index]
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
@@ -327,8 +337,8 @@ class NotificationSettingsScreenTest {
         /** The three selectable rows. */
         const val PRIVACY_ROW_COUNT = 3
 
-        /** Selectable rows plus the decoration radios inside them, as the merged tree publishes them. */
-        const val PRIVACY_CONTROL_COUNT = 6
+        /** Merged role nodes: the decoration RadioButton of each level merges into its row node. */
+        const val PRIVACY_CONTROL_COUNT = 3
 
         const val PRIVACY_FULL = 0
         const val PRIVACY_NAME_ONLY = 1

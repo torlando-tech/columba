@@ -1,13 +1,13 @@
 package network.columba.app.test
 
-import network.columba.app.data.repository.Announce
-import network.columba.app.viewmodel.AnnounceStreamViewModel
-import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.data.repository.Announce
+import network.columba.app.viewmodel.AnnounceStreamViewModel
+import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 
 /**
  * Fixtures for the harness classes over `AnnounceDetailScreen`
@@ -22,35 +22,37 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object AnnounceDetailTestFixtures {
     const val HASH = "0102030405060708090a0b0c0d0e0f10"
 
+    /**
+     * The fields the harness classes actually vary. The rest of [Announce] is filled with values
+     * that keep every card on the screen deterministic; a test that needs another field calls
+     * `.copy(...)` on the result rather than growing this list (detekt's parameter limit).
+     */
     fun announce(
         destinationHash: String = HASH,
         peerName: String = "Harness Peer",
         nodeType: String = "LXMF_PEER",
         aspect: String? = "lxmf.delivery",
-        hops: Int = 1,
-        lastSeenTimestamp: Long = System.currentTimeMillis(),
-        receivingInterface: String? = "BLE",
         stampCost: Int? = null,
         stampCostFlexibility: Int? = null,
-        peeringCost: Int? = null,
-        propagationTransferLimitKb: Int? = null,
     ): Announce =
         Announce(
             destinationHash = destinationHash,
             peerName = peerName,
             publicKey = ByteArray(32) { it.toByte() },
             appData = null,
-            hops = hops,
-            lastSeenTimestamp = lastSeenTimestamp,
+            hops = 1,
+            // Seen "now", so the relative form the screen shows is stable; Bluetooth, so the
+            // Current Path card always renders.
+            lastSeenTimestamp = System.currentTimeMillis(),
             nodeType = nodeType,
-            receivingInterface = receivingInterface,
-            receivingInterfaceType = receivingInterface,
+            receivingInterface = "BLE",
+            receivingInterfaceType = "BLE",
             aspect = aspect,
             isFavorite = false,
             stampCost = stampCost,
             stampCostFlexibility = stampCostFlexibility,
-            peeringCost = peeringCost,
-            propagationTransferLimitKb = propagationTransferLimitKb,
+            peeringCost = null,
+            propagationTransferLimitKb = null,
         )
 
     fun announceStreamViewModel(

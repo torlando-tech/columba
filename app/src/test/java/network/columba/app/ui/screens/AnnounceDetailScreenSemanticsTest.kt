@@ -63,7 +63,6 @@ class AnnounceDetailScreenSemanticsTest {
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Peer",
                         aspect = "lxmf.delivery",
-                        hops = 1,
                     ),
             ),
         )
@@ -89,11 +88,13 @@ class AnnounceDetailScreenSemanticsTest {
                         peerName = "Harness Relay",
                         nodeType = "PROPAGATION_NODE",
                         aspect = "lxmf.propagation",
-                        hops = 2,
                         stampCost = 16,
                         stampCostFlexibility = 2,
-                        propagationTransferLimitKb = 25600,
-                    ),
+                    )
+                        .copy(
+                            hops = 2,
+                            propagationTransferLimitKb = 25600,
+                        ),
             ),
         )
 
@@ -118,9 +119,8 @@ class AnnounceDetailScreenSemanticsTest {
                         peerName = "Harness Relay",
                         nodeType = "PROPAGATION_NODE",
                         aspect = "lxmf.propagation",
-                        hops = 2,
-                        peeringCost = 30,
-                    ),
+                    )
+                        .copy(hops = 2, peeringCost = 30),
                 isMyRelay = true,
                 isPreferredRelay = true,
             ),
@@ -229,9 +229,7 @@ class AnnounceDetailScreenSemanticsTest {
      * pinned, so [clocklessTree] can only hide the value, never the presence or shape of the
      * "Last Seen" subtitle.
      */
-    private fun clocklessTree(
-        requiresTimestamp: Boolean = true,
-    ): String {
+    private fun clocklessTree(requiresTimestamp: Boolean = true): String {
         val tree = screenTree()
         if (requiresTimestamp) {
             assertTrue(

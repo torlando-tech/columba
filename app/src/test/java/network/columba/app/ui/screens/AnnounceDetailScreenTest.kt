@@ -14,6 +14,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceInterfaceSighting
@@ -21,12 +25,6 @@ import network.columba.app.test.AnnounceDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -585,8 +583,9 @@ class AnnounceDetailScreenTest {
         composeTestRule.onNodeWithText("Remove Only").performClick()
         composeTestRule.waitForIdle()
 
-        // Then
+        // Then - the two answers are different actions, and the dialog closes either way
         verify(exactly = 1) { viewModel.unsetRelayAndDelete(AnnounceDetailTestFixtures.HASH, false) }
+        composeTestRule.onNodeWithText("Unset as Your Relay?").assertDoesNotExist()
     }
 
     @Test

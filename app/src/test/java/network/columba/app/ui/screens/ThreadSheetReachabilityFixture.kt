@@ -1,11 +1,8 @@
 package network.columba.app.ui.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.fetchSemanticsNode
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -84,10 +81,11 @@ abstract class ThreadSheetReachabilityFixture {
     /**
      * The harness [network.columba.app.test.assertWithinWindow] only requires that the node
      * overlap the window, so a control that is all but cut off still passes it. Pinned chrome has
-     * to be *entirely* inside the window for the user to tap it, so this compares the node's
-     * unclipped bounds — the room the layout gave it, not the sliver the viewport shows — against
-     * the window. Sheet content has no `withWindowHeightDp` frame ancestor, so the root of the
-     * lineage is the window, exactly as the shared helper resolves it there.
+     * to be *entirely* inside the window for the user to tap it, so this requires containment of
+     * the node's full semantics bounds — the room the layout gave it, not the sliver the viewport
+     * shows — and rejects a zero-area rect, which is what a control that was laid out with no
+     * height reports. Sheet content has no `withWindowHeightDp` frame ancestor, so the root of the
+     * node lineage is the window, exactly as the shared helper resolves it there.
      */
     private fun assertEntirelyWithinWindow(node: SemanticsNodeInteraction) {
         val target = node.fetchSemanticsNode("assertEntirelyWithinWindow target")
@@ -95,13 +93,17 @@ abstract class ThreadSheetReachabilityFixture {
         while (!root.isRoot) {
             root = root.parent ?: break
         }
-        val window: Rect = root.boundsInRoot
-        val bounds = node.getUnclippedBoundsInRoot()
+        val window = root.boundsInRoot
+        val bounds = target.boundsInRoot
         assertTrue(
             "Node at $bounds is not entirely within the window bounds $window; the pinned control " +
-                "is clipped by the window edge, so the user cannot reach it.",
-            bounds.left >= window.left && bounds.top >= window.top &&
-                bounds.right <= window.right && bounds.bottom <= window.bottom,
+                "is clipped or collapsed, so the user cannot reach it.",
+            bounds.right > bounds.left &&
+                bounds.bottom > bounds.top &&
+                bounds.left >= window.left &&
+                bounds.top >= window.top &&
+                bounds.right <= window.right &&
+                bounds.bottom <= window.bottom,
         )
     }
 

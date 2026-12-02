@@ -84,9 +84,10 @@ class RegionSelectionStepTest {
         composeRule.onNodeWithText("Search countries").performTextInput("ger")
 
         verify(exactly = 1) { viewModel.updateSearchQuery("ger") }
-        // the field renders the query back out of the state (controlled input)
-        stateFlow.value = RNodeWizardState(showPopularPresets = true, searchQuery = "ger")
-        composeRule.onNodeWithText("ger").assertIsDisplayed()
+        // the field renders later query changes back out of the state
+        // (controlled input): publish a different query than the typed text
+        stateFlow.value = RNodeWizardState(showPopularPresets = true, searchQuery = "united")
+        composeRule.onNodeWithText("united").assertIsDisplayed()
     }
 
     @Test

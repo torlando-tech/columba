@@ -1,17 +1,22 @@
 package network.columba.app.ui.screens.rnode
 
 import android.app.Application
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.BluetoothType
 import network.columba.app.data.model.DiscoveredRNode
@@ -22,12 +27,6 @@ import network.columba.app.viewmodel.RNodeConnectionType
 import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.viewmodel.RNodeWizardViewModel
 import network.columba.app.viewmodel.UiMessage
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -444,7 +443,8 @@ class ReviewConfigStepTest {
         stateFlow.value = RNodeWizardState(nameError = UiMessage.Raw("Interface name required"))
 
         // Then
-        composeTestRule.onNodeWithText("Interface name required")
+        composeTestRule
+            .onNodeWithText("Interface name required")
             .performScrollTo()
             .assertIsDisplayed()
     }
@@ -474,7 +474,8 @@ class ReviewConfigStepTest {
             )
 
         // Then
-        composeTestRule.onNodeWithText("Must be 902-928 MHz")
+        composeTestRule
+            .onNodeWithText("Must be 902-928 MHz")
             .performScrollTo()
             .assertIsDisplayed()
     }
@@ -537,7 +538,8 @@ class ReviewConfigStepTest {
 
         // Then
         verify(exactly = 1) { mockViewModel.updateEnableFramebuffer(false) }
-        composeTestRule.onNodeWithText("Display Logo on RNode")
+        composeTestRule
+            .onNodeWithText("Display Logo on RNode")
             .performScrollTo()
             .assertIsDisplayed()
     }

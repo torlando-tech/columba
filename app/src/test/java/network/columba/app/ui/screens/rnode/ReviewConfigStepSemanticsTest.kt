@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.BluetoothType
 import network.columba.app.data.model.FrequencyRegion
-import network.columba.app.data.model.ModemPreset
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.RNodeConnectionType
@@ -133,7 +132,10 @@ class ReviewConfigStepSemanticsTest {
         val tree = rootTree()
         assertSnapshot(
             name = "ReviewConfigStep-validationErrors",
-            state = "validation display: nameError supporting text on the interface-name field, frequencyError supporting text on the frequency field (both replacing the normal hint text)",
+            state =
+                "validation display: nameError supporting text on the interface-name field, " +
+                    "frequencyError supporting text on the frequency field " +
+                    "(both replacing the normal hint text)",
             tree = tree,
         )
         assertTreeHasContent(

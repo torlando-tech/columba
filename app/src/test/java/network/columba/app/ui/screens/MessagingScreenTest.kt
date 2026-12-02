@@ -2693,4 +2693,264 @@ class MessagingScreenTest {
         }
         waitForIdle()
     }
+
+    // ========== Extraction harness: callback contract gaps ==========
+    // `.scratch/ui-extraction-harness/plan-harness.md` §6.2 asks for a happy path and a guarded
+    // path per callback. The screen's content assertions live above; these pin the three
+    // navigation seams the screen owns - start a call, open the map, open a message's details -
+    // and the two guards that keep a voice recording from starting. Each asserts the value handed
+    // across the seam, because the extraction replaces the code on both sides of it.
+
+    @Test
+    fun voiceCallButton_confirmsCodecProfile_callsOnVoiceCall() {
+        coEvery { mockViewModel.getRecommendedCodecProfile() } returns CodecProfile.DEFAULT
+        val dialed = mutableListOf<Int>()
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                onVoiceCall = { code -> dialed += code },
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.onNodeWithContentDescription("Voice call").performClick()
+        composeTestRule.onNodeWithText("Select Call Quality").assertIsDisplayed()
+        // The dialog opened on the recommendation (DEFAULT); the user overrides it, so the value
+        // below can only be the pick rather than whatever the screen prefilled
+        composeTestRule
+            .onNodeWithText("High Quality")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithText("Call").performClick()
+
+        // Then - the codec the user chose is what the call UI is asked to open with
+        composeTestRule.waitForCondition(timeoutMillis = 5_000) { dialed.isNotEmpty() }
+        assertEquals(listOf(CodecProfile.QUALITY_HIGH.code), dialed)
+    }
+
+    @Test
+    fun locateOnMapButton_withKnownLocation_callsOnLocateOnMap() {
+        // Given - the contact has a last known position
+        every { mockViewModel.hasContactLocation } returns MutableStateFlow(true)
+        var located: String? = null
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                onLocateOnMap = { hash -> located = hash },
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.onNodeWithContentDescription("Locate on Map").performClick()
+
+        // Then - the map opens on this conversation's peer, identified by its destination hash
+        assertEquals(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH, located)
+    }
+
+    @Test
+    fun locateOnMapButton_withoutKnownLocation_isAbsent() {
+        // Given - no known position (the default stub)
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+
+        // Then - the map has nothing to center on, so the action must not offer itself
+        composeTestRule.onNodeWithContentDescription("Locate on Map").assertDoesNotExist()
+    }
+
+    @Test
+    fun messageActions_detailsOpensThatMessage() {
+        // Given - one sent message
+        val sent = MessagingTestFixtures.createSentMessage()
+        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(sent)))
+        stubReactionModeOverlay()
+        var detailsId: String? = null
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                onViewMessageDetails = { id -> detailsId = id },
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.awaitMessageRows()
+        openMessageActions(MessagingTestFixtures.Constants.TEST_MESSAGE_CONTENT)
+        composeTestRule.onNodeWithContentDescription("Details").performClick()
+
+        // Then - the id, not merely "a callback fired": the details screen has to show this
+        // message's delivery record
+        assertEquals(MessagingTestFixtures.Constants.TEST_MESSAGE_ID, detailsId)
+    }
+
+    @Test
+    fun messageActions_onFailedMessage_retryRerunsThatMessage() {
+        // Given - a message whose send failed
+        val failed = MessagingTestFixtures.createFailedMessage()
+        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(failed)))
+        val overlayState = stubReactionModeOverlay()
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.awaitMessageRows()
+        openMessageActions("Failed message")
+
+        // Then - the row opened over the failed bubble rather than some other message, and the
+        // retry is scoped to that same id
+        assertEquals("msg_failed_001", overlayState.value?.messageId)
+        composeTestRule.onNodeWithContentDescription("Retry").performClick()
+        verify(exactly = 1) { mockViewModel.retryFailedMessage("msg_failed_001") }
+    }
+
+    @Test
+    fun messageActions_onDeliveredMessage_hidesRetry() {
+        // Given - a message the peer has received
+        val delivered = MessagingTestFixtures.createDeliveredMessage()
+        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(delivered)))
+        stubReactionModeOverlay()
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.awaitMessageRows()
+        openMessageActions("Delivered message")
+
+        // Then - the overlay is up, minus an action that would re-send a delivered message
+        composeTestRule.onNodeWithContentDescription("Copy").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Retry").assertDoesNotExist()
+    }
+
+    /** Long-pressing a bubble lifts the reaction/action overlay over it; there is no menu widget. */
+    private fun openMessageActions(messageContent: String) {
+        composeTestRule.onNodeWithText(messageContent).performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+    }
+
+    /**
+     * The action row the long-press opens is driven by [MessagingViewModel.ReactionModeState]. A
+     * relaxed mock swallows `enterReactionMode` and leaves the screen waiting on a null state, so
+     * the stub does what the real view model does: publish the state the bubble reported. The row
+     * then appears only because a bubble's long-press fired, with that bubble's id.
+     */
+    private fun stubReactionModeOverlay(): MutableStateFlow<MessagingViewModel.ReactionModeState?> {
+        val reactionFlow = MutableStateFlow<MessagingViewModel.ReactionModeState?>(null)
+        every { mockViewModel.reactionModeState } returns reactionFlow
+        every {
+            mockViewModel.enterReactionMode(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } answers {
+            reactionFlow.value =
+                MessagingViewModel.ReactionModeState(
+                    firstArg(),
+                    secondArg(),
+                    thirdArg(),
+                    arg(3),
+                    arg(4),
+                    arg(5),
+                    arg(6),
+                    arg(7),
+                    arg(8),
+                )
+        }
+        return reactionFlow
+    }
+
+    @Test
+    fun voiceRecordingBlockedByActiveCall_doesNotStartRecording() {
+        // Given - microphone granted, but a call is up
+        shadowOf(RuntimeEnvironment.getApplication() as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        every { mockViewModel.isVoiceRecordingBlockedByCall } returns MutableStateFlow(true)
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
+        composeTestRule.onNodeWithText("Record").performClick()
+
+        // Then - the panel opens to explain itself instead of recording over the call
+        verify(exactly = 0) { mockViewModel.requestStartVoiceRecording(any(), any()) }
+        composeTestRule.onNodeWithText("Voice recording is unavailable during a call.").assertIsDisplayed()
+    }
+
+    @Test
+    fun voiceRecordingOnUnsupportedDevice_doesNotStartRecording() {
+        // Given - microphone granted, but the peer link cannot carry voice
+        shadowOf(RuntimeEnvironment.getApplication() as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        every { mockViewModel.isVoiceMessageSupported } returns false
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
+        composeTestRule.onNodeWithText("Record").performClick()
+
+        verify(exactly = 0) { mockViewModel.requestStartVoiceRecording(any(), any()) }
+        composeTestRule
+            .onNodeWithText("Voice messages are not supported on this device.")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun voiceRecordingWithoutMicrophonePermission_asksInsteadOfRecording() {
+        // Given - RECORD_AUDIO deliberately not granted (Robolectric's default)
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
+        composeTestRule.onNodeWithText("Record").performClick()
+
+        // Then - recording starts only once the user answers the prompt (the granted path above
+        // covers that); here the panel explains the missing permission instead
+        composeTestRule
+            .onNodeWithText("Microphone permission is required to record a voice message.")
+            .assertIsDisplayed()
+
+        verify(exactly = 0) { mockViewModel.requestStartVoiceRecording(any(), any()) }
+    }
 }

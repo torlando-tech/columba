@@ -58,8 +58,12 @@ class CallDetailsScreenFontScaleTest {
         assertWithinWindow(composeRule.onNodeWithContentDescription("Navigate up"))
         assertWithinWindow(composeRule.onNodeWithContentDescription("Delete call record"))
 
-        // The block action is the final row of the details list: if the list stops scrolling
-        // — the recurring bottom-bar clearance failure — this is the row the user cannot reach.
+        // "Call again" is the first action row of the details list and the block action its
+        // last: each must land inside the window once scrolled to, or a user at this scale
+        // cannot reach an action the screen exists for.
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(CALL_AGAIN))
+        composeRule.onNodeWithText(CALL_AGAIN).assertIsDisplayed()
+        assertWithinWindow(composeRule.onNodeWithText(CALL_AGAIN))
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(BLOCK_ACTION))
         composeRule.onNodeWithText(BLOCK_ACTION).assertIsDisplayed()
         assertWithinWindow(composeRule.onNodeWithText(BLOCK_ACTION))
@@ -67,5 +71,6 @@ class CallDetailsScreenFontScaleTest {
 
     private companion object {
         const val BLOCK_ACTION = "Block peer"
+        const val CALL_AGAIN = "Call again"
     }
 }

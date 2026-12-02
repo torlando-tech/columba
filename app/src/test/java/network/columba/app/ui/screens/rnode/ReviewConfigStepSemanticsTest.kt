@@ -156,7 +156,13 @@ class ReviewConfigStepSemanticsTest {
         every { viewModel.getEffectiveBluetoothType() } returns
             if (state.connectionType == RNodeConnectionType.BLUETOOTH) BluetoothType.BLE else null
         every { viewModel.getConnectionTypeString() } returns
-            UiMessage.Text(R.string.rnode_wizard_conn_bt_le)
+            UiMessage.Text(
+                when (state.connectionType) {
+                    RNodeConnectionType.TCP_WIFI -> R.string.rnode_wizard_conn_tcp
+                    RNodeConnectionType.USB_SERIAL -> R.string.rnode_wizard_conn_usb
+                    else -> R.string.rnode_wizard_conn_bt_le
+                },
+            )
         every { viewModel.getRegionLimits() } returns null
         every { viewModel.getFrequencyForSlot(any()) } returns 914_875_000
         composeRule.setContent {

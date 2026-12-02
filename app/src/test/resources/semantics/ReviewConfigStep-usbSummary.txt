@@ -16,7 +16,7 @@ Node
     |  | Text = '[CP210x USB serial]'
     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |  |-Node
-    |    Text = '[Bluetooth LE]'
+    |    Text = '[USB Serial]'
     |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |-Node
     | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'

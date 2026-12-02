@@ -10,6 +10,7 @@ import network.columba.app.rns.host.flasher.FlashText
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -28,11 +29,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h800dp")
 class FlashTextRenderTest {
-    @get:Rule
-    val composeRule = createComposeRule()
+    private val registerActivityRule = RegisterComponentActivityRule()
+    private val composeRule = createComposeRule()
 
     @get:Rule
-    val activityRule = RegisterComponentActivityRule()
+    val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
     @Test
     fun rawTextIsRenderedVerbatim() {

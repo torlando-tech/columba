@@ -1,6 +1,8 @@
 package network.columba.app.ui.screens
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -33,6 +36,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 
@@ -314,6 +318,69 @@ class IdentityScreenTest {
         org.junit.Assert.assertTrue("View details must route to the BLE status screen", details)
     }
 
+    @Test
+    fun identityScreen_blePermissionsRequired_showsPromptWithoutBluetoothActions() {
+        render(bleUiState = BleConnectionsUiState.PermissionsRequired)
+
+        composeTestRule.onNodeWithText("Bluetooth permissions required").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Turn ON").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Bluetooth Settings").assertDoesNotExist()
+    }
+
+    @Test
+    fun identityScreen_bluetoothDisabled_turnOnRequestsEnableIntentAndNotSettings() {
+        grantBluetoothPermissions()
+        val bleViewModel =
+            createMockBleViewModel(BleConnectionsUiState.BluetoothDisabled).apply {
+                every { getEnableBluetoothIntent() } returns Intent("test:enable-bluetooth")
+                every { getBluetoothSettingsIntent() } returns Intent("test:bluetooth-settings")
+            }
+        render(bleUiState = BleConnectionsUiState.BluetoothDisabled, bleViewModel = bleViewModel)
+
+        composeTestRule.onNodeWithText("Bluetooth is turned off").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Turn ON").performClick()
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) { bleViewModel.getEnableBluetoothIntent() }
+        verify(exactly = 0) { bleViewModel.getBluetoothSettingsIntent() }
+    }
+
+    @Test
+    fun identityScreen_emptyConnectionsList_bluetoothSettingsRequestsSettingsIntentAndNotEnable() {
+        grantBluetoothPermissions()
+        val bleViewModel =
+            createMockBleViewModel(
+                BleConnectionsUiState.Success(
+                    connections = emptyList(),
+                    totalConnections = 0,
+                    centralConnections = 0,
+                    peripheralConnections = 0,
+                ),
+            ).apply {
+                every { getEnableBluetoothIntent() } returns Intent("test:enable-bluetooth")
+                every { getBluetoothSettingsIntent() } returns Intent("test:bluetooth-settings")
+            }
+        render(bleViewModel = bleViewModel)
+
+        // Only the empty-connection branch offers the settings shortcut, so pin the state first.
+        composeTestRule.onNodeWithText("No active BLE connections").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bluetooth Settings").performClick()
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) { bleViewModel.getBluetoothSettingsIntent() }
+        verify(exactly = 0) { bleViewModel.getEnableBluetoothIntent() }
+    }
+
+    /** The controller re-checks live permissions before every Bluetooth action. */
+    private fun grantBluetoothPermissions() {
+        shadowOf(ApplicationProvider.getApplicationContext<Application>())
+            .grantPermissions(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+            )
+    }
+
     // ========== Helpers ==========
 
     // Named defaults for every screen input: the point of this fixture is to make the
@@ -335,6 +402,7 @@ class IdentityScreenTest {
         onNavigateToBleStatus: () -> Unit = {},
         onNavigateToInterfaceStats: (Long) -> Unit = {},
         onNavigateToInterfaceManagement: () -> Unit = {},
+        bleViewModel: BleConnectionsViewModel? = null,
     ): DebugViewModel {
         val viewModel = createMockDebugViewModel(debugInfo, testResult, isRestarting)
         val settingsViewModel = ChatsScreenTestFixtures.settingsViewModel()
@@ -347,7 +415,7 @@ class IdentityScreenTest {
                 onBackClick = onBackClick,
                 settingsViewModel = settingsViewModel,
                 viewModel = viewModel,
-                bleConnectionsViewModel = createMockBleViewModel(bleUiState),
+                bleConnectionsViewModel = bleViewModel ?: createMockBleViewModel(bleUiState),
                 onNavigateToBleStatus = onNavigateToBleStatus,
                 onNavigateToInterfaceStats = onNavigateToInterfaceStats,
                 onNavigateToInterfaceManagement = onNavigateToInterfaceManagement,

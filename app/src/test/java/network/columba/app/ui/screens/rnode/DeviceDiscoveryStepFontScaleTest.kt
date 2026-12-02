@@ -33,9 +33,12 @@ import org.robolectric.annotation.GraphicsMode
  * recoverable, it is measured against the leftover zero and stops existing. Existing tests assert
  * those nodes exist, which stays true when they are measured to zero height.
  *
- * The window is a modern phone (`w411dp-h891dp`), not the harness default `320dp x 414dp`, and that
- * choice is load-bearing rather than convenient: with production unmodified this step does NOT fit a
- * small window at large type. Measured on `github/main` 6fe47b2b0 with this same setup in
+ * The step is rendered the way [RNodeWizardScreen] renders it - inside a `Scaffold` with its title
+ * bar and the wizard's own `WizardBottomBar` (see [WizardFrame]) - so the assertions see the height
+ * the wizard actually leaves the step, not the whole activity. The window is a modern phone
+ * (`w411dp-h891dp`) rather than the harness default `320dp x 414dp`, and that choice is
+ * load-bearing rather than convenient: with production unmodified this step does NOT fit a small
+ * window at large type. Measured on `github/main` 6fe47b2b0 with this same setup in
  * `320dp x 414dp` (`fontScale = 2` through Android's non-linear curve, i.e. the ~1.7x a device
  * applies): the "Bluetooth" chip occupies 16..182dp, "WiFi / TCP" is squeezed into the remaining
  * width and wraps to a 114dp-tall block (190..304 x 56..170), and both the "USB" chip and the
@@ -43,14 +46,14 @@ import org.robolectric.annotation.GraphicsMode
  * form's primary action are unreachable at large type. That is a product gap, not something to pin
  * as expected behaviour: it is written up in
  * `.scratch/ui-extraction-harness/findings/harness-wave2-device-discovery-step-fontscale-unreachable-action.md`,
- * which names the fix (a scroll container) the `:ui` extraction should carry. Re-running this class
- * with the default small qualifiers is the way to see it, and the assertions below should stay
+ * which names the fix (a scroll container) the `:ui` extraction should carry. Changing this class's
+ * `qualifiers` back to the default is the way to see it, and the assertions below should stay
  * whatever the window - the gap is only that today they cannot.
  *
- * `@GraphicsMode(NATIVE)` per plan §2.1: under Robolectric's legacy text stubs enlarged type is
- * measured as if it were normal size, so the squeeze this class exists to catch would be invisible.
- * `WithFontScale(2f)` reproduces the framework's non-linear font-scale curve, i.e. the ~1.7x a real
- * device applies at `fontScale = 2` (see `ComposeUiHarness`'s note on [WithFontScale]).
+ * `WithFontScale(2f)` reproduces the framework's non-linear font-scale curve; see the note on
+ * [WithFontScale]. `@GraphicsMode(NATIVE)` per plan §2.1: under Robolectric's legacy text stubs
+ * enlarged type is measured as if it were normal size, so the squeeze this class exists to catch
+ * would be invisible.
  */
 @OptIn(ExperimentalTestApi::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -72,9 +75,7 @@ class DeviceDiscoveryStepFontScaleTest {
             MutableStateFlow(RNodeWizardState(connectionType = RNodeConnectionType.TCP_WIFI))
         every { viewModel.startDeviceScan() } just Runs
         composeTestRule.setContent {
-            WithFontScale(FONT_SCALE) {
-                DeviceDiscoveryStep(viewModel = viewModel)
-            }
+            WithFontScale(FONT_SCALE) { WizardFrame(viewModel) }
         }
         composeTestRule.waitForIdle()
 

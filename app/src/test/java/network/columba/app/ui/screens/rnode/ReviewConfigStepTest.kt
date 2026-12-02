@@ -1,12 +1,22 @@
 package network.columba.app.ui.screens.rnode
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.BluetoothType
 import network.columba.app.data.model.DiscoveredRNode
@@ -17,10 +27,6 @@ import network.columba.app.viewmodel.RNodeConnectionType
 import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.viewmodel.RNodeWizardViewModel
 import network.columba.app.viewmodel.UiMessage
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -386,6 +392,154 @@ class ReviewConfigStepTest {
             .assertIsDisplayed()
         composeTestRule
             .onNodeWithText("Imported mode not recognized by this version.", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun usbConnection_showsUsbHeader() {
+        // Given
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val state =
+            RNodeWizardState(
+                connectionType = RNodeConnectionType.USB_SERIAL,
+            )
+        every { mockViewModel.state } returns MutableStateFlow(state)
+        every { mockViewModel.isTcpMode() } returns false
+        every { mockViewModel.isUsbMode() } returns true
+        every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("/dev/ttyUSB0")
+        every { mockViewModel.getEffectiveBluetoothType() } returns null
+        every { mockViewModel.getConnectionTypeString() } returns UiMessage.Text(R.string.rnode_wizard_conn_usb)
+        every { mockViewModel.getRegionLimits() } returns null
+
+        // When
+        composeTestRule.setContent {
+            ReviewConfigStep(viewModel = mockViewModel)
+        }
+
+        // Then - the USB header replaces the Device/Connection ones
+        composeTestRule.onNodeWithText("USB Device").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Device").assertDoesNotExist()
+    }
+
+    @Test
+    fun nameErrorPublishedAfterRender_showsSupportingText() {
+        // Given
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val stateFlow = MutableStateFlow(RNodeWizardState())
+        every { mockViewModel.state } returns stateFlow
+        every { mockViewModel.isTcpMode() } returns false
+        every { mockViewModel.isUsbMode() } returns false
+        every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
+        every { mockViewModel.getEffectiveBluetoothType() } returns BluetoothType.BLE
+        every { mockViewModel.getConnectionTypeString() } returns UiMessage.Text(R.string.rnode_wizard_conn_bt_le)
+        every { mockViewModel.getRegionLimits() } returns null
+
+        composeTestRule.setContent {
+            ReviewConfigStep(viewModel = mockViewModel)
+        }
+
+        // When - validation fails after the step is on screen
+        stateFlow.value = RNodeWizardState(nameError = UiMessage.Raw("Interface name required"))
+
+        // Then
+        composeTestRule
+            .onNodeWithText("Interface name required")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun frequencyErrorPublishedAfterRender_showsSupportingText() {
+        // Given
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val stateFlow = MutableStateFlow(RNodeWizardState(showAdvancedSettings = true))
+        every { mockViewModel.state } returns stateFlow
+        every { mockViewModel.isTcpMode() } returns false
+        every { mockViewModel.isUsbMode() } returns false
+        every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
+        every { mockViewModel.getEffectiveBluetoothType() } returns BluetoothType.BLE
+        every { mockViewModel.getConnectionTypeString() } returns UiMessage.Text(R.string.rnode_wizard_conn_bt_le)
+        every { mockViewModel.getRegionLimits() } returns null
+
+        composeTestRule.setContent {
+            ReviewConfigStep(viewModel = mockViewModel)
+        }
+
+        // When
+        stateFlow.value =
+            RNodeWizardState(
+                showAdvancedSettings = true,
+                frequencyError = UiMessage.Raw("Must be 902-928 MHz"),
+            )
+
+        // Then
+        composeTestRule
+            .onNodeWithText("Must be 902-928 MHz")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun interfaceNameInput_callsUpdateAndRendersPublishedState() {
+        // Given
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val stateFlow = MutableStateFlow(RNodeWizardState())
+        every { mockViewModel.state } returns stateFlow
+        every { mockViewModel.isTcpMode() } returns false
+        every { mockViewModel.isUsbMode() } returns false
+        every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
+        every { mockViewModel.getEffectiveBluetoothType() } returns BluetoothType.BLE
+        every { mockViewModel.getConnectionTypeString() } returns UiMessage.Text(R.string.rnode_wizard_conn_bt_le)
+        every { mockViewModel.getRegionLimits() } returns null
+        every { mockViewModel.updateInterfaceName(any()) } just Runs
+
+        composeTestRule.setContent {
+            ReviewConfigStep(viewModel = mockViewModel)
+        }
+
+        // When
+        composeTestRule.onNodeWithText("Interface Name").performTextClearance()
+
+        // Then - the callback fires with the cleared value, and a later
+        // published name renders back into the field (controlled input)
+        verify(exactly = 1) { mockViewModel.updateInterfaceName("") }
+        stateFlow.value = RNodeWizardState(interfaceName = "portal")
+        composeTestRule.onNodeWithText("portal").assertIsDisplayed()
+    }
+
+    @Test
+    fun framebufferSwitchOff_callsUpdate() {
+        // Given
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val state =
+            RNodeWizardState(
+                showAdvancedSettings = true,
+                enableFramebuffer = true,
+            )
+        every { mockViewModel.state } returns MutableStateFlow(state)
+        every { mockViewModel.isTcpMode() } returns false
+        every { mockViewModel.isUsbMode() } returns false
+        every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
+        every { mockViewModel.getEffectiveBluetoothType() } returns BluetoothType.BLE
+        every { mockViewModel.getConnectionTypeString() } returns UiMessage.Text(R.string.rnode_wizard_conn_bt_le)
+        every { mockViewModel.getRegionLimits() } returns null
+        every { mockViewModel.updateEnableFramebuffer(any()) } just Runs
+
+        composeTestRule.setContent {
+            ReviewConfigStep(viewModel = mockViewModel)
+        }
+
+        // When
+        composeTestRule
+            .onNode(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            .performScrollTo()
+            .performClick()
+
+        // Then
+        verify(exactly = 1) { mockViewModel.updateEnableFramebuffer(false) }
+        composeTestRule
+            .onNodeWithText("Display Logo on RNode")
             .performScrollTo()
             .assertIsDisplayed()
     }

@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
@@ -55,7 +56,7 @@ class ApkSharingScreenSemanticsTest {
     private fun resText(id: Int, vararg args: Any): String =
         ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 
-    private fun render(state: ApkSharingState) {
+    private fun render(state: ApkSharingState, qrCount: Int = 0) {
         val viewModel =
             mockk<ApkSharingViewModel>().apply {
                 every { this@apply.state } returns MutableStateFlow(state)
@@ -68,6 +69,21 @@ class ApkSharingScreenSemanticsTest {
             )
         }
         composeTestRule.waitForIdle()
+        // QrCodeImage generates its bitmaps on Dispatchers.Default, outside the Compose test
+        // clock: waitForIdle reports "idle" while the spinners still run, so a loaded machine
+        // snapshot would capture the not-yet-generated frames (Disabled card +
+        // ProgressBarRangeInfo child) and drift against the golden. Wait for the real QRs.
+        if (qrCount > 0) {
+            composeTestRule.waitUntil(timeoutMillis = 10_000) {
+                composeTestRule
+                    .onAllNodes(
+                        hasContentDescription(resText(R.string.qr_composables_qr_code)),
+                        useUnmergedTree = true,
+                    )
+                    .fetchSemanticsNodes()
+                    .size >= qrCount
+            }
+        }
     }
 
     @Test
@@ -113,6 +129,7 @@ class ApkSharingScreenSemanticsTest {
                 apkSizeBytes = 15_728_640,
                 sharingMode = SharingMode.WIFI,
             ),
+            qrCount = 1,
         )
 
         val tree = screenTree()
@@ -136,6 +153,7 @@ class ApkSharingScreenSemanticsTest {
                 hotspotSsid = "ColumbaShare",
                 hotspotPassword = "hunter2hunter2",
             ),
+            qrCount = 2,
         )
 
         val tree = screenTree()

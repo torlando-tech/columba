@@ -1029,10 +1029,12 @@ class DiscoveredInterfacesScreenTest {
         assertEquals(1, added)
         composeTestRule.onNodeWithText("10.0.0.1:4242").assertIsDisplayed()
 
-        probe.iface.value = radioCardInterface()
+        // a radio interface that DOES carry a host: here only the type half of the
+        // guard can be hiding the button
+        probe.iface.value = radioCardInterface().copy(reachableOn = "10.0.0.9", port = 4242)
         composeTestRule.onNodeWithText(addLabel).assertDoesNotExist()
 
-        // TCP without a host cannot be added: the guard hides the button too
+        // TCP without a host cannot be added: the host half of the guard hides it too
         probe.iface.value = tcpCardInterface().copy(reachableOn = null)
         composeTestRule.onNodeWithText(addLabel).assertDoesNotExist()
     }
@@ -1056,9 +1058,19 @@ class DiscoveredInterfacesScreenTest {
         assertEquals(1, copied)
         assertEquals(1, rnode)
 
+        // radio shape without a frequency: the frequency half of the guard
         probe.iface.value = radioCardInterface(frequency = null)
         composeTestRule
             .onNodeWithText(context.getString(R.string.iface_disc_copy_params))
+            .assertDoesNotExist()
+
+        // a TCP interface carrying radio parameters: only the type half can hide the row
+        probe.iface.value = tcpCardInterface().copy(frequency = 433_775_000L)
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.iface_disc_copy_params))
+            .assertDoesNotExist()
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.iface_disc_use_for_rnode))
             .assertDoesNotExist()
     }
 

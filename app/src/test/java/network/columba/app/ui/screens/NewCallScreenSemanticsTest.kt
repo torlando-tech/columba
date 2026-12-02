@@ -96,21 +96,21 @@ class NewCallScreenSemanticsTest {
             resText(R.string.new_call_find_by_identity_hash),
             resText(R.string.new_call_find_by_lxst_destination_hash),
         )
-        // Chips render in ViewModel order, above the mode buttons: a reordered or
-        // hoisted column changes these offsets.
-        val order =
+        // The scroll container publishes its rows in ViewModel order: the "Recent" header,
+        // one chip per destination, then the two mode buttons. The pinned top bar prints after
+        // the body in the merged tree, so it is excluded from this ordering.
+        val scrollContainerOrder =
             listOf(
-                resText(R.string.new_call_title),
                 resText(R.string.new_call_recent),
                 recentWithIcon.label,
                 recentWithoutIcon.label,
                 resText(R.string.new_call_find_by_identity_hash),
                 resText(R.string.new_call_find_by_lxst_destination_hash),
             )
-        val positions = order.map { tree.indexOf(it) to it }
-        val outOfOrder = positions.windowed(2).filter { (earlier, later) -> earlier.first < 0 || earlier.first > later.first }
+        val positions = scrollContainerOrder.map { label -> label to tree.indexOf(label) }
+        val outOfOrder = positions.windowed(2).filter { (earlier, later) -> earlier.second < 0 || earlier.second > later.second }
         assertTrue(
-            "Semantics tree does not present $positions in order; it was:\n$tree",
+            "Semantics tree must present the scrolling column rows as $positions; it was:\n$tree",
             outOfOrder.isEmpty(),
         )
     }

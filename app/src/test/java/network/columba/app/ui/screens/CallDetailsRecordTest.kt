@@ -113,6 +113,21 @@ class CallDetailsRecordTest {
     }
 
     @Test
+    fun `call again stays disabled when the runtime cannot start a call`() {
+        var called = false
+        render(
+            Scenario(canStartCall = false),
+            onCallAgain = { _, _ -> called = true },
+        )
+
+        scrollTo(CALL_AGAIN)
+        composeRule.onNodeWithText(CALL_AGAIN).assertIsNotEnabled()
+        composeRule.onNodeWithText(CALL_AGAIN).performClick()
+
+        assertFalse("A runtime that cannot start a call must not be asked to", called)
+    }
+
+    @Test
     fun `block action is labelled for the blocked peer and reports the tap`() {
         var toggled = false
         render(

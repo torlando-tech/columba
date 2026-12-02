@@ -124,8 +124,8 @@ class InterfaceManagementScreenSemanticsTest {
             name = "InterfaceManagementCard-blePairingRequired",
             state =
                 "a Bluetooth-mode RNode whose pairing was lost: the 'Pairing required' chip replaces " +
-                    "the generic 'Interface Offline' error text, and because a BLE interface has no " +
-                    "repair action no 'Repair' label appears beside it",
+                    "the generic 'Interface Offline' error text and carries the 'Repair' action the " +
+                    "screen always wires, while the status column still reads 'Offline'",
             tree = tree,
         )
         assertTreeHasContent(
@@ -134,9 +134,10 @@ class InterfaceManagementScreenSemanticsTest {
             "RNode LoRa",
             "BLE · RNode E517",
             "Pairing required",
+            "Repair",
             "Offline",
         )
-        assertTreeLacksContent(tree, "Interface Offline", "Repair", "BLE permission required", "Bluetooth Off")
+        assertTreeLacksContent(tree, "Interface Offline", "BLE permission required", "Bluetooth Off")
     }
 
     @Test
@@ -307,6 +308,9 @@ class InterfaceManagementScreenSemanticsTest {
                 statusReason = statusReason,
                 peerCount = peerCount,
                 onErrorClick = onErrorClick,
+                // The screen wires repair unconditionally (InterfaceManagementScreen.kt:403), so the
+                // harness wires it too: a golden without it would characterize an action no user sees.
+                onRepairPairing = {},
             )
         }
     }

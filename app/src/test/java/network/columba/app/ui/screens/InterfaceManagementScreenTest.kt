@@ -746,6 +746,15 @@ class InterfaceManagementScreenTest {
             configJson = """{"max_connections":4}""",
         )
 
+    /** Wi-Fi-only AutoInterface: the row whose paused restriction chip is visible when enabled. */
+    private val auto =
+        InterfaceEntity(
+            id = 14,
+            name = "Auto Home",
+            type = "AutoInterface",
+            configJson = """{"group_id":"columba-lan"}""",
+        )
+
     /**
      * Bluetooth readiness in the three combinations a card's switch sees. Both axes reach the card
      * as separate arguments; the harness states one value per case, because no case toggles
@@ -879,20 +888,16 @@ class InterfaceManagementScreenTest {
 
     @Test
     fun `disabled card reads Disabled and hides the transport restriction chip`() {
-        composeTestRule.setContent {
-            MaterialTheme {
-                InterfaceCard(
-                    interfaceEntity = tcp.copy(id = 13, enabled = false),
-                    onToggle = {},
-                    bluetoothState = BluetoothAdapter.STATE_ON,
-                    blePermissionsGranted = true,
-                    currentTransport = CurrentTransport.CELLULAR,
-                    isOnline = false,
-                )
-            }
-        }
+        // The same Wi-Fi-only row shows "Wi-Fi only · paused" as soon as it is enabled (next test),
+        // so what this pins is the suppression for a disabled row, not a card that never had a chip.
+        renderCard(
+            auto.copy(id = 15, enabled = false),
+            currentTransport = CurrentTransport.CELLULAR,
+            isOnline = false,
+        )
 
         composeTestRule.onNodeWithText("Disabled").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Wi-Fi only · paused").assertDoesNotExist()
         composeTestRule.onNodeWithText("Restricted").assertDoesNotExist()
         composeTestRule.onNodeWithText("Interface Offline").assertDoesNotExist()
     }
@@ -900,12 +905,7 @@ class InterfaceManagementScreenTest {
     @Test
     fun `restricted card reads Restricted and names the paused restriction`() {
         renderCard(
-            InterfaceEntity(
-                id = 14,
-                name = "Auto Home",
-                type = "AutoInterface",
-                configJson = """{"group_id":"columba-lan"}""",
-            ),
+            auto,
             currentTransport = CurrentTransport.CELLULAR,
             isOnline = false,
         )
@@ -945,6 +945,9 @@ class InterfaceManagementScreenTest {
 
         card.performTouchInput { longClick() }
         assertEquals(1, longPresses)
+        // the click counter must not move either: a long press that also opened details would
+        // otherwise pass as "the two callbacks are separate"
+        assertEquals(1, clicks)
     }
 
     @Test
@@ -993,9 +996,18 @@ class InterfaceManagementScreenTest {
         assertEquals(1, copies)
         assertEquals(0, edits + shares + deletes)
 
+        composeTestRule.onNodeWithText("Share config").performClick()
+        assertEquals(1, shares)
+        assertEquals(0, edits + deletes)
+
+        composeTestRule.onNodeWithText("Edit interface").performClick()
+        assertEquals(1, edits)
+        assertEquals(0, deletes)
+
+        // no item fires twice, and none fires on another item's behalf
         composeTestRule.onNodeWithText("Delete interface").performClick()
         assertEquals(1, deletes)
-        assertEquals(0, edits + shares)
+        assertEquals(3, edits + copies + shares)
     }
 
     @Test

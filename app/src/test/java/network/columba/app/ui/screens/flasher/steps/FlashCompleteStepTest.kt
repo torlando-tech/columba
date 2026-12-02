@@ -148,6 +148,8 @@ class FlashCompleteStepTest {
         composeRule.onNodeWithText("Configure RNode").assertDoesNotExist()
         composeRule.onNodeWithText("Try Again").performClick()
         assertEquals(1, flashAnother)
+        assertEquals(0, done)
+        assertEquals(0, configureRNode)
     }
 
     @Test

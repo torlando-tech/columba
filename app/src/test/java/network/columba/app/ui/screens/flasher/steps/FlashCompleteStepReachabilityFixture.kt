@@ -1,6 +1,9 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,6 +13,7 @@ import network.columba.app.rns.host.flasher.FlashText
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.FlashResult
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
 
@@ -61,7 +65,34 @@ abstract class FlashCompleteStepReachabilityFixture {
 
         assertWithinWindow(composeRule.onNodeWithText("Try Again"))
         assertWithinWindow(composeRule.onNodeWithText(DONE_LABEL))
-        composeRule.onNode(hasText(LONG_ERROR_LINES.last(), substring = true)).assertExists()
+        assertScrolledToEndOfFailureText()
+    }
+
+    /**
+     * Reaching the actions must put the reader at the end of the failure text. Asserting the last
+     * line merely *exists* proves nothing — the body is a single `Text` node, so that match holds
+     * unscrolled — and this environment reports that node with zero semantics bounds, so its lines
+     * cannot be located on screen at all. The scroll container is the node that carries the truth:
+     * after scrolling to the last action its offset must sit within one viewport of the maximum, so
+     * the in-window assertions above really are looking at the tail of the error text rather than at
+     * a bottom-pinned row. It is a one-screenful bound, not a pixel claim: `performScrollTo` stops
+     * as soon as the target is visible (16-40px above the true end here), and anything appended past
+     * the actions that is larger than a screenful trips it.
+     */
+    private fun assertScrolledToEndOfFailureText() {
+        val viewport =
+            composeRule.onNode(hasScrollAction()).fetchSemanticsNode("failure scroll viewport")
+        val range = viewport.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        val offset = range?.value()
+        val max = range?.maxValue()
+        val viewportHeight = viewport.boundsInRoot.height
+        assertTrue(
+            "After scrolling to '$DONE_LABEL' the failure scroll container reports offset=$offset of " +
+                "max=$max with a ${viewportHeight}px viewport; the actions must sit within one " +
+                "screenful of the end of the error text, otherwise the in-window assertions above no " +
+                "longer show that the tail of a real failure is readable.",
+            max != null && max > 0f && offset != null && max - offset <= viewportHeight,
+        )
     }
 
     companion object {

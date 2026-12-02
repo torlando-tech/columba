@@ -123,6 +123,9 @@ class BlockedUsersScreenTest {
 
         verify(exactly = 1) { viewModel.toggleBlackhole(NAMED_PEER, false) }
         verify(exactly = 0) { viewModel.toggleBlackhole(UNNAMED_PEER, any()) }
+        // the screen never flips the flag itself: with the flow pinned the switch keeps the
+        // persisted value until the repository republishes it
+        composeRule.onAllNodes(isToggleable())[0].assertIsOn()
     }
 
     @Test
@@ -133,6 +136,8 @@ class BlockedUsersScreenTest {
 
         verify(exactly = 1) { viewModel.toggleBlackhole(UNNAMED_PEER, true) }
         verify(exactly = 0) { viewModel.toggleBlackhole(NAMED_PEER, any()) }
+        // the same guard on the off state: no optimistic toggle either way
+        composeRule.onAllNodes(isToggleable())[1].performScrollTo().assertIsOff()
     }
 
     @Test

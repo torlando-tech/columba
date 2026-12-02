@@ -1,0 +1,15 @@
+# two profile rows, codes 0x70 then 0x80 — their codes are inverted relative to their when-clause order, so this one golden catches a swap of the two latency labels
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[Quality profile]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+ | Text = '[Ultra Low Latency]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+ | Text = '[Quality profile]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   Text = '[Low Latency]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

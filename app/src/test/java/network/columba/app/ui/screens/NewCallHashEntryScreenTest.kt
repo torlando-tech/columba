@@ -204,7 +204,7 @@ class NewCallHashEntryScreenTest {
     @Test
     fun requestInFlightDisablesAndRelabelsTheSearchAction() {
         render(NewCallLookupState.RequestingNetwork(TELEPHONY_HASH))
-        composeRule.onNodeWithText(resText(R.string.new_call_searching_network)).assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.new_call_searching_network)).assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText(resText(R.string.new_call_searching_network)).performClick()
         verify(exactly = 0) { viewModel.searchNetwork(any()) }
     }

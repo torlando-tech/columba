@@ -24,6 +24,10 @@ import org.robolectric.util.ReflectionHelpers
  *
  * Anything published here is readable back through [readRootNavigationInset], so a test that
  * would silently measure the inset-free case fails instead.
+ *
+ * Every parameter is the *bottom* component of that inset type, because that is the edge the
+ * tests probe; a test can give a type a bottom component it would not have on a real device in
+ * order to make "the production code read the wrong type" change the measured value.
  */
 fun Activity.publishRootWindowInsets(
     navigationBarsPx: Int = 0,
@@ -35,9 +39,9 @@ fun Activity.publishRootWindowInsets(
         WindowInsetsCompat
             .Builder()
             .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigationBarsPx))
-            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBarsPx, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 0, 0, statusBarsPx))
             .setInsets(WindowInsetsCompat.Type.captionBar(), Insets.of(0, 0, 0, captionBarPx))
-            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(displayCutoutPx, 0, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, 0, 0, displayCutoutPx))
             .build()
     val attachInfo: Any? = ReflectionHelpers.getField(window.decorView, "mAttachInfo")
     val viewRootImpl: Any? = attachInfo?.let { ReflectionHelpers.getField<Any?>(it, "mViewRootImpl") }

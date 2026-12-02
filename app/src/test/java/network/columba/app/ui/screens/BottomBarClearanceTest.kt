@@ -88,17 +88,21 @@ class BottomBarClearanceTest {
 
     @Test
     fun clearance_ignoresInsetsOtherThanTheNavigationBar() {
-        // Reading systemBars / statusBars / displayCutout instead of navigationBars is a
-        // one-word mutation that silently grows the clearance on some devices.
+        // Every non-navigation inset here is carried on the *bottom* edge and is deliberately
+        // taller than the navigation strip, so reading the wrong `WindowInsets.Type` —
+        // systemBars, statusBars, captionBar or displayCutout — cannot leave the number alone.
+        // (A status bar or display cutout with a bottom component is synthetic: it exists only
+        // to make that one-word mutation observable.)
         publishInsets(
             navigationBarsPx = 60,
-            statusBarsPx = 100,
-            captionBarPx = 20,
-            displayCutoutPx = 30,
+            statusBarsPx = 200,
+            captionBarPx = 120,
+            displayCutoutPx = 180,
         )
 
         assertEquals(
-            "only the navigation-bar inset belongs in the clearance",
+            "only the navigation-bar inset belongs in the clearance: 80.dp plus 60px/2, while any " +
+                "other bottom inset here is taller than 60px and would grow it",
             110.dp,
             measureClearance(density = 2f),
         )

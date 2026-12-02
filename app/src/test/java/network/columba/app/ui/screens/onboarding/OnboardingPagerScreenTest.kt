@@ -1,12 +1,21 @@
 package network.columba.app.ui.screens.onboarding
 
+import android.Manifest
 import android.app.Application
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.app.ActivityOptionsCompat
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
@@ -15,6 +24,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +54,16 @@ class OnboardingPagerScreenTest {
     private val completePageIndex =
         onboardingPages(network.columba.app.BuildConfig.CRASH_REPORTING_AVAILABLE)
             .indexOf(OnboardingPage.COMPLETE)
+
+    // Index of the ConnectivityPage for the current build flavor, same reason as above.
+    private val connectivityPageIndex =
+        onboardingPages(network.columba.app.BuildConfig.CRASH_REPORTING_AVAILABLE)
+            .indexOf(OnboardingPage.CONNECTIVITY)
+
+    // Index of the PermissionsPage for the current build flavor, same reason as above.
+    private val permissionsPageIndex =
+        onboardingPages(network.columba.app.BuildConfig.CRASH_REPORTING_AVAILABLE)
+            .indexOf(OnboardingPage.PERMISSIONS)
 
     // ========== Test 1: Initial render shows welcome page (page 0) ==========
 
@@ -807,5 +827,253 @@ class OnboardingPagerScreenTest {
         every { mockViewModel.qrCodeData } returns MutableStateFlow("test_qr_data")
 
         return mockViewModel
+    }
+
+    // ========== Interface selection and permission guards (harness layer B) ==========
+    //
+    // Two guards live in this screen's wiring, and neither is exercised above: the Bluetooth LE
+    // card must open a disclosure sheet instead of toggling the interface (and must toggle
+    // immediately once the user has already granted Bluetooth, or when a non-BLE interface is
+    // tapped), and the notification request must defer to the system dialog on Android 13+ while
+    // reporting "granted" straight away below it.
+
+    @Test
+    fun bleInterfaceTap_opensDisclosureSheet_withoutTogglingInterface() {
+        // Given - connectivity page, Bluetooth not yet selected
+        val mockViewModel =
+            createMockOnboardingViewModel(
+                currentPage = connectivityPageIndex,
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO),
+            )
+        val mockDebugViewModel = createMockDebugViewModel()
+
+        composeTestRule.setContent {
+            OnboardingPagerScreen(
+                onOnboardingComplete = {},
+                onImportData = {},
+                viewModel = mockViewModel,
+                debugViewModel = mockDebugViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        // The page scrolls, and on the harness's small default window the Bluetooth card sits
+        // below the fold: without scrolling it in, the injected tap lands outside the viewport and
+        // nothing is dispatched.
+        composeTestRule.onNodeWithText("Bluetooth LE").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Then - the disclosure opens, and the interface stays off until the user answers it
+        composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertIsDisplayed()
+        verify(exactly = 0) { mockViewModel.toggleInterface(OnboardingInterfaceType.BLE) }
+    }
+
+    @Test
+    fun bleInterfaceTap_whenAlreadySelected_togglesOffWithoutSheet() {
+        // Given - Bluetooth already selected, so the tap is a deselection
+        val mockViewModel =
+            createMockOnboardingViewModel(
+                currentPage = connectivityPageIndex,
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO, OnboardingInterfaceType.BLE),
+            )
+        val mockDebugViewModel = createMockDebugViewModel()
+
+        composeTestRule.setContent {
+            OnboardingPagerScreen(
+                onOnboardingComplete = {},
+                onImportData = {},
+                viewModel = mockViewModel,
+                debugViewModel = mockDebugViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        composeTestRule.onNodeWithText("Bluetooth LE").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Then - turning an interface off needs no permission, so no sheet stands in the way
+        verify(exactly = 1) { mockViewModel.toggleInterface(OnboardingInterfaceType.BLE) }
+        composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
+    }
+
+    @Test
+    fun tcpInterfaceTap_togglesImmediately_withoutSheet() {
+        // Given - the same page, an interface that needs no runtime permission
+        val mockViewModel =
+            createMockOnboardingViewModel(
+                currentPage = connectivityPageIndex,
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO),
+            )
+        val mockDebugViewModel = createMockDebugViewModel()
+
+        composeTestRule.setContent {
+            OnboardingPagerScreen(
+                onOnboardingComplete = {},
+                onImportData = {},
+                viewModel = mockViewModel,
+                debugViewModel = mockDebugViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        composeTestRule.onNodeWithText("Internet (TCP)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Then
+        verify(exactly = 1) { mockViewModel.toggleInterface(OnboardingInterfaceType.TCP) }
+        composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
+    }
+
+    @Test
+    fun bleDisclosureSheet_notNowDismisses_withoutTogglingInterface() {
+        // Given - the disclosure summoned from the Bluetooth card
+        val mockViewModel =
+            createMockOnboardingViewModel(
+                currentPage = connectivityPageIndex,
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO),
+            )
+        val mockDebugViewModel = createMockDebugViewModel()
+
+        composeTestRule.setContent {
+            OnboardingPagerScreen(
+                onOnboardingComplete = {},
+                onImportData = {},
+                viewModel = mockViewModel,
+                debugViewModel = mockDebugViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Bluetooth LE").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // When - the user declines
+        composeTestRule.onNodeWithText("Not Now").performClick()
+        composeTestRule.waitForIdle()
+
+        // Then - the sheet closes and the interface remains off
+        composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
+        verify(exactly = 0) { mockViewModel.toggleInterface(OnboardingInterfaceType.BLE) }
+    }
+
+    /**
+     * Stands in for the host activity's registry, so a test can name the contract and the permission
+     * the screen asks the system for instead of only observing that no result came back.
+     */
+    private class RecordingActivityResultRegistry : ActivityResultRegistry() {
+        var launchedContract: ActivityResultContract<*, *>? = null
+        var launchedInput: Any? = null
+
+        override fun <I, O> onLaunch(
+            requestCode: Int,
+            contract: ActivityResultContract<I, O>,
+            input: I,
+            options: ActivityOptionsCompat?,
+        ) {
+            launchedContract = contract
+            launchedInput = input
+        }
+    }
+
+    /** Hands the recorder above to [LocalActivityResultRegistryOwner]. */
+    private class RecordingRegistryOwner(
+        override val activityResultRegistry: RecordingActivityResultRegistry,
+    ) : ActivityResultRegistryOwner
+
+    @Test
+    fun notificationEnable_onApi33AndUp_defersToSystemDialog() {
+        // Given - permissions page, notifications ungranted (the state default), Android 14 (class @Config)
+        val mockViewModel =
+            createMockOnboardingViewModel(
+                currentPage = permissionsPageIndex,
+            )
+        val mockDebugViewModel = createMockDebugViewModel()
+
+        val permissionRequests = RecordingActivityResultRegistry()
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides RecordingRegistryOwner(permissionRequests),
+            ) {
+                OnboardingPagerScreen(
+                    onOnboardingComplete = {},
+                    onImportData = {},
+                    viewModel = mockViewModel,
+                    debugViewModel = mockDebugViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // The page renders the notification card above the battery card, so both "Enable" buttons
+        // belong to those two cards and the first one is the notification card's.
+        assertEquals(
+            "both permission cards should offer an Enable button before any permission is granted",
+            2,
+            composeTestRule.onAllNodesWithText("Enable").fetchSemanticsNodes().size,
+        )
+
+        // When
+        // The notification card sits below the fold on the harness's small default window, so the
+        // tap has to scroll it in first.
+        composeTestRule.onAllNodesWithText("Enable")[0].performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Then - the tap does ask the system for POST_NOTIFICATIONS, through the single-permission
+        // contract ...
+        assertTrue(
+            "the notification request should use RequestPermission",
+            permissionRequests.launchedContract is ActivityResultContracts.RequestPermission,
+        )
+        assertEquals(
+            "the notification request should ask for POST_NOTIFICATIONS",
+            Manifest.permission.POST_NOTIFICATIONS,
+            permissionRequests.launchedInput,
+        )
+        // ... and the screen must not report a result it does not have: the card keeps its button,
+        // still ungranted.
+        verify(exactly = 0) { mockViewModel.onNotificationPermissionResult(any()) }
+        assertEquals(
+            "a deferred request must not mark the notification card granted",
+            2,
+            composeTestRule.onAllNodesWithText("Enable").fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun notificationEnable_beforeAndroid13_reportsGrantedImmediately() {
+        // Given - same page below Android 13, where POST_NOTIFICATIONS is install-time and the
+        // page has no dialog to wait for
+        val mockViewModel =
+            createMockOnboardingViewModel(
+                currentPage = permissionsPageIndex,
+            )
+        val mockDebugViewModel = createMockDebugViewModel()
+
+        composeTestRule.setContent {
+            OnboardingPagerScreen(
+                onOnboardingComplete = {},
+                onImportData = {},
+                viewModel = mockViewModel,
+                debugViewModel = mockDebugViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertEquals(
+            "both permission cards should offer an Enable button before any permission is granted",
+            2,
+            composeTestRule.onAllNodesWithText("Enable").fetchSemanticsNodes().size,
+        )
+
+        // When
+        composeTestRule.onAllNodesWithText("Enable")[0].performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Then - below 13 the tap is the whole request: the page reports the permission as held,
+        // which is what marks the card granted
+        verify(exactly = 1) { mockViewModel.onNotificationPermissionResult(true) }
+        verify(exactly = 0) { mockViewModel.onNotificationPermissionResult(false) }
     }
 }

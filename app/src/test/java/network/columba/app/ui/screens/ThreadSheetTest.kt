@@ -362,22 +362,25 @@ class ThreadSheetTest {
     }
 
     /**
-     * Opens the rename dialog of the row menu at [menuIndex] and parks the test clock.
+     * Opens the rename dialog of the row menu at [menuIndex] and parks the test clock behind
+     * the click that opens it.
      *
      * Inside this class' `w411dp-h891dp` window the rename dialog never reaches idle: with the
      * clock auto-advancing, the first `waitForIdle()` after it opens spins until Espresso's 60s
      * idling timeout (`AppNotIdleException`), the family recorded in
-     * `findings/harness-wave1-006-007-013.md` §5. Parked, every assertion becomes one compose
-     * pass instead of a wait, and frames are stepped by hand where an animation must settle —
-     * the recipe in plan §2.1(5).
+     * `findings/harness-wave1-006-007-013.md` §5 (`ThreadRenameDialogTest` renders the same
+     * dialog at Robolectric's default viewport and idles fine, so it is the pinned shape).
+     * Parked, every later assertion becomes one compose pass instead of a wait, and frames are
+     * stepped by hand where an animation must settle — the recipe in plan §2.1(5). Parking
+     * earlier breaks input injection itself, so the menu still runs on an advancing clock.
      */
     private fun openRenameDialog(menuIndex: Int) {
         setSheet()
 
-        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.onAllNodesWithContentDescription("Thread actions")[menuIndex].performClick()
-        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Rename").performClick()
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.mainClock.advanceTimeBy(500L)
 
         composeTestRule.onNodeWithText("Rename thread").assertExists()
@@ -473,11 +476,10 @@ class ThreadSheetTest {
         setSheet()
 
         composeTestRule.onNodeWithText("Trip planning").performTouchInput { longClick() }
-        // Clock parked: the rename dialog does not reach idle here (see openRenameDialog).
-        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.onNodeWithContentDescription("Thread actions").performClick()
-        composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.onNodeWithText("Rename").performClick()
+        // Clock parked behind the dialog-opening click: it never reaches idle here.
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.mainClock.advanceTimeBy(500L)
 
         // The rename dialog owns the row now: selection mode is left behind.

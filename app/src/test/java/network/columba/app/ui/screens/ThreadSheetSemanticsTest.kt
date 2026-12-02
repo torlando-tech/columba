@@ -196,13 +196,23 @@ class ThreadSheetSemanticsTest {
     private fun resText(id: Int): String =
         ApplicationProvider.getApplicationContext<Application>().getString(id)
 
+    /**
+     * Strips the JVM identity of the `CustomAccessibilityAction` lambdas the swipeable rows
+     * publish. `printToString` spells them `ThreadSheetRowsKt$$Lambda/0x…@<hash>`, which the
+     * shared sanitizer (folding `package.Class@hex`) does not match because of the
+     * `$$Lambda/0x…` spelling, so the raw hash would drift on every JVM. The action's `label=`
+     * survives: the announced swipe action is what the golden pins, never the lambda identity.
+     */
+    private fun String.redactLambdaIdentities(): String =
+        replace(Regex("""Lambda/0x[0-9a-fA-F]+@[0-9a-fA-F]+"""), "Lambda@<id>")
+
     private fun assertSnapshot(
         name: String,
         state: String,
         tree: String,
     ) {
         val file = snapshotFile(name)
-        val contents = "# $state\n${tree.trimEnd()}\n"
+        val contents = "# $state\n${tree.redactLambdaIdentities().trimEnd()}\n"
         if (recordRequested()) {
             file.parentFile?.mkdirs()
             file.writeText(contents, Charsets.UTF_8)

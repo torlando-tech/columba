@@ -3,7 +3,7 @@ package network.columba.app.ui.screens
 import android.Manifest
 import android.app.Application
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.test.hasRole
+import androidx.compose.ui.test.hasAnyRole
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -102,7 +102,7 @@ abstract class NotificationSettingsScreenReachabilityFixture {
      */
     protected fun assertReachability() {
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)))
-        assertWithinWindow(composeRule.onAllNodes(hasRole(Role.Switch)).first())
+        assertWithinWindow(composeRule.onAllNodes(hasAnyRole(Role.Switch))[0])
 
         val maxValue = publishedScrollMaxValue()
         assertTrue(

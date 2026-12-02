@@ -428,8 +428,21 @@ android {
                 // Text-goldens record mode (issue #24): -PrecordTexts rewrites
                 // app/src/test/resources/goldens/*.json instead of asserting. It must ride
                 // JAVA_TOOL_OPTIONS because the Robolectric fork drops Test.systemProperty.
+                // The value is read, not just its presence: `-PrecordTexts=false` has to
+                // mean false, because a run that records reports green without ever
+                // comparing, and the golden comparison that follows it proves nothing.
+                // A bare `-PrecordTexts` carries an empty value, so only an explicit false
+                // turns recording off — and that false has to be *emitted*, not just dropped:
+                // the snapshot classes resolve `recordTexts` as a system property first and
+                // fall back to the `RECORD_TEXTS` environment variable, so an absent property
+                // would let `RECORD_TEXTS=true` re-enable recording behind the flag's back.
+                val recordTextsValue = project.findProperty("recordTexts")?.toString()?.lowercase()
                 val recordTextsArg =
-                    if (project.findProperty("recordTexts") != null) "-DrecordTexts=true " else ""
+                    when {
+                        recordTextsValue == null -> ""
+                        recordTextsValue.toBooleanStrictOrNull() == false -> "-DrecordTexts=false "
+                        else -> "-DrecordTexts=true "
+                    }
                 it.environment(
                     "JAVA_TOOL_OPTIONS",
                     recordTextsArg +

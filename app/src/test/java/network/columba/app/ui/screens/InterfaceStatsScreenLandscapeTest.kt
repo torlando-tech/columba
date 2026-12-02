@@ -3,6 +3,7 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import network.columba.app.test.InterfaceStatsTestFixtures
@@ -22,9 +23,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Layer C (short landscape) for [InterfaceStatsScreen]: in a wide but short window the status and
  * connection cards consume the frame, so `Edit Configuration` — the action a user diagnosing a link
- * needs, and the column's last row — has to be scrolled to. The top bar must stay inside the frame,
- * the last row must be outside it unscroll, and the column must publish the scroll range that makes
- * that row reachable.
+ * needs, and the column's last row — has to be scrolled to. The top bar and the status switch must
+ * stay inside the frame, the last row must still exist in the tree, and the column must publish the
+ * scroll range that makes that row reachable.
  *
  * Scroll *execution* is not driven here for the reason recorded in
  * `InterfaceStatsScreenFontScaleTest`: injected swipes do not move a `verticalScroll` column under
@@ -62,6 +63,7 @@ class InterfaceStatsScreenLandscapeTest {
         composeRule.waitForIdle()
 
         assertWithinWindow(composeRule.onNodeWithText(TITLE))
+        assertWithinWindow(composeRule.onNode(isToggleable()))
         composeRule.onNodeWithText(EDIT_ACTION).assertExists()
 
         val range =

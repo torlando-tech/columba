@@ -20,6 +20,7 @@ import network.columba.app.data.model.CommunitySlots
 import network.columba.app.data.model.FrequencyRegion
 import network.columba.app.data.model.FrequencySlotCalculator
 import network.columba.app.data.model.ModemPreset
+import network.columba.app.data.model.RNodeRegionalPreset
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.RNodeWizardState
@@ -71,7 +72,7 @@ class FrequencySlotStepLandscapeTest {
             FrequencySlotCalculator.calculateFrequency(region, BANDWIDTH, firstArg())
         }
         every { viewModel.getCommunitySlots() } answers { CommunitySlots.forRegion(region.id) }
-        every { viewModel.getPopularPresetsForRegion() } returns emptyList()
+        every { viewModel.getPopularPresetsForRegion() } returns listOf(alignedPreset, offGridPreset)
 
         composeRule.setContent {
             MaterialTheme {
@@ -91,6 +92,15 @@ class FrequencySlotStepLandscapeTest {
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             .assertExists()
 
+        // Each preset card puts a place name, a description line and a frequency label in
+        // one row; in a 320dp-tall window all of them have to stay inside it, or the user
+        // cannot tell which community configuration they are choosing.
+        page.performScrollToNode(hasText(ALIGNED_CITY))
+        assertWithinWindow(composeRule.onNode(hasText(ALIGNED_CITY), useUnmergedTree = true)).assertIsDisplayed()
+        assertWithinWindow(
+            composeRule.onNode(hasText(ALIGNED_DESCRIPTION), useUnmergedTree = true),
+        ).assertIsDisplayed()
+
         page.performScrollToNode(hasText(NOVA_DESCRIPTION))
         composeRule.onNodeWithText(NOVA_DESCRIPTION).assertIsDisplayed()
     }
@@ -107,6 +117,32 @@ class FrequencySlotStepLandscapeTest {
             descriptionRes = R.string.region_desc_us_915,
         )
 
+    private val alignedPreset =
+        RNodeRegionalPreset(
+            id = "test_us_aligned",
+            countryCode = "US",
+            countryName = "United States",
+            cityOrRegion = ALIGNED_CITY,
+            frequency = 907_125_000,
+            bandwidth = BANDWIDTH,
+            spreadingFactor = 11,
+            codingRate = 5,
+            descriptionRes = R.string.preset_desc_us_default,
+        )
+
+    private val offGridPreset =
+        RNodeRegionalPreset(
+            id = "test_us_off_grid",
+            countryCode = "US",
+            countryName = "United States",
+            cityOrRegion = "Off Grid City",
+            frequency = 903_300_000,
+            bandwidth = BANDWIDTH,
+            spreadingFactor = 11,
+            codingRate = 5,
+            descriptionRes = R.string.preset_desc_us_chicago,
+        )
+
     private companion object {
         const val BANDWIDTH = 250_000
 
@@ -121,5 +157,9 @@ class FrequencySlotStepLandscapeTest {
         const val INCREASE = "Increase slot"
 
         const val NOVA_DESCRIPTION = "Avoid - Northern Virginia Meshtastic mesh"
+
+        const val ALIGNED_CITY = "Aligned City"
+
+        const val ALIGNED_DESCRIPTION = "915 MHz ISM band (default)"
     }
 }

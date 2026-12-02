@@ -2,6 +2,7 @@ package network.columba.app.ui.screens.rnode
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -168,6 +170,22 @@ class FrequencySlotStepTest {
     }
 
     @Test
+    fun sliderDrag_reportsTheSlotItIsSetTo() {
+        render(slot = SLOT_VALID)
+
+        composeRule
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+                setProgress.invoke(SLOT_DRAG.toFloat())
+            }
+
+        verify(exactly = 1) { viewModel.selectSlot(SLOT_DRAG) }
+        verify(exactly = 0) { viewModel.selectPresetFrequency(any()) }
+
+        composeRule.onNodeWithText("$SLOT_VALID").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun atSlotZero_theDecreaseButtonIsInert() {
         render(slot = 0)
 
@@ -261,6 +279,9 @@ class FrequencySlotStepTest {
         const val NUM_SLOTS = 104
 
         const val SLOT_VALID = 5
+
+        /** A slot the slider can be dragged to; far from both bounds and from [SLOT_VALID]. */
+        const val SLOT_DRAG = 42
 
         /** The slot [FrequencySlotStepTest.alignedPreset]'s frequency maps to. */
         const val SLOT_ALIGNED = 20

@@ -92,6 +92,27 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Resolve dependencies (with retry)
+        # Same pre-warm the Kotlin-test shards run (see the kotlin-tests job): Android
+        # lint resolves each module's unit-test runtime classpath for its lint model, and
+        # that classpath carries org.robolectric:nativeruntime-dist-compat. Without this
+        # step a Maven Central 429 storm fails `generateDebugUnitTestLintModel` /
+        # `lintAnalyze*` as a fake code failure; here it surfaces as a retried infra step.
+        run: |
+          for attempt in 1 2 3; do
+            echo "Dependency resolution attempt $attempt/3..."
+            if ./gradlew :app:dependencies --configuration noSentryKotlinBackendDebugUnitTestRuntimeClasspath -q 2>/dev/null; then
+              echo "Dependencies resolved successfully."
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to resolve dependencies after 3 attempts"
+              exit 1
+            fi
+            echo "::warning::Dependency resolution failed (attempt $attempt), retrying in 15s..."
+            sleep 15
+          done
+
       - name: Run all lint checks (ktlint, detekt, CPD, Android Lint)
         # Android `lint` enforces only the checks in `checkOnly` (round 1: NewApi);
         # see the Android Lint block in the root build.gradle.kts. No baseline.

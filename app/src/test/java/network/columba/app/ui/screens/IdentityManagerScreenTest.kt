@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -78,6 +79,7 @@ class IdentityManagerScreenTest {
         uiState: IdentityManagerUiState = IdentityManagerUiState.Idle,
         prefilledBase32Key: String? = null,
         onNavigateBack: () -> Unit = {},
+        windowHeightDp: Int? = 800,
     ) {
         identitiesFlow.value = identities
         activeIdentityFlow.value = active
@@ -88,16 +90,24 @@ class IdentityManagerScreenTest {
         every { viewModel.resetUiState() } just Runs
         composeRule.setContent {
             MaterialTheme {
-                // Tall frame on purpose (plan §2.1 note 4): at the default ~470x320dp host
-                // viewport the third card sits on the bottom edge, and an overflow menu anchored
-                // there composes no items, so a lower-row menu interaction fails for the wrong
-                // reason. The frame composes and displays every row and its menu.
-                withWindowHeightDp(800) {
+                val screen: @Composable () -> Unit = {
                     IdentityManagerScreen(
                         onNavigateBack = onNavigateBack,
                         prefilledBase32Key = prefilledBase32Key,
                         viewModel = viewModel,
                     )
+                }
+                // Frame choice per plan §2.1 note 4. The tall frame is for interactions that need
+                // a lower row: at the default ~470x320dp host viewport the third card sits on the
+                // bottom edge and an overflow menu anchored there composes no items. It must not be
+                // used for the transient snackbar states: the frame is centred in the host
+                // viewport, so content near its bottom edge is clipped there and assertIsDisplayed
+                // would fail a snackbar that is genuinely shown.
+                val height = windowHeightDp
+                if (height == null) {
+                    screen()
+                } else {
+                    withWindowHeightDp(height) { screen() }
                 }
             }
         }
@@ -377,7 +387,7 @@ class IdentityManagerScreenTest {
     @Test
     fun `a loading state blocks with no way to dismiss it`() {
         composeRule.mainClock.autoAdvance = false
-        render(uiState = IdentityManagerUiState.Loading(UiMessage.Raw("Switching identities")))
+        render(uiState = IdentityManagerUiState.Loading(UiMessage.Raw("Switching identities")), windowHeightDp = null)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithText("Switching identities").assertIsDisplayed()
         composeRule.onNodeWithText("Restarting network service...").assertIsDisplayed()
@@ -388,7 +398,7 @@ class IdentityManagerScreenTest {
     @Test
     fun `a success message is surfaced and then reset by the screen`() {
         composeRule.mainClock.autoAdvance = false
-        render(uiState = IdentityManagerUiState.Success(UiMessage.Raw("Identity created")))
+        render(uiState = IdentityManagerUiState.Success(UiMessage.Raw("Identity created")), windowHeightDp = null)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithText("Identity created").assertIsDisplayed()
         composeRule.mainClock.advanceTimeBy(6_000)
@@ -400,7 +410,7 @@ class IdentityManagerScreenTest {
     @Test
     fun `an error message is surfaced and then reset by the screen`() {
         composeRule.mainClock.autoAdvance = false
-        render(uiState = IdentityManagerUiState.Error(UiMessage.Raw("Import failed: bad key")))
+        render(uiState = IdentityManagerUiState.Error(UiMessage.Raw("Import failed: bad key")), windowHeightDp = null)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithText("Import failed: bad key").assertIsDisplayed()
         composeRule.mainClock.advanceTimeBy(6_000)

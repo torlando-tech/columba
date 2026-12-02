@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.mockk.every
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
@@ -186,12 +187,18 @@ class IdentityUnlockScreenTest {
         composeRule.onNodeWithText("Why this happens").assertDoesNotExist()
     }
 
+    /**
+     * `Try again` is the error block's only exit: it must ask the ViewModel to clear the error, and
+     * the block must go away when it does — the pinned UI consequence, not just the call.
+     */
     @Test
     fun tryAgainOnAnErrorAsksTheViewModelToClearIt() {
-        val viewModel =
-            IdentityUnlockTestFixtures.viewModel(
-                state = IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_active)),
+        val states =
+            MutableStateFlow<IdentityUnlockUiState>(
+                IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_active)),
             )
+        val viewModel = IdentityUnlockTestFixtures.viewModel(stateFlow = states)
+        every { viewModel.dismissError() } answers { states.value = IdentityUnlockUiState.Idle }
         composeRule.setContent {
             IdentityUnlockScreen(
                 onResolved = {},
@@ -200,17 +207,25 @@ class IdentityUnlockScreenTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithText(ERROR_MESSAGE).assertIsDisplayed()
         composeRule.onNodeWithText("Try again").performClick()
+        composeRule.waitForIdle()
 
         verify(exactly = 1) { viewModel.dismissError() }
+        composeRule.onNodeWithText("Try again").assertDoesNotExist()
+        composeRule.onNodeWithText(ERROR_MESSAGE).assertDoesNotExist()
     }
 
+    /**
+     * The mismatch dialog's only action sends the user back to file picking: it must call
+     * `cancelHashMismatch`, and the dialog must actually leave, returning the user to the prompt
+     * with the import action in front of them.
+     */
     @Test
     fun mismatchDialogSendsTheUserBackToFilePicking() {
-        val viewModel =
-            IdentityUnlockTestFixtures.viewModel(
-                state = IdentityUnlockTestFixtures.hashMismatch(),
-            )
+        val states = MutableStateFlow<IdentityUnlockUiState>(IdentityUnlockTestFixtures.hashMismatch())
+        val viewModel = IdentityUnlockTestFixtures.viewModel(stateFlow = states)
+        every { viewModel.cancelHashMismatch() } answers { states.value = IdentityUnlockUiState.Idle }
         composeRule.setContent {
             IdentityUnlockScreen(
                 onResolved = {},
@@ -219,9 +234,13 @@ class IdentityUnlockScreenTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithText(MISMATCH_TITLE).assertIsDisplayed()
         composeRule.onNodeWithText("Choose another file").performClick()
+        composeRule.waitForIdle()
 
         verify(exactly = 1) { viewModel.cancelHashMismatch() }
+        composeRule.onNodeWithText(MISMATCH_TITLE).assertDoesNotExist()
+        composeRule.onNodeWithText(IMPORT_ACTION).assertIsDisplayed()
     }
 
     @Test
@@ -268,5 +287,7 @@ class IdentityUnlockScreenTest {
         const val IMPORT_ACTION = "Import identity file"
         const val FRESH_ACTION = "Start fresh"
         const val WHY_ACTION = "Why did this happen?"
+        const val ERROR_MESSAGE = "No active identity to restore into"
+        const val MISMATCH_TITLE = "Different identity"
     }
 }

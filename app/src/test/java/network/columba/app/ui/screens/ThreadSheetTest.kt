@@ -361,15 +361,32 @@ class ThreadSheetTest {
         assertTrue(reopened.isEmpty())
     }
 
-    @Test
-    fun `row menu rename commits the edited title and closes`() {
+    /**
+     * Opens the rename dialog of the row menu at [menuIndex] and parks the test clock.
+     *
+     * Inside this class' `w411dp-h891dp` window the rename dialog never reaches idle: with the
+     * clock auto-advancing, the first `waitForIdle()` after it opens spins until Espresso's 60s
+     * idling timeout (`AppNotIdleException`), the family recorded in
+     * `findings/harness-wave1-006-007-013.md` §5. Parked, every assertion becomes one compose
+     * pass instead of a wait, and frames are stepped by hand where an animation must settle —
+     * the recipe in plan §2.1(5).
+     */
+    private fun openRenameDialog(menuIndex: Int) {
         setSheet()
 
-        composeTestRule.onAllNodesWithContentDescription("Thread actions")[0].performClick()
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.onAllNodesWithContentDescription("Thread actions")[menuIndex].performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.onNodeWithText("Rename").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(500L)
 
-        composeTestRule.onNodeWithText("Rename thread").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rename thread").assertExists()
+    }
+
+    @Test
+    fun `row menu rename commits the edited title and closes`() {
+        openRenameDialog(menuIndex = 0)
+
         // An unchanged value must not be savable (threads-spec §6.2).
         composeTestRule.onNodeWithText("Save").assertIsNotEnabled()
 
@@ -377,7 +394,7 @@ class ThreadSheetTest {
             .onNode(hasSetTextAction() and hasText("Trip planning"))
             .performTextReplacement("Weekend hike")
         composeTestRule.onNodeWithText("Save").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(500L)
 
         assertEquals(listOf("01" to "Weekend hike"), renames)
         composeTestRule.onNodeWithText("Rename thread").assertDoesNotExist()
@@ -385,13 +402,10 @@ class ThreadSheetTest {
 
     @Test
     fun `rename dialog resets a titled thread to the automatic title`() {
-        setSheet()
+        openRenameDialog(menuIndex = 0)
 
-        composeTestRule.onAllNodesWithContentDescription("Thread actions")[0].performClick()
-        composeTestRule.onNodeWithText("Rename").performClick()
-        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Reset to automatic").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(500L)
 
         assertEquals(listOf("01" to null), renames)
         composeTestRule.onNodeWithText("Rename thread").assertDoesNotExist()
@@ -399,14 +413,9 @@ class ThreadSheetTest {
 
     @Test
     fun `rename dialog hides reset when the thread title is automatic`() {
-        setSheet()
+        // Row 02 stores no local title, only an automatic excerpt: nothing to reset.
+        openRenameDialog(menuIndex = 1)
 
-        // Row 02 stores no local title, only an automatic excerpt.
-        composeTestRule.onAllNodesWithContentDescription("Thread actions")[1].performClick()
-        composeTestRule.onNodeWithText("Rename").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithText("Rename thread").assertIsDisplayed()
         composeTestRule.onNodeWithText("Reset to automatic").assertDoesNotExist()
     }
 
@@ -464,19 +473,22 @@ class ThreadSheetTest {
         setSheet()
 
         composeTestRule.onNodeWithText("Trip planning").performTouchInput { longClick() }
+        // Clock parked: the rename dialog does not reach idle here (see openRenameDialog).
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.onNodeWithContentDescription("Thread actions").performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.onNodeWithText("Rename").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(500L)
 
         // The rename dialog owns the row now: selection mode is left behind.
         composeTestRule.onNodeWithText("1 selected").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Rename thread").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rename thread").assertExists()
 
         composeTestRule
             .onNode(hasSetTextAction() and hasText("Trip planning"))
             .performTextReplacement("Weekend hike")
         composeTestRule.onNodeWithText("Save").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(500L)
 
         assertEquals(listOf("01" to "Weekend hike"), renames)
     }

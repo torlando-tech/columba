@@ -92,37 +92,47 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Resolve dependencies (with retry)
-        # Same pre-warm the Kotlin-test shards run (see the kotlin-tests job): Android
-        # lint resolves each module's unit-test runtime classpath for its lint model, and
-        # that classpath carries org.robolectric:nativeruntime-dist-compat. Without this
-        # step a Maven Central 429 storm fails `generateDebugUnitTestLintModel` /
-        # `lintAnalyze*` as a fake code failure; here it surfaces as a retried infra step.
-        run: |
-          for attempt in 1 2 3; do
-            echo "Dependency resolution attempt $attempt/3..."
-            if ./gradlew :app:dependencies --configuration noSentryKotlinBackendDebugUnitTestRuntimeClasspath -q 2>/dev/null; then
-              echo "Dependencies resolved successfully."
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "::error::Failed to resolve dependencies after 3 attempts"
-              exit 1
-            fi
-            echo "::warning::Dependency resolution failed (attempt $attempt), retrying in 15s..."
-            sleep 15
-          done
-
       - name: Run all lint checks (ktlint, detekt, CPD, Android Lint)
         # Android `lint` enforces only the checks in `checkOnly` (round 1: NewApi);
         # see the Android Lint block in the root build.gradle.kts. No baseline.
         # `lint` covers each module's DEFAULT variant; the two extra variant tasks
         # cover the flavor source the default misses (app/src/noSentry,
         # rns-host/src/pythonBackend) so NewApi is enforced across all variants.
-        run: >-
-          ./gradlew ktlintCheck detekt cpdCheck
-          lint :app:lintNoSentryKotlinBackendDebug :rns-host:lintPythonBackendDebug
-          --continue
+        #
+        # Retry dependency-download / network failures, but never code findings. Lint
+        # resolves each module's lint-model classpath and Gradle downloads those
+        # artifacts (org.robolectric:nativeruntime-dist-compat, chaquopy_java, ...)
+        # into ~/.gradle/caches/modules-2 inside these very tasks (generate*UnitTestLintModel,
+        # lintAnalyze*, bundle*LintAar); the ~/.m2 Robolectric-SDK cache cannot hold them
+        # and a graph-only `:app:dependencies` fetches none of them. A Maven Central 429
+        # storm therefore reddens Code Quality as a fake code failure. Retry the run:
+        # Gradle keeps whatever already downloaded, so a retry only re-attempts the
+        # missing files. Genuine ktlint/detekt/lint findings never match the signature
+        # below and fail immediately; stdout+stderr stay visible (teed to a file for the
+        # check) and a non-download failure exits non-zero at once.
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            echo "Lint attempt $attempt/3..."
+            if ./gradlew ktlintCheck detekt cpdCheck \
+                 lint :app:lintNoSentryKotlinBackendDebug :rns-host:lintPythonBackendDebug \
+                 --continue 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if grep -qEi '429|Too Many Requests|Could not (GET|HEAD|download|resolve)|Failed to download|Read timed out|Connection (reset|refused)|Temporary failure in name resolution' "$log"; then
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::Dependency download failed (attempt $attempt), retrying in 15s..."
+                sleep 15
+                continue
+              fi
+              echo "::error::Dependency download failed after 3 attempts"
+              exit 1
+            fi
+            echo "::error::Lint checks failed (not a dependency-download failure); not retrying"
+            exit 1
+          done
 
       - name: Check for forbidden test suppressions
         run: |

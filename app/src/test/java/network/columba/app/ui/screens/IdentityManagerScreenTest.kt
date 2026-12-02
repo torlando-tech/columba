@@ -1,6 +1,10 @@
 package network.columba.app.ui.screens
 
+import android.app.Activity
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -35,6 +39,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -152,16 +157,38 @@ class IdentityManagerScreenTest {
     }
 
     @Test
-    fun `empty state offers create file import and paste key entry points`() {
+    fun `empty state entry points each open their own dialog`() {
         render(identities = emptyList(), active = null)
         composeRule.onNodeWithText("No Identities Yet").assertIsDisplayed()
-        composeRule.onNodeWithText("Create New Identity").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Create New Identity").performClick()
+        composeRule
+            .onNodeWithText("Enter a display name for this identity. You can use this to manage different personas or use cases.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("CANCEL").performClick()
+        composeRule
+            .onNodeWithText("Enter a display name for this identity. You can use this to manage different personas or use cases.")
+            .assertDoesNotExist()
+
         composeRule.onNodeWithText("Import from File").performClick()
         composeRule.onNodeWithText("Choose how to import your identity:").assertIsDisplayed()
         composeRule.onNodeWithText("Paste Base32 Key").performClick()
         composeRule
             .onNodeWithText("Paste a Base32-encoded identity key (e.g., from Sideband).")
             .assertIsDisplayed()
+        composeRule.onNodeWithText("CANCEL").performClick()
+        composeRule
+            .onNodeWithText("Paste a Base32-encoded identity key (e.g., from Sideband).")
+            .assertDoesNotExist()
+
+        composeRule.onNodeWithText("Paste Key").performClick()
+        composeRule
+            .onNodeWithText("Paste a Base32-encoded identity key (e.g., from Sideband).")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("CANCEL").performClick()
+        composeRule
+            .onNodeWithText("Paste a Base32-encoded identity key (e.g., from Sideband).")
+            .assertDoesNotExist()
     }
 
     @Test
@@ -321,6 +348,19 @@ class IdentityManagerScreenTest {
     }
 
     @Test
+    fun `paste key import stays disabled while the key is blank`() {
+        render()
+        composeRule.onNodeWithContentDescription("Paste key").performClick()
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("   ")
+        fields[1].performTextInput("Pasted Node")
+        composeRule.onNodeWithText("IMPORT").assertIsNotEnabled()
+        fields[0].performTextClearance()
+        fields[0].performTextInput("GEZGDERY7GNXMRPC")
+        composeRule.onNodeWithText("IMPORT").assertIsEnabled()
+    }
+
+    @Test
     fun `a prefilled key opens the paste dialog with the key but still needs a name`() {
         render(prefilledBase32Key = "GEZGDERY7GNXMRPC")
         composeRule
@@ -373,8 +413,28 @@ class IdentityManagerScreenTest {
             .onNodeWithText("This key can be imported in Sideband or another Columba instance.")
             .assertIsDisplayed()
         composeRule.onNodeWithText("GEZGDERY7GNXMRPC2ZRW").assertIsDisplayed()
-        composeRule.onNodeWithText("Copy").assertIsDisplayed()
-        composeRule.onNodeWithText("Share").assertIsDisplayed()
+
+        // Copy puts exactly the displayed key on the system clipboard.
+        composeRule.onNodeWithText("Copy").performClick()
+        val hostActivity =
+            androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                .first() as Activity
+        val clipboard = hostActivity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(
+            "GEZGDERY7GNXMRPC2ZRW",
+            clipboard.primaryClip?.getItemAt(0)?.text?.toString(),
+        )
+
+        // Share hands the chooser a text/plain SEND carrying the same key.
+        composeRule.onNodeWithText("Share").performClick()
+        val chooser = shadowOf(hostActivity).nextStartedActivity
+        assertEquals(Intent.ACTION_CHOOSER, chooser?.action)
+        val shareIntent = chooser?.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        assertEquals(Intent.ACTION_SEND, shareIntent?.action)
+        assertEquals("text/plain", shareIntent?.type)
+        assertEquals("GEZGDERY7GNXMRPC2ZRW", shareIntent?.getStringExtra(Intent.EXTRA_TEXT))
+
         composeRule.onNodeWithText("DONE").performClick()
         composeRule.onNodeWithText("Identity Key").assertDoesNotExist()
     }

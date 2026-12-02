@@ -1,0 +1,9 @@
+# percent = 82 (glyph 'battery-80' + label '82%', default 16.sp glyph and bodyMedium label)
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[󰂁]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   Text = '[82%]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

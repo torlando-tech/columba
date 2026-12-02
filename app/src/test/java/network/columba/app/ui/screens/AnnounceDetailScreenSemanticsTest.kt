@@ -84,13 +84,14 @@ class AnnounceDetailScreenSemanticsTest {
         render(
             AnnounceDetailTestFixtures.announceStreamViewModel(
                 announce =
-                    AnnounceDetailTestFixtures.announce(
-                        peerName = "Harness Relay",
-                        nodeType = "PROPAGATION_NODE",
-                        aspect = "lxmf.propagation",
-                        stampCost = 16,
-                        stampCostFlexibility = 2,
-                    )
+                    AnnounceDetailTestFixtures
+                        .announce(
+                            peerName = "Harness Relay",
+                            nodeType = "PROPAGATION_NODE",
+                            aspect = "lxmf.propagation",
+                            stampCost = 16,
+                            stampCostFlexibility = 2,
+                        )
                         .copy(
                             hops = 2,
                             propagationTransferLimitKb = 25600,
@@ -115,11 +116,12 @@ class AnnounceDetailScreenSemanticsTest {
         render(
             AnnounceDetailTestFixtures.announceStreamViewModel(
                 announce =
-                    AnnounceDetailTestFixtures.announce(
-                        peerName = "Harness Relay",
-                        nodeType = "PROPAGATION_NODE",
-                        aspect = "lxmf.propagation",
-                    )
+                    AnnounceDetailTestFixtures
+                        .announce(
+                            peerName = "Harness Relay",
+                            nodeType = "PROPAGATION_NODE",
+                            aspect = "lxmf.propagation",
+                        )
                         .copy(hops = 2, peeringCost = 30),
                 isMyRelay = true,
                 isPreferredRelay = true,

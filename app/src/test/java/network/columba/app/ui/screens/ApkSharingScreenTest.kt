@@ -3,6 +3,7 @@ package network.columba.app.ui.screens
 import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -370,7 +371,12 @@ class ApkSharingScreenTest {
 
     @Test
     fun `share button with a real intent opens the chooser`() {
-        val shareIntent = Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive")
+        val apkUri = Uri.parse("content://provider/apk/network.columba.app.apk")
+        val shareIntent =
+            Intent(Intent.ACTION_SEND)
+                .setType("application/vnd.android.package-archive")
+                .putExtra(Intent.EXTRA_STREAM, apkUri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val viewModel = createMockViewModel().apply {
             every { createShareIntent() } returns shareIntent
         }
@@ -394,6 +400,11 @@ class ApkSharingScreenTest {
         assertNotNull("the chooser must carry the share intent, not just an empty chooser", payload)
         assertEquals(Intent.ACTION_SEND, payload?.action)
         assertEquals("application/vnd.android.package-archive", payload?.type)
+        // The APK payload and the transient read grant must survive into the chooser's inner
+        // intent — a screen that dropped the uri or the flag would leave every receiver unable
+        // to open the APK even though the action/type above still match.
+        assertEquals(apkUri, payload?.getParcelableExtra(Intent.EXTRA_STREAM))
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, payload?.flags?.and(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         // The chooser title constant is not in the public SDK; the extra name is stable.
         assertEquals(
             resText(R.string.settings_share_columba_apk),

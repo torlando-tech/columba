@@ -154,7 +154,7 @@ fun RNodeFlasherScreen(
                                 }
                             FlasherStep.DEVICE_DETECTION -> stringResource(R.string.flasher_title_detecting_device)
                             FlasherStep.FIRMWARE_SELECTION -> stringResource(R.string.flasher_title_select_firmware)
-                            FlasherStep.FLASH_PROGRESS -> stringResource(R.string.flasher_title_flashing)
+                            FlasherStep.FLASH_PROGRESS -> stringResource(R.string.flasher_title_complete)
                             FlasherStep.TNC_CONFIGURATION -> stringResource(R.string.flasher_title_configure_transport)
                             FlasherStep.COMPLETE -> stringResource(R.string.flasher_title_complete)
                         },
@@ -199,7 +199,7 @@ fun RNodeFlasherScreen(
             // Only show bottom bar for steps that need Next/Continue
             if (state.currentStep != FlasherStep.FLASH_PROGRESS &&
                 state.currentStep != FlasherStep.TNC_CONFIGURATION &&
-                state.currentStep != FlasherStep.COMPLETE
+                state.currentStep != FlasherStep.COMPLETE && state.currentStep != FlasherStep.DEVICE_SELECTION
             ) {
                 FlasherBottomBar(
                     currentStep = state.currentStep,
@@ -211,7 +211,7 @@ fun RNodeFlasherScreen(
                             else -> false
                         },
                     isLoading = state.isLoading || state.isDetecting || state.isDownloadingFirmware,
-                    onNext = { viewModel.goToNextStep() },
+                    onNext = { viewModel.flashAnother() },
                     modifier = Modifier.navigationBarsPadding(),
                 )
             }

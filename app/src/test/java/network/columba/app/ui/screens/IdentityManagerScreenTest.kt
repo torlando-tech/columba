@@ -25,6 +25,7 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.IdentityManagerUiState
 import network.columba.app.viewmodel.IdentityManagerViewModel
 import network.columba.app.viewmodel.UiMessage
@@ -82,11 +83,17 @@ class IdentityManagerScreenTest {
         every { viewModel.resetUiState() } just Runs
         composeRule.setContent {
             MaterialTheme {
-                IdentityManagerScreen(
-                    onNavigateBack = onNavigateBack,
-                    prefilledBase32Key = prefilledBase32Key,
-                    viewModel = viewModel,
-                )
+                // Tall frame on purpose (plan §2.1 note 4): at the default ~470x320dp host
+                // viewport the third card sits on the bottom edge, and an overflow menu anchored
+                // there composes no items, so a lower-row menu interaction fails for the wrong
+                // reason. The frame composes and displays every row and its menu.
+                withWindowHeightDp(800) {
+                    IdentityManagerScreen(
+                        onNavigateBack = onNavigateBack,
+                        prefilledBase32Key = prefilledBase32Key,
+                        viewModel = viewModel,
+                    )
+                }
             }
         }
         composeRule.waitForIdle()

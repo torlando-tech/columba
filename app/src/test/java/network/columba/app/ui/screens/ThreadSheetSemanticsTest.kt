@@ -112,7 +112,7 @@ class ThreadSheetSemanticsTest {
             name = "ThreadSheet",
             state =
                 "two active threads (01 current with 3 unread, 02 automatic title), 1 dormant, " +
-                "1 archived, Main with 2 unread, no query",
+                    "1 archived, Main with 2 unread, no query",
             tree = tree,
         )
         assertSnapshotHasContent(

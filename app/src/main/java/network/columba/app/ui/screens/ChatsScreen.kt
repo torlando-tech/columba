@@ -91,6 +91,7 @@ import network.columba.app.data.repository.Conversation
 import network.columba.app.ui.model.ChatCardThreadsUi
 import network.columba.app.navigation.ConversationNavigation.NEW_THREAD_ARG
 import androidx.compose.ui.res.pluralStringResource
+import network.columba.app.rns.api.util.toHex
 import network.columba.app.service.SyncResult
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.SearchFilterSummary
@@ -461,13 +462,13 @@ fun ChatsScreen(
                             }
                         val isCardExpanded = conversation.peerHash in expandedCards
 
-                        // The card preview is the conversation's newest message, which
-                        // may live in a thread: open that thread so the destination
-                        // shows what the preview showed. A Main draft replaces the
-                        // preview (the chat list only previews Main drafts), so a
-                        // draft opens Main where the user left it.
+                        // The card preview is the conversation row's `lastMessage`, and
+                        // that row records which thread the previewed message came from,
+                        // so a tap opens the surface the preview belongs to. A Main draft
+                        // replaces the preview (the chat list only previews Main drafts),
+                        // so a draft opens Main where the user left it.
                         val cardTargetThreadHex =
-                            if (draftText == null) threadsUi?.newestMessageThreadHex else null
+                            if (draftText == null) conversation.lastMessageThreadId?.toHex() else null
                         val openConversation: (threadIdHex: String?) -> Unit = { threadIdHex ->
                             if (pendingSharedText != null) {
                                 sharedTextViewModel.assignToDestination(conversation.peerHash)

@@ -452,7 +452,7 @@ class ChatsScreenTest {
         // The card body may target a thread; the explicit Main row must still
         // open Main, or the user lands in the thread the preview advertised
         // while the row they tapped named Main.
-        val conversation = TestFactories.createConversation()
+        val conversation = TestFactories.createConversation().copy(lastMessageThreadId = byteArrayOf(1))
         val threadsUi =
             ChatCardThreadsUi(
                 sheet =
@@ -460,7 +460,6 @@ class ChatsScreenTest {
                         active = listOf(threadRow("01")),
                         main = ThreadMainRowUi(preview = "main text", timestamp = 2_000L),
                     ),
-                newestMessageThreadHex = "01",
             )
         var cardClicks = 0
         var mainRowClicks = 0
@@ -1042,13 +1041,17 @@ class ChatsScreenTest {
     fun chatsScreen_cardPreviewIsThreadMessage_opensThatThread() {
         // Given - Alice's card preview is the newest message and it lives in a thread
         val conversations =
-            listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+            listOf(
+                TestFactories
+                    .createConversation(peerHash = "alice_hash", peerName = "Alice")
+                    .copy(lastMessageThreadId = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)),
+            )
         val threadHex = "0102030405060708"
         val mockViewModel =
             createMockChatsViewModel(
                 conversations = conversations,
                 threadsEnabled = true,
-                cardThreads = ChatCardThreadsUi(newestMessageThreadHex = threadHex),
+                cardThreads = ChatCardThreadsUi(),
             )
         var clickedThread: Triple<String, String, String>? = null
         var mainClicks = 0
@@ -1083,7 +1086,7 @@ class ChatsScreenTest {
             createMockChatsViewModel(
                 conversations = conversations,
                 threadsEnabled = true,
-                cardThreads = ChatCardThreadsUi(newestMessageThreadHex = null),
+                cardThreads = ChatCardThreadsUi(),
             )
         var mainHash: String? = null
         var threadClicks = 0

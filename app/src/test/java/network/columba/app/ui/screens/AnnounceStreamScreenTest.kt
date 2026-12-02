@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,19 +16,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
-import androidx.paging.PagingData
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
 import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import network.columba.app.R
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.repository.Announce
 import network.columba.app.rns.api.model.NodeType
+import network.columba.app.test.AnnounceStreamTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
 import network.columba.app.viewmodel.AnnounceError
@@ -740,11 +739,381 @@ class AnnounceStreamScreenTest {
         composeTestRule.onNodeWithText("No nodes discovered yet").assertIsDisplayed()
     }
 
+    // ========== Row, menu and dialog callbacks (layer B gap audit) ==========
+    //
+    // What the tests above never touched: the callbacks that leave the screen
+    // (`onPeerClick`, `onStartChat`) and the ViewModel writes behind the star, the
+    // long-press menu and both confirmation dialogs. Every one of them is wired inside a
+    // lambda in the production composable, so a refactor that drops an argument, swaps
+    // `(hash, name)` for `(name, hash)`, or forgets to dismiss a surface keeps all of the
+    // assertions above green.
+
+    @Test
+    fun announceStreamScreen_cardClick_reportsHashAndNameToHost() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
+        var openedHash: String? = null
+        var openedName: String? = null
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(
+                viewModel = mockViewModel,
+                onPeerClick = { hash, name ->
+                    openedHash = hash
+                    openedName = name
+                },
+            )
+        }
+
+        composeTestRule.onNode(hasText("Alice Relay")).performClick()
+
+        assertEquals(peer.destinationHash, openedHash)
+        assertEquals("Alice Relay", openedName)
+    }
+
+    @Test
+    fun announceStreamScreen_starOnCard_togglesContactForThatRowOnly() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+        var toggledHash: String? = null
+        every { mockViewModel.toggleContact(any()) } answers { toggledHash = firstArg() }
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel)
+        }
+
+        // The star is nested inside the card's combinedClickable, so it is only addressable
+        // in the unmerged tree.
+        composeTestRule
+            .onNodeWithContentDescription("Save to contacts", useUnmergedTree = true)
+            .performClick()
+
+        assertEquals(
+            "the star must save exactly the announce it sits on",
+            peer.destinationHash,
+            toggledHash,
+        )
+    }
+
+    @Test
+    fun announceStreamScreen_rowEditFavoritesRow_showsSavedStarForAnUnsavedPeer() {
+        // The row's saved state comes from the edit overlay, not from the announce itself
+        // (the stream is frozen, so the DB row behind it is deliberately stale).
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay", isFavorite = false)
+        val mockViewModel =
+            createMockAnnounceStreamViewModel(
+                announces = listOf(peer),
+                rowEdits = mapOf(peer.destinationHash to AnnounceRowEdit(isFavorite = true)),
+            )
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel)
+        }
+
+        composeTestRule
+            .onNodeWithContentDescription("Remove from contacts", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithContentDescription("Save to contacts", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun announceStreamScreen_longPress_opensMenuWithoutOpeningDetails() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
+        var detailsOpened = false
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(
+                viewModel = mockViewModel,
+                onPeerClick = { _, _ -> detailsOpened = true },
+            )
+        }
+
+        openContextMenu("Alice Relay")
+
+        assertEquals("a long press must open the menu, not the detail screen", false, detailsOpened)
+        composeTestRule.onNodeWithText("Save Peer").assertIsDisplayed()
+    }
+
+    @Test
+    fun contextMenu_savePeer_togglesContactAndClosesMenu() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel)
+        }
+        openContextMenu("Alice Relay")
+
+        composeTestRule.onNodeWithText("Save Peer").performClick()
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) { mockViewModel.toggleContact(peer.destinationHash) }
+        assertTrue("the menu must dismiss itself after acting", !contextMenuIsOpen())
+    }
+
+    @Test
+    fun contextMenu_startChat_reportsHashAndNameToHost() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Site", aspect = "lxmf.delivery")
+        var chatHash: String? = null
+        var chatName: String? = null
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(
+                viewModel = mockViewModel,
+                onStartChat = { hash, name ->
+                    chatHash = hash
+                    chatName = name
+                },
+            )
+        }
+        openContextMenu("Alice Site")
+
+        composeTestRule.onNodeWithText("Start Chat").performClick()
+
+        assertEquals(peer.destinationHash, chatHash)
+        assertEquals("Alice Site", chatName)
+    }
+
+    @Test
+    fun contextMenu_nonDeliveryAspect_offersNoStartChatEntry() {
+        // The guarded branch: only lxmf.delivery peers can receive a chat, so the entry
+        // must not be rendered at all for any other aspect.
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Weather Station", aspect = "custom.service")
+        var chatRequested = false
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel, onStartChat = { _, _ -> chatRequested = true })
+        }
+        openContextMenu("Weather Station")
+
+        composeTestRule.onNodeWithText("Start Chat").assertDoesNotExist()
+        composeTestRule.onNodeWithText("View Details").assertIsDisplayed()
+        assertEquals(false, chatRequested)
+    }
+
+    @Test
+    fun contextMenu_viewDetails_opensDetailsForThatPeer() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
+        var openedHash: String? = null
+        var openedName: String? = null
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(
+                viewModel = mockViewModel,
+                onPeerClick = { hash, name ->
+                    openedHash = hash
+                    openedName = name
+                },
+            )
+        }
+        openContextMenu("Alice Relay")
+
+        composeTestRule.onNodeWithText("View Details").performClick()
+
+        assertEquals(peer.destinationHash, openedHash)
+        assertEquals(
+            "the menu must open the details of the announce it was opened for, name included",
+            "Alice Relay",
+            openedName,
+        )
+    }
+
+    @Test
+    fun deleteAnnounceDialog_confirm_deletesOnlyThatHash() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel)
+        }
+        openContextMenu("Alice Relay")
+        composeTestRule.onNodeWithText("Delete").performClick()
+
+        composeTestRule.onNodeWithText("Delete Announce?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Delete").performClick()
+
+        verify(exactly = 1) { mockViewModel.deleteAnnounce(peer.destinationHash) }
+        composeTestRule.onNodeWithText("Delete Announce?").assertDoesNotExist()
+    }
+
+    @Test
+    fun deleteAnnounceDialog_cancel_deletesNothing() {
+        val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
+        val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel)
+        }
+        openContextMenu("Alice Relay")
+        composeTestRule.onNodeWithText("Delete").performClick()
+
+        composeTestRule.onNodeWithText("Cancel").performClick()
+
+        verify(exactly = 0) { mockViewModel.deleteAnnounce(any()) }
+        // Cancel must take the confirmation away. The list is rendered behind the dialog, so
+        // "the row is still visible" cannot tell a dismissed dialog from one that stayed open.
+        composeTestRule.onNodeWithText("Delete Announce?").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Alice Relay").assertIsDisplayed()
+    }
+
+    @Test
+    fun clearAllAnnouncesDialog_confirm_clearsEveryAnnounce() {
+        val mockViewModel =
+            createMockAnnounceStreamViewModel(
+                announces = AnnounceStreamTestFixtures.announceRange(2),
+            )
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel)
+        }
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+        composeTestRule.onNodeWithText("Clear All Announces").performClick()
+
+        composeTestRule.onNodeWithText("Clear All Announces?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Clear All").performClick()
+
+        verify(exactly = 1) { mockViewModel.deleteAllAnnounces() }
+        // Same on the confirm path: a confirmation that stays open after acting would keep
+        // blocking the tab.
+        composeTestRule.onNodeWithText("Clear All Announces?").assertDoesNotExist()
+    }
+
+    @Test
+    fun clearAllAnnouncesDialog_cancel_clearsNothing() {
+        val mockViewModel =
+            createMockAnnounceStreamViewModel(
+                announces = AnnounceStreamTestFixtures.announceRange(2),
+            )
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel)
+        }
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+        composeTestRule.onNodeWithText("Clear All Announces").performClick()
+
+        composeTestRule.onNodeWithText("Cancel").performClick()
+
+        verify(exactly = 0) { mockViewModel.deleteAllAnnounces() }
+        composeTestRule.onNodeWithText("Clear All Announces?").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Peer 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun initialFilterType_preselectsThatNodeType() {
+        // Reached from relay settings' "View All Relays...", which must land on the tab
+        // already filtered to that node type.
+        val mockViewModel = createMockAnnounceStreamViewModel()
+        var requestedTypes: Set<NodeType>? = null
+        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { requestedTypes = firstArg() }
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel, initialFilterType = "PROPAGATION_NODE")
+        }
+
+        assertEquals(
+            "the forwarded name must preselect exactly that node type",
+            setOf(NodeType.PROPAGATION_NODE),
+            requestedTypes,
+        )
+    }
+
+    @Test
+    fun initialFilterType_unknownName_leavesFiltersUntouched() {
+        // A name the enum does not know must degrade to "no filter", not to an empty
+        // selection, which would render an empty list.
+        val mockViewModel = createMockAnnounceStreamViewModel()
+        var requestedTypes: Set<NodeType>? = null
+        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { requestedTypes = firstArg() }
+
+        composeTestRule.setContent {
+            AnnounceStreamScreen(viewModel = mockViewModel, initialFilterType = "NOT_A_NODE_TYPE")
+        }
+        composeTestRule.waitForIdle()
+
+        assertEquals(
+            "an unknown node-type name must not touch the filter at all",
+            null,
+            requestedTypes,
+        )
+        // The user-visible consequence: the tab keeps the unfiltered "All" selection rather
+        // than falling through to an empty selection, which would render a blank list.
+        composeTestRule.onAllNodes(hasText("All"))[0].assertIsSelected()
+    }
+
+    @Test
+    fun announceStreamContent_collapsedFilterPill_requestsExpansionFromHost() {
+        var expansionRequested = false
+        val mockViewModel =
+            createMockAnnounceStreamViewModel(
+                selectedNodeTypes = setOf(NodeType.NODE),
+                showAudioAnnounces = false,
+            )
+
+        composeTestRule.setContent {
+            AnnounceStreamContent(
+                viewModel = mockViewModel,
+                filtersExpanded = false,
+                onExpandFiltersRequest = { expansionRequested = true },
+            )
+        }
+
+        composeTestRule
+            .onNodeWithContentDescription("Active filters: Sites. Tap to edit.")
+            .performClick()
+
+        assertEquals(true, expansionRequested)
+    }
+
+    @Test
+    fun announceStreamContent_searchFilterHiddenByHost_omitsSummaryChip() {
+        val mockViewModel = createMockAnnounceStreamViewModel(searchQuery = "alice")
+
+        composeTestRule.setContent {
+            AnnounceStreamContent(viewModel = mockViewModel, showSearchFilter = false)
+        }
+
+        composeTestRule.onNodeWithText("Filtering: \"alice\"").assertDoesNotExist()
+    }
+
+    private fun openContextMenu(peerName: String) {
+        val card = composeTestRule.onNode(hasText(peerName))
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            card.fetchSemanticsNode("card for $peerName").boundsInRoot.width > 0f
+        }
+        var attempts = 0
+        while (!contextMenuIsOpen() && attempts < MAX_CONTEXT_MENU_ATTEMPTS) {
+            card.performTouchInput { longClick() }
+            composeTestRule.waitForIdle()
+            attempts++
+        }
+        assertTrue("the context menu for $peerName never opened after $attempts presses", contextMenuIsOpen())
+    }
+
+    private fun contextMenuIsOpen(): Boolean =
+        composeTestRule
+            .onAllNodes(hasText("View Details"))
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+
+    private companion object {
+        const val MAX_CONTEXT_MENU_ATTEMPTS = 3
+    }
+
     // ========== Test Helpers ==========
-    // This is a mock builder that mirrors the StateFlow surface of
-    // AnnounceStreamViewModel — every parameter maps 1:1 to a public StateFlow
-    // on the real ViewModel. Grouping these into a config object would obscure
-    // that mirror; @Suppress is the right call per the no-baseline-bumps rule.
+    // Delegates to the harness fixture so the announce-stream layers (A: semantics
+    // goldens, C: font scale / landscape) and these interaction tests share one mirror
+    // of the ViewModel's flow surface: a flow the screen starts collecting has to be
+    // stubbed once, and an unstubbed call still fails loudly instead of defaulting.
+    // Grouping the parameters into a config object would obscure that 1:1 mirror;
+    // @Suppress is the right call per the no-baseline-bumps rule.
     @Suppress("detekt:LongParameterList")
     private fun createMockAnnounceStreamViewModel(
         reachableCount: Int = 0,
@@ -762,32 +1131,18 @@ class AnnounceStreamScreenTest {
         announces: List<Announce> = emptyList(),
         rowEdits: Map<String, AnnounceRowEdit> = emptyMap(),
         rowEditsState: MutableStateFlow<Map<String, AnnounceRowEdit>>? = null,
-    ): AnnounceStreamViewModel {
-        val mockViewModel = mockk<AnnounceStreamViewModel>()
-
-        // Stub StateFlow properties
-        every { mockViewModel.announces } returns
-            flowOf(if (announces.isEmpty()) PagingData.empty<Announce>() else PagingData.from(announces))
-        every { mockViewModel.reachableAnnounceCount } returns MutableStateFlow(reachableCount)
-        every { mockViewModel.searchQuery } returns MutableStateFlow(searchQuery)
-        every { mockViewModel.selectedNodeTypes } returns MutableStateFlow(selectedNodeTypes)
-        every { mockViewModel.showAudioAnnounces } returns MutableStateFlow(showAudioAnnounces)
-        every { mockViewModel.selectedInterfaceTypes } returns MutableStateFlow(selectedInterfaceTypes)
-        every { mockViewModel.isAnnouncing } returns MutableStateFlow(isAnnouncing)
-        every { mockViewModel.announceSuccess } returns MutableStateFlow(announceSuccess)
-        every { mockViewModel.announceError } returns MutableStateFlow(announceError)
-        every { mockViewModel.newAnnounceCount } returns MutableStateFlow(0)
-        every { mockViewModel.windowRefreshPending } returns MutableStateFlow(false)
-        every { mockViewModel.rowEdits } returns (rowEditsState ?: MutableStateFlow(rowEdits))
-
-        // Stub action methods that may be called
-        every { mockViewModel.triggerAnnounce() } just Runs
-        every { mockViewModel.updateSelectedNodeTypes(any()) } just Runs
-        every { mockViewModel.updateShowAudioAnnounces(any()) } just Runs
-        every { mockViewModel.updateSelectedInterfaceTypes(any()) } just Runs
-        every { mockViewModel.refreshAnnounces() } just Runs
-        every { mockViewModel.clearAnnounceStatus() } just Runs
-
-        return mockViewModel
-    }
+    ): AnnounceStreamViewModel =
+        AnnounceStreamTestFixtures.announceStreamViewModel(
+            reachableCount = reachableCount,
+            isAnnouncing = isAnnouncing,
+            announceSuccess = announceSuccess,
+            announceError = announceError,
+            selectedNodeTypes = selectedNodeTypes,
+            showAudioAnnounces = showAudioAnnounces,
+            selectedInterfaceTypes = selectedInterfaceTypes,
+            searchQuery = searchQuery,
+            announces = announces,
+            rowEdits = rowEdits,
+            rowEditsState = rowEditsState,
+        )
 }

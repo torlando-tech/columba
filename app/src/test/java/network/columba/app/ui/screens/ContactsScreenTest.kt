@@ -1588,6 +1588,26 @@ class ContactsScreenTest {
     }
 
     @Test
+    fun contactsScreen_fabAddEntry_opensAddContactSheet() {
+        val mockViewModel = createMockContactsViewModel()
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        // The FAB carries its own onClick, independent of the top-bar action: it must
+        // open the same sheet on its own, not by proxy of the first entry point.
+        composeTestRule.onAllNodesWithContentDescription("Add contact")[1].performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Scan QR Code").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Manual Entry").assertIsDisplayed()
+    }
+
+    @Test
     fun contactsScreen_sheetScanQr_navigatesToScannerAndClosesSheet() {
         var scanned = false
         val mockViewModel = createMockContactsViewModel()

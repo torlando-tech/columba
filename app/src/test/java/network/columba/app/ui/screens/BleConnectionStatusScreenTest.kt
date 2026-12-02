@@ -20,6 +20,8 @@ import network.columba.app.viewmodel.BleConnectionsUiState
 import network.columba.app.viewmodel.BleConnectionsViewModel
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Rule
@@ -843,7 +845,7 @@ class BleConnectionStatusScreenTest {
         // straight to the ViewModel instead of the permission bottom sheet.
         grantBluetoothPermissions()
         val mockViewModel = createMockViewModel(BleConnectionsUiState.BluetoothDisabled)
-        every { mockViewModel.getEnableBluetoothIntent() } returns Intent()
+        every { mockViewModel.getEnableBluetoothIntent() } returns Intent(ACTION_ENABLE_BLUETOOTH)
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
@@ -860,6 +862,11 @@ class BleConnectionStatusScreenTest {
         // The permission sheet must not have opened when permissions are granted.
         composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertDoesNotExist()
         verify(exactly = 1) { mockViewModel.getEnableBluetoothIntent() }
+        // The launcher must actually fire — with the very Intent the VM handed back.
+        val launched =
+            shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivityForResult
+        assertNotNull("the enable-Bluetooth launcher must have fired", launched)
+        assertEquals(ACTION_ENABLE_BLUETOOTH, launched?.intent?.action)
     }
 
     @Test
@@ -976,7 +983,7 @@ class BleConnectionStatusScreenTest {
                 peripheralConnections = 0,
             )
         val mockViewModel = createMockViewModel(emptyState)
-        every { mockViewModel.getBluetoothSettingsIntent() } returns Intent()
+        every { mockViewModel.getBluetoothSettingsIntent() } returns Intent(ACTION_BLUETOOTH_SETTINGS)
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
@@ -993,6 +1000,10 @@ class BleConnectionStatusScreenTest {
         // The permission sheet must not have opened when permissions are granted.
         composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertDoesNotExist()
         verify(exactly = 1) { mockViewModel.getBluetoothSettingsIntent() }
+        // The settings activity must really be started — with the VM's Intent.
+        val started = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertNotNull("the Bluetooth settings activity must be started", started)
+        assertEquals(ACTION_BLUETOOTH_SETTINGS, started?.action)
     }
 
     // ========== SummaryCard values ==========
@@ -1009,14 +1020,13 @@ class BleConnectionStatusScreenTest {
         }
         composeTestRule.waitForIdle()
 
-        // Then
+        // Then - each counter value must sit in its OWN SummaryItem column,
+        // above its own label: a swapped pair fails even though every text
+        // still exists somewhere on screen.
         composeTestRule.onNodeWithTag("summary_card").assertIsDisplayed()
-        composeTestRule.onNodeWithText("5").assertIsDisplayed()
-        composeTestRule.onNodeWithText("3").assertIsDisplayed()
-        composeTestRule.onNodeWithText("2").assertIsDisplayed()
-        composeTestRule.onNodeWithText(resText(R.string.identity_total)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(resText(R.string.identity_central)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(resText(R.string.identity_peripheral)).assertIsDisplayed()
+        assertValueInItsLabelsColumn("5", R.string.identity_total)
+        assertValueInItsLabelsColumn("3", R.string.identity_central)
+        assertValueInItsLabelsColumn("2", R.string.identity_peripheral)
     }
 
     /** Robolectric denies runtime permissions by default; grant what the BLE flow checks. */
@@ -1024,4 +1034,32 @@ class BleConnectionStatusScreenTest {
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .grantPermissions(*BlePermissionManager.getRequiredPermissions().toTypedArray())
     }
+
+    /**
+     * The counter [value] and the string of [labelRes] must share one
+     * `SummaryItem` column: the value centered above the label, not merely
+     * present elsewhere in the card.
+     */
+    private fun assertValueInItsLabelsColumn(
+        value: String,
+        labelRes: Int,
+    ) {
+        val label = resText(labelRes)
+        val valueBounds = composeTestRule.onNodeWithText(value).fetchSemanticsNode("summary value $value").boundsInRoot
+        val labelBounds = composeTestRule.onNodeWithText(label).fetchSemanticsNode("summary label $label").boundsInRoot
+        val valueCenterX = (valueBounds.left + valueBounds.right) / 2f
+        val labelCenterX = (labelBounds.left + labelBounds.right) / 2f
+        assertTrue(
+            "$value is not centered above $label (x $valueCenterX vs $labelCenterX; " +
+                "bounds $valueBounds / $labelBounds)",
+            kotlin.math.abs(valueCenterX - labelCenterX) <= labelBounds.width / 2f,
+        )
+        assertTrue(
+            "$value must render above $label (bounds $valueBounds / $labelBounds)",
+            valueBounds.bottom <= labelBounds.top,
+        )
+    }
 }
+
+private const val ACTION_ENABLE_BLUETOOTH = "network.columba.test.ACTION_ENABLE_BLUETOOTH"
+private const val ACTION_BLUETOOTH_SETTINGS = "network.columba.test.ACTION_BLUETOOTH_SETTINGS"

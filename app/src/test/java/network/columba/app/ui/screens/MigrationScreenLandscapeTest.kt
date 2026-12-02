@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import network.columba.app.R
+import network.columba.app.migration.ExportResult
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
@@ -63,7 +64,21 @@ class MigrationScreenLandscapeTest {
         every { viewModel.uiState } returns MutableStateFlow(MigrationUiState.Idle)
         every { viewModel.exportProgress } returns MutableStateFlow(0f)
         every { viewModel.importProgress } returns MutableStateFlow(0f)
-        every { viewModel.exportPreview } returns MutableStateFlow(null)
+        // Loaded screen: the six export-preview count rows must be present so the reachability
+        // contract covers the loaded layout, not the loading spinner.
+        every { viewModel.exportPreview } returns
+            MutableStateFlow(
+                ExportResult.Success(
+                    identityCount = 3,
+                    messageCount = 42,
+                    contactCount = 7,
+                    announceCount = 5,
+                    peerIdentityCount = 2,
+                    interfaceCount = 4,
+                    customThemeCount = 1,
+                    callHistoryCount = 9,
+                ),
+            )
         every { viewModel.includeAttachments } returns MutableStateFlow(true)
         every { viewModel.onExportSaveDialogLaunched() } just Runs
         every { viewModel.resetState() } just Runs

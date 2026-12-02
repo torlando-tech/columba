@@ -55,6 +55,11 @@ class MigrationScreenTest {
     private fun resText(id: Int, vararg args: Any): String =
         ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 
+    private fun resPlural(id: Int, quantity: Int, vararg args: Any): String =
+        ApplicationProvider.getApplicationContext<Application>()
+            .resources
+            .getQuantityString(id, quantity, *args)
+
     private fun render() {
         composeTestRule.setContent {
             MigrationScreen(
@@ -341,6 +346,31 @@ class MigrationScreenTest {
         render()
         composeTestRule.onNodeWithText(resText(R.string.migration_import_confirm_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText("Alpha, Beta").assertIsDisplayed()
+        // Every per-kind count line, not just the title and names: dropping a row or wiring
+        // the wrong field into one of them must fail here. assertExists (not displayed):
+        // a clipped dialog row is still the right row - the contract is presence + value, not
+        // on-screen position, which the reachability class owns.
+        composeTestRule
+            .onNodeWithText(resPlural(R.plurals.migration_count_identities, 2, 2))
+            .assertExists()
+        composeTestRule
+            .onNodeWithText(resPlural(R.plurals.migration_count_conversations, 1, 1))
+            .assertExists()
+        composeTestRule
+            .onNodeWithText(resPlural(R.plurals.migration_count_messages, 10, 10))
+            .assertExists()
+        composeTestRule
+            .onNodeWithText(resPlural(R.plurals.migration_count_contacts, 3, 3))
+            .assertExists()
+        composeTestRule
+            .onNodeWithText(resPlural(R.plurals.migration_count_announces, 4, 4))
+            .assertExists()
+        composeTestRule
+            .onNodeWithText(resPlural(R.plurals.migration_count_interfaces, 5, 5))
+            .assertExists()
+        composeTestRule
+            .onNodeWithText(resPlural(R.plurals.migration_count_custom_themes, 6, 6))
+            .assertExists()
         composeTestRule.onNodeWithText(resText(R.string.migration_import_button)).performClick()
         verify { mockViewModel.importData(Uri.EMPTY, "hunter2") }
     }

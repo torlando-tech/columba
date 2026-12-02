@@ -900,16 +900,28 @@ class AnnounceStreamScreenTest {
     fun contextMenu_viewDetails_opensDetailsForThatPeer() {
         val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
         var openedHash: String? = null
+        var openedName: String? = null
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel, onPeerClick = { hash, _ -> openedHash = hash })
+            AnnounceStreamScreen(
+                viewModel = mockViewModel,
+                onPeerClick = { hash, name ->
+                    openedHash = hash
+                    openedName = name
+                },
+            )
         }
         openContextMenu("Alice Relay")
 
         composeTestRule.onNodeWithText("View Details").performClick()
 
         assertEquals(peer.destinationHash, openedHash)
+        assertEquals(
+            "the menu must open the details of the announce it was opened for, name included",
+            "Alice Relay",
+            openedName,
+        )
     }
 
     @Test
@@ -944,6 +956,9 @@ class AnnounceStreamScreenTest {
         composeTestRule.onNodeWithText("Cancel").performClick()
 
         verify(exactly = 0) { mockViewModel.deleteAnnounce(any()) }
+        // Cancel must take the confirmation away. The list is rendered behind the dialog, so
+        // "the row is still visible" cannot tell a dismissed dialog from one that stayed open.
+        composeTestRule.onNodeWithText("Delete Announce?").assertDoesNotExist()
         composeTestRule.onNodeWithText("Alice Relay").assertIsDisplayed()
     }
 
@@ -965,6 +980,9 @@ class AnnounceStreamScreenTest {
         composeTestRule.onNodeWithText("Clear All").performClick()
 
         verify(exactly = 1) { mockViewModel.deleteAllAnnounces() }
+        // Same on the confirm path: a confirmation that stays open after acting would keep
+        // blocking the tab.
+        composeTestRule.onNodeWithText("Clear All Announces?").assertDoesNotExist()
     }
 
     @Test
@@ -984,6 +1002,7 @@ class AnnounceStreamScreenTest {
         composeTestRule.onNodeWithText("Cancel").performClick()
 
         verify(exactly = 0) { mockViewModel.deleteAllAnnounces() }
+        composeTestRule.onNodeWithText("Clear All Announces?").assertDoesNotExist()
         composeTestRule.onNodeWithText("Peer 0").assertIsDisplayed()
     }
 

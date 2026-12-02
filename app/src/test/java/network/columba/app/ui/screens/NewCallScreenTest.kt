@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,19 +31,18 @@ import org.robolectric.annotation.Config
  * Layer B for [NewCallScreen] (`.scratch/ui-extraction-harness/plan-harness.md` §1,
  * issue 088): state in → UI out over the real screen.
  *
- * The screen has exactly three user-triggered callbacks and one guarded section:
- *  - `onBackClick` behind the top-bar back action,
- *  - `onModeSelected` behind the two mode buttons, whose *argument* is the whole
- *    contract — the buttons differ only by which [NewCallInputMode] they pass, so each
- *    test pins the exact value and the paired test proves they are not swapped,
- *  - `onRecentSelected` behind each recent chip, pinning the exact
- *    [NewCallRecentDestination] row that was tapped rather than "a chip fired",
- *  - the `recentDestinations.isNotEmpty()` guard: with an empty list the "Recent"
- *    header and every chip are absent while both mode buttons stay clickable.
+ * Every test wires all three callbacks into one ordered event log and asserts the *exact* sequence
+ * the taps produced, so a screen that fires nothing, fires an extra time, or fires an unrelated
+ * callback fails as hard as one that passes the wrong argument. The screen's whole contract is:
+ *  - the top-bar back action → one `onBackClick`,
+ *  - the two mode buttons → `onModeSelected` with the [NewCallInputMode] that is their only
+ *    difference, in tap order; the paired tests hold the two arguments against each other,
+ *  - each recent chip → `onRecentSelected` with the exact [NewCallRecentDestination] row tapped,
+ *  - the `recentDestinations.isNotEmpty()` guard: with an empty list the "Recent" header and every
+ *    chip are absent while both mode buttons stay clickable.
  *
- * The ViewModel seam is a strict `mockk` stubbed only on `recentDestinations`, the one
- * property the screen reads; every assertion is on values the screen produced, never on
- * a mock verification.
+ * The ViewModel seam is a strict `mockk` stubbed only on `recentDestinations`, the one property the
+ * screen reads; every assertion is on values the screen produced, never on a mock verification.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -53,108 +53,83 @@ class NewCallScreenTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
+    /** One callback the screen fired, with the argument it passed. */
+    private sealed interface Callback {
+        data object Back : Callback
+
+        data class ModeSelected(
+            val mode: NewCallInputMode,
+        ) : Callback
+
+        data class RecentSelected(
+            val destination: NewCallRecentDestination,
+        ) : Callback
+    }
+
     @Test
-    fun backArrow_invokesOnBackClickOnceAndSelectsNothing() {
-        var backClicks = 0
-        var modeSelections = 0
-        render(
-            recents = listOf(incomingPeer, outgoingPeer),
-            onBackClick = { backClicks++ },
-            onModeSelected = { modeSelections++ },
-        )
+    fun backArrow_firesOnBackClickOnceAndNothingElse() {
+        val calls = renderAndRecord(listOf(incomingPeer, outgoingPeer))
 
         composeRule.onNodeWithContentDescription(resText(R.string.back)).performClick()
 
-        assertTrue("back action fired $backClicks onBackClick callbacks, expected exactly 1", backClicks == 1)
-        assertTrue(
-            "back action must not select an input mode (modeSelections=$modeSelections)",
-            modeSelections == 0,
-        )
+        assertCalls(listOf(Callback.Back), calls)
     }
 
     @Test
-    fun identityHashButton_selectsIdentityHashMode() {
-        var selectedMode: NewCallInputMode? = null
-        var recentSelections = 0
-        render(
-            recents = listOf(incomingPeer, outgoingPeer),
-            onModeSelected = { selectedMode = it },
-            onRecentSelected = { recentSelections++ },
-        )
+    fun identityHashButton_selectsIdentityHashModeAndNothingElse() {
+        val calls = renderAndRecord(listOf(incomingPeer, outgoingPeer))
 
         composeRule.onNodeWithText(resText(R.string.new_call_find_by_identity_hash)).performClick()
 
-        assertTrue(
-            "identity button passed $selectedMode to onModeSelected, expected IDENTITY_HASH",
-            selectedMode == NewCallInputMode.IDENTITY_HASH,
-        )
-        assertTrue(
-            "tapping a mode button must not select a recent destination (recentSelections=$recentSelections)",
-            recentSelections == 0,
-        )
+        assertCalls(listOf(Callback.ModeSelected(NewCallInputMode.IDENTITY_HASH)), calls)
     }
 
     @Test
-    fun lxstDestinationButton_selectsLxstDestinationHashMode() {
-        var selectedMode: NewCallInputMode? = null
-        var recentSelections = 0
-        render(
-            recents = listOf(incomingPeer, outgoingPeer),
-            onModeSelected = { selectedMode = it },
-            onRecentSelected = { recentSelections++ },
-        )
+    fun lxstDestinationButton_selectsLxstDestinationHashModeAndNothingElse() {
+        val calls = renderAndRecord(listOf(incomingPeer, outgoingPeer))
 
         composeRule.onNodeWithText(resText(R.string.new_call_find_by_lxst_destination_hash)).performClick()
 
-        assertTrue(
-            "LXST button passed $selectedMode to onModeSelected, expected LXST_DESTINATION_HASH",
-            selectedMode == NewCallInputMode.LXST_DESTINATION_HASH,
-        )
-        assertTrue(
-            "tapping a mode button must not select a recent destination (recentSelections=$recentSelections)",
-            recentSelections == 0,
-        )
+        assertCalls(listOf(Callback.ModeSelected(NewCallInputMode.LXST_DESTINATION_HASH)), calls)
     }
 
     @Test
-    fun secondRecentChip_selectsExactlyThatDestination() {
-        var selected: NewCallRecentDestination? = null
-        var modeSelections = 0
-        render(
-            recents = listOf(incomingPeer, outgoingPeer),
-            onModeSelected = { modeSelections++ },
-            onRecentSelected = { selected = it },
-        )
+    fun secondRecentChip_selectsExactlyThatDestinationAndNothingElse() {
+        val calls = renderAndRecord(listOf(incomingPeer, outgoingPeer))
 
         composeRule.onNodeWithText(outgoingPeer.label).performClick()
 
-        assertTrue(
-            "tapping the second chip passed $selected to onRecentSelected, expected the exact row $outgoingPeer",
-            selected == outgoingPeer,
-        )
-        assertTrue(
-            "tapping a recent chip must not select an input mode (modeSelections=$modeSelections)",
-            modeSelections == 0,
-        )
+        assertCalls(listOf(Callback.RecentSelected(outgoingPeer)), calls)
     }
 
     @Test
     fun firstRecentChip_selectsTheFirstRowNotTheSecond() {
-        val selected = mutableListOf<NewCallRecentDestination>()
-        render(recents = listOf(incomingPeer, outgoingPeer), onRecentSelected = { selected += it })
+        val calls = renderAndRecord(listOf(incomingPeer, outgoingPeer))
 
         composeRule.onNodeWithText(incomingPeer.label).performClick()
 
-        assertTrue(
-            "tapping the first chip produced $selected, expected exactly [$incomingPeer]",
-            selected == listOf(incomingPeer),
+        assertCalls(listOf(Callback.RecentSelected(incomingPeer)), calls)
+    }
+
+    @Test
+    fun tappingBothModeButtons_selectsBothModesInTapOrder() {
+        val calls = renderAndRecord(listOf(incomingPeer, outgoingPeer))
+
+        composeRule.onNodeWithText(resText(R.string.new_call_find_by_identity_hash)).performClick()
+        composeRule.onNodeWithText(resText(R.string.new_call_find_by_lxst_destination_hash)).performClick()
+
+        assertCalls(
+            listOf(
+                Callback.ModeSelected(NewCallInputMode.IDENTITY_HASH),
+                Callback.ModeSelected(NewCallInputMode.LXST_DESTINATION_HASH),
+            ),
+            calls,
         )
     }
 
     @Test
     fun emptyRecentList_hidesSectionAndKeepsBothModeButtonsUsable() {
-        val selectedModes = mutableListOf<NewCallInputMode>()
-        render(recents = emptyList(), onModeSelected = { selectedModes += it })
+        val calls = renderAndRecord(emptyList())
 
         composeRule.onNodeWithText(resText(R.string.new_call_recent)).assertDoesNotExist()
         composeRule.onNodeWithText(incomingPeer.label).assertDoesNotExist()
@@ -167,31 +142,31 @@ class NewCallScreenTest {
             .assertIsDisplayed()
             .performClick()
 
-        assertTrue(
-            "empty-recents state must still route both mode buttons, got $selectedModes",
-            selectedModes == listOf(NewCallInputMode.IDENTITY_HASH, NewCallInputMode.LXST_DESTINATION_HASH),
+        assertCalls(
+            listOf(
+                Callback.ModeSelected(NewCallInputMode.IDENTITY_HASH),
+                Callback.ModeSelected(NewCallInputMode.LXST_DESTINATION_HASH),
+            ),
+            calls,
         )
     }
 
     @Test
     fun recentWithIconTriple_rendersOneProfileIconAndTheColorlessRowNone() {
-        render(recents = listOf(incomingPeer, outgoingPeer))
+        renderAndRecord(listOf(incomingPeer, outgoingPeer))
 
-        // Only a row carrying icon name + both colors reaches ProfileIcon's MDI branch,
-        // which labels itself "Profile icon"; the other row falls back to an identicon,
-        // which is pixel-only and publishes no semantics (see
+        // Only a row carrying icon name + both colors reaches ProfileIcon's MDI branch, which
+        // labels itself "Profile icon"; the other row falls back to an identicon, which is
+        // pixel-only and publishes no semantics (see
         // `.scratch/ui-extraction-harness/findings/identicon-fallback-is-pixel-only.md`).
         composeRule
             .onAllNodesWithContentDescription(PROFILE_ICON_DESCRIPTION)
             .assertCountEquals(1)
     }
 
-    private fun render(
-        recents: List<NewCallRecentDestination>,
-        onBackClick: () -> Unit = {},
-        onModeSelected: (NewCallInputMode) -> Unit = {},
-        onRecentSelected: (NewCallRecentDestination) -> Unit = {},
-    ) {
+    /** Renders the real screen with all three callbacks wired to one ordered log — no silent no-ops. */
+    private fun renderAndRecord(recents: List<NewCallRecentDestination>): MutableList<Callback> {
+        val calls = mutableListOf<Callback>()
         val viewModel =
             mockk<NewCallPickerViewModel>().apply {
                 every { this@apply.recentDestinations } returns MutableStateFlow(recents)
@@ -199,14 +174,26 @@ class NewCallScreenTest {
         composeRule.setContent {
             MaterialTheme {
                 NewCallScreen(
-                    onBackClick = onBackClick,
-                    onModeSelected = onModeSelected,
-                    onRecentSelected = onRecentSelected,
+                    onBackClick = { calls += Callback.Back },
+                    onModeSelected = { calls += Callback.ModeSelected(it) },
+                    onRecentSelected = { calls += Callback.RecentSelected(it) },
                     viewModel = viewModel,
                 )
             }
         }
         composeRule.waitForIdle()
+        return calls
+    }
+
+    /** Exact sequence, so a missing, duplicated or unrelated callback fails the test. */
+    private fun assertCalls(
+        expected: List<Callback>,
+        calls: List<Callback>,
+    ) {
+        assertTrue(
+            "expected the callbacks $expected, got $calls",
+            calls == expected,
+        )
     }
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)

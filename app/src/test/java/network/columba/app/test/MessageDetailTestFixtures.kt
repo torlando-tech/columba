@@ -1,5 +1,6 @@
 package network.columba.app.test
 
+import network.columba.app.domain.model.SignatureStatus
 import network.columba.app.ui.model.MessageUi
 
 /**
@@ -24,6 +25,11 @@ object MessageDetailTestFixtures {
         val errorMessage: String? = null,
         val receivedHopCount: Int? = null,
         val receivedInterface: String? = null,
+        val receivedAt: Long? = null,
+        val signatureStatus: SignatureStatus? = null,
+        val sentInterface: String? = null,
+        val receivedRssi: Int? = null,
+        val receivedSnr: Float? = null,
     )
 
     /**
@@ -42,6 +48,11 @@ object MessageDetailTestFixtures {
             errorMessage = config.errorMessage,
             receivedHopCount = config.receivedHopCount,
             receivedInterface = config.receivedInterface,
+            receivedAt = config.receivedAt,
+            signatureStatus = config.signatureStatus,
+            sentInterface = config.sentInterface,
+            receivedRssi = config.receivedRssi,
+            receivedSnr = config.receivedSnr,
         )
 
     fun deliveredMessage() =

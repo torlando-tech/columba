@@ -3,6 +3,8 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -130,6 +132,16 @@ class MyIdentityScreenSemanticsTest {
         composeRule
             .onNodeWithContentDescription(resText(R.string.identity_qr_close))
             .assertIsDisplayed()
+        // QrCodeImage decodes each bitmap on Dispatchers.Default, which waitForIdle() does not
+        // wait for. Its Surface carries the "QR Code" description together with an OnClick action
+        // only once the bitmap has loaded (a spinner otherwise), and the card's static QR icon is
+        // not clickable — so this polls until both the quick-view card and the dialog image have
+        // finished rendering. A slower run can then never capture spinners in place of the QR.
+        val loadedQrImage =
+            hasContentDescription(resText(R.string.qr_composables_qr_code)) and hasClickAction()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(loadedQrImage).fetchSemanticsNodes().size == 2
+        }
 
         assertGolden(
             name = "MyIdentityScreen-qrDialog",

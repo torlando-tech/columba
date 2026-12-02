@@ -30,6 +30,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Layer B of the UI extraction harness for [RNodeFlasherScreen]
@@ -46,6 +47,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RNodeFlasherScreenTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -66,6 +68,33 @@ class RNodeFlasherScreenTest {
     @Test
     fun continueAction_isDisabled_whenCannotProceedFromDeviceSelection() {
         render(viewModel(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION), canProceed = false))
+
+        composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
+    }
+
+    @Test
+    fun continueAction_isDisabled_whenLoading() {
+        render(
+            viewModel(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION, isLoading = true), canProceed = true),
+        )
+
+        composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
+    }
+
+    @Test
+    fun continueAction_isDisabled_whenDetecting() {
+        render(
+            viewModel(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION, isDetecting = true), canProceed = true),
+        )
+
+        composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
+    }
+
+    @Test
+    fun continueAction_isDisabled_whenDownloadingFirmware() {
+        render(
+            viewModel(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION, isDownloadingFirmware = true), canProceed = true),
+        )
 
         composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
     }
@@ -122,6 +151,55 @@ class RNodeFlasherScreenTest {
         render(viewModel(FlasherUiState(currentStep = FlasherStep.FLASH_PROGRESS)))
 
         composeTestRule.onNodeWithContentDescription("Back").assertDoesNotExist()
+    }
+
+    @Test
+    fun androidBackOnDeviceSelection_exitsWizard() {
+        var navigatedBack = false
+        render(viewModel(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION)), onNavigateBack = { navigatedBack = true })
+
+        composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+
+        assertTrue("hardware back on the first step must leave the wizard", navigatedBack)
+    }
+
+    @Test
+    fun androidBackDuringFlashProgress_requestsCancelConfirmation() {
+        val viewModel = viewModel(FlasherUiState(currentStep = FlasherStep.FLASH_PROGRESS))
+        justRun { viewModel.showCancelConfirmation() }
+        var navigatedBack = false
+        render(viewModel, onNavigateBack = { navigatedBack = true })
+
+        composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+
+        verify(exactly = 1) { viewModel.showCancelConfirmation() }
+        assertFalse("hardware back while flashing must not silently exit", navigatedBack)
+    }
+
+    @Test
+    fun androidBackOnFirmwareStep_stepsBack_whenViewModelCanGoBack() {
+        val viewModel = viewModel(FlasherUiState(currentStep = FlasherStep.FIRMWARE_SELECTION))
+        every { viewModel.canGoBack() } returns true
+        justRun { viewModel.goToPreviousStep() }
+        var navigatedBack = false
+        render(viewModel, onNavigateBack = { navigatedBack = true })
+
+        composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+
+        verify(exactly = 1) { viewModel.goToPreviousStep() }
+        assertFalse("hardware back on a steppable step must not exit the wizard", navigatedBack)
+    }
+
+    @Test
+    fun androidBackOnFirmwareStep_exitsWizard_whenViewModelCannotGoBack() {
+        val viewModel = viewModel(FlasherUiState(currentStep = FlasherStep.FIRMWARE_SELECTION))
+        every { viewModel.canGoBack() } returns false
+        var navigatedBack = false
+        render(viewModel, onNavigateBack = { navigatedBack = true })
+
+        composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+
+        assertTrue("hardware back with no step to return to must leave the wizard", navigatedBack)
     }
 
     @Test

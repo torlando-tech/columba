@@ -7,6 +7,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -604,10 +607,11 @@ class AnnounceDetailScreenTest {
         options[1].performClick()
         options[1].assertIsOn()
         // The screen's own Block button and the dialog's confirm action share a label, so the
-        // dialog's is addressed positionally - the assertion pins that there are exactly two.
-        val confirmations = composeTestRule.onAllNodesWithText("Block")
-        confirmations.assertCountEquals(2)
-        confirmations[1].performClick()
+        // dialog's is addressed by its window: the order nodes are collected in across windows is
+        // not defined, and picking by position could click the button behind the dialog.
+        composeTestRule
+            .onNode(hasText("Block") and hasAnyAncestor(isDialog()))
+            .performClick()
         composeTestRule.waitForIdle()
 
         // Then - the flag survives the screen's wiring, and the user leaves a peer they just blocked

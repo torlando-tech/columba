@@ -3,17 +3,18 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import network.columba.app.test.AnnounceDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
-import network.columba.app.test.assertWithinWindow
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -62,22 +63,40 @@ class AnnounceDetailScreenFontScaleTest {
     fun primaryActionsAndLastCardReachable_atFontScale2() {
         renderLxmfPeer()
 
-        assertWithinWindow(composeTestRule.onNodeWithText("Node Details"))
+        assertFullyWithinWindow(composeTestRule.onNodeWithText("Node Details"))
 
+        // Fully, not merely overlapping: a control clipped by half is one the user cannot find or
+        // tap reliably, and a check on overlap alone would let that pass.
         val star = composeTestRule.onNodeWithContentDescription("Save peer")
-        assertWithinWindow(star)
+        assertFullyWithinWindow(star)
         star.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
 
         val startChat = composeTestRule.onNodeWithText("Start Chat")
-        assertWithinWindow(startChat)
+        assertFullyWithinWindow(startChat)
         startChat.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
 
         // The body scrolls; the last card's content row - the relative time, not just the card
-        // title - must be bringable into view, which is what "scrollable" is supposed to guarantee.
+        // title - must be bringable fully into view, which is what "scrollable" is supposed to
+        // guarantee.
         val lastContentRow = composeTestRule.onNodeWithText("just now")
         lastContentRow.performScrollTo()
-        lastContentRow.assertIsDisplayed()
-        assertWithinWindow(lastContentRow)
+        assertFullyWithinWindow(lastContentRow)
+    }
+
+    /**
+     * The node's whole box inside the window. The harness's [assertWithinWindow] accepts any
+     * overlap, which lets a control clipped to a sliver at the window edge pass - the user
+     * cannot see or reach such a control, and this screen's contract is that they can.
+     */
+    private fun assertFullyWithinWindow(node: SemanticsNodeInteraction) {
+        val bounds = node.fetchSemanticsNode("assertFullyWithinWindow target").boundsInRoot
+        val window = composeTestRule.onRoot().fetchSemanticsNode("harness window").boundsInRoot
+        assertTrue(
+            "Node at $bounds is not fully inside the window $window; " +
+                "part of it is outside what the user can see.",
+            bounds.left >= window.left && bounds.top >= window.top &&
+                bounds.right <= window.right && bounds.bottom <= window.bottom,
+        )
     }
 
     private fun renderLxmfPeer() {

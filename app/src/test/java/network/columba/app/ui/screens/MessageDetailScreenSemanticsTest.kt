@@ -13,8 +13,10 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -22,6 +24,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Layer A of the UI extraction harness for [MessageDetailScreen]
@@ -53,6 +57,29 @@ class MessageDetailScreenSemanticsTest {
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
     val composeTestRule get() = composeRule
+
+    private var defaultTimeZone: TimeZone? = null
+    private var defaultLocale: Locale? = null
+
+    /**
+     * The detail cards format fixed epoch values through `formatFullTimestamp`, which uses the
+     * default time zone and locale, so the goldens would otherwise record different text per
+     * machine. Both are pinned here and put back afterwards, because this JVM is shared with
+     * the rest of the module's tests (same pattern as `CallDetailsScreenSemanticsTest`).
+     */
+    @Before
+    fun pinFormattingEnvironment() {
+        defaultTimeZone = TimeZone.getDefault()
+        defaultLocale = Locale.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        Locale.setDefault(Locale.US)
+    }
+
+    @After
+    fun restoreFormattingEnvironment() {
+        defaultTimeZone?.let(TimeZone::setDefault)
+        defaultLocale?.let(Locale::setDefault)
+    }
 
     private fun render(message: MessageUi?) {
         val viewModel = mockk<MessageDetailViewModel>()

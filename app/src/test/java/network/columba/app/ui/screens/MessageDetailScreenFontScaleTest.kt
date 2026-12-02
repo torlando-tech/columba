@@ -92,7 +92,7 @@ class MessageDetailScreenFontScaleTest {
         renderRichReceived()
 
         val page = composeTestRule.onNode(hasScrollAction())
-        page.performScrollToNode(hasText("Signal Quality"))
-        assertWithinWindow(composeTestRule.onNodeWithText("Signal Quality")).assertIsDisplayed()
+        page.performScrollToNode(hasText("Fair (2.5 dB)"))
+        assertWithinWindow(composeTestRule.onNodeWithText("Fair (2.5 dB)")).assertIsDisplayed()
     }
 }

@@ -54,9 +54,10 @@ object IdentityUnlockTestFixtures {
     fun viewModel(
         state: IdentityUnlockUiState = IdentityUnlockUiState.Idle,
         activeIdentity: LocalIdentityEntity? = null,
+        stateFlow: MutableStateFlow<IdentityUnlockUiState> = MutableStateFlow(state),
     ): IdentityUnlockViewModel {
         val viewModel = mockk<IdentityUnlockViewModel>()
-        every { viewModel.uiState } returns MutableStateFlow(state)
+        every { viewModel.uiState } returns stateFlow
         every { viewModel.activeIdentity } returns MutableStateFlow(activeIdentity)
         every { viewModel.cancelHashMismatch() } just Runs
         every { viewModel.dismissError() } just Runs

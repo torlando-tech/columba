@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.IdentityUnlockTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
@@ -76,22 +77,30 @@ class IdentityUnlockScreenTest {
     /**
      * `StartedFresh` is deliberately absent from the screen's navigation effect: the ViewModel
      * kills the process right after emitting it, so an in-process `onResolved()` would race the
-     * shutdown and land the user on Chats with no active identity. Pinned so a "simplifying"
-     * refactor that navigates on both terminal states fails here.
+     * shutdown and land the user on Chats with no active identity. The same composition is then
+     * flipped to `Restored`, because a one-sided `StartedFresh` assertion also passes when the
+     * effect never runs at all, or when its state test has been dropped and it navigates on every
+     * state; this pair separates the three cases.
      */
     @Test
-    fun startedFreshStateDoesNotNavigateInProcess() {
+    fun startedFreshDoesNotNavigateInProcessButRestoredDoes() {
         var resolved = false
+        val states = MutableStateFlow<IdentityUnlockUiState>(IdentityUnlockUiState.StartedFresh)
         composeRule.setContent {
             IdentityUnlockScreen(
                 onResolved = { resolved = true },
-                viewModel = IdentityUnlockTestFixtures.viewModel(state = IdentityUnlockUiState.StartedFresh),
+                viewModel = IdentityUnlockTestFixtures.viewModel(stateFlow = states),
             )
         }
         composeRule.waitForIdle()
         composeRule.mainClock.advanceTimeBy(SETTLE_MS)
 
         assertFalse("Starting fresh must not navigate in front of the process restart", resolved)
+
+        states.value = IdentityUnlockUiState.Restored
+        composeRule.waitForIdle()
+
+        assertTrue("A restored identity must still leave the unlock screen", resolved)
     }
 
     @Test

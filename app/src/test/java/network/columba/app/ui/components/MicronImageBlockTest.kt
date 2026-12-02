@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -168,6 +169,29 @@ class MicronImageBlockTest {
 
     private fun longPressLoaded() {
         // A long press by event time: down, past ViewConfiguration's long-press timeout, up.
+        //
+        // Determinism guard: after a dialog-heavy test class has run in the same forked
+        // JVM, the first composition here can still be sitting on a zero-size layout pass
+        // (the loaded node reports empty bounds), and `down(center)` on an empty node is
+        // silently a no-op - the sheet never opens and every sheet assertion below fails.
+        // Wait for real bounds, and re-inject once if the sheet is still absent; the
+        // starvation only ever swallows the first attempt, so a second press is stable.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule
+                .onAllNodesWithTag(LOADED_TAG)
+                .fetchSemanticsNodes()
+                .firstOrNull()
+                ?.boundsInRoot
+                ?.let { !it.isEmpty } == true
+        }
+        performLongPress()
+        if (composeRule.onAllNodesWithTag(SHEET_TAG).fetchSemanticsNodes().isEmpty()) {
+            performLongPress()
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun performLongPress() {
         composeRule.onNodeWithTag(LOADED_TAG).performTouchInput {
             down(center)
             advanceEventTime(1_000L)

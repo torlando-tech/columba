@@ -47,7 +47,7 @@ class ModemPresetStepTest {
 
     @Test
     fun firstCardClick_selectsShortTurbo() {
-        val viewModel = render(RNodeWizardState())
+        val viewModel = render(RNodeWizardState()).viewModel
 
         composeRule.onNode(hasScrollAction()).performScrollToIndex(0)
         composeRule.onNodeWithText("Short Turbo").performClick()
@@ -59,7 +59,7 @@ class ModemPresetStepTest {
 
     @Test
     fun lastCardClick_selectsLongSlow() {
-        val viewModel = render(RNodeWizardState())
+        val viewModel = render(RNodeWizardState()).viewModel
 
         composeRule.onNode(hasScrollAction()).performScrollToIndex(ModemPreset.entries.size - 1)
         composeRule.onNodeWithText("Long Slow").performClick()
@@ -91,11 +91,11 @@ class ModemPresetStepTest {
     }
 
     @Test
-    fun movedState_checkIndicatorFollowsSelection() {
-        render(RNodeWizardState(selectedModemPreset = ModemPreset.LONG_SLOW))
+    fun selectionChangeAfterRender_checkIndicatorFollowsLiveState() {
+        val harness = render(RNodeWizardState())
 
-        // Recommended is tied to the DEFAULT preset, not to the selection;
-        // scroll the (lazy) DEFAULT row into view to see it
+        // at rest on the DEFAULT row: its Recommended chip and its check
+        // indicator
         composeRule.onNode(hasScrollAction())
             .performScrollToIndex(ModemPreset.entries.indexOf(ModemPreset.DEFAULT))
         val restTree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
@@ -104,18 +104,48 @@ class ModemPresetStepTest {
             1,
             Regex("Recommended").findAll(restTree).count(),
         )
+        assertTrue(
+            "check indicator expected on the DEFAULT row initially: $restTree",
+            restTree.contains("ContentDescription = '[Selected]'"),
+        )
+
+        // change the state after rendering: a component that stopped
+        // collecting would keep showing the old selection
+        harness.stateFlow.value =
+            RNodeWizardState(selectedModemPreset = ModemPreset.LONG_SLOW)
 
         composeRule.onNode(hasScrollAction()).performScrollToIndex(ModemPreset.entries.size - 1)
         val movedTree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
         assertTrue(
-            "Selected indicator must follow the state to the Long Slow row: $movedTree",
+            "Selected indicator must follow the live state to the Long Slow row: $movedTree",
             movedTree.contains("ContentDescription = '[Selected]'"),
+        )
+
+        // and the DEFAULT row loses its check while keeping the Recommended
+        // chip (pinned to DEFAULT, not to the selection)
+        composeRule.onNode(hasScrollAction())
+            .performScrollToIndex(ModemPreset.entries.indexOf(ModemPreset.DEFAULT))
+        val defaultTree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
+        assertTrue(
+            "DEFAULT row must lose the check indicator: $defaultTree",
+            !defaultTree.contains("ContentDescription = '[Selected]'"),
+        )
+        assertEquals(
+            "Recommended chip must stay on DEFAULT after the move: $defaultTree",
+            1,
+            Regex("Recommended").findAll(defaultTree).count(),
         )
     }
 
-    private fun render(state: RNodeWizardState): RNodeWizardViewModel {
+    private class Harness(
+        val viewModel: RNodeWizardViewModel,
+        val stateFlow: MutableStateFlow<RNodeWizardState>,
+    )
+
+    private fun render(state: RNodeWizardState): Harness {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        val stateFlow = MutableStateFlow(state)
+        every { viewModel.state } returns stateFlow
         every { viewModel.getModemPresets() } returns ModemPreset.entries
         every { viewModel.selectModemPreset(any()) } just Runs
         composeRule.setContent {
@@ -124,6 +154,6 @@ class ModemPresetStepTest {
             }
         }
         composeRule.waitForIdle()
-        return viewModel
+        return Harness(viewModel, stateFlow)
     }
 }

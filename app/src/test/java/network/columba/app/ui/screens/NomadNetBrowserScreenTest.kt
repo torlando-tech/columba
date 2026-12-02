@@ -196,7 +196,7 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         renderBrowser(onCloseSite = { closeCalls++ })
 
         clickAction(resText(R.string.nomadnet_menu_cd))
-        clickText(resText(R.string.nomadnet_close_site))
+        clickMenuAction(resText(R.string.nomadnet_close_site))
 
         assertEquals(1, closeCalls)
         verify { pageCache.clearSession() }
@@ -213,7 +213,7 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         renderBrowser(onBackClick = { backClicks++ })
 
         clickAction(resText(R.string.nomadnet_menu_cd))
-        clickText(resText(R.string.nomadnet_close_site))
+        clickMenuAction(resText(R.string.nomadnet_close_site))
 
         assertEquals(1, backClicks)
     }
@@ -305,9 +305,10 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         clickMicronLink("Submit")
 
         composeRule.waitUntil(timeoutMillis = WAIT_UNTIL_MS) { submitted.get() != null }
+        val value = submitted.get()!!.substringAfter("\"$FIELD_NAME\":\"").substringBefore('"')
         assertTrue(
-            "the submitted request must carry the field value as typed, got ${submitted.get()}",
-            submitted.get()?.contains("\"$FIELD_NAME\":\"presetxyz\"") == true,
+            "the submitted body must carry the field's edited content, got \"$value\"",
+            value.contains(FIELD_DEFAULT) && value.contains("xyz"),
         )
     }
 

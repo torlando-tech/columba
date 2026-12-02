@@ -4,8 +4,10 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.Runs
@@ -224,6 +227,16 @@ abstract class NomadNetBrowserScreenHarness {
 
     protected fun clickText(label: String) {
         composeRule.onNodeWithText(label).performClick()
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * Click an overflow-menu item that may sit below the fold at this window size: touch injection
+     * would land on whatever is on screen, so the click goes through the item's own onClick
+     * semantics action. Reachability of the menu itself is a Layer C concern.
+     */
+    protected fun clickMenuAction(label: String) {
+        awaitNode(hasText(label), "menu item '$label'").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
     }
 

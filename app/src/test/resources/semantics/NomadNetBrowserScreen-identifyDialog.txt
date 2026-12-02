@@ -1,0 +1,146 @@
+# identify prompt for an unidentified node: confirm body, always-identify toggle off, Identify/Cancel
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RectangleShape'
+    |-Node
+    | Shape = 'RectangleShape'
+    |  |-Node
+    |    HorizontalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+    |    IsTraversalGroup = 'true'
+    |    Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+    |    VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=15.0, reverseScrolling=false)'
+    |    Actions = [ScrollBy, ScrollByOffset]
+    |     |-Node, Tag: 'micron-selection-container'
+    |       Focused = 'false'
+    |       Actions = [RequestFocus]
+    |        |-Node
+    |        | Shape = 'RectangleShape'
+    |        | Text = '[Test Node]'
+    |        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |        |-Node
+    |        | Text = '[Index of the harness node.]'
+    |        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |        |-Node
+    |        | Text = '[About]'
+    |        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |        |-Node
+    |        | Text = '[Message host]'
+    |        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |        |-Node
+    |        | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    |        | EditableText = 'preset'
+    |        | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |        | Focused = 'false'
+    |        | ImeAction = 'Default'
+    |        | InputText = 'preset'
+    |        | IsEditable = 'true'
+    |        | Text = '[handle]'
+    |        | TextSelectionRange = 'TextRange(0, 0)'
+    |        | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    |        | MergeDescendants = 'true'
+    |        |-Node
+    |          Text = '[Submit]'
+    |          Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  |-Node
+    |     |-Node
+    |       ClearAndSetSemantics = 'true'
+    |-Node
+      IsTraversalGroup = 'true'
+       |-Node
+         Shape = 'RectangleShape'
+          |-Node
+          | ContentDescription = '[Back]'
+          | Focused = 'false'
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Actions = [OnClick, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          |  |-Node
+          |    ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+          |    EditableText = '0d1ddfcc8a820d2fe2fe1d4c895e18fc:/page/index.mu'
+          |    FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          |    Focused = 'false'
+          |    ImeAction = 'Go'
+          |    InputText = '0d1ddfcc8a820d2fe2fe1d4c895e18fc:/page/index.mu'
+          |    IsEditable = 'true'
+          |    TextSelectionRange = 'TextRange(0, 0)'
+          |    Actions = [GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, ScrollBy, ScrollByOffset, SetSelection, SetText]
+          |    MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[Save page]'
+          | Focused = 'false'
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Actions = [OnClick, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[Identify to node]'
+          | Focused = 'false'
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Actions = [OnClick, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[Refresh]'
+          | Focused = 'false'
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Actions = [OnClick, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+            ContentDescription = '[Menu]'
+            Focused = 'false'
+            Role = 'Button'
+            Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+            Actions = [OnClick, RequestFocus]
+            MergeDescendants = 'true'
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   [IsDialog]
+    |-Node
+      PaneTitle = 'Dialog'
+       |-Node
+         IsContainer = 'true'
+         Shape = 'RoundedCornerShape(topStart = CornerSize(size = 28.0.dp), topEnd = CornerSize(size = 28.0.dp), bottomEnd = CornerSize(size = 28.0.dp), bottomStart = CornerSize(size = 28.0.dp))'
+          |-Node
+          | Text = '[Identify to Node]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[This will reveal your identity to the node operator. The page will refresh after identifying.]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Always identify to this node]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Automatically identify when browsing this site]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'true'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'Off'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | Focused = 'false'
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Text = '[Cancel]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+          | MergeDescendants = 'true'
+          |-Node
+            Focused = 'false'
+            Role = 'Button'
+            Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+            Text = '[Identify]'
+            Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+            MergeDescendants = 'true'

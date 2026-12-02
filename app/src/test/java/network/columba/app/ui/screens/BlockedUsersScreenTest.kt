@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.Runs
 import io.mockk.every
@@ -207,24 +209,36 @@ class BlockedUsersScreenTest {
     /**
      * The dialog's confirm button carries byte-identical semantics to every row's Unblock
      * action and lives in the dialog's own compose window, so no text matcher can single it
-     * out. Descend instead from the window that hosts the dialog title and fire that node's
-     * own click action — the same action an accessibility service performs.
+     * out. Locate it by window instead — the root that hosts the dialog title — then deliver a
+     * real touch at its centre, so this stays the user's path: a confirm that stops accepting
+     * taps fails the `unblockUser` verification rather than passing on a stored callback.
      */
     private fun clickDialogConfirm() {
-        val title = composeRule.onNodeWithText("Unblock Alice Nomad?").fetchSemanticsNode()
-        val dialogRoot = generateSequence(title) { it.parent }.last()
+        val title = resText(R.string.blocked_users_unblock_title, NAMED_PEER.displayName!!)
+        val dialogRoots = composeRule.onAllNodes(isRoot())
+        val index =
+            (0 until dialogRoots.fetchSemanticsNodes().size).first { i ->
+                dialogRoots[i].fetchSemanticsNode().subtree().any { node -> node.hasText(title) }
+            }
         val label = resText(R.string.blocked_users_unblock)
         val confirm =
-            dialogRoot.subtree().first { node ->
-                val config = node.config
-                config.contains(SemanticsActions.OnClick) &&
-                    config.contains(SemanticsProperties.Text) &&
-                    config[SemanticsProperties.Text].any { value -> value.text == label }
+            dialogRoots[index].fetchSemanticsNode().subtree().drop(1).first { node ->
+                node.config.contains(SemanticsActions.OnClick) && node.hasText(label)
             }
-        confirm.config[SemanticsActions.OnClick].action?.invoke()
+        val center = confirm.boundsInRoot.center
+        dialogRoots[index].performTouchInput {
+            down(center)
+            up()
+        }
         composeRule.waitForIdle()
     }
 
+    /** True when this node's `Text` semantics contain exactly [text]. */
+    private fun SemanticsNode.hasText(text: String): Boolean =
+        config.contains(SemanticsProperties.Text) &&
+            config[SemanticsProperties.Text].any { value -> value.text == text }
+
+    /** This node plus every merged-tree descendant, this node first. */
     private fun SemanticsNode.subtree(): List<SemanticsNode> {
         val nodes = mutableListOf(this)
         children.forEach { nodes += it.subtree() }

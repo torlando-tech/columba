@@ -127,13 +127,6 @@ data class ThreadViewUi(
  */
 data class ChatCardThreadsUi(
     val sheet: ThreadSheetUiState = ThreadSheetUiState(),
-    /**
-     * Thread that owns the conversation's newest message (archived included),
-     * or null when Main owns it. The card preview is the conversation's
-     * `lastMessage`, which may be a thread message; tapping the card opens
-     * that thread so the preview and the destination agree.
-     */
-    val newestMessageThreadHex: String? = null,
 ) {
     /** Non-archived threads, most recent activity first (active all outrank dormant by the time-based cutoff). */
     val nonArchived: List<ThreadRowUi> get() = sheet.active + sheet.dormant
@@ -159,23 +152,6 @@ object ThreadUiDerivation {
 
     fun lastMessageByThread(last: List<ThreadLastMessage>): Map<String, ThreadLastMessage> =
         last.associateBy { it.threadId.toHex() }
-
-    /**
-     * Target owning the conversation's newest message: the thread with the
-     * latest last-message timestamp, or null (Main) when Main's last message
-     * is newer or tied. Both sides read `COALESCE(receivedAt, timestamp)`, so
-     * the ordering matches the queries behind the card preview. Archived
-     * threads stay eligible: their messages still surface in the preview.
-     */
-    fun newestMessageThreadHex(
-        lastByThread: List<ThreadLastMessage>,
-        mainLastTimestamp: Long?,
-    ): String? {
-        val newestThread = lastByThread.maxByOrNull { it.timestamp } ?: return null
-        return newestThread.threadId.toHex().takeIf {
-            mainLastTimestamp == null || newestThread.timestamp > mainLastTimestamp
-        }
-    }
 
     /**
      * Oldest message per thread keyed by thread id. Ties on the min timestamp

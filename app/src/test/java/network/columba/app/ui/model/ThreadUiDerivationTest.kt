@@ -206,38 +206,6 @@ class ThreadUiDerivationTest {
     }
 
     @Test
-    fun `newest message thread targets the thread when it outranks main`() {
-        val threadLast = ThreadLastMessage(threadId = byteArrayOf(1), content = "thread reply", timestamp = 2_000L)
-        assertEquals(
-            "01",
-            ThreadUiDerivation.newestMessageThreadHex(listOf(threadLast), mainLastTimestamp = 1_000L),
-        )
-        // No Main message at all: the thread is the only candidate.
-        assertEquals(
-            "01",
-            ThreadUiDerivation.newestMessageThreadHex(listOf(threadLast), mainLastTimestamp = null),
-        )
-    }
-
-    @Test
-    fun `newest message thread stays Main when main is newer or tied`() {
-        val threadLast = ThreadLastMessage(threadId = byteArrayOf(1), content = "thread reply", timestamp = 2_000L)
-        assertNull(
-            ThreadUiDerivation.newestMessageThreadHex(listOf(threadLast), mainLastTimestamp = 3_000L),
-        )
-        // Ties resolve to Main: the preview cannot say which row it came from.
-        assertNull(
-            ThreadUiDerivation.newestMessageThreadHex(listOf(threadLast), mainLastTimestamp = 2_000L),
-        )
-    }
-
-    @Test
-    fun `newest message thread is Main when the conversation has no thread messages`() {
-        assertNull(ThreadUiDerivation.newestMessageThreadHex(emptyList(), mainLastTimestamp = 1_000L))
-        assertNull(ThreadUiDerivation.newestMessageThreadHex(emptyList(), mainLastTimestamp = null))
-    }
-
-    @Test
     fun `hook map keys by root id and survives archiving`() {
         val withRoot = thread(1, rootMessageId = "root-1")
         val noRoot = thread(2)

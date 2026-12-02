@@ -21,6 +21,9 @@ data class EnrichedConversation(
     val iconName: String? = null,
     val iconForegroundColor: String? = null,
     val iconBackgroundColor: String? = null,
+    // Thread owning lastMessage (null = Main), so a chat-list tap can open the
+    // target the preview actually came from.
+    val lastMessageThreadId: ByteArray? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -43,6 +46,7 @@ data class EnrichedConversation(
         if (iconName != other.iconName) return false
         if (iconForegroundColor != other.iconForegroundColor) return false
         if (iconBackgroundColor != other.iconBackgroundColor) return false
+        if (!lastMessageThreadId.sameBytesAs(other.lastMessageThreadId)) return false
 
         return true
     }
@@ -58,6 +62,15 @@ data class EnrichedConversation(
         result = 31 * result + (iconName?.hashCode() ?: 0)
         result = 31 * result + (iconForegroundColor?.hashCode() ?: 0)
         result = 31 * result + (iconBackgroundColor?.hashCode() ?: 0)
+        result = 31 * result + (lastMessageThreadId?.contentHashCode() ?: 0)
         return result
     }
 }
+
+/** Null-tolerant raw-bytes equality: a thread id matches only when its bytes match. */
+private fun ByteArray?.sameBytesAs(other: ByteArray?): Boolean =
+    when {
+        this == null -> other == null
+        other == null -> false
+        else -> contentEquals(other)
+    }

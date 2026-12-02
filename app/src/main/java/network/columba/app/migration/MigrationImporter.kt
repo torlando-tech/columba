@@ -359,6 +359,10 @@ class MigrationImporter
                         database.localIdentityDao().identityExists(it.identityHash)
                 }
             importThreads(validThreads)
+            // Bundles carry the conversation preview and the message rows apart, so
+            // which thread a preview came from is only knowable once the messages
+            // landed (and older bundles never recorded it at all).
+            database.conversationDao().backfillLastMessageThreadIds()
             onProgress(0.7f)
 
             val validContacts =

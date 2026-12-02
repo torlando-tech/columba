@@ -50,6 +50,9 @@ data class Conversation(
     val iconName: String? = null,
     val iconForegroundColor: String? = null,
     val iconBackgroundColor: String? = null,
+    // Thread that owns lastMessage (null = Main). The chat list opens this
+    // target so a card tap lands where the preview came from.
+    val lastMessageThreadId: ByteArray? = null,
 )
 
 data class Message(
@@ -311,19 +314,23 @@ class ConversationRepository
                     val shouldIncrementUnread = !message.isFromMe && !messageExists
 
                     val updatedConversation =
-                        existingConversation.copy(
-                            peerName = sanitizedPeerName, // Update name (SANITIZED) in case it changed from new announce
-                            peerPublicKey = peerPublicKey ?: existingConversation.peerPublicKey, // Update public key if provided
-                            lastMessage = if (messageExists) existingConversation.lastMessage else sanitizedContent,
-                            lastMessageTimestamp =
-                                if (messageExists) existingConversation.lastMessageTimestamp else conversationTimestamp,
-                            unreadCount =
-                                if (shouldIncrementUnread) {
-                                    existingConversation.unreadCount + 1 // Increment only for NEW received messages
-                                } else {
-                                    existingConversation.unreadCount // Keep existing count for duplicates/own messages
-                                },
-                        )
+                        existingConversation
+                            .withPreview(
+                                threadId = message.threadId,
+                                sanitizedContent = sanitizedContent,
+                                conversationTimestamp = conversationTimestamp,
+                                isDuplicate = messageExists,
+                            )
+                            .copy(
+                                peerName = sanitizedPeerName, // Update name (SANITIZED) in case it changed from new announce
+                                peerPublicKey = peerPublicKey ?: existingConversation.peerPublicKey, // Update public key if provided
+                                unreadCount =
+                                    if (shouldIncrementUnread) {
+                                        existingConversation.unreadCount + 1 // Increment only for NEW received messages
+                                    } else {
+                                        existingConversation.unreadCount // Keep existing count for duplicates/own messages
+                                    },
+                            )
                     conversationDao.updateConversation(updatedConversation)
                 } else {
                     // Create new conversation
@@ -338,6 +345,7 @@ class ConversationRepository
                             peerPublicKey = peerPublicKey, // Use provided key or null
                             lastMessage = sanitizedContent, // Store SANITIZED content
                             lastMessageTimestamp = conversationTimestamp,
+                            lastMessageThreadId = message.threadId,
                             unreadCount = if (message.isFromMe) 0 else 1,
                             lastSeenTimestamp = 0,
                         )
@@ -559,11 +567,13 @@ class ConversationRepository
                         conversation.copy(
                             lastMessage = TextSanitizer.sanitizePreview(lastMessage.content),
                             lastMessageTimestamp = lastMessage.timestamp,
+                            lastMessageThreadId = lastMessage.threadId,
                         )
                     } else {
                         conversation.copy(
                             lastMessage = "",
                             lastMessageTimestamp = 0L,
+                            lastMessageThreadId = null,
                         )
                     }
                 conversationDao.updateConversation(updatedConversation)
@@ -626,6 +636,32 @@ class ConversationRepository
                 status = status,
             )
 
+        /**
+         * Move the conversation's preview to [sanitizedContent], together with the
+         * thread id that owns it.
+         *
+         * Both halves travel as one unit because the chat list opens the thread the
+         * preview came from: `lastMessage` is the message that saved last, which is
+         * not the newest one (an outgoing message can finish saving after a newer
+         * reply), so the preview's thread cannot be re-derived from timestamps. A
+         * duplicate save must not move the preview, exactly as before.
+         */
+        private fun ConversationEntity.withPreview(
+            threadId: ByteArray?,
+            sanitizedContent: String,
+            conversationTimestamp: Long,
+            isDuplicate: Boolean,
+        ): ConversationEntity =
+            if (isDuplicate) {
+                this
+            } else {
+                copy(
+                    lastMessage = sanitizedContent,
+                    lastMessageTimestamp = conversationTimestamp,
+                    lastMessageThreadId = threadId,
+                )
+            }
+
         private fun ConversationEntity.toConversation() =
             Conversation(
                 peerHash = peerHash,
@@ -635,6 +671,7 @@ class ConversationRepository
                 lastMessage = lastMessage,
                 lastMessageTimestamp = lastMessageTimestamp,
                 unreadCount = unreadCount,
+                lastMessageThreadId = lastMessageThreadId,
             )
 
         private fun EnrichedConversation.toConversation() =
@@ -646,6 +683,7 @@ class ConversationRepository
                 lastMessage = lastMessage,
                 lastMessageTimestamp = lastMessageTimestamp,
                 unreadCount = unreadCount,
+                lastMessageThreadId = lastMessageThreadId,
                 iconName = iconName,
                 iconForegroundColor = iconForegroundColor,
                 iconBackgroundColor = iconBackgroundColor,
@@ -1704,6 +1742,7 @@ class ConversationRepository
                         conversation.copy(
                             lastMessage = lastMessage?.let { TextSanitizer.sanitizePreview(it.content) } ?: "",
                             lastMessageTimestamp = lastMessage?.receivedAt ?: lastMessage?.timestamp ?: 0L,
+                            lastMessageThreadId = lastMessage?.threadId,
                         ),
                     )
                 }

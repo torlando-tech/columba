@@ -29,4 +29,5 @@ data class ConversationEntity(
     val lastMessageTimestamp: Long, // Timestamp of last message (for sorting)
     val unreadCount: Int = 0, // Number of unread messages
     val lastSeenTimestamp: Long = 0, // When user last viewed this conversation
+    val lastMessageThreadId: ByteArray? = null, // Thread owning lastMessage; null = Main
 )

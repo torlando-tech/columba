@@ -38,6 +38,7 @@ interface ConversationDao {
             c.lastMessage,
             c.lastMessageTimestamp,
             c.unreadCount,
+            c.lastMessageThreadId,
             pi.iconName as iconName,
             pi.foregroundColor as iconForegroundColor,
             pi.backgroundColor as iconBackgroundColor
@@ -69,6 +70,7 @@ interface ConversationDao {
             c.lastMessage,
             c.lastMessageTimestamp,
             c.unreadCount,
+            c.lastMessageThreadId,
             pi.iconName as iconName,
             pi.foregroundColor as iconForegroundColor,
             pi.backgroundColor as iconBackgroundColor
@@ -147,6 +149,27 @@ interface ConversationDao {
 
     @Update
     suspend fun updateConversation(conversation: ConversationEntity)
+
+    /**
+     * Point every conversation's preview thread at its own newest message.
+     *
+     * `lastMessageThreadId` is written together with the preview by the message
+     * in `ConversationRepository`; a bulk import lands conversation rows and
+     * message rows separately, so the pairing only becomes knowable after the
+     * messages exist. Save order is unrecoverable here, so newest-timestamp is
+     * the proxy, and Main (NULL) stays the result when Main owns it.
+     */
+    @Query(
+        """
+        UPDATE conversations SET lastMessageThreadId = (
+            SELECT m.threadId FROM messages m
+            WHERE m.conversationHash = conversations.peerHash
+                AND m.identityHash = conversations.identityHash
+            ORDER BY COALESCE(m.receivedAt, m.timestamp) DESC LIMIT 1
+        )
+        """,
+    )
+    suspend fun backfillLastMessageThreadIds()
 
     @Delete
     suspend fun deleteConversation(conversation: ConversationEntity)

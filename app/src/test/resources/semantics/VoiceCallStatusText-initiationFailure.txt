@@ -1,0 +1,6 @@
+# Active call plus a microphone-permission initiation failure: the failure text wins
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   Text = '[Microphone permission is required to start a voice call.]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

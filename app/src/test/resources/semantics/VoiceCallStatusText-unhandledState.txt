@@ -1,0 +1,6 @@
+# Incoming call (no explicit branch): the calling fallback
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   Text = '[Calling…]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

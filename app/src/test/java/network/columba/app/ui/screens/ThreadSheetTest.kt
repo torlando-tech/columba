@@ -3,8 +3,6 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -31,9 +29,10 @@ import org.robolectric.annotation.Config
 
 /**
  * UI tests for the threads sheet (threads-spec §5.2-§5.4): rows, search,
- * pinned footer sections, swipe-to-archive, selection mode and the
- * rename/reset dialog. Interactions are asserted through the sheet's
- * callbacks — the sheet itself owns no thread data.
+ * pinned footer sections, swipe-to-archive, selection mode and the delete confirmation.
+ * Interactions are asserted through the sheet's callbacks — the sheet itself owns no thread
+ * data. The rename dialog's paths live in [ThreadSheetRenameFlowTest], on the default device
+ * shape: this class pins a phone window, and the rename dialog never reaches idle there.
  *
  * Back-to-collapse behaviour is covered on device by
  * `maestro/threads/07-selection-mode.yaml`; Robolectric has no real
@@ -361,67 +360,6 @@ class ThreadSheetTest {
         assertTrue(reopened.isEmpty())
     }
 
-    /**
-     * Opens the rename dialog of the row menu at [menuIndex] and parks the test clock behind
-     * the click that opens it.
-     *
-     * Inside this class' `w411dp-h891dp` window the rename dialog never reaches idle: with the
-     * clock auto-advancing, the first `waitForIdle()` after it opens spins until Espresso's 60s
-     * idling timeout (`AppNotIdleException`), the family recorded in
-     * `findings/harness-wave1-006-007-013.md` §5 (`ThreadRenameDialogTest` renders the same
-     * dialog at Robolectric's default viewport and idles fine, so it is the pinned shape).
-     * Parked, every later assertion becomes one compose pass instead of a wait, and frames are
-     * stepped by hand where an animation must settle — the recipe in plan §2.1(5). Parking
-     * earlier breaks input injection itself, so the menu still runs on an advancing clock.
-     */
-    private fun openRenameDialog(menuIndex: Int) {
-        setSheet()
-
-        composeTestRule.onAllNodesWithContentDescription("Thread actions")[menuIndex].performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Rename").performClick()
-        composeTestRule.mainClock.autoAdvance = false
-        composeTestRule.mainClock.advanceTimeBy(500L)
-
-        composeTestRule.onNodeWithText("Rename thread").assertExists()
-    }
-
-    @Test
-    fun `row menu rename commits the edited title and closes`() {
-        openRenameDialog(menuIndex = 0)
-
-        // An unchanged value must not be savable (threads-spec §6.2).
-        composeTestRule.onNodeWithText("Save").assertIsNotEnabled()
-
-        composeTestRule
-            .onNode(hasSetTextAction() and hasText("Trip planning"))
-            .performTextReplacement("Weekend hike")
-        composeTestRule.onNodeWithText("Save").performClick()
-        composeTestRule.mainClock.advanceTimeBy(500L)
-
-        assertEquals(listOf("01" to "Weekend hike"), renames)
-        composeTestRule.onNodeWithText("Rename thread").assertDoesNotExist()
-    }
-
-    @Test
-    fun `rename dialog resets a titled thread to the automatic title`() {
-        openRenameDialog(menuIndex = 0)
-
-        composeTestRule.onNodeWithText("Reset to automatic").performClick()
-        composeTestRule.mainClock.advanceTimeBy(500L)
-
-        assertEquals(listOf("01" to null), renames)
-        composeTestRule.onNodeWithText("Rename thread").assertDoesNotExist()
-    }
-
-    @Test
-    fun `rename dialog hides reset when the thread title is automatic`() {
-        // Row 02 stores no local title, only an automatic excerpt: nothing to reset.
-        openRenameDialog(menuIndex = 1)
-
-        composeTestRule.onNodeWithText("Reset to automatic").assertDoesNotExist()
-    }
-
     @Test
     fun `row menu delete asks for confirmation before deleting`() {
         setSheet()
@@ -469,30 +407,6 @@ class ThreadSheetTest {
 
         assertEquals(listOf(listOf("01", "02")), archivedCalls)
         composeTestRule.onNodeWithText("2 threads", substring = true).assertIsDisplayed()
-    }
-
-    @Test
-    fun `selection overflow renames the single selected thread`() {
-        setSheet()
-
-        composeTestRule.onNodeWithText("Trip planning").performTouchInput { longClick() }
-        composeTestRule.onNodeWithContentDescription("Thread actions").performClick()
-        composeTestRule.onNodeWithText("Rename").performClick()
-        // Clock parked behind the dialog-opening click: it never reaches idle here.
-        composeTestRule.mainClock.autoAdvance = false
-        composeTestRule.mainClock.advanceTimeBy(500L)
-
-        // The rename dialog owns the row now: selection mode is left behind.
-        composeTestRule.onNodeWithText("1 selected").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Rename thread").assertExists()
-
-        composeTestRule
-            .onNode(hasSetTextAction() and hasText("Trip planning"))
-            .performTextReplacement("Weekend hike")
-        composeTestRule.onNodeWithText("Save").performClick()
-        composeTestRule.mainClock.advanceTimeBy(500L)
-
-        assertEquals(listOf("01" to "Weekend hike"), renames)
     }
 
     @Test

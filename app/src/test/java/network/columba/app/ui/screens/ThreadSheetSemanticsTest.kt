@@ -4,8 +4,8 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
@@ -110,8 +110,9 @@ class ThreadSheetSemanticsTest {
         val tree = composeTestRule.snapshotAllWindows()
         assertSnapshot(
             name = "ThreadSheet",
-            state = "two active threads (01 current with 3 unread, 02 automatic title), " +
-                "1 dormant, 1 archived, Main with 2 unread, no query",
+            state =
+                "two active threads (01 current with 3 unread, 02 automatic title), 1 dormant, " +
+                "1 archived, Main with 2 unread, no query",
             tree = tree,
         )
         assertSnapshotHasContent(
@@ -193,8 +194,7 @@ class ThreadSheetSemanticsTest {
         )
     }
 
-    private fun resText(id: Int): String =
-        ApplicationProvider.getApplicationContext<Application>().getString(id)
+    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     /**
      * Strips the JVM identity of the `CustomAccessibilityAction` lambdas the swipeable rows
@@ -203,8 +203,7 @@ class ThreadSheetSemanticsTest {
      * `$$Lambda/0x…` spelling, so the raw hash would drift on every JVM. The action's `label=`
      * survives: the announced swipe action is what the golden pins, never the lambda identity.
      */
-    private fun String.redactLambdaIdentities(): String =
-        replace(Regex("""Lambda/0x[0-9a-fA-F]+@[0-9a-fA-F]+"""), "Lambda@<id>")
+    private fun String.redactLambdaIdentities(): String = replace(Regex("""Lambda/0x[0-9a-fA-F]+@[0-9a-fA-F]+"""), "Lambda@<id>")
 
     private fun assertSnapshot(
         name: String,

@@ -313,6 +313,8 @@ class IdentityManagerScreenTest {
         composeRule.onNodeWithText("Export as File").performClick()
         verify(exactly = 1) { viewModel.exportIdentity(ANON.identityHash, ANON.filePath) }
         verify(exactly = 0) { viewModel.exportIdentity(WORK.identityHash, WORK.filePath) }
+        // the tapped card's menu is gone, so the request came from ANON's row
+        composeRule.onNodeWithText("Export as File").assertDoesNotExist()
     }
 
     @Test
@@ -323,6 +325,8 @@ class IdentityManagerScreenTest {
         composeRule.onNodeWithText("Copy Key as Text").performClick()
         verify(exactly = 1) { viewModel.exportIdentityAsText(ANON.identityHash, ANON.filePath) }
         verify(exactly = 0) { viewModel.exportIdentityAsText(WORK.identityHash, WORK.filePath) }
+        // the tapped card's menu is gone, so the request came from ANON's row
+        composeRule.onNodeWithText("Copy Key as Text").assertDoesNotExist()
     }
 
     @Test

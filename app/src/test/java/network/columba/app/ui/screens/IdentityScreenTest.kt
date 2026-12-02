@@ -13,9 +13,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -425,24 +427,27 @@ class IdentityScreenTest {
         return viewModel
     }
 
-    @Suppress("NoRelaxedMocks") // DebugViewModel exposes far more flows than the screen collects
     private fun createMockDebugViewModel(
         debugInfo: DebugInfo,
         testResult: TestAnnounceResult?,
         isRestarting: Boolean,
     ): DebugViewModel {
-        val viewModel = mockk<DebugViewModel>(relaxed = true)
+        val viewModel = mockk<DebugViewModel>()
         every { viewModel.debugInfo } returns MutableStateFlow(debugInfo)
         every { viewModel.networkStatus } returns MutableStateFlow("Unknown")
         every { viewModel.testAnnounceResult } returns MutableStateFlow(testResult)
         every { viewModel.isRestarting } returns MutableStateFlow(isRestarting)
         coEvery { viewModel.findInterfaceIdByName(any()) } returns 42L
+        every { viewModel.refreshDebugInfo() } just Runs
+        every { viewModel.shutdownService() } just Runs
+        every { viewModel.restartService() } just Runs
+        every { viewModel.createTestAnnounce() } just Runs
+        every { viewModel.clearTestResult() } just Runs
         return viewModel
     }
 
-    @Suppress("NoRelaxedMocks") // the screen only collects uiState from this one
     private fun createMockBleViewModel(uiState: BleConnectionsUiState): BleConnectionsViewModel {
-        val viewModel = mockk<BleConnectionsViewModel>(relaxed = true)
+        val viewModel = mockk<BleConnectionsViewModel>()
         every { viewModel.uiState } returns MutableStateFlow(uiState)
         return viewModel
     }

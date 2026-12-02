@@ -7,8 +7,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.ChatsScreenTestFixtures
@@ -82,9 +84,8 @@ class IdentityScreenFontScaleTest {
         composeTestRule.waitForIdle()
     }
 
-    @Suppress("NoRelaxedMocks") // the flows the screen collects are the only stubbed surface
     private fun createMockDebugViewModel(): DebugViewModel {
-        val viewModel = mockk<DebugViewModel>(relaxed = true)
+        val viewModel = mockk<DebugViewModel>()
         every { viewModel.debugInfo } returns
             MutableStateFlow(
                 DebugInfo(
@@ -101,12 +102,12 @@ class IdentityScreenFontScaleTest {
         every { viewModel.testAnnounceResult } returns MutableStateFlow(null)
         every { viewModel.isRestarting } returns MutableStateFlow(false)
         coEvery { viewModel.findInterfaceIdByName(any()) } returns 42L
+        every { viewModel.refreshDebugInfo() } just Runs
         return viewModel
     }
 
-    @Suppress("NoRelaxedMocks") // uiState only
     private fun createMockBleViewModel(): BleConnectionsViewModel {
-        val viewModel = mockk<BleConnectionsViewModel>(relaxed = true)
+        val viewModel = mockk<BleConnectionsViewModel>()
         every { viewModel.uiState } returns
             MutableStateFlow(
                 BleConnectionsUiState.Success(

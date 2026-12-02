@@ -3,8 +3,10 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.ChatsScreenTestFixtures
@@ -144,23 +146,22 @@ class IdentityScreenSemanticsTest {
         composeTestRule.waitForIdle()
     }
 
-    @Suppress("NoRelaxedMocks") // DebugViewModel's surface is far wider than the flows these goldens read
     private fun createMockDebugViewModel(
         debugInfo: DebugInfo,
         testResult: TestAnnounceResult?,
     ): DebugViewModel {
-        val viewModel = mockk<DebugViewModel>(relaxed = true)
+        val viewModel = mockk<DebugViewModel>()
         every { viewModel.debugInfo } returns MutableStateFlow(debugInfo)
         every { viewModel.networkStatus } returns MutableStateFlow("Unknown")
         every { viewModel.testAnnounceResult } returns MutableStateFlow(testResult)
         every { viewModel.isRestarting } returns MutableStateFlow(false)
         coEvery { viewModel.findInterfaceIdByName(any()) } returns 42L
+        every { viewModel.refreshDebugInfo() } just Runs
         return viewModel
     }
 
-    @Suppress("NoRelaxedMocks") // the screen only reads uiState; the permission paths stay unmocked boundaries
     private fun createMockBleViewModel(): BleConnectionsViewModel {
-        val viewModel = mockk<BleConnectionsViewModel>(relaxed = true)
+        val viewModel = mockk<BleConnectionsViewModel>()
         every { viewModel.uiState } returns
             MutableStateFlow(
                 BleConnectionsUiState.Success(

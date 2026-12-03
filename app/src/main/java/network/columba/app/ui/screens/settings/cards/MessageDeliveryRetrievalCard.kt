@@ -724,7 +724,7 @@ private fun CurrentRelayInfo(
             ) {
                 Icon(
                     imageVector = Icons.Default.Hub,
-                    contentDescription = stringResource(R.string.settings_delivery_relay_cd),
+                    contentDescription = null,
                     modifier = Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.onTertiary,
                 )

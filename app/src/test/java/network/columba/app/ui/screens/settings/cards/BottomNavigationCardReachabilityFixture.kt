@@ -234,13 +234,19 @@ abstract class BottomNavigationCardReachabilityFixture {
     /**
      * The pinned Settings row: its lock and its two inert buttons. They render disabled in every state, so
      * nothing but geometry can catch one of them collapsing to nothing — and the lock is the only thing
-     * telling the user why that row cannot be removed.
+     * telling the user why that row cannot be removed, so it must be bringable into view whole.
+     *
+     * The lock is a 14 dp `Icon` (`BottomNavigationCard.kt:164-169`), not a press target, so it is measured
+     * with no height floor: that floor exists to catch a *control* squeezed to nothing, and applying it to
+     * a deliberately small glyph would pin Material's icon size instead of behavior — a size the layer-A
+     * golden already characterizes. Its two sibling buttons are controls, floor included, inert as they are.
      */
     protected fun assertPinnedSettingsRowReachable() {
         assertActionReachable(
             hasContentDescription(resText(R.string.settings_bnav_pinned)),
             composeRule.onNodeWithContentDescription(resText(R.string.settings_bnav_pinned)),
             "'${tabLabel(NavTab.SETTINGS)}' pinned lock",
+            heightFloor = null,
         )
         assertActionReachable(
             hasContentDescription(moveLabel(R.string.settings_bnav_move_up, NavTab.SETTINGS)),
@@ -309,14 +315,15 @@ abstract class BottomNavigationCardReachabilityFixture {
 
     /**
      * Scroll the card band to [matcher], close any distance the reveal leaves, then require the found node
-     * whole inside the reachable band, whole inside the window, and tall enough to press. The shared
-     * [assertWithinWindow] runs too: it is what the plan prescribes, and it catches overflow on the clipped
-     * bounds the containment checks skip.
+     * whole inside the reachable band, whole inside the window, and — for [heightFloor] non-null, i.e. for
+     * anything the user presses — tall enough to press. The shared [assertWithinWindow] runs too: it is
+     * what the plan prescribes, and it catches overflow on the clipped bounds the containment checks skip.
      */
     private fun assertActionReachable(
         matcher: SemanticsMatcher,
         node: SemanticsNodeInteraction,
         label: String,
+        heightFloor: Dp? = MIN_OPERABLE_HEIGHT_DP,
     ) {
         val column = requireSingleScrollColumn()
         val extent =
@@ -338,7 +345,9 @@ abstract class BottomNavigationCardReachabilityFixture {
         assertWithinWindow(node)
         assertContainedInBand(node, label)
         assertContainedInWindow(node, label)
-        assertOperableHeight(node, label)
+        if (heightFloor != null) {
+            assertOperableHeight(node, label, heightFloor)
+        }
     }
 
     /**
@@ -469,22 +478,22 @@ abstract class BottomNavigationCardReachabilityFixture {
             bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP
 
     /**
-     * The action's own height, measured: [MIN_OPERABLE_HEIGHT_DP] or more. Containment alone is not
-     * enough — once the rows above have consumed the band, `Column` measures the next child against the
-     * height left, and a button squeezed that way still sits wholly inside the window with nothing of it
-     * left to press.
+     * The action's own height, measured: [floor] or more. Containment alone is not enough — once the rows
+     * above have consumed the band, `Column` measures the next child against the height left, and a button
+     * squeezed that way still sits wholly inside the window with nothing of it left to press.
      */
     private fun assertOperableHeight(
         node: SemanticsNodeInteraction,
         label: String,
+        floor: Dp,
     ) {
         val bounds = node.getUnclippedBoundsInRoot()
         val height = bounds.bottom - bounds.top
         assertTrue(
             "'$label' measures ${height.value}dp tall at $bounds in this ${windowWidthDp.value}x" +
-                "${windowHeightDp.value}dp window: under $MIN_OPERABLE_HEIGHT_DP there is nothing to " +
+                "${windowHeightDp.value}dp window: under $floor there is nothing to " +
                 "press, even though a squeezed box still lies wholly inside the window",
-            height >= MIN_OPERABLE_HEIGHT_DP,
+            height >= floor,
         )
     }
 

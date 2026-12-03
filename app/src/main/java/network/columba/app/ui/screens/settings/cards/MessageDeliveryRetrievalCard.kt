@@ -644,6 +644,7 @@ fun MessageDeliveryRetrievalCard(
                 onCheckedChange = onSortMessagesBySentTimeToggle,
             )
         }
+        Spacer(modifier = Modifier.height(40.dp))
     }
 
     // Custom interval dialog

@@ -165,6 +165,11 @@ class WelcomeScreenTest {
         assertEquals(1, completeCallbacks.size)
         verify(exactly = 1) { viewModel.completeOnboarding(any()) }
         verify(exactly = 0) { viewModel.skipOnboarding(any()) }
+
+        // …and the lambda the screen handed over is its own navigation callback: a screen that passed
+        // a stub here would keep the user on the welcome form after pressing Done.
+        completeCallbacks.single().invoke()
+        assertEquals(1, onboardingCompleted)
     }
 
     @Test

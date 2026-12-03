@@ -212,7 +212,6 @@ abstract class FlashProgressStepReachabilityFixture {
         node: SemanticsNodeInteraction,
         minHeightDp: Float,
     ) {
-        assertWithinWindow(node)
         val bounds = node.getUnclippedBoundsInRoot()
         val frame = frameBounds()
         val height = (bounds.bottom - bounds.top).value
@@ -229,6 +228,10 @@ abstract class FlashProgressStepReachabilityFixture {
                 bounds.right <= frame.right + CONTAINMENT_TOLERANCE_DP &&
                 bounds.bottom <= frame.bottom + CONTAINMENT_TOLERANCE_DP,
         )
+        // Last, and deliberately: a row the centring `Box` squeezed to zero height also stops
+        // overlapping any window, so running the overlap check first would report the displacement
+        // failure for a row that was actually squeezed away.
+        assertWithinWindow(node)
     }
 
     private fun frameLabel(): String {

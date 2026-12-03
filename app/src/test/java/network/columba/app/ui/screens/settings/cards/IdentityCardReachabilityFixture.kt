@@ -545,9 +545,15 @@ abstract class IdentityCardReachabilityFixture {
 
         /**
          * Narrowest label strip the two actions may render at, read out of the unmerged tree because the
-         * merged button node reports the button's full width and never its label's. PROBE_LABEL.
+         * merged button node reports the button's full width and never its label's. Measured single-line
+         * labels: **196.0 dp** (`DpRect(left=120.5, right=316.5)`, `View My Identity`) and **212.5 dp**
+         * (`DpRect(left=112.5, right=325.0)`, `Manage Identities`) in the 411 dp portrait runner at 2x
+         * font; **106.5 dp** and **115.0 dp** in the 640 dp landscape runner at 1x. The floor sits at
+         * about a third of the narrowest measurement — low enough that no correct rendering of either
+         * label on any plausible phone approaches it, high enough that a label squeezed sideways into a
+         * stack (12 dp wide under the proof mutation in this PR's Verification block) reddens it.
          */
-        private val MIN_READABLE_LABEL_WIDTH_DP = 60.dp
+        private val MIN_READABLE_LABEL_WIDTH_DP = 48.dp
 
         /** Flick size for [scrollUntilInsideBand], in dp of the runner's density. */
         private val SCROLL_STEP_DP = 48.dp

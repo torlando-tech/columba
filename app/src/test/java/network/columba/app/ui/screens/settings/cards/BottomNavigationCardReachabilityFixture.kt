@@ -260,12 +260,28 @@ abstract class BottomNavigationCardReachabilityFixture {
         )
     }
 
-    /** The add-chips for the shortcuts not in the bar, each scrolled to and measured. */
+    /**
+     * The add-chips for the shortcuts not in the bar, each scrolled to and measured.
+     *
+     * Chips are the only part of this card that is squeezed *sideways*: `BottomNavigationCard.kt:114-132`
+     * puts them in one `Row` with no wrap and no horizontal scroll, and a `Row` hands each child the width
+     * left to it, so enlarging one chip shrinks the next: at 2x font in a 411 dp portrait window the last
+     * of the three free shortcuts measures 34.5 dp wide on a card whose content is 379.5 dp (finding
+     * `bottom-navigation-card-chip-row-squeezes-at-large-font.md`). Containment alone cannot see that (a
+     * chip squeezed to 1 dp still lies wholly inside the band), so each chip also carries
+     * [MIN_OPERABLE_CHIP_WIDTH_DP], measured; the shortcut rows above them need no such floor because their
+     * buttons are fixed-size.
+     */
     protected fun assertAddChipsReachable(tabs: List<NavTab>) {
         NavTab.CONFIGURABLE.filterNot { it in tabs }.forEach { tab ->
             val label = tabLabel(tab)
             val matcher = hasClickAction() and hasText(label, substring = false)
-            assertActionReachable(matcher, composeRule.onNode(matcher), "'$label' add-chip")
+            assertActionReachable(
+                matcher,
+                composeRule.onNode(matcher),
+                "'$label' add-chip",
+                widthFloor = MIN_OPERABLE_CHIP_WIDTH_DP,
+            )
         }
     }
 
@@ -295,7 +311,8 @@ abstract class BottomNavigationCardReachabilityFixture {
         assertWithinWindow(chip)
         assertContainedInBand(chip, "'$label' add-chip")
         assertContainedInWindow(chip, "'$label' add-chip")
-        assertOperableHeight(chip, "'$label' add-chip")
+        assertOperableHeight(chip, "'$label' add-chip", MIN_OPERABLE_HEIGHT_DP)
+        assertOperableWidth(chip, "'$label' add-chip", MIN_OPERABLE_CHIP_WIDTH_DP)
 
         val axis =
             requireNotNull(SCROLL_AXIS.find(column.snapshotTree())) {
@@ -324,6 +341,7 @@ abstract class BottomNavigationCardReachabilityFixture {
         node: SemanticsNodeInteraction,
         label: String,
         heightFloor: Dp? = MIN_OPERABLE_HEIGHT_DP,
+        widthFloor: Dp? = null,
     ) {
         val column = requireSingleScrollColumn()
         val extent =
@@ -347,6 +365,9 @@ abstract class BottomNavigationCardReachabilityFixture {
         assertContainedInWindow(node, label)
         if (heightFloor != null) {
             assertOperableHeight(node, label, heightFloor)
+        }
+        if (widthFloor != null) {
+            assertOperableWidth(node, label, widthFloor)
         }
     }
 
@@ -497,6 +518,26 @@ abstract class BottomNavigationCardReachabilityFixture {
         )
     }
 
+    /**
+     * The action's own width, measured: [floor] or more. For the parts of this card a `Row` squeezes
+     * horizontally, the partner assertion to [assertOperableHeight]: containment proves the chip is inside
+     * the band, this proves some of it is left to aim at.
+     */
+    private fun assertOperableWidth(
+        node: SemanticsNodeInteraction,
+        label: String,
+        floor: Dp,
+    ) {
+        val bounds = node.getUnclippedBoundsInRoot()
+        val width = bounds.right - bounds.left
+        assertTrue(
+            "'$label' measures ${width.value}dp wide at $bounds in this ${windowWidthDp.value}x" +
+                "${windowHeightDp.value}dp window: under $floor there is nothing to press, even " +
+                "though a squeezed chip still lies wholly inside the band",
+            width >= floor,
+        )
+    }
+
     /** Display density, for reading the pixel-valued scroll axis beside dp bounds. */
     private fun density(): Float =
         ApplicationProvider
@@ -548,6 +589,19 @@ abstract class BottomNavigationCardReachabilityFixture {
 
         /** Well under every control's natural 24-48 dp, well above a squeezed row's zero. */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
+
+        /**
+         * Narrowest add-chip that still exists as a target. Measured at 2x font in this window the last
+         * chip lands at **34.5 dp** wide (`DpRect(left=345.0, right=379.5)`, on a card whose content is
+         * 379.5 dp): the `Row` squeezes it instead of wrapping, so its label stacks into narrow lines and
+         * the node measures ~300 dp tall. That squeeze is a pre-existing defect, recorded in
+         * `findings/bottom-navigation-card-chip-row-squeezes-at-large-font.md`, not this harness's to fix.
+         * Flooring at the measured width would freeze the defect as the contract, and flooring above it
+         * would redden these tests on correct code — so the floor sits far below what the layout produces
+         * today and far above the zero the squeeze tends toward, which is what "a chip a user can still
+         * aim at" means without pretending the card is comfortable.
+         */
+        private val MIN_OPERABLE_CHIP_WIDTH_DP = 24.dp
 
         /** `SettingsScreen`'s `TopAppBar` height: the card band starts below it, not at the window top. */
         private val TOP_BAR_HEIGHT_DP = 64.dp

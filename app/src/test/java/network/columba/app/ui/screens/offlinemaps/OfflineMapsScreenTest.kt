@@ -890,10 +890,11 @@ class OfflineMapsScreenTest {
         verify(exactly = 1) { viewModel.checkForUpdates(betaRegion) }
         verify(exactly = 0) { viewModel.checkForUpdates(alphaRegion) }
         // no optimistic "Checking…": the update block is a function of state, which the pinned
-        // flow has not republished
-        composeTestRule
-            .onAllNodesWithText(resText(R.string.about_check_for_updates))
-            .assertCountEquals(2)
+        // flow has not republished, so both cards still offer the plain action
+        val checkActions =
+            composeTestRule.onAllNodesWithText(resText(R.string.about_check_for_updates))
+        checkActions[0].assertIsDisplayed()
+        checkActions[1].assertIsDisplayed()
     }
 
     @Test

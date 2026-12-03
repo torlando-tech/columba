@@ -87,7 +87,10 @@ class NomadNetHomeScreenSemanticsTest {
 
         assertSnapshot(
             name = "NomadNetHomeScreen-continueAndSavedSites",
-            state = "Continue row for the last page (named by its short hash, nothing announced) plus two saved rows with 'label · path' and the overflow Menu action; hash-named rows prove the no-summary fallback",
+            state =
+                "Continue row for the last page (named by its short hash, nothing announced) " +
+                "plus two saved rows with 'label · path' and the overflow Menu action; " +
+                "hash-named rows prove the no-summary fallback",
             tree = tree,
         )
         assertTreeHasContent(

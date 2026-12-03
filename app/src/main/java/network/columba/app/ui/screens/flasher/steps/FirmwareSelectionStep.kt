@@ -90,8 +90,7 @@ fun FirmwareSelectionStep(
             modifier
                 .fillMaxSize()
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-    ) {
+            ) {
         Text(
             text = stringResource(R.string.flasher_title_firmware_selection),
             style = MaterialTheme.typography.titleLarge,

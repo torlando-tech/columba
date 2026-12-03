@@ -237,7 +237,7 @@ abstract class MapSourcesCardReachabilityFixture {
         val label = resText(R.string.settings_map_declutter_title)
         val column = requireSingleScrollColumn()
         val row = composeRule.onNode(hasClickAction() and hasText(label, substring = false))
-        reveal(column, row, label, hasText(label, substring = false))
+        reveal(column, row, hasText(label, substring = false))
 
         assertWithinWindow(row)
         assertContainedInBand(row, label)
@@ -276,7 +276,7 @@ abstract class MapSourcesCardReachabilityFixture {
         widthFloor: Dp? = null,
     ) {
         val column = requireSingleScrollColumn()
-        reveal(column, node, label, matcher)
+        reveal(column, node, matcher)
 
         assertWithinWindow(node)
         assertContainedInBand(node, label)
@@ -291,7 +291,6 @@ abstract class MapSourcesCardReachabilityFixture {
     private fun reveal(
         column: SemanticsNodeInteraction,
         node: SemanticsNodeInteraction,
-        label: String,
         matcher: SemanticsMatcher,
     ) {
         if (containedBy(reachableBand(), node.getUnclippedBoundsInRoot())) return

@@ -13,8 +13,9 @@ import org.robolectric.annotation.GraphicsMode
  * viewport is barely taller than one candidate row — the shape in which a card that no longer fits
  * the viewport, or a header that has drifted into the scrolling band, means a device the user can
  * see but not choose. Device shape is pinned through the `@Config` qualifier per the harness
- * helper's Robolectric caveat; the frame the assertions measure against is the same size,
- * established by `withWindowHeightDp` inside the fixture.
+ * helper's Robolectric caveat; the frame the assertions measure against is the same 640x320,
+ * established by the fixture's own `windowFrame` so both dimensions are stated by the test that
+ * depends on them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -26,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 class DeviceSelectionStepLandscapeTest : DeviceSelectionStepReachabilityFixture() {
     @Test
     fun shortLandscape_keepsRefreshAndEveryDeviceRowReachable() {
-        renderAt(windowHeightDp = 320)
+        renderAt(windowWidthDp = 640, windowHeightDp = 320)
 
         assertActionsReachable()
     }

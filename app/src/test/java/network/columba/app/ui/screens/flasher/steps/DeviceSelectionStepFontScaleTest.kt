@@ -9,20 +9,26 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Layer C, font-scale variant for [DeviceSelectionStep] (issue 109): at 2x font in a phone-sized
- * window every device card grows by its text lines while the permission-denied banner grows too, so
- * the scrolling band left for the list shrinks from both ends at once — the size at which the
- * bottom-most candidate is most likely to end up unselectable. `@GraphicsMode(NATIVE)` gives real
- * text measurement; the legacy renderer stubs glyph widths, so font scale would have no observable
- * effect (plan §2.1 note 1).
+ * Layer C, font-scale variant for [DeviceSelectionStep] (issue 109): at 2x font in a 411x800 dp
+ * phone-portrait window every device card grows by its text lines while the permission-denied banner
+ * grows too, so the scrolling band left for the list shrinks from both ends at once — the size at
+ * which the bottom-most candidate is most likely to end up unselectable. The width is a real phone
+ * width on purpose: the shared `withWindowHeightDp` helper renders 640 dp wide, and the extra width
+ * lets the card's text lines stay short instead of wrapping into an unscrollable row.
+ * `@GraphicsMode(NATIVE)` gives real text measurement; the legacy renderer stubs glyph widths, so
+ * font scale would have no observable effect (plan §2.1 note 1).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(
+    sdk = [34],
+    application = Application::class,
+    qualifiers = "w411dp-h891dp-xhdpi",
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeviceSelectionStepFontScaleTest : DeviceSelectionStepReachabilityFixture() {
     @Test
     fun largeFont_keepsRefreshAndEveryDeviceRowReachable() {
-        renderAt(windowHeightDp = 800) { content -> WithFontScale(2f) { content() } }
+        renderAt(windowWidthDp = 411, windowHeightDp = 800) { content -> WithFontScale(2f) { content() } }
 
         assertActionsReachable()
     }

@@ -15,11 +15,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -266,9 +268,19 @@ abstract class LocationSharingCardReachabilityFixture {
         }
     }
 
-    /** The group host row, which opens the host picker (it shows the selected contact's name). */
+    /**
+     * The group host row, which opens the host picker and shows the selected contact's name.
+     *
+     * Qualified with `hasClickAction()` because the same name is on screen twice here: once as this
+     * row's value, once as the name line of the second active-session row above it, and a bare
+     * `hasText` matches both (the session row itself is not clickable, its `Stop` button carries a
+     * different label).
+     */
     protected fun assertGroupHostRowReachable() {
-        assertOperable(composeRule.onNodeWithText("Bob", substring = false), "group host row")
+        assertOperable(
+            composeRule.onNode(hasClickAction() and hasText("Bob", substring = false)),
+            "group host row",
+        )
     }
 
     /** `Send Now` and `Request Now`, the two buttons the telemetry props enable. */
@@ -288,34 +300,73 @@ abstract class LocationSharingCardReachabilityFixture {
      *
      * They go in `FlowRow`s, which wrap — so unlike the `Row` of chips issue 120 recorded, the last chip
      * of a row is not squeezed sideways here, and the width floor below is what measures that rather than
-     * assumes it. The narrowest chip in the 411 dp 2x runner measured 52.5 dp wide, comfortably above the
-     * 34.5 dp a squeezed chip landed at in issue 120, so the floor sits between the two: a layout that
-     * starts crushing its last chip reddens this instead of shipping.
+     * assumes it. All eight widths are measured before any of them is asserted, so a failure lists every
+     * chip rather than only the first one to break: `#0=…` through `#7=…` in dp.
      */
     protected fun assertIntervalChipsReachable() {
         val chips = composeRule.onAllNodes(CHIP)
         chips.assertCountEquals(8)
-        (0 until 8).forEach { index ->
-            assertOperable(chips[index], "interval chip #$index", requireWidthFloor = true)
-        }
+        val widths =
+            (0 until 8).map { index ->
+                assertOperable(chips[index], "interval chip #$index")
+                val bounds = chips[index].getUnclippedBoundsInRoot()
+                (bounds.right - bounds.left).value
+            }
+        val underFloor = widths.filter { it < MIN_OPERABLE_WIDTH_DP.value }
+        assertTrue(
+            "every interval chip must stay wide enough to press; measured " +
+                widths.mapIndexed { index, width -> "#$index=${width}dp" }.joinToString(", ") +
+                " in this ${windowWidthDp.value}x${windowHeightDp.value}dp window — under " +
+                "$MIN_OPERABLE_WIDTH_DP a chip's label has been squeezed into a column of glyphs " +
+                "(34.5dp in issue 120), which four-edge containment cannot see; offenders: " +
+                underFloor.joinToString { "${it}dp" },
+            underFloor.isEmpty(),
+        )
     }
 
     /**
-     * The deepest action in the card — the allowed-requesters edit button — inside the band at the end of
-     * the scroll.
+     * The deepest action in the card inside the band at the end of the scroll.
      *
-     * This is the "last content row is reachable" claim in its strongest form: the column is flicked to
-     * its stop and the button has to be wholly inside the band there. A content block added below the
-     * section pushes the button above the band's top edge at full scroll, which is exactly what a plain
-     * "can it be scrolled to" check cannot see.
+     * The action is found by geometry — the clickable node whose bottom edge lies lowest — rather than
+     * by name, so the claim survives the card growing a new tail: whatever ends up last has to be
+     * wholly inside the band at the column's stop. That is the "last content row is reachable" claim in
+     * its strongest form, and it is what a plain "can it be scrolled to" check cannot see: content
+     * added below pushes an already-scrollable control back above the band's top edge at full scroll.
+     *
+     * The emptiness pass below is the companion claim. A node that publishes a click action with no
+     * extent — clipped out of the composition, or collapsed to zero by a layout mistake — is tappable
+     * nowhere, and containment alone would wave it through wherever it sat.
      */
     protected fun assertDeepestActionInsideBandAtTheEndOfTheScroll() {
         val column = requireSingleScrollColumn()
-        val editButton =
-            composeRule.onNodeWithContentDescription(resText(R.string.settings_location_edit_allowed_cd))
         scrollColumnToEnd(column)
-        assertOperable(editButton, "allowed-requesters edit button", atRest = true)
+        val actions = composeRule.onAllNodes(hasClickAction())
+        val nodes = actions.fetchSemanticsNodes()
+        assertTrue(
+            "the expanded card composes no clickable node at all, so the tail claim would be vacuous",
+            nodes.isNotEmpty(),
+        )
+        val empty = nodes.filter { it.boundsInRoot.let { rect -> rect.width <= 0f || rect.height <= 0f } }
+        assertTrue(
+            "actionable nodes with no extent cannot be tapped: " + empty.joinToString { describe(it) },
+            empty.isEmpty(),
+        )
+        var deepest = 0
+        nodes.forEachIndexed { index, node ->
+            if (node.boundsInRoot.bottom > nodes[deepest].boundsInRoot.bottom) {
+                deepest = index
+            }
+        }
+        assertOperable(
+            actions[deepest],
+            "deepest action in the card (" + describe(nodes[deepest]) + ")",
+            atRest = true,
+        )
     }
+
+    /** Enough of a node's identity to find it again in a layout dump. */
+    private fun describe(node: SemanticsNode): String =
+        "id=${node.id} rect=${node.boundsInRoot} config=${node.config}"
 
     /** The card header's master `Switch`, first `toggleable` node in the tree. */
     private fun onAllToggleables() = composeRule.onAllNodes(isToggleable())
@@ -330,7 +381,6 @@ abstract class LocationSharingCardReachabilityFixture {
         node: SemanticsNodeInteraction,
         label: String,
         atRest: Boolean = false,
-        requireWidthFloor: Boolean = false,
     ) {
         node.assertExists("the $label must be composed for reachability to mean anything")
         if (!atRest) {
@@ -344,7 +394,7 @@ abstract class LocationSharingCardReachabilityFixture {
         assertWithinWindow(node)
         assertContainedInBand(node, label)
         assertContainedInWindow(node, label)
-        assertOperableExtent(node, label, requireWidthFloor)
+        assertOperableExtent(node, label)
     }
 
     /**
@@ -502,17 +552,15 @@ abstract class LocationSharingCardReachabilityFixture {
             bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP
 
     /**
-     * The action's own extent, measured: [MIN_OPERABLE_HEIGHT_DP] tall, and for the chips also
-     * [MIN_OPERABLE_WIDTH_DP] wide. Containment alone is not enough — once the rows above have consumed
-     * the band, the host `Column` measures the next child against the height left, and a control squeezed
-     * that way still sits wholly inside the window with nothing of it left to press. The width floor is
-     * the sideways counterpart: a `Row` with no wrap and no horizontal scroll hands its last child
-     * whatever width is left (issue 120 measured 34.5 dp there), which containment cannot see at all.
+     * The action's own extent, measured: at least [MIN_OPERABLE_HEIGHT_DP] tall. Containment alone is not
+     * enough — once the rows above have consumed the band, the host `Column` measures the next child
+     * against the height left, and a control squeezed that way still sits wholly inside the window with
+     * nothing of it left to press. The width counterpart is [assertIntervalChipsReachable], which measures
+     * all eight chips of a row at once.
      */
     private fun assertOperableExtent(
         node: SemanticsNodeInteraction,
         label: String,
-        requireWidthFloor: Boolean,
     ) {
         val bounds = node.getUnclippedBoundsInRoot()
         val height = bounds.bottom - bounds.top
@@ -522,15 +570,6 @@ abstract class LocationSharingCardReachabilityFixture {
                 "press, even though a squeezed box still lies wholly inside the window",
             height >= MIN_OPERABLE_HEIGHT_DP,
         )
-        if (requireWidthFloor) {
-            val width = bounds.right - bounds.left
-            assertTrue(
-                "'$label' measures ${width.value}dp wide at $bounds in this ${windowWidthDp.value}x" +
-                    "${windowHeightDp.value}dp window: under $MIN_OPERABLE_WIDTH_DP its label has been " +
-                    "squeezed into a column of glyphs, which four-edge containment cannot see",
-                width >= MIN_OPERABLE_WIDTH_DP,
-            )
-        }
     }
 
     /** Display density, for reading the pixel-valued scroll axis beside dp bounds. */

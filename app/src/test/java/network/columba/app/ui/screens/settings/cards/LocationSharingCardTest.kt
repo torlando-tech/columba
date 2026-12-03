@@ -12,8 +12,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -943,17 +942,17 @@ class LocationSharingCardTest {
     fun masterSwitchClick_reportsTheToggledValue() {
         val recorder = setCard { it.enabled = true }
 
-        val masterSwitch = composeTestRule.onAllNodes(isToggleable())[0]
-        val groupTracker =
-            composeTestRule.onNode(hasContentDescription(resText(R.string.settings_location_group_tracker)))
-        assertTrue(
-            "the first toggleable node (" + masterSwitch.getBoundsInRoot() + ") is not above the Group " +
-                "Tracker header (" + groupTracker.getBoundsInRoot() + "), so the click below would report " +
-                "a telemetry switch rather than the master gate",
-            masterSwitch.getBoundsInRoot().bottom < groupTracker.getBoundsInRoot().top,
-        )
+        // The master gate is the only node publishing `ToggleableState = On` here: the card's other
+        // three switches are off, and an absent toggle state is not published at all (the collapsed
+        // golden shows a single `ToggleableState` line for the same reason), while the interval chips
+        // publish `Selected` under a Checkbox role instead of a toggle state. Selecting by that state
+        // rather than by tree position is what keeps this click pointing at the master gate if the
+        // card ever grows another switch above the header — and the count assertion below fails loudly
+        // rather than silently clicking the wrong node if it does.
+        val onSwitches = composeTestRule.onAllNodes(isToggleable() and isOn())
+        onSwitches.assertCountEquals(1)
 
-        masterSwitch.performClick()
+        onSwitches[0].performClick()
 
         assertEquals(listOf(false), recorder.enabledChanges)
     }
@@ -1020,11 +1019,11 @@ class LocationSharingCardTest {
             .onNodeWithText(resText(R.string.settings_location_precision_city), substring = false)
             .performClick()
 
-        // `PrecisionPreset.CITY` is 1000 m, and `getPrecisionRadiusDisplayText` — pinned by the
-        // utility tests above — labels 1000 m "Neighborhood (~1km)". The card's own row therefore
-        // reports a coarser tier than the one the picker calls City. Recorded as the card behaves
-        // today; see `.scratch/ui-extraction-harness/findings/location-sharing-card-precision-preset-labels-skew.md`.
-        assertEquals(listOf(1000), recorder.precisionChanges)
+        // The picker's tiers are the tiers `getPrecisionRadiusDisplayText` decodes: "City" is the
+        // 10 000 m preset (`PrecisionPreset.CITY`, `LocationSharingCard.kt:461`), which the card's own
+        // row then labels "City (~10km)" (`:568`). Label, preset and decoded row agree, so this pins
+        // the argument rather than a guessed tier.
+        assertEquals(listOf(10000), recorder.precisionChanges)
         composeTestRule
             .onNodeWithText(resText(R.string.settings_location_precision_dialog_title))
             .assertDoesNotExist()
@@ -1039,20 +1038,30 @@ class LocationSharingCardTest {
         assertEquals(1, recorder.backgroundPermissionClicks)
     }
 
+    // One render per permission state: a test window accepts a single `setContent`, so the three
+    // states of this row cannot share a test body.
     @Test
-    fun backgroundLocationRow_copyTracksEachPermissionState() {
+    fun backgroundLocationRowWithoutPermission_reportsNotGrantedAndTapToGrant() {
         assertPermissionRowCopy(
             foreground = false,
             background = false,
             status = R.string.settings_location_bg_not_granted,
             action = R.string.settings_location_bg_tap_grant,
         )
+    }
+
+    @Test
+    fun backgroundLocationRowForegroundOnly_reportsWhileUsingAndTapToEnable() {
         assertPermissionRowCopy(
             foreground = true,
             background = false,
             status = R.string.settings_location_bg_while_using,
             action = R.string.settings_location_bg_tap_enable,
         )
+    }
+
+    @Test
+    fun backgroundLocationRowAlwaysGranted_reportsAlwaysAndTapToChange() {
         assertPermissionRowCopy(
             foreground = false,
             background = true,
@@ -1141,12 +1150,17 @@ class LocationSharingCardTest {
             it.localDestinationHash = "CC33"
         }
 
+        // With a host already configured the card's row shows that contact's name rather than the
+        // "Select from contacts..." placeholder (`:759-766`), so the first opening goes through the
+        // name. The picker lists "None" only while a host is set (`:1447`), which is the branch here.
+        composeTestRule.onNodeWithText("Alice", substring = false).performScrollTo().performClick()
         composeTestRule
-            .onNodeWithText(resText(R.string.settings_location_select_from_contacts))
-            .performScrollTo()
+            .onNodeWithText(resText(R.string.settings_location_none), substring = false)
             .performClick()
-        composeTestRule.onNodeWithText(resText(R.string.settings_location_none), substring = false).performClick()
 
+        // Unsetting returns the row to its placeholder — that is how the second opening is reached —
+        // and the dialog's own identity row is labeled "<display name> (myself)" (`:1433`), with
+        // `localDisplayName` defaulting to "Myself" (`:126`).
         composeTestRule
             .onNodeWithText(resText(R.string.settings_location_select_from_contacts))
             .performScrollTo()
@@ -1296,8 +1310,10 @@ class LocationSharingCardTest {
         val receivedLabel =
             harnessResText(R.string.settings_location_last_received, "%1\$s").substringBefore("%1\$s")
 
-        composeTestRule.onAllNodesWithText(sentLabel).assertCountEquals(1)
-        composeTestRule.onAllNodesWithText(receivedLabel).assertCountEquals(1)
+        // Substring matching, because the suffix is the clock-derived relative time this render cannot
+        // pin: only the label in front of it is stable.
+        composeTestRule.onAllNodesWithText(sentLabel, substring = true).assertCountEquals(1)
+        composeTestRule.onAllNodesWithText(receivedLabel, substring = true).assertCountEquals(1)
     }
 
     @Test
@@ -1357,11 +1373,17 @@ class LocationSharingCardTest {
             it.telemetryAllowedRequesters = setOf("aa11", "bb22", "cc33", "dd44")
         }
 
-        val summary = composeTestRule.onNodeWithText("Alice, Bob, Cara")
+        // The card's own composition: the first three names, then the `settings_location_more` suffix
+        // for the fourth — pinned as one exact string (built from the resource, not retyped) rather
+        // than a substring, so a change in either half of the line reddens this.
+        val summary =
+            composeTestRule.onNodeWithText(
+                text = "Alice, Bob, Cara" + resText(R.string.settings_location_more, 1),
+                substring = false,
+            )
         summary.performScrollTo()
         summary.assertIsDisplayed()
-        composeTestRule.onNodeWithText("+1 more").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Dan").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Dan", substring = false).assertDoesNotExist()
     }
 
     @Test

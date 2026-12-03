@@ -1,7 +1,7 @@
 package network.columba.app.ui.screens
 
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.DpRect
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -40,7 +41,8 @@ import org.junit.rules.RuleChain
  *  - the list starts below the pinned top bar, i.e. it still consumes the `Scaffold` padding —
  *    dropping that padding slides every row under the bar and steals the first row's actions;
  *  - the last content row and that row's only action (its overflow menu button) can be brought
- *    fully inside the list's own viewport, not merely into the window.
+ *    fully inside the list's own viewport, not merely into the window — compared with unclipped
+ *    bounds, because `boundsInRoot` is clipped and would make that containment hold by construction.
  *
  * Bands are measured from the scroll container's own edges and from the floating button's measured
  * bounds, never from window insets: published root insets reach `ViewCompat` readers but not
@@ -118,39 +120,44 @@ abstract class ThemeManagementScreenReachabilityFixture {
         list.performScrollToNode(hasText(ThemeManagementScreenFixtures.LAST_REACHABILITY_NAME))
         composeRule.waitForIdle()
 
-        val listNode = list.fetchSemanticsNode("the theme list")
+        // `SemanticsNode.boundsInRoot` is clipped at every ancestor clip boundary — measured here: a
+        // row hanging below the viewport reported bottom=507 (the viewport's own edge) while its true
+        // bottom was 565 — so containment against the viewport would hold by construction. Compare the
+        // row's and the button's UNCLIPPED bounds against the list's unclipped bounds (the list has no
+        // clipping ancestor, so that rect is its viewport): both sides are DpRects from the same API.
+        val listBounds = list.getUnclippedBoundsInRoot()
         val row = composeRule.onNodeWithText(ThemeManagementScreenFixtures.LAST_REACHABILITY_NAME)
         row.assertExists()
         assertWithinWindow(row)
-        val rowNode = row.fetchSemanticsNode("the last theme row")
+        val rowBounds = row.getUnclippedBoundsInRoot()
         assertTrue(
-            "the last theme row spans y=${px(rowNode.boundsInRoot.top)}..${px(rowNode.boundsInRoot.bottom)} " +
-                "but the list's viewport is y=${px(listNode.boundsInRoot.top)}..${px(listNode.boundsInRoot.bottom)} " +
+            "the last theme row spans y=${px(rowBounds.top.value)}..${px(rowBounds.bottom.value)} " +
+                "but the list's viewport is y=${px(listBounds.top.value)}..${px(listBounds.bottom.value)} " +
                 "(ScrollAxisRange ${scrollRangeSummary()}): the row cannot be brought fully into view, so its " +
                 "lower half is unreachable",
-            rowNode.boundsInRoot.top >= listNode.boundsInRoot.top - VIEWPORT_EDGE_TOLERANCE_PX &&
-                rowNode.boundsInRoot.bottom <= listNode.boundsInRoot.bottom + VIEWPORT_EDGE_TOLERANCE_PX,
+            rowBounds.top.value >= listBounds.top.value - VIEWPORT_EDGE_TOLERANCE_PX &&
+                rowBounds.bottom.value <= listBounds.bottom.value + VIEWPORT_EDGE_TOLERANCE_PX,
         )
 
-        val (menuActionInteraction, menuActionNode) = lastRowMenuAction()
+        val (menuActionInteraction, menuActionBounds) = lastRowMenuAction()
         assertTrue(
-            "the last row's menu action spans y=${px(menuActionNode.boundsInRoot.top)}.." +
-                "${px(menuActionNode.boundsInRoot.bottom)} outside that row " +
-                "(y=${px(rowNode.boundsInRoot.top)}..${px(rowNode.boundsInRoot.bottom)})",
-            menuActionNode.boundsInRoot.top >= rowNode.boundsInRoot.top &&
-                menuActionNode.boundsInRoot.bottom <= rowNode.boundsInRoot.bottom,
+            "the last row's menu action spans y=${px(menuActionBounds.top.value)}.." +
+                "${px(menuActionBounds.bottom.value)} outside that row " +
+                "(y=${px(rowBounds.top.value)}..${px(rowBounds.bottom.value)})",
+            menuActionBounds.top.value >= rowBounds.top.value &&
+                menuActionBounds.bottom.value <= rowBounds.bottom.value,
         )
         assertWithinWindow(menuActionInteraction)
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.theme_create_title)))
     }
 
     /** The overflow action nearest the bottom edge — the last row's, once its row is in view. */
-    private fun lastRowMenuAction(): Pair<SemanticsNodeInteraction, SemanticsNode> {
+    private fun lastRowMenuAction(): Pair<SemanticsNodeInteraction, DpRect> {
         val interaction = composeRule.onAllNodesWithContentDescription(resText(R.string.theme_more_options))
-        val nodes = interaction.fetchSemanticsNodes()
-        assertTrue("no theme row action was rendered to measure", nodes.isNotEmpty())
-        val index = nodes.indices.maxBy { nodes[it].boundsInRoot.top }
-        return interaction[index] to nodes[index]
+        val bounds = interaction.fetchSemanticsNodes().indices.map { interaction[it].getUnclippedBoundsInRoot() }
+        assertTrue("no theme row action was rendered to measure", bounds.isNotEmpty())
+        val index = bounds.indices.maxBy { bounds[it].top.value }
+        return interaction[index] to bounds[index]
     }
 
     private fun rootTree(): String = composeRule.onAllNodes(isRoot())[0].snapshotTree()

@@ -165,6 +165,9 @@ class ThemeManagementScreenTest {
         composeRule.onNodeWithText(resText(R.string.delete)).performClick()
 
         verify(exactly = 1) { viewModel.deleteTheme(ThemeManagementScreenFixtures.THEME_TWO_ID) }
+        // The stub accepts any id, so pin that confirming deleted exactly one theme: an extra
+        // deleteTheme(otherId) would pass the id-specific check while silently dropping a row.
+        verify(exactly = 1) { viewModel.deleteTheme(any()) }
         composeRule.onNodeWithText(resText(R.string.theme_delete_title)).assertDoesNotExist()
     }
 
@@ -190,6 +193,7 @@ class ThemeManagementScreenTest {
         assertEquals(emptyList<Long>(), editedThemeIds)
         assertEquals(emptyList<Long>(), appliedThemeIds)
         verify(exactly = 1) { viewModel.deleteTheme(ThemeManagementScreenFixtures.THEME_ONE_ID) }
+        verify(exactly = 1) { viewModel.deleteTheme(any()) }
     }
 
     private fun render(themes: List<CustomThemeData> = THEMES) {

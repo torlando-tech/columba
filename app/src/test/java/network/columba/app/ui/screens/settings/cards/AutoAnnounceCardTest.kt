@@ -636,7 +636,7 @@ class AutoAnnounceCardTest {
     }
 
     @Test
-    fun customIntervalDialog_letterAndThirdDigit_areDroppedByTheFieldGuard() {
+    fun customIntervalDialog_thirdDigitAndLetter_areRefusedAsWholeEdits() {
         setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState())
 
         composeTestRule
@@ -648,11 +648,14 @@ class AutoAnnounceCardTest {
         field.performTextClearance()
         field.performTextInput("7")
         assertEquals("7", editableHours())
-        // `AutoAnnounceCard.kt:353-357` is what stops these two edits: the field only takes an all-digit
-        // value of at most two characters, so neither reaches the state the 1..12 confirm gate would reject.
+        field.performTextInput("3")
+        assertEquals("73", editableHours())
+        // `AutoAnnounceCard.kt:353-357` gates on the whole candidate value, so a refused edit leaves the
+        // field exactly as it was rather than truncating to what would fit: `735` is over the
+        // two-character bound and `73a` is not all digits, so neither lands even partly.
+        field.performTextInput("5")
+        assertEquals("73", editableHours())
         field.performTextInput("a")
-        assertEquals("7", editableHours())
-        field.performTextInput("35")
         assertEquals("73", editableHours())
     }
 

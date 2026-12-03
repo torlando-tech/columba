@@ -668,6 +668,64 @@ class AboutCardTest {
         }
     }
 
+    /**
+     * Each protocol row and the identity section is gated on its OWN probe (`AboutCard.kt:112-125`). The
+     * all-probed render (layer-A `expanded`) and the no-probe render (the test above) cannot tell that
+     * apart: gate every row on `systemInfo.reticulumVersion != null` and both of those still look right,
+     * while a known LXST version would silently vanish from a screen whose Reticulum version was never
+     * learned. So each probe is rendered alone here — its own row present, the other four absent.
+     */
+    @Test
+    fun `reticulum row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_reticulum, minimalSystemInfo.copy(reticulumVersion = "1.0.4"))
+    }
+
+    @Test
+    fun `lxmf row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_lxmf, minimalSystemInfo.copy(lxmfVersion = "0.9.2"))
+    }
+
+    @Test
+    fun `ble reticulum row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_ble_reticulum, minimalSystemInfo.copy(bleReticulumVersion = "0.2.2"))
+    }
+
+    @Test
+    fun `lxst row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_lxst, minimalSystemInfo.copy(lxstVersion = "0.1.3"))
+    }
+
+    @Test
+    fun `identity section renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_identity, minimalSystemInfo.copy(identityHash = "a1b2c3d4e5f6"))
+    }
+
+    private fun assertSoleProbeRow(
+        visibleLabel: Int,
+        systemInfo: SystemInfo,
+    ) {
+        renderForInteractions(state = CardState(systemInfo = systemInfo))
+
+        val probeLabels =
+            listOf(
+                R.string.about_reticulum,
+                R.string.about_lxmf,
+                R.string.about_ble_reticulum,
+                R.string.about_lxst,
+                R.string.about_identity,
+            )
+        composeTestRule
+            .onNodeWithText(resText(visibleLabel), substring = false)
+            .assertExists()
+        probeLabels
+            .filterNot { it == visibleLabel }
+            .forEach { id ->
+                composeTestRule
+                    .onNodeWithText(resText(id), substring = false)
+                    .assertDoesNotExist()
+            }
+    }
+
     /** The card title-cases the raw build type for display; drop that and the row reads `debug`. */
     @Test
     fun `build type row is title cased`() {

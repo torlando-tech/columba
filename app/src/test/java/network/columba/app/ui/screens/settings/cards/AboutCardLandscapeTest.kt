@@ -54,4 +54,19 @@ class AboutCardLandscapeTest : AboutCardReachabilityFixture() {
         assertTailButtonsReachable()
         assertReportBugRestsAtTheScrollEnd()
     }
+
+    @Test
+    fun shortLandscape_resourceLinksAndLicenseActionRemainReachable() {
+        renderExpandedCard()
+
+        assertResourceLinksReachable()
+    }
+
+    /** In a 272 dp band the release action sits deepest of the updater's rows, so it is measured here. */
+    @Test
+    fun shortLandscape_releaseActionStaysReachableBesideItsUpdateLine() {
+        renderExpandedCard(updateCheckResult = RELEASE_FOUND)
+
+        assertReleaseActionReachable()
+    }
 }

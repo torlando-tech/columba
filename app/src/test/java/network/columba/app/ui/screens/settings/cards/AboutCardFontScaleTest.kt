@@ -54,4 +54,19 @@ class AboutCardFontScaleTest : AboutCardReachabilityFixture() {
         assertTailButtonsReachable()
         assertReportBugRestsAtTheScrollEnd()
     }
+
+    @Test
+    fun largeFont_resourceLinksAndLicenseActionRemainReachable() {
+        renderExpandedCard { content -> WithFontScale(2f) { content() } }
+
+        assertResourceLinksReachable()
+    }
+
+    /** `View Release` exists only while a newer release is on offer, so it needs its own render. */
+    @Test
+    fun largeFont_releaseActionStaysReachableBesideItsUpdateLine() {
+        renderExpandedCard(updateCheckResult = RELEASE_FOUND) { content -> WithFontScale(2f) { content() } }
+
+        assertReleaseActionReachable()
+    }
 }

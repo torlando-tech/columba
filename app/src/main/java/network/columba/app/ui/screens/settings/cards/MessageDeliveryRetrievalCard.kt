@@ -440,7 +440,7 @@ fun MessageDeliveryRetrievalCard(
                 IntervalChip(
                     label = "1h",
                     selected = retrievalIntervalSeconds == 3600,
-                    enabled = autoRetrieveEnabled,
+                    enabled = true,
                     onClick = { onIntervalChange(3600) },
                 )
                 IntervalChip(

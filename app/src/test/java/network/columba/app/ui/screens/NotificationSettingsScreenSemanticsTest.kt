@@ -188,8 +188,7 @@ class NotificationSettingsScreenSemanticsTest {
             coEvery { markNotificationPermissionRequested() } just Runs
         }
 
-    private fun viewModel(): NotificationSettingsViewModel =
-        NotificationSettingsViewModel(settingsRepository, mockk<NotificationHelper>())
+    private fun viewModel(): NotificationSettingsViewModel = NotificationSettingsViewModel(settingsRepository, mockk<NotificationHelper>())
 
     /** Same screen, same ViewModel: one source flow that never emits keeps `isLoading` true. */
     private fun loadingViewModel(): NotificationSettingsViewModel {

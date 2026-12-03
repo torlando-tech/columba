@@ -99,7 +99,7 @@ class DeviceSelectionStepTest {
     private fun card(name: String) = composeRule.onNode(hasClickAction() and hasText(name, substring = false))
 
     /** The node's merged text values as plain strings (the semantics property is annotated). */
-    private fun SemanticsNode.texts(): List<String> = config[SemanticsProperties.Text].map { it.getString() }
+    private fun SemanticsNode.texts(): List<String> = config[SemanticsProperties.Text].map { it.text }
 
     private fun markedCard(): Pair<List<String>, List<String>> {
         val marked =

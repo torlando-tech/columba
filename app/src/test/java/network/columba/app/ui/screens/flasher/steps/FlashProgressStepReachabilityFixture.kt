@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens.flasher.steps
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme

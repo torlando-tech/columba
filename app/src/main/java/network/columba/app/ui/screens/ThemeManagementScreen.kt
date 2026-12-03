@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -147,7 +148,18 @@ fun ThemeManagementScreen(
                     Modifier
                         .fillMaxSize()
                         .padding(paddingValues),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                contentPadding =
+                    PaddingValues(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        // The create-theme FAB floats over this list, which is the only thing that
+                        // scrolls: 56dp button + its 16dp Scaffold margin + 16dp to clear it, the same
+                        // bottom padding ContactsScreen and InterfaceManagementScreen reserve. Without
+                        // it the last row's overflow menu comes to rest under the button and the tap
+                        // opens the create-theme editor instead of that row's menu.
+                        bottom = 88.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(themes, key = { it.id }) { theme ->

@@ -644,6 +644,33 @@ class MessagingViewModelTest {
         }
 
     @Test
+    fun `loadMessages names no thread while the threads flag is known off`() =
+        runTest {
+            val entryThread = "02000000000000000000000000000002"
+            stubThreadSurface()
+            // The stored false has already been emitted, so the observer that
+            // collapses a selection to Main will not run again for it: naming a
+            // thread here would leave it selected for good.
+            val flag = MutableStateFlow(false)
+            every { settingsRepository.threadsEnabledFlow } returns flag
+            val viewModel = createTestViewModel()
+            advanceUntilIdle()
+            assertTrue("the flag must be loaded as off", viewModel.threadsSettingsLoaded.value)
+
+            viewModel.loadMessages(testPeerHash, testPeerName, entryThread)
+
+            // Display, draft, and send read Main while threads are off, so the
+            // stored selection may not name a thread: the composer would save the
+            // text the user types to a target the list never shows, and that draft
+            // is gone when they leave the chat.
+            assertNull("threads off leaves no thread selected", viewModel.selectedThread.value)
+
+            viewModel.messages.first()
+            advanceUntilIdle()
+            coVerify(exactly = 0) { conversationRepository.getThreadMessagesPaged(any(), any(), any()) }
+        }
+
+    @Test
     fun `undo of archiving the open thread returns to that thread`() =
         runTest {
             val openThread = "02000000000000000000000000000002"

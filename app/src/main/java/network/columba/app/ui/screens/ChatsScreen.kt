@@ -462,13 +462,19 @@ fun ChatsScreen(
                             }
                         val isCardExpanded = conversation.peerHash in expandedCards
 
-                        // The card preview is the conversation row's `lastMessage`, and
-                        // that row records which thread the previewed message came from,
-                        // so a tap opens the surface the preview belongs to. A Main draft
-                        // replaces the preview (the chat list only previews Main drafts),
-                        // so a draft opens Main where the user left it.
+                        // The card preview is the conversation row's `lastMessage`,
+                        // and that row records which thread the previewed message
+                        // came from, so a tap opens the surface the preview belongs
+                        // to. A Main draft replaces the preview (the chat list only
+                        // previews Main drafts), so a draft opens Main where the user
+                        // left it. With threads off the app has one flat list, so the
+                        // card names no thread.
                         val cardTargetThreadHex =
-                            if (draftText == null) conversation.lastMessageThreadId?.toHex() else null
+                            if (threadsEnabled && draftText == null) {
+                                conversation.lastMessageThreadId?.toHex()
+                            } else {
+                                null
+                            }
                         val openConversation: (threadIdHex: String?) -> Unit = { threadIdHex ->
                             if (pendingSharedText != null) {
                                 sharedTextViewModel.assignToDestination(conversation.peerHash)

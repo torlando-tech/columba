@@ -46,9 +46,9 @@ import org.junit.rules.RuleChain
 /**
  * Shared wiring for the layer-C variants of [BottomNavigationCard] (issue 120).
  *
- * The card is one non-lazy `Column` with no scroll container of its own; in the app it is the tenth card
- * of the Settings screen's scrolling column (`SettingsScreen.kt:586`, after Identity, Privacy, Network,
- * Propagation, AutoAnnounce, Battery, MessageDelivery, Advanced and ImageCompression), and that is the
+ * The card is one non-lazy `Column` with no scroll container of its own; in the app it sits near the end
+ * of the Settings screen's scrolling column (`SettingsScreen.kt:586`), behind eleven card composables
+ * (`SettingsScreen.kt:344-575`, some of them conditional), and that is the
  * shape rendered here — band modifiers included, and a stand-in block above the card for everything the
  * page puts ahead of it. The stand-in is what makes the checks below mean something: with the card alone
  * in the frame, at 1x the whole thing fits a portrait band and every control is trivially "reachable"
@@ -138,7 +138,7 @@ abstract class BottomNavigationCardReachabilityFixture {
                                 .padding(SCREEN_PADDING_DP),
                         verticalArrangement = Arrangement.spacedBy(CARD_SPACING_DP),
                     ) {
-                        // Stand-in for the nine cards `SettingsScreen` composes above this one.
+                        // Stand-in for the eleven card composables `SettingsScreen` places above this one.
                         Box(modifier = Modifier.fillMaxWidth().height(PAGE_ABOVE_CARD_DP.dp))
                         wrapper {
                             BottomNavigationCard(
@@ -519,7 +519,7 @@ abstract class BottomNavigationCardReachabilityFixture {
     companion object {
         /**
          * Height of the stand-in block above the card, in dp. A lower bound on what `SettingsScreen`
-         * stacks there (nine cards, several of them taller than this one), chosen so the card's header is
+         * stacks there (eleven card composables, several taller than this one, some conditional), chosen so the card's header is
          * out of the tallest band these runners use — [assertCardBeginsBelowTheFold] reddens if that ever
          * stops being true.
          */

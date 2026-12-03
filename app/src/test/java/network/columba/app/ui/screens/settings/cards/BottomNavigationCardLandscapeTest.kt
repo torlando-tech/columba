@@ -15,7 +15,7 @@ import org.robolectric.annotation.GraphicsMode
  * 272 dp window, of which the settings app bar takes 64 dp and the page's padding another 16 dp, so the
  * band shows about one-and-a-half rows of a card whose content is a paragraph, one row per shortcut, a
  * pinned row, a caption and a chip row. Everything but the top of the card has to be scrolled to, and the
- * card is not at the top: on the Settings screen nine other cards come first, which is what the fixture's
+ * card is not at the top: on the Settings screen eleven other cards come first, which is what the fixture's
  * page block stands in for and what [assertCardBeginsBelowTheFold] certifies.
  *
  * The same controls the portrait variant pins are pinned here, reached the only way they can be:

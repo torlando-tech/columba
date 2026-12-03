@@ -1,0 +1,20 @@
+# row rendered inside the Archived section: un-archive swipe label and menu
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Shape = 'RectangleShape'
+ | ClearAndSetSemantics = 'true'
+ |-Node
+   CustomActions = '[CustomAccessibilityAction(label=Un-archive, action=<lambda>)]'
+   Focused = 'false'
+   Shape = 'RectangleShape'
+   Text = '[Old notes, 1 unread · 7m, 7m]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnLongClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'
+    |-Node
+      ContentDescription = '[Thread actions]'
+      Focused = 'false'
+      Role = 'Button'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+      Actions = [OnClick, RequestFocus]
+      MergeDescendants = 'true'

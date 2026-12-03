@@ -1,0 +1,20 @@
+# read row of the active list: secondary line is the last-message preview
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Shape = 'RectangleShape'
+ | ClearAndSetSemantics = 'true'
+ |-Node
+   CustomActions = '[CustomAccessibilityAction(label=Archive, action=<lambda>)]'
+   Focused = 'false'
+   Shape = 'RectangleShape'
+   Text = '[Trip planning, hotel is booked, 7m]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnLongClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'
+    |-Node
+      ContentDescription = '[Thread actions]'
+      Focused = 'false'
+      Role = 'Button'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+      Actions = [OnClick, RequestFocus]
+      MergeDescendants = 'true'

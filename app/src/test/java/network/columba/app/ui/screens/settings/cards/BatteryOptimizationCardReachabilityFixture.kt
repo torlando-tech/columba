@@ -366,7 +366,7 @@ abstract class BatteryOptimizationCardReachabilityFixture {
                 .config
         // `SemanticsConfiguration` has `get`/`contains` but no `getOrNull`, and reading a key it does
         // not publish throws — which would turn "this column cannot scroll" into a confusing crash.
-        return if (config.contains(AXIS_KEY)) config[AXIS_KEY].value else null
+        return if (config.contains(AXIS_KEY)) config[AXIS_KEY].value() else null
     }
 
     /**

@@ -1089,9 +1089,11 @@ fun MessagingScreen(
     // and the newly visible messages are marked read.
     ConversationVisibilityEffect(destinationHash, viewModel::onConversationVisible)
 
-    // Load messages for this peer
+    // Load messages for this peer, opening straight on the thread the route asked
+    // for: the view model takes the target in the same step as the conversation, so
+    // the first page shown is the tapped thread rather than Main for a frame.
     LaunchedEffect(destinationHash) {
-        viewModel.loadMessages(destinationHash, peerName)
+        viewModel.loadMessages(destinationHash, peerName, routeThreadHex)
     }
 
     // Threads P2: apply the thread the route asked for (hook pill, sheet row,

@@ -40,8 +40,7 @@ class OfflineMapsScreenLandscapeTest : OfflineMapsScreenReachabilityFixture() {
 
         assertExactlyOneScrollingList()
         assertListOverflowsWindow()
-        scrollToListTail()
-        assertTailActionsWholeInWindow()
+        assertTailActionsReachableByScrolling()
         assertFabWholeInWindow()
     }
 
@@ -59,8 +58,7 @@ class OfflineMapsScreenLandscapeTest : OfflineMapsScreenReachabilityFixture() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, MIN_SHORT_HEIGHT_DP, MAX_SHORT_HEIGHT_DP, scale = 2f)
 
         assertListOverflowsWindow()
-        scrollToListTail()
-        assertTailActionsWholeInWindow()
+        assertTailActionsReachableByScrolling()
     }
 
     companion object {

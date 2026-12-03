@@ -43,8 +43,7 @@ class OfflineMapsScreenFontScaleTest : OfflineMapsScreenReachabilityFixture() {
 
         assertExactlyOneScrollingList()
         assertListOverflowsWindow()
-        scrollToListTail()
-        assertTailActionsWholeInWindow()
+        assertTailActionsReachableByScrolling()
         // the FAB is chrome, not content: reaching the tail must not cost the primary action
         assertFabWholeInWindow()
     }

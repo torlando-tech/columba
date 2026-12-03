@@ -10,20 +10,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -227,34 +230,61 @@ abstract class OfflineMapsScreenReachabilityFixture {
     }
 
     /**
-     * The last card's three actions — make-default, `Update Now`, delete — are wholly in the window,
-     * which is the deepest a user has to reach here. The delete action is addressed as the deepest
-     * composed delete button: after scrolling to the tail the last composed card is the last region,
-     * and its delete is the action a stranded card would hide.
+     * Each action of the last card — its name, make-default, `Update Now`, delete — is brought wholly
+     * into the window and asserted there with its height floor. Each gets its own scroll: in a window
+     * as short as the landscape one a completed card is taller than the leftover band, so the star and
+     * the update row are never on the display at once even though each is individually operable. That
+     * is the contract a lazy list has to keep, and the one an extraction that squeezed or clipped rows
+     * would break.
      */
-    protected fun assertTailActionsWholeInWindow() {
-        assertWholeInWindow(TAIL_REGION.name, TAIL_LABEL_MIN_HEIGHT_DP)
-        assertWholeInWindow(
-            composeRule.onNodeWithContentDescription(resText(R.string.offline_map_set_default)),
+    protected fun assertTailActionsReachableByScrolling() {
+        scrollToNodeAndAssertWholeInWindow(
+            hasText(TAIL_REGION.name, substring = false),
+            "name of the last region",
+            TAIL_LABEL_MIN_HEIGHT_DP,
+        )
+        scrollToNodeAndAssertWholeInWindow(
+            hasContentDescription(resText(R.string.offline_map_set_default)),
             "'make default' action of the last region",
             ICON_BUTTON_MIN_HEIGHT_DP,
         )
-        assertWholeInWindow(
-            resText(R.string.offline_maps_update_now),
+        scrollToNodeAndAssertWholeInWindow(
+            hasText(resText(R.string.offline_maps_update_now), substring = false),
+            "'update now' action of the last region",
             UPDATE_BUTTON_MIN_HEIGHT_DP,
         )
-        val deletes = composeRule.onAllNodesWithContentDescription(resText(R.string.delete))
-        val composed = deletes.fetchSemanticsNodes().size
-        assertTrue(
-            "only $composed delete action(s) are composed after scrolling to the last region; the tail " +
-                "card's own delete must be among them",
-            composed > 0,
-        )
-        assertWholeInWindow(
-            deletes[composed - 1],
+        // this card's own delete: it shares the last card's semantics parent with that region name, and
+        // no other card's delete does
+        scrollToNodeAndAssertWholeInWindow(
+            hasAnySibling(hasText(TAIL_REGION.name, substring = false)) and
+                hasContentDescription(resText(R.string.delete)),
             "delete action of the last region",
             ICON_BUTTON_MIN_HEIGHT_DP,
         )
+    }
+
+    /**
+     * Scrolls until [matcher]'s node lies wholly inside the window, then asserts it.
+     *
+     * One [performScrollToNode] call is not "scrolled to the node". Measured against unmodified
+     * production it stopped with the tail card's `Update Now` 12dp below the padded foot of the
+     * 411x835 window at 2x type, and with its `Set as default` action 8dp below the foot of the
+     * 640x272 window: the lazy list reveals the item and stops. [scrollUntilInsideWindow] then does
+     * what the user's next flick does, and the assertion afterwards is the same containment plus height
+     * floor as everywhere else — so a control that no scroll position can bring wholly into the window
+     * still fails, and reports where it ended up.
+     */
+    private fun scrollToNodeAndAssertWholeInWindow(
+        matcher: SemanticsMatcher,
+        label: String,
+        minHeightDp: Float,
+    ) {
+        val list = composeRule.onNode(hasScrollAction())
+        val node = composeRule.onNode(matcher)
+        list.performScrollToNode(matcher)
+        composeRule.waitForIdle()
+        scrollUntilInsideWindow(list, node)
+        assertWholeInWindow(node, label, minHeightDp)
     }
 
     /**
@@ -305,13 +335,6 @@ abstract class OfflineMapsScreenReachabilityFixture {
         )
     }
 
-    protected fun assertWholeInWindow(
-        text: String,
-        minHeightDp: Float,
-    ) {
-        assertWholeInWindow(composeRule.onNodeWithText(text, substring = false), text, minHeightDp)
-    }
-
     protected fun resText(id: Int): String =
         ApplicationProvider
             .getApplicationContext<Application>()
@@ -341,6 +364,51 @@ abstract class OfflineMapsScreenReachabilityFixture {
 
     private fun frameBounds() = composeRule.onNodeWithTag(VISIBLE_WINDOW_TAG).getUnclippedBoundsInRoot()
 
+    /** The list's current offset in px, or null when it publishes no vertical scroll axis. */
+    private fun scrollOffset(): Float? = scrollRange()?.value()
+
+    /**
+     * `+1` when a positive `ScrollBy` delta advances the list toward its end, `-1` when this version
+     * reads the delta as the gesture instead (whose positive direction moves content back). Calibrated
+     * on the first flick that moves the axis rather than assumed: a layer-C failure must mean "this
+     * layout strands a control", never "compose-ui-test changed a sign convention".
+     */
+    private var advanceSign = -1f
+
+    /**
+     * Flicks [list] until [node]'s box lies wholly inside the tagged window: at most
+     * [MAX_SCROLL_STEPS] steps of [SCROLL_STEP_PX], each in the direction the measurement says is
+     * short, and early once the axis stops moving, which means that end of the list is reached.
+     */
+    private fun scrollUntilInsideWindow(
+        list: SemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
+    ) {
+        var steps = 0
+        var stalled = 0
+        while (steps < MAX_SCROLL_STEPS) {
+            val frame = frameBounds()
+            val bounds = node.getUnclippedBoundsInRoot()
+            if (contains(frame, bounds)) {
+                return
+            }
+            val wanted = if (bounds.bottom > frame.bottom) 1f else -1f
+            val before = scrollOffset() ?: 0f
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * SCROLL_STEP_PX) }
+            composeRule.waitForIdle()
+            steps++
+            val moved = (scrollOffset() ?: 0f) - before
+            when {
+                moved == 0f -> stalled++
+                (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
+                else -> stalled = 0
+            }
+            if (stalled >= 2) {
+                return
+            }
+        }
+    }
+
     companion object {
         /** The tagged visible host window; no test content may reuse it. */
         private const val VISIBLE_WINDOW_TAG = "columba-ui-harness-window-visible"
@@ -350,6 +418,12 @@ abstract class OfflineMapsScreenReachabilityFixture {
 
         /** Slack for the frame's own rounding when checking the window size. */
         private val FRAME_TOLERANCE_DP = 1.dp
+
+        /** One flick's distance, in px: 48dp at the xhdpi density both layer-C runners pin. */
+        private const val SCROLL_STEP_PX = 96f
+
+        /** Ceiling on flicks per control; the loop also stops when the axis stops moving. */
+        private const val MAX_SCROLL_STEPS = 40
 
         /** An `IconButton`'s touch target is 48dp; a clipped one measures a fraction of it. */
         private const val ICON_BUTTON_MIN_HEIGHT_DP = 40f

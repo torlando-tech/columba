@@ -5,11 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -26,6 +27,7 @@ import network.columba.app.R
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -186,7 +188,7 @@ class PrivacyCardTest {
         // Calls is left on so the two switches report different states and the pick below is forced.
         setUpCard(blockUnknownSenders = false, allowCallsFromContactsOnly = true, recorder = recorder)
 
-        assertToggleStates(listOf("Off", "On"))
+        assertToggleStates(listOf("off", "on"))
         messagesSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(true), recorder.messageSettingChanges)
@@ -204,7 +206,7 @@ class PrivacyCardTest {
         val recorder = Recorder()
         setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = false, recorder = recorder)
 
-        assertToggleStates(listOf("On", "Off"))
+        assertToggleStates(listOf("on", "off"))
         messagesSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(false), recorder.messageSettingChanges)
@@ -217,7 +219,7 @@ class PrivacyCardTest {
         val recorder = Recorder()
         setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = false, recorder = recorder)
 
-        assertToggleStates(listOf("On", "Off"))
+        assertToggleStates(listOf("on", "off"))
         callsSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(true), recorder.callSettingChanges)
@@ -233,7 +235,7 @@ class PrivacyCardTest {
         val recorder = Recorder()
         setUpCard(allowCallsFromContactsOnly = true, recorder = recorder)
 
-        assertToggleStates(listOf("Off", "On"))
+        assertToggleStates(listOf("off", "on"))
         callsSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(false), recorder.callSettingChanges)
@@ -249,16 +251,13 @@ class PrivacyCardTest {
     private fun assertToggleStates(expected: List<String>) {
         val switches = composeRule.onAllNodes(isToggleable())
         switches.assertCountEquals(expected.size)
-        val actual =
-            (0 until expected.size).map { index ->
-                switches[index].fetchSemanticsNode().config[SemanticsProperties.ToggleState].name
+        expected.forEachIndexed { index, state ->
+            when (state) {
+                "on" -> switches[index].assertIsOn()
+                "off" -> switches[index].assertIsOff()
+                else -> fail("the expectation itself is wrong: '$state' at index $index is neither 'on' nor 'off'")
             }
-        assertEquals(
-            "the card's switches must report the states this render was set up with, otherwise the " +
-                "index-picked tap below would target the wrong row",
-            expected,
-            actual,
-        )
+        }
     }
 
     private fun messagesSwitch(): SemanticsNodeInteraction = composeRule.onAllNodes(isToggleable())[0]

@@ -260,7 +260,7 @@ class PrivacyCardSemanticsTest {
         assertEquals("switch states in the recorded tree", expected, toggleStates(tree))
     }
 
-    private fun toggleStates(tree: String): List<String> = SWITCH_STATE.findAll(tree).map { it.groupValues[1] }
+    private fun toggleStates(tree: String): List<String> = SWITCH_STATE.findAll(tree).map { it.groupValues[1] }.toList()
 
     /** Rows the chooser marks selected — the level contract, asserted once for the non-default golden. */
     private fun selectedRowMarkerCount(tree: String): Int = SELECTED_MARKER.findAll(tree).count()

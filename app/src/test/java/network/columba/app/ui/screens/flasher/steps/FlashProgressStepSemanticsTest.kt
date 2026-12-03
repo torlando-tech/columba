@@ -77,7 +77,7 @@ class FlashProgressStepSemanticsTest {
                     // Bottom-most row of the branch: its presence proves the tree is not a prefix.
                     "Cancel",
                     // The determinate bar publishes the value it was given, not an animation frame.
-                    "ProgressBarInfo(rangeInfo=RangeInfo(current=0.45",
+                    "ProgressBarRangeInfo(current=0.45",
                 ),
             forbidden = listOf("Reset Required", "Provisioning Device", "Cancel Flashing?"),
         )
@@ -112,8 +112,9 @@ class FlashProgressStepSemanticsTest {
                 listOf(
                     "Flashing Firmware",
                     "Provisioning Device",
-                    // The progress bar and its cancel affordance belong to the other branch.
-                    "ProgressBarInfo",
+                    // The determinate bar and the cancel affordance belong to the flashing branch.
+                    "ProgressBarRangeInfo",
+                    "Cancel",
                     "Do not disconnect",
                 ),
         )
@@ -169,7 +170,7 @@ class FlashProgressStepSemanticsTest {
                     "Continue Flashing",
                     // The step behind the dialog stays composed, progress bar and all.
                     "Flashing Firmware",
-                    "ProgressBarInfo(rangeInfo=RangeInfo(current=0.45",
+                    "ProgressBarRangeInfo(current=0.45",
                 ),
             forbidden = listOf("Reset Required", "Provisioning Device"),
         )

@@ -1,12 +1,12 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
-import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithText
 import network.columba.app.test.snapshotAllWindows
 import org.junit.Test
@@ -15,11 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Throwaway measurement pass for the layer-C floors — prints the unclipped box of every row of every
- * branch in both frames the layer-C runners use, plus what the progress bar publishes. Deleted before
- * the PR; it asserts nothing on purpose.
- */
+/** Throwaway measurement pass for the layer-C floors; deleted before the PR. Asserts nothing. */
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [34],
@@ -27,27 +23,49 @@ import org.robolectric.annotation.GraphicsMode
     qualifiers = "w411dp-h891dp-xhdpi",
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class FlashProgressStepWindowProbe : FlashProgressStepReachabilityFixture() {
+class FlashProgressStepPhoneProbe : FlashProgressStepReachabilityFixture() {
     @Test
-    fun measureBothFrames() {
-        for ((width, height) in listOf(411 to 891, 640 to 320)) {
-            for (scale in floatArrayOf(1f, 2f)) {
-                renderInWindow(width, height, scale) { FlashingState() }
-                report("flashing", scale, width, height)
-                renderInWindow(width, height, scale) { ManualResetState() }
-                report("manualReset", scale, width, height)
-                renderInWindow(width, height, scale) { ProvisioningState() }
-                report("provisioning", scale, width, height)
-            }
-        }
+    fun phone1xFlashing() {
+        probe(411, 891, 1f, "flashing") { FlashingState() }
     }
 
-    private fun report(
-        state: String,
-        scale: Float,
+    @Test
+    fun phone1xReset() {
+        probe(411, 891, 1f, "manualReset") { ManualResetState() }
+    }
+
+    @Test
+    fun phone1xProvisioning() {
+        probe(411, 891, 1f, "provisioning") { ProvisioningState() }
+    }
+
+    @Test
+    fun phone2xFlashing() {
+        probe(411, 891, 2f, "flashing") { FlashingState() }
+    }
+
+    @Test
+    fun phone2xReset() {
+        probe(411, 891, 2f, "manualReset") { ManualResetState() }
+    }
+
+    @Test
+    fun phone2xProvisioning() {
+        probe(411, 891, 2f, "provisioning") { ProvisioningState() }
+    }
+
+    private fun probe(
         width: Int,
         height: Int,
+        scale: Float,
+        state: String,
+        step: @Composable () -> Unit,
     ) {
+        try {
+            renderInWindow(width, height, scale, step)
+        } catch (e: AssertionError) {
+            println("MEASURE frame-rejected: ${e.message}")
+        }
         println("MEASURE === $state scale=$scale in ${width}x$height")
         for (needle in NEEDLES) {
             val nodes = composeRule.onAllNodesWithText(needle, substring = false)
@@ -65,19 +83,8 @@ class FlashProgressStepWindowProbe : FlashProgressStepReachabilityFixture() {
                 "'$label'=${unclipped(node)}"
             }
         println("MEASURE   actions=$actionCount $actionLines")
-        val bars = composeRule.onAllNodes(probeHasProgressBar)
-        val barCount = bars.fetchSemanticsNodes().size
-        val barLines =
-            (0 until barCount).joinToString("; ") { index ->
-                val config = bars[index].fetchSemanticsNode("probe bar").config
-                val range = config[SemanticsProperties.ProgressBarRangeInfo]
-                "$range@${unclipped(bars[index])}"
-            }
-        println("MEASURE   bars=$barCount $barLines")
-        if (width == 411 && scale == 1f) {
-            println("TREE $state")
-            println(composeRule.snapshotAllWindows())
-        }
+        println("TREE $state scale=$scale")
+        println(composeRule.snapshotAllWindows())
     }
 
     private fun unclipped(node: SemanticsNodeInteraction): String =
@@ -86,7 +93,7 @@ class FlashProgressStepWindowProbe : FlashProgressStepReachabilityFixture() {
         }
 
     companion object {
-        private val NEEDLES =
+        val NEEDLES =
             listOf(
                 "Flashing Firmware",
                 "45%",
@@ -104,8 +111,3 @@ class FlashProgressStepWindowProbe : FlashProgressStepReachabilityFixture() {
             )
     }
 }
-
-private val probeHasProgressBar =
-    SemanticsMatcher("has a progress bar range") { node: SemanticsNode ->
-        node.config.contains(SemanticsProperties.ProgressBarRangeInfo)
-    }

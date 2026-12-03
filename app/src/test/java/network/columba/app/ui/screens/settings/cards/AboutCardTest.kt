@@ -11,6 +11,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +27,7 @@ import network.columba.app.service.AppUpdateResult
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.util.SystemInfo
+import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -471,4 +477,325 @@ class AboutCardTest {
         // Callback should not be invoked during initial render
         assert(!callbackInvoked)
     }
+
+    // -- Layer B extension (issue 116): the callbacks and guarded paths the tests above never fire. --
+
+    @Test
+    fun `copy system info button invokes onCopySystemInfo exactly once`() {
+        var invocations = 0
+        renderForInteractions(calls = CardCalls(onCopySystemInfo = { invocations += 1 }))
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_copy_system_info), substring = false)
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(1, invocations)
+    }
+
+    @Test
+    fun `report bug button invokes onReportBug exactly once`() {
+        var invocations = 0
+        renderForInteractions(calls = CardCalls(onReportBug = { invocations += 1 }))
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_report_bug), substring = false)
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(1, invocations)
+    }
+
+    @Test
+    fun `check for updates button invokes onCheckForUpdates exactly once`() {
+        var invocations = 0
+        renderForInteractions(calls = CardCalls(onCheckForUpdates = { invocations += 1 }))
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_check_for_updates), substring = false)
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(1, invocations)
+    }
+
+    /**
+     * The switch is stateless: it hands the intent back and renders what it was given. Clicking it
+     * with the flag off therefore fires once with `true` and leaves it off until the caller says so.
+     */
+    @Test
+    fun `prerelease switch reports true and does not own the flag`() {
+        val requests = mutableListOf<Boolean>()
+        renderForInteractions(calls = CardCalls(onSetIncludePrereleaseUpdates = { requests += it }))
+
+        composeTestRule
+            .onNode(isToggleable())
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(listOf(true), requests)
+        composeTestRule.onNode(isToggleable()).assertIsOff()
+    }
+
+    @Test
+    fun `prerelease switch reflects an enabled flag from the caller`() {
+        renderForInteractions(state = CardState(includePrereleaseUpdates = true))
+
+        composeTestRule.onNode(isToggleable()).assertIsOn()
+    }
+
+    /**
+     * The guarded update path from both sides: no check running leaves the update button enabled, a
+     * running check leaves it not (`AboutCard.kt:208-211`), which is what stops a second request
+     * stacking on the one in flight.
+     *
+     * Neither test taps that button, and that is deliberate rather than an omission. The Checking
+     * render needs the test clock parked, because its indeterminate progress indicator never reaches
+     * idle (plan §2.1 item 5); and with the clock parked, a scroll or gesture call does not return —
+     * `performScrollTo` sits in `Espresso.onIdle` accumulating spans until the test fork dies of heap
+     * exhaustion (`.scratch/ui-extraction-harness/findings/parked-main-clock-input-calls-never-return.md`).
+     * A disabled Material 3 button also keeps publishing its `OnClick` semantics action, and invoking
+     * that action directly *does* fire `onCheckForUpdates`, so bypassing the viewport that way would
+     * characterize the framework, not the card.
+     */
+    @Test
+    fun `check for updates button is enabled when no check runs`() {
+        renderForInteractions()
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_check_for_updates), substring = false)
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun `check for updates button is disabled while a check runs`() {
+        renderForInteractions(state = CardState(updateCheckResult = AppUpdateResult.Checking), settleToIdle = false)
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_check_for_updates), substring = false)
+            .assertIsNotEnabled()
+    }
+
+    @Test
+    fun `tapping the card title requests collapse`() {
+        val requests = mutableListOf<Boolean>()
+        renderForInteractions(calls = CardCalls(onExpandedChange = { requests += it }))
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_title), substring = false)
+            .performClick()
+
+        assertEquals(listOf(false), requests)
+    }
+
+    @Test
+    fun `tapping the collapse chevron requests collapse`() {
+        val requests = mutableListOf<Boolean>()
+        renderForInteractions(calls = CardCalls(onExpandedChange = { requests += it }))
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.collapsible_card_collapse))
+            .performClick()
+
+        assertEquals(listOf(false), requests)
+    }
+
+    @Test
+    fun `collapsed card exposes only its header`() {
+        renderForInteractions(state = CardState(isExpanded = false))
+
+        composeTestRule.onNodeWithText(resText(R.string.about_title), substring = false).assertExists()
+        composeTestRule.onNodeWithText(resText(R.string.about_copy_system_info), substring = false).assertDoesNotExist()
+        composeTestRule.onNodeWithText(resText(R.string.about_report_bug), substring = false).assertDoesNotExist()
+    }
+
+    @Test
+    fun `up to date result names the current version`() {
+        renderForInteractions(state = CardState(updateCheckResult = AppUpdateResult.UpToDate("3.0.7")))
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_up_to_date, "3.0.7"), substring = false)
+            .assertExists()
+    }
+
+    @Test
+    fun `update available result names the tag and offers the release action`() {
+        renderForInteractions(
+            state =
+                CardState(
+                    updateCheckResult =
+                        AppUpdateResult.UpdateAvailable(
+                            currentVersion = "3.0.7",
+                            tagName = "v3.0.8",
+                            htmlUrl = "https://example.invalid/release",
+                            isPrerelease = false,
+                        ),
+                ),
+        )
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.about_update_available, "v3.0.8"), substring = false)
+            .assertExists()
+        composeTestRule.onNodeWithText(resText(R.string.about_view_release), substring = false).assertExists()
+    }
+
+    @Test
+    fun `error result renders the resolved message without a release action`() {
+        renderForInteractions(
+            state = CardState(updateCheckResult = AppUpdateResult.Error(UiMessage.Text(R.string.update_network_error))),
+        )
+
+        composeTestRule.onNodeWithText(resText(R.string.update_network_error), substring = false).assertExists()
+        composeTestRule.onNodeWithText(resText(R.string.about_view_release), substring = false).assertDoesNotExist()
+    }
+
+    /**
+     * Each protocol row is gated on its own probe: an unprobed version leaves no label behind, which
+     * is what separates an empty version string from a version the app never learned.
+     */
+    @Test
+    fun `protocol and identity rows render only for probed values`() {
+        renderForInteractions(state = CardState(systemInfo = minimalSystemInfo))
+
+        listOf(
+            R.string.about_reticulum,
+            R.string.about_lxmf,
+            R.string.about_ble_reticulum,
+            R.string.about_lxst,
+            R.string.about_identity,
+        ).forEach { id ->
+            composeTestRule.onNodeWithText(resText(id), substring = false).assertDoesNotExist()
+        }
+    }
+
+    /**
+     * Each protocol row and the identity section is gated on its OWN probe (`AboutCard.kt:112-125`). The
+     * all-probed render (layer-A `expanded`) and the no-probe render (the test above) cannot tell that
+     * apart: gate every row on `systemInfo.reticulumVersion != null` and both of those still look right,
+     * while a known LXST version would silently vanish from a screen whose Reticulum version was never
+     * learned. So each probe is rendered alone here — its own row present, the other four absent.
+     */
+    @Test
+    fun `reticulum row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_reticulum, minimalSystemInfo.copy(reticulumVersion = "1.0.4"))
+    }
+
+    @Test
+    fun `lxmf row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_lxmf, minimalSystemInfo.copy(lxmfVersion = "0.9.2"))
+    }
+
+    @Test
+    fun `ble reticulum row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_ble_reticulum, minimalSystemInfo.copy(bleReticulumVersion = "0.2.2"))
+    }
+
+    @Test
+    fun `lxst row renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_lxst, minimalSystemInfo.copy(lxstVersion = "0.1.3"))
+    }
+
+    @Test
+    fun `identity section renders alone when only it is probed`() {
+        assertSoleProbeRow(R.string.about_identity, minimalSystemInfo.copy(identityHash = "a1b2c3d4e5f6"))
+    }
+
+    private fun assertSoleProbeRow(
+        visibleLabel: Int,
+        systemInfo: SystemInfo,
+    ) {
+        renderForInteractions(state = CardState(systemInfo = systemInfo))
+
+        val probeLabels =
+            listOf(
+                R.string.about_reticulum,
+                R.string.about_lxmf,
+                R.string.about_ble_reticulum,
+                R.string.about_lxst,
+                R.string.about_identity,
+            )
+        composeTestRule
+            .onNodeWithText(resText(visibleLabel), substring = false)
+            .assertExists()
+        probeLabels
+            .filterNot { it == visibleLabel }
+            .forEach { id ->
+                composeTestRule
+                    .onNodeWithText(resText(id), substring = false)
+                    .assertDoesNotExist()
+            }
+    }
+
+    /** The card title-cases the raw build type for display; drop that and the row reads `debug`. */
+    @Test
+    fun `build type row is title cased`() {
+        renderForInteractions(state = CardState(systemInfo = fullSystemInfo.copy(buildType = "debug")))
+
+        composeTestRule.onNodeWithText("Debug", substring = false).assertExists()
+    }
+
+    /**
+     * The card's inputs as one value. `detekt` caps a function at 8 parameters and `AboutCard` takes
+     * nine, so state and callbacks travel as bundles and the render helper stays readable.
+     *
+     * A `null` [systemInfo] means "the full one this class renders by default" — a nested class cannot
+     * name an instance member of its outer class as a default value.
+     */
+    private data class CardState(
+        val isExpanded: Boolean = true,
+        val systemInfo: SystemInfo? = null,
+        val updateCheckResult: AppUpdateResult = AppUpdateResult.Idle,
+        val includePrereleaseUpdates: Boolean = false,
+    )
+
+    /** The card's callbacks; each records nothing unless the test hands it a recorder. */
+    private data class CardCalls(
+        val onCopySystemInfo: () -> Unit = {},
+        val onReportBug: () -> Unit = {},
+        val onCheckForUpdates: () -> Unit = {},
+        val onSetIncludePrereleaseUpdates: (Boolean) -> Unit = {},
+        val onExpandedChange: (Boolean) -> Unit = {},
+    )
+
+    private fun renderForInteractions(
+        state: CardState = CardState(),
+        calls: CardCalls = CardCalls(),
+        settleToIdle: Boolean = true,
+    ) {
+        // The Checking state's indeterminate progress indicator never idles: settle by frame instead
+        // (plan §2.1 item 5), otherwise waitForIdle advances the test clock forever.
+        if (!settleToIdle) {
+            composeRule.mainClock.autoAdvance = false
+        }
+        composeRule.setContent {
+            ColumbaTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    AboutCard(
+                        isExpanded = state.isExpanded,
+                        onExpandedChange = calls.onExpandedChange,
+                        systemInfo = state.systemInfo ?: fullSystemInfo,
+                        onCopySystemInfo = calls.onCopySystemInfo,
+                        onReportBug = calls.onReportBug,
+                        updateCheckResult = state.updateCheckResult,
+                        includePrereleaseUpdates = state.includePrereleaseUpdates,
+                        onCheckForUpdates = calls.onCheckForUpdates,
+                        onSetIncludePrereleaseUpdates = calls.onSetIncludePrereleaseUpdates,
+                    )
+                }
+            }
+        }
+        if (settleToIdle) {
+            composeRule.waitForIdle()
+        } else {
+            repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
+        }
+    }
+
+    private fun resText(
+        id: Int,
+        vararg args: Any,
+    ): String =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .getString(id, *args)
 }

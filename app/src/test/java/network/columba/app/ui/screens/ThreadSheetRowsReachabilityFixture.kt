@@ -41,9 +41,10 @@ import org.junit.rules.RuleChain
  * 2. the last row can be scrolled to, is displayed, and ends inside the list's own bottom edge
  *    instead of being clipped by it — and the list is first proven to be *at its end*, otherwise
  *    "inside the list" would just mean "not scrolled yet";
- * 3. the pinned section footer is fully inside the window, measured from the rig's bottom edge.
- *    [assertWithinWindow] accepts any overlap, which a half-pushed-off footer passes, so the
- *    containment bound is asserted explicitly here.
+ * 3. both pinned section footers — Dormant then Archived, in the order the sheet stacks them —
+ *    are fully inside the window, measured from the rig's bottom edge. [assertWithinWindow]
+ *    accepts any overlap, which a half-pushed-off footer passes, so the containment bound is
+ *    asserted explicitly here.
  *
  * The runners live in `ThreadSheetRowsFontScaleTest` / `ThreadSheetRowsLandscapeTest` — one
  * class per file, so CI's filename-based shard discovery selects them.
@@ -87,13 +88,19 @@ abstract class ThreadSheetRowsReachabilityFixture {
                         archived = false,
                         archiveLabel = rigText(R.string.thread_action_archive),
                         archiveIcon = ThreadArchiveIcon,
-                        menuActions = fixtureThreadMenu { },
+                        menuActions = fixtureThreadMenu(row.unreadCount > 0),
                         onOpen = {},
                         onToggleSelection = {},
                         onArchiveSwipe = {},
                     )
                 }
             }
+            ThreadSectionFooterRow(
+                title = dormantFooterTitle,
+                count = DORMANT_COUNT,
+                expanded = false,
+                onClick = {},
+            )
             ThreadSectionFooterRow(
                 title = footerTitle,
                 count = ARCHIVED_COUNT,
@@ -131,13 +138,22 @@ abstract class ThreadSheetRowsReachabilityFixture {
             lastRowBottom <= list.boundsInRoot.bottom + TOLERANCE_PX,
         )
 
-        val footer = composeRule.onNodeWithText(footerTitle).fetchSemanticsNode()
         val rigNode = composeRule.onNodeWithTag(RIG_ROOT_TAG).fetchSemanticsNode()
         val rigBottom = rigNode.boundsInRoot.bottom
+        for (title in listOf(dormantFooterTitle, footerTitle)) {
+            assertFooterAboveWindowBottom(title, rigBottom)
+        }
+    }
+
+    /** A pinned footer is reachable only if its whole box is inside the window. */
+    private fun assertFooterAboveWindowBottom(
+        title: String,
+        rigBottom: Float,
+    ) {
+        val footer = composeRule.onNodeWithText(title).fetchSemanticsNode()
         assertTrue(
-            "the pinned section footer spans y=${footer.boundsInRoot.top}..${footer.boundsInRoot.bottom}, " +
-                "past the window's bottom edge at y=$rigBottom: the Archived/Dormant toggle is " +
-                "off-screen",
+            "the pinned $title footer spans y=${footer.boundsInRoot.top}..${footer.boundsInRoot.bottom}, " +
+                "past the window's bottom edge at y=$rigBottom: its toggle is off-screen",
             footer.boundsInRoot.bottom <= rigBottom + TOLERANCE_PX,
         )
     }
@@ -167,6 +183,11 @@ abstract class ThreadSheetRowsReachabilityFixture {
         const val ROW_COUNT = 6
 
         const val ARCHIVED_COUNT = 12
+
+        /** The Dormant section's pinned footer: the sheet pins it above the Archived one. */
+        const val DORMANT_COUNT = 3
+
+        val dormantFooterTitle: String get() = rigText(R.string.thread_sheet_section_dormant)
 
         /** Sub-pixel slack for bounds read out of separate semantics fetches. */
         const val TOLERANCE_PX = 1f

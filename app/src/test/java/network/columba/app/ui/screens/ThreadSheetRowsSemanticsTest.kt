@@ -111,7 +111,6 @@ class ThreadSheetRowsSemanticsTest {
         setRow(
             fixtureThreadRow(threadIdHex = "04", title = "Old notes", preview = "closed out", unreadCount = 1),
             archived = true,
-            affordances = archivedRowAffordances(),
         )
 
         val tree = tree()
@@ -255,8 +254,9 @@ class ThreadSheetRowsSemanticsTest {
         selectionMode: Boolean = false,
         checked: Boolean = false,
         archived: Boolean = false,
-        affordances: RowAffordances = activeRowAffordances(),
+        affordances: RowAffordances? = null,
     ) {
+        val derived = affordances ?: rowAffordances(row, archived)
         composeRule.setContent {
             MaterialTheme {
                 ThreadSheetRow(
@@ -265,9 +265,9 @@ class ThreadSheetRowsSemanticsTest {
                     selectionMode = selectionMode,
                     checked = checked,
                     archived = archived,
-                    archiveLabel = affordances.archiveLabel,
-                    archiveIcon = affordances.archiveIcon,
-                    menuActions = affordances.menuActions,
+                    archiveLabel = derived.archiveLabel,
+                    archiveIcon = derived.archiveIcon,
+                    menuActions = derived.menuActions,
                     onOpen = {},
                     onToggleSelection = {},
                     onArchiveSwipe = {},

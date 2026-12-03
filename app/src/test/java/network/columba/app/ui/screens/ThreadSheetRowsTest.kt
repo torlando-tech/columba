@@ -144,7 +144,6 @@ class ThreadSheetRowsTest {
         setRow(
             fixtureThreadRow(threadIdHex = "04", title = "Old notes", preview = "closed out"),
             archived = true,
-            affordances = archivedRowAffordances(),
         )
 
         composeRule.onNodeWithText("Old notes").performTouchInput { swipeLeft() }
@@ -196,6 +195,22 @@ class ThreadSheetRowsTest {
         composeRule
             .onNodeWithContentDescription(rigText(R.string.thread_more_actions))
             .assertDoesNotExist()
+    }
+
+    /**
+     * `ThreadSheet.kt:471` adds `Mark read` to the menu only while the row is unread, so a read
+     * row must not offer it and an unread row must.
+     */
+    @Test
+    fun overflowMenuOffersMarkReadOnlyWhileTheRowIsUnread() {
+        setRow(fixtureThreadRow(unreadCount = 0))
+        composeRule.onNodeWithContentDescription(rigText(R.string.thread_more_actions)).performClick()
+        composeRule.onNodeWithText(rigText(R.string.thread_action_mark_read)).assertDoesNotExist()
+
+        setRow(fixtureThreadRow(unreadCount = 2))
+        composeRule.onNodeWithContentDescription(rigText(R.string.thread_more_actions)).performClick()
+        composeRule.onNodeWithText(rigText(R.string.thread_action_mark_read)).performClick()
+        assertEquals(listOf("markRead"), menuFires)
     }
 
     @Test
@@ -475,8 +490,9 @@ class ThreadSheetRowsTest {
         selectionMode: Boolean = false,
         checked: MutableState<Boolean> = mutableStateOf(false),
         archived: Boolean = false,
-        affordances: RowAffordances = activeRowAffordances { menuFires += it },
+        affordances: RowAffordances? = null,
     ) {
+        val derived = affordances ?: rowAffordances(row, archived) { menuFires += it }
         composeRule.setContent {
             MaterialTheme {
                 ThreadSheetRow(
@@ -485,9 +501,9 @@ class ThreadSheetRowsTest {
                     selectionMode = selectionMode,
                     checked = checked.value,
                     archived = archived,
-                    archiveLabel = affordances.archiveLabel,
-                    archiveIcon = affordances.archiveIcon,
-                    menuActions = affordances.menuActions,
+                    archiveLabel = derived.archiveLabel,
+                    archiveIcon = derived.archiveIcon,
+                    menuActions = derived.menuActions,
                     onOpen = { opens += row.threadIdHex },
                     onToggleSelection = { toggles += row.threadIdHex },
                     onArchiveSwipe = { swipes += row.threadIdHex },

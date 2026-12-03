@@ -94,7 +94,7 @@ fun FirmwareSelectionStep(
     ) {
         Text(
             text = stringResource(R.string.flasher_title_firmware_selection),
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
         )
         Text(

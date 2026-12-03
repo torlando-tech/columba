@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -88,6 +89,14 @@ abstract class DataMigrationCardReachabilityFixture {
      * [wrapper] lets a runner re-wrap the card (the font-scale variant does).
      */
     protected fun renderExpandedCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
+        renderInHostBand { migrationCard(wrapper) }
+    }
+
+    /**
+     * The band [DataMigrationCard] has to live in, with nothing else in it: certification that the frame
+     * the containment checks measure against really is this window comes from [assertFrameIsWindow].
+     */
+    private fun renderInHostBand(content: @Composable ColumnScope.() -> Unit) {
         composeRule.setContent {
             ColumbaTheme {
                 Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
@@ -106,20 +115,24 @@ abstract class DataMigrationCardReachabilityFixture {
                                 .verticalScroll(rememberScrollState())
                                 .padding(SCREEN_PADDING_DP),
                         verticalArrangement = Arrangement.spacedBy(CARD_SPACING_DP),
-                    ) {
-                        wrapper {
-                            DataMigrationCard(
-                                isExpanded = true,
-                                onExpandedChange = {},
-                                onNavigateToMigration = {},
-                            )
-                        }
-                    }
+                        content = content,
+                    )
                 }
             }
         }
         composeRule.waitForIdle()
         assertFrameIsWindow()
+    }
+
+    @Composable
+    private fun migrationCard(wrapper: @Composable (@Composable () -> Unit) -> Unit) {
+        wrapper {
+            DataMigrationCard(
+                isExpanded = true,
+                onExpandedChange = {},
+                onNavigateToMigration = {},
+            )
+        }
     }
 
     /**
@@ -184,23 +197,41 @@ abstract class DataMigrationCardReachabilityFixture {
     }
 
     /**
-     * Non-vacuity of the whole font-scale variant: the action measured below really is the enlarged one.
-     * Robolectric's legacy renderer stubs `Paint.measureText`, so with a missing
+     * Non-vacuity of the whole font-scale variant: the action the checks above measured really is the
+     * enlarged one. Robolectric's legacy renderer stubs `Paint.measureText`, so with a missing
      * `@GraphicsMode(GraphicsMode.Mode.NATIVE)` the card would lay out at 1x while every containment
-     * claim above kept passing (plan §2.1 item 1). The claim is ordering, never a multiple: Android's
+     * claim kept passing (plan §2.1 item 1).
+     *
+     * `createAndroidComposeRule` permits one `setContent` per test, so the comparison happens side by
+     * side: the same band holds the card twice, unscaled and scaled, and the two route actions are told
+     * apart by vertical position rather than by traversal order — the unscaled card is the band's first
+     * child, so its action is the upper one. The claim is ordering, never a multiple: Android's
      * font-scale table is non-linear, and `2f` renders at an effective ~1.7x (plan §2.1 item 2).
      */
     protected fun assertRouteActionGrewUnder(
         scaled: @Composable (@Composable () -> Unit) -> Unit,
     ) {
-        renderExpandedCard()
-        val unscaled = routeActionHeight()
-        renderExpandedCard(wrapper = scaled)
-        val enlarged = routeActionHeight()
+        renderInHostBand {
+            migrationCard { content -> content() }
+            migrationCard(scaled)
+        }
+        val label = migrationLabel()
+        val actions = composeRule.onAllNodes(hasClickAction() and hasText(label, substring = false))
+        val found = actions.fetchSemanticsNodes().size
         assertTrue(
-            "the route action measured $enlarged tall under this variant's font scale and $unscaled " +
-                "unscaled, in the same ${windowWidthDp.value}x${windowHeightDp.value}dp window: the " +
-                "containment checks above would then be characterizing a 1x card, not the large-font one",
+            "expected the unscaled card and the scaled one to offer exactly two '$label' actions " +
+                "between them, found $found: the comparison below could otherwise measure one control " +
+                "twice and call it font scale",
+            found == 2,
+        )
+        val boxes = (0 until found).map { index -> actions[index].getUnclippedBoundsInRoot() }.sortedBy { it.top }
+        val unscaled = boxes[0].bottom - boxes[0].top
+        val enlarged = boxes[1].bottom - boxes[1].top
+        assertTrue(
+            "the '$label' action measured $enlarged tall in the lower (scaled) card and $unscaled tall " +
+                "in the unscaled card above it, in the same ${windowWidthDp.value}x" +
+                "${windowHeightDp.value}dp window: the containment checks above would then be " +
+                "characterizing a 1x card, not the large-font one this variant claims to measure",
             enlarged > unscaled,
         )
     }
@@ -226,7 +257,7 @@ abstract class DataMigrationCardReachabilityFixture {
         // not publish throws — which would turn "this column cannot scroll" into a confusing crash.
         if (!config.contains(AXIS_KEY)) return null
         val axis = config[AXIS_KEY]
-        return ScrollExtent(axis.value(), axis.maxValue)
+        return ScrollExtent(axis.value(), axis.maxValue())
     }
 
     private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
@@ -318,11 +349,6 @@ abstract class DataMigrationCardReachabilityFixture {
 
     private fun migrationAction(): SemanticsNodeInteraction =
         composeRule.onNode(hasClickAction() and hasText(migrationLabel(), substring = false))
-
-    private fun routeActionHeight(): Dp {
-        val bounds = migrationAction().getUnclippedBoundsInRoot()
-        return bounds.bottom - bounds.top
-    }
 
     private fun migrationLabel(): String = resText(R.string.settings_migration_export_import)
 

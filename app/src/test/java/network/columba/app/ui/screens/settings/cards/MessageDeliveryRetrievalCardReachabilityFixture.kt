@@ -251,39 +251,32 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
     }
 
     /**
-     * The sort switch is the tail of the scrollable content: with it brought into view, only card and screen
-     * padding may still lie under the viewport. A row that grew below it — or a scroll that could not be
-     * finished — fails here even though every single containment check above passed, because those only ask
-     * that the control fit once it is where the viewport is.
+     * The card's deepest control must still be operable once the content is fully scrolled: the band is
+     * flicked to the end of its scroll range and there the sort switch must lie whole inside the reachable
+     * band, whole inside the window, and no shorter than the height floor. A control added below the sort row
+     * — or a tail that grew past the viewport — leaves the switch above the band at the end of the scroll,
+     * which none of the per-control checks above can see: those only ask that a control fit once it is where
+     * the viewport is.
      *
-     * The published `ScrollAxisRange` is in pixels (the `verticalScroll` modifier publishes px offsets), so the
-     * axis is converted through the display density before it is compared with a dp bound.
+     * The axis must also be at its maximum, because "inside the viewport at the end" is only a claim if the
+     * scroll really finished. Both numbers are the `ScrollAxisRange` the `verticalScroll` modifier publishes,
+     * in pixels, so they are compared in px.
      */
     protected fun assertSortToggleRestsAtTheScrollEnd() {
         val band = requireBand()
         val switch = requireSwitchAt(SORT_SWITCH_INDEX)
-        band.performScrollToNode(hasText(resText(R.string.settings_delivery_sort_sender), substring = false))
-        composeRule.waitForIdle()
-        scrollUntilInsideBand(band, switch)
+        val (value, maxValue) = scrollToEnd(band)
 
         assertWithinWindow(switch)
         assertContainedInBand(switch, "sort switch")
         assertContainedInWindow(switch, "sort switch")
         assertOperableHeight(switch, "sort switch")
 
-        val axis =
-            requireNotNull(SCROLL_AXIS.find(band.snapshotTree())) {
-                "the column hosting the card published no VerticalScrollAxisRange"
-            }
-        val value = axis.groupValues[1].toFloat()
-        val maxValue = axis.groupValues[2].toFloat()
-        val leftoverDp = (maxValue - value) / density()
         assertTrue(
-            "after scrolling to the sort switch the band still reports ${leftoverDp}dp of content under " +
-                "the viewport (axis at $value of $maxValue px): at most " +
-                "${MAX_TAIL_BELOW_DEEPEST_ACTION_DP} of card and screen padding may remain below the " +
-                "card's deepest control in this ${windowWidthDp}x$windowHeightDp window",
-            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
+            "the flick loop stopped at $value of $maxValue px instead of the band's end, so the sort " +
+                "switch was measured somewhere in the middle of the content in this " +
+                "${windowWidthDp.value}x${windowHeightDp.value}dp window: a tail claim needs the end",
+            maxValue - value <= AT_SCROLL_END_TOLERANCE_PX,
         )
     }
 
@@ -383,6 +376,58 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
                 return
             }
         }
+    }
+
+    /**
+     * Advance the band to the end of its content and return the published `ScrollAxisRange` as
+     * `(value, maxValue)` in px. The end is recognised the only way compose-ui-test 1.11.2 allows — the axis
+     * stops moving — and returning the axis is what keeps the caller honest: a tail assertion measured before
+     * the scroll finished is no tail assertion at all.
+     *
+     * At offset 0 the sign of a `ScrollBy` delta matters most, because a wrong sign there clamps against the
+     * start, the axis looks like it stopped, and the start of the content would be reported as its end. So
+     * the direction is probed once from 0 rather than assumed, and only then is the loop run.
+     */
+    private fun scrollToEnd(band: SemanticsNodeInteraction): Pair<Float, Float> {
+        val stepPx = SCROLL_STEP_DP.value * density()
+        if ((scrollOffset() ?: 0f) == 0f) {
+            band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -advanceSign * stepPx) }
+            composeRule.waitForIdle()
+            if ((scrollOffset() ?: 0f) > 0f) {
+                advanceSign = -advanceSign
+            }
+        }
+        var steps = 0
+        var stalled = 0
+        while (steps < MAX_SCROLL_STEPS && stalled < STALLS_AT_SCROLL_END) {
+            val before = scrollOffset() ?: 0f
+            band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * stepPx) }
+            composeRule.waitForIdle()
+            steps++
+            val moved = (scrollOffset() ?: 0f) - before
+            when {
+                moved > 0f -> stalled = 0
+                moved < 0f -> advanceSign = -advanceSign
+                else -> stalled++
+            }
+        }
+        val (value, maxValue) = requireScrollAxis(band)
+        assertTrue(
+            "the column holding the card publishes no positive scroll range (maxValue=$maxValue) in this " +
+                "${windowWidthDp}x$windowHeightDp window, so a claim about its deepest control would " +
+                "prove nothing",
+            maxValue > 0f,
+        )
+        return value to maxValue
+    }
+
+    /** The band's published `ScrollAxisRange`, or a failure naming the missing property. */
+    private fun requireScrollAxis(band: SemanticsNodeInteraction): Pair<Float, Float> {
+        val axis =
+            requireNotNull(SCROLL_AXIS.find(band.snapshotTree())) {
+                "the column hosting the card published no VerticalScrollAxisRange"
+            }
+        return axis.groupValues[1].toFloat() to axis.groupValues[2].toFloat()
     }
 
     /**
@@ -600,19 +645,20 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
         /** `SettingsScreen`'s `Arrangement.spacedBy(16.dp)` between cards. */
         private val CARD_SPACING_DP = 16.dp
 
-        /** Flick size for [scrollUntilInsideBand], in dp of the runner's density. */
+        /** Flick size for the two scroll loops, in dp of the runner's density. */
         private val SCROLL_STEP_DP = 48.dp
 
-        /** Cap on [scrollUntilInsideBand]: more than this card needs at any tested window size. */
+        /** Cap on the scroll loops: more than this card needs at any tested window size. */
         private const val MAX_SCROLL_STEPS = 60
 
+        /** [scrollToEnd] stops once the axis has failed to move across this many flicks in a row. */
+        private const val STALLS_AT_SCROLL_END = 2
+
         /**
-         * With the card's deepest control scrolled into view, only padding may still lie under the viewport:
-         * the card body's own 16 dp inset (`CollapsibleSettingsCard.kt:85`), this band's bottom pad
-         * (`SCREEN_PADDING_DP`, which the host composes too), and rounding from the axis' pixel units to dp. A
-         * stranded control is a whole row tall, so a bound this tight still reddens one.
+         * A scroll counts as finished once the axis `value` is within this many px of its maximum: the axis is
+         * pixel-quantised, so a fraction of a pixel is rounding rather than content nobody can reach.
          */
-        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
+        private const val AT_SCROLL_END_TOLERANCE_PX = 2f
 
         /** This rig's own tag on the scrolling column, so [requireBand] cannot land on a text field. */
         private const val BAND_TAG = "columba-ui-harness-band"

@@ -2,15 +2,13 @@ package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasProgressBarRangeInfo
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
@@ -135,7 +133,7 @@ class FlashProgressStepTest {
         composeRule.onNodeWithText("I've Reset the Device").assertIsDisplayed()
         composeRule.onNodeWithText("Flashing Firmware").assertDoesNotExist()
         composeRule.onNodeWithText("Cancel").assertDoesNotExist()
-        composeRule.onAllNodes(hasProgressBarRangeInfo()).assertCountEquals(0)
+        composeRule.onAllNodes(hasAnyProgressBar).assertCountEquals(0)
         composeRule.onAllNodes(hasClickAction()).assertCountEquals(1)
     }
 
@@ -145,7 +143,7 @@ class FlashProgressStepTest {
         composeRule.onNodeWithText("Provisioning Device").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").assertDoesNotExist()
         composeRule.onNodeWithText("I've Reset the Device").assertDoesNotExist()
-        composeRule.onAllNodes(hasProgressBarRangeInfo()).assertCountEquals(1)
+        composeRule.onAllNodes(hasAnyProgressBar).assertCountEquals(1)
         composeRule.onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
@@ -189,7 +187,7 @@ class FlashProgressStepTest {
      * equivalence diff) reads.
      */
     private fun assertOneBarCurrent(expected: Float) {
-        val bars = composeRule.onAllNodes(hasProgressBarRangeInfo())
+        val bars = composeRule.onAllNodes(hasAnyProgressBar)
         assertEquals(
             "the flashing branch must render exactly one progress indicator",
             1,
@@ -203,7 +201,16 @@ class FlashProgressStepTest {
         val range = config[SemanticsProperties.ProgressBarRangeInfo]
         assertTrue(
             "progress $expected renders as $range; the bar must publish the value the step was given",
-            range.currentValue == expected,
+            range.rangeInfo.currentValue == expected,
         )
     }
 }
+
+/**
+ * Any node publishing a progress-bar range, determinate or not. `hasProgressBarRangeInfo()` needs the
+ * exact range as an argument, which would make the counting assertions restate the expected value.
+ */
+private val hasAnyProgressBar =
+    SemanticsMatcher("has a progress bar range") { node: SemanticsNode ->
+        node.config.contains(SemanticsProperties.ProgressBarRangeInfo)
+    }

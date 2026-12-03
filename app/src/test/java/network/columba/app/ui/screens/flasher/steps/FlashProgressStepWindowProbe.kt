@@ -1,13 +1,14 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasProgressBarRangeInfo
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithText
+import network.columba.app.test.snapshotAllWindows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -59,11 +60,12 @@ class FlashProgressStepWindowProbe : FlashProgressStepReachabilityFixture() {
         val actionLines =
             (0 until actionCount).joinToString("; ") { index ->
                 val node = actions[index]
-                val label = node.fetchSemanticsNode("probe action").config[SemanticsProperties.Text].firstOrNull().orEmpty()
+                val label =
+                    node.fetchSemanticsNode("probe action").config[SemanticsProperties.Text].firstOrNull()?.text.orEmpty()
                 "'$label'=${unclipped(node)}"
             }
         println("MEASURE   actions=$actionCount $actionLines")
-        val bars = composeRule.onAllNodes(hasProgressBarRangeInfo())
+        val bars = composeRule.onAllNodes(probeHasProgressBar)
         val barCount = bars.fetchSemanticsNodes().size
         val barLines =
             (0 until barCount).joinToString("; ") { index ->
@@ -72,6 +74,10 @@ class FlashProgressStepWindowProbe : FlashProgressStepReachabilityFixture() {
                 "$range@${unclipped(bars[index])}"
             }
         println("MEASURE   bars=$barCount $barLines")
+        if (width == 411 && scale == 1f) {
+            println("TREE $state")
+            println(composeRule.snapshotAllWindows())
+        }
     }
 
     private fun unclipped(node: SemanticsNodeInteraction): String =
@@ -98,3 +104,8 @@ class FlashProgressStepWindowProbe : FlashProgressStepReachabilityFixture() {
             )
     }
 }
+
+private val probeHasProgressBar =
+    SemanticsMatcher("has a progress bar range") { node: SemanticsNode ->
+        node.config.contains(SemanticsProperties.ProgressBarRangeInfo)
+    }

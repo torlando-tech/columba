@@ -178,14 +178,20 @@ abstract class IdentityCardReachabilityFixture {
         )
     }
 
-    /** The collapse chevron: the card-chrome control that opens and shuts the body being measured. */
+    /**
+     * The collapse chevron: the card-chrome control that opens and shuts the body being measured.
+     *
+     * No width floor: the chevron is the `IconButton` of `CollapsibleSettingsCard.kt:116-124`, which
+     * measures 40x40 dp by design — measured `DpRect(left=335.0, top=356.0, right=375.0, bottom=396.0)`
+     * at 2x font in the 411 dp portrait runner — so the full-width floor below, which exists for this
+     * card's `fillMaxWidth` body actions, would redden correct code here.
+     */
     protected fun assertCollapseChevronReachable() {
         val label = resText(R.string.collapsible_card_collapse)
         assertActionReachable(
             hasContentDescription(label),
             composeRule.onNodeWithContentDescription(label),
             "collapse chevron",
-            widthFloor = MIN_OPERABLE_ACTION_WIDTH_DP,
         )
     }
 
@@ -261,7 +267,7 @@ abstract class IdentityCardReachabilityFixture {
         matcher: SemanticsMatcher,
         node: SemanticsNodeInteraction,
         label: String,
-        widthFloor: Dp,
+        widthFloor: Dp? = null,
     ) {
         val column = requireSingleScrollColumn()
         if (remainingScrollDp(column) > 0.dp) {
@@ -274,7 +280,9 @@ abstract class IdentityCardReachabilityFixture {
         assertContainedInBand(node, label)
         assertContainedInWindow(node, label)
         assertOperableHeight(node, label)
-        assertOperableWidth(node, label, widthFloor)
+        if (widthFloor != null) {
+            assertOperableWidth(node, label, widthFloor)
+        }
     }
 
     /**

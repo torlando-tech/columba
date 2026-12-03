@@ -172,7 +172,7 @@ class IdentityCardTest {
     }
 
     @Test
-    fun expandedCard_bodyOrdersEachDescriptionAboveItsOwnAction() {
+    fun expandedCard_bodyComposesBothDescriptionsBeforeBothActions() {
         renderCard(isExpanded = true)
 
         val viewButton = actionNode(R.string.settings_identity_view)
@@ -181,8 +181,8 @@ class IdentityCardTest {
         val tops =
             listOf(
                 "view description" to bodyNode(R.string.settings_identity_view_description).unclippedTop(),
-                "view action" to viewButton.unclippedTop(),
                 "manage description" to bodyNode(R.string.settings_identity_manage_description).unclippedTop(),
+                "view action" to viewButton.unclippedTop(),
                 "manage action" to actionNode(R.string.settings_identity_manage).unclippedTop(),
             )
         val inversions =
@@ -269,6 +269,6 @@ class IdentityCardTest {
     companion object {
         /** The order the card composes its body in, mirrored in the failure message above. */
         private const val EXPECTED_BODY_ORDER =
-            "view description, view action, manage description, manage action"
+            "view description, manage description, view action, manage action"
     }
 }

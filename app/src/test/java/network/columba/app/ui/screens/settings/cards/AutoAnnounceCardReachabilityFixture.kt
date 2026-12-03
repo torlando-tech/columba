@@ -507,6 +507,9 @@ abstract class AutoAnnounceCardReachabilityFixture {
         /** The interval the runners put the card in, so the chip's value label and the render agree. */
         protected const val CUSTOM_INTERVAL_HOURS = 5
 
+        /** A preset-covered interval, so the custom chip renders its bare `Custom` label. */
+        protected const val PRESET_INTERVAL_HOURS = 3
+
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
 

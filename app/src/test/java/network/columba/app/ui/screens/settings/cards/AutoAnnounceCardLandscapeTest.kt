@@ -50,7 +50,7 @@ class AutoAnnounceCardLandscapeTest : AutoAnnounceCardReachabilityFixture() {
 
     @Test
     fun shortLandscape_intervalPresetAndCustomChipsRemainReachable() {
-        renderExpandedCard()
+        renderExpandedCard(intervalHours = PRESET_INTERVAL_HOURS)
 
         assertPresetChipsReachable()
         assertCustomChipReachable()

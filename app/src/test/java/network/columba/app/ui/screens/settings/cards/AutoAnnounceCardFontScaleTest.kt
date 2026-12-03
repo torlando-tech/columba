@@ -51,7 +51,7 @@ class AutoAnnounceCardFontScaleTest : AutoAnnounceCardReachabilityFixture() {
 
     @Test
     fun largeFont_intervalPresetAndCustomChipsRemainReachable() {
-        renderExpandedCard { content -> WithFontScale(2f) { content() } }
+        renderExpandedCard(intervalHours = PRESET_INTERVAL_HOURS) { content -> WithFontScale(2f) { content() } }
 
         assertPresetChipsReachable()
         assertCustomChipReachable()

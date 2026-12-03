@@ -88,7 +88,7 @@ class AutoAnnounceCardSemanticsTest {
             tree,
             resText(R.string.collapsible_card_collapse),
             resText(R.string.settings_announce_description),
-            resPlural(R.plurals.settings_announce_interval, INTERVAL_PRESET),
+            resPlural(R.plurals.settings_announce_interval, INTERVAL_PRESET, INTERVAL_PRESET),
             PRESET_LABELS[0],
             resText(R.string.settings_announce_now),
         )
@@ -113,7 +113,7 @@ class AutoAnnounceCardSemanticsTest {
         )
         assertTreeLacksContent(
             tree,
-            resPlural(R.plurals.settings_announce_interval, INTERVAL_PRESET),
+            resPlural(R.plurals.settings_announce_interval, INTERVAL_PRESET, INTERVAL_PRESET),
             PRESET_LABELS[0],
             resText(R.string.settings_announce_custom),
             resText(R.string.settings_announce_none),
@@ -136,7 +136,7 @@ class AutoAnnounceCardSemanticsTest {
             tree,
             resText(R.string.settings_announce_title),
             resText(R.string.settings_announce_description),
-            resPlural(R.plurals.settings_announce_interval, INTERVAL_PRESET),
+            resPlural(R.plurals.settings_announce_interval, INTERVAL_PRESET, INTERVAL_PRESET),
             PRESET_LABELS[0],
             PRESET_LABELS[1],
             PRESET_LABELS[2],
@@ -169,7 +169,7 @@ class AutoAnnounceCardSemanticsTest {
         val tree = tree()
         assertTreeHasContent(
             tree,
-            resPlural(R.plurals.settings_announce_interval, INTERVAL_CUSTOM),
+            resPlural(R.plurals.settings_announce_interval, INTERVAL_CUSTOM, INTERVAL_CUSTOM),
             resText(R.string.settings_announce_custom_value, INTERVAL_CUSTOM),
         )
         assertTreeLacksContent(

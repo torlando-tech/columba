@@ -4,12 +4,11 @@ import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -647,14 +646,27 @@ class AutoAnnounceCardTest {
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performTextClearance()
         field.performTextInput("7")
-        field.assertTextEquals("7")
-        // `AutoAnnounceCard.kt:352-358` is what stops these two edits: the field only takes an all-digit
+        assertEquals("7", editableHours())
+        // `AutoAnnounceCard.kt:353-357` is what stops these two edits: the field only takes an all-digit
         // value of at most two characters, so neither reaches the state the 1..12 confirm gate would reject.
         field.performTextInput("a")
-        field.assertTextEquals("7")
+        assertEquals("7", editableHours())
         field.performTextInput("35")
-        field.assertTextEquals("73")
+        assertEquals("73", editableHours())
     }
+
+    /**
+     * The hours field's current value, read from the `EditableText` semantics the field publishes — the
+     * repo's own idiom for asserting a text field's state (`MyIdentityScreenTest.kt:157`).
+     * `assertTextEquals` cannot be used here: the field's label ("Hours") is merged into the same node's
+     * text list, so a combined-text assertion describes the label, not the typed value.
+     */
+    private fun editableHours(): String =
+        composeRule
+            .onNode(hasSetTextAction())
+            .fetchSemanticsNode("the custom-interval hours field")
+            .config[SemanticsProperties.EditableText]
+            .text
 
     private fun resText(
         id: Int,

@@ -220,6 +220,14 @@ class MessagingViewModel
          */
         private val _threadsSettingsLoaded = MutableStateFlow(false)
         val threadsSettingsLoaded: StateFlow<Boolean> = _threadsSettingsLoaded.asStateFlow()
+        /**
+         * `threads_enabled` as stored, so a non-suspending call site can make the
+         * same "known off" vs "not loaded yet" split as [threadsSettingsLoaded].
+         * [threadsEnabled] cannot answer it: its `stateIn` copy reads `false`
+         * until subscribed, and the observer that drops a stored selection only
+         * reacts to an emission, so a value already stored there never re-runs it.
+         */
+        private var threadsSettingStored = false
 
         /**
          * The thread the screen shows and the composer targets. A stored
@@ -360,7 +368,10 @@ class MessagingViewModel
             // The raw flow (not the stateIn placeholder) answers "is the setting
             // known yet"; see [threadsSettingsLoaded].
             viewModelScope.launch {
-                settingsRepository.threadsEnabledFlow.collect { _threadsSettingsLoaded.value = true }
+                settingsRepository.threadsEnabledFlow.collect { enabled ->
+                    threadsSettingStored = enabled
+                    _threadsSettingsLoaded.value = true
+                }
             }
 
             // Turning the flag off collapses the app to Main. Switch through the
@@ -1907,7 +1918,15 @@ class MessagingViewModel
                     ?.takeIf { savedState.get<String>(SAVED_CONVERSATION) == destinationHash }
             val restoredRoot = restoredThreadHex?.let { savedState.get<String>(SAVED_ROOT) }
             val entryThreadHex = restoredThreadHex ?: entryThreadId
-            _selectedThread.value = entryThreadHex
+            // Threads off is one flat list, so the stored selection may not name a
+            // thread either: display, draft, and send all read Main, and a thread
+            // left here would have the composer target a list the screen never
+            // shows - nothing clears it, since the flag's stored false has already
+            // been emitted and the observer above reacts only to an emission. Not
+            // loaded yet still names the target (a cold open keeps the thread the
+            // route asked for) and that observer drops it if it turns out off.
+            _selectedThread.value =
+                if (threadsSettingsLoaded.value && !threadsSettingStored) null else entryThreadHex
             _pendingThreadRoot.value = restoredRoot
             _threadView.value = null
             rememberTarget()

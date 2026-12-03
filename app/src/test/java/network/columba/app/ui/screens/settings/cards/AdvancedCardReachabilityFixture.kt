@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -220,9 +221,7 @@ abstract class AdvancedCardReachabilityFixture {
      * their own button, so the runner names which [occurrence] it means rather than leaving the match
      * ambiguous (`onNodeWithText` would refuse two matches and the failure would read like a layout bug).
      */
-    protected fun assertInlineRestartButtonReachable(
-        occurrence: Int = 0,
-    ) {
+    protected fun assertInlineRestartButtonReachable(occurrence: Int = 0) {
         assertButtonReachable(resText(R.string.settings_advanced_restart), occurrence)
     }
 

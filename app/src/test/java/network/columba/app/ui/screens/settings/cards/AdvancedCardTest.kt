@@ -490,8 +490,7 @@ class AdvancedCardTest {
     }
 
     /** The inline Restart button: a clickable node whose whole label is the restart string. */
-    private fun hasRestartLabel(): SemanticsMatcher =
-        hasClickAction() and hasText(resText(R.string.settings_advanced_restart), substring = false)
+    private fun hasRestartLabel(): SemanticsMatcher = hasClickAction() and hasText(resText(R.string.settings_advanced_restart), substring = false)
 
     private fun resText(id: Int): String =
         ApplicationProvider

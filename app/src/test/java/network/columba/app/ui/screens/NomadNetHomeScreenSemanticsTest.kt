@@ -62,7 +62,10 @@ class NomadNetHomeScreenSemanticsTest {
 
         assertSnapshot(
             name = "NomadNetHomeScreen-empty",
-            state = "no last page and no saved sites: 'NomadNet' title, '<hash>:/page/index.mu' placeholder, Go action, 'Saved sites' with the empty sentence, no Continue row, no row menu",
+            state =
+                "no last page and no saved sites: 'NomadNet' title, '<hash>:/page/index.mu' " +
+                    "placeholder, Go action, 'Saved sites' with the empty sentence, " +
+                    "no Continue row, no row menu",
             tree = tree,
         )
         assertTreeHasContent(
@@ -89,8 +92,8 @@ class NomadNetHomeScreenSemanticsTest {
             name = "NomadNetHomeScreen-continueAndSavedSites",
             state =
                 "Continue row for the last page (named by its short hash, nothing announced) " +
-                "plus two saved rows with 'label · path' and the overflow Menu action; " +
-                "hash-named rows prove the no-summary fallback",
+                    "plus two saved rows with 'label · path' and the overflow Menu action; " +
+                    "hash-named rows prove the no-summary fallback",
             tree = tree,
         )
         assertTreeHasContent(
@@ -109,26 +112,27 @@ class NomadNetHomeScreenSemanticsTest {
 
     @Test
     fun announcedNode_recordsDisplayNameAndNodeTypeBadge() {
+        val hubSummary =
+            NomadNetNodeSummary(
+                displayName = "Nomad Hub",
+                nodeType = "Hub",
+                iconName = null,
+                iconForegroundColor = null,
+                iconBackgroundColor = null,
+            )
         render(
             lastPageNodeHash = null,
             lastPagePath = null,
             savedSites = listOf(SITE_HUB),
-            summaries = mapOf(
-                NODE_HUB to
-                    NomadNetNodeSummary(
-                        displayName = "Nomad Hub",
-                        nodeType = "Hub",
-                        iconName = null,
-                        iconForegroundColor = null,
-                        iconBackgroundColor = null,
-                    ),
-            ),
+            summaries = mapOf(NODE_HUB to hubSummary),
         )
         val tree = rootTree()
 
         assertSnapshot(
             name = "NomadNetHomeScreen-namedNodeWithBadge",
-            state = "one saved page whose node has announced: headline is the announce display name with the node-type badge next to it, the short hash is gone",
+            state =
+                "one saved page whose node has announced: headline is the announce display name " +
+                    "with the node-type badge next to it, the short hash is gone",
             tree = tree,
         )
         assertTreeHasContent(tree, "Nomad Hub", "Hub", "Lab Index · /page/index.mu", "Menu")

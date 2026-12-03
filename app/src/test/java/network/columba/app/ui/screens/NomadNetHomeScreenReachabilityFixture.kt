@@ -96,7 +96,8 @@ abstract class NomadNetHomeScreenReachabilityFixture {
 
         val list = composeRule.onNode(hasScrollAction()).fetchSemanticsNode()
         val barTop = list.boundsInRoot.bottom - APP_BOTTOM_BAR_HEIGHT_DP * density()
-        val rowBottom = composeRule.onNodeWithText(SHORT_HOME).fetchSemanticsNode().boundsInRoot.bottom
+        val row = composeRule.onNodeWithText(SHORT_HOME).fetchSemanticsNode()
+        val rowBottom = row.boundsInRoot.bottom
         assertTrue(
             "the last saved row ends at y=$rowBottom, inside the app's bottom navigation bar " +
                 "band that starts at y=$barTop (list bottom ${list.boundsInRoot.bottom}, bar " +

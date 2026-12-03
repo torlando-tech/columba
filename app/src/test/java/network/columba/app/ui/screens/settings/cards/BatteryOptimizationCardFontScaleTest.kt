@@ -20,9 +20,11 @@ import org.robolectric.annotation.GraphicsMode
  * header is reachable except by scrolling, and each enlarged control still has to arrive whole inside it.
  *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and measures
- * against a frame [BatteryOptimizationCardReachabilityFixture] certifies equals the composition root, i.e.
- * 835 dp of the 891 dp screen height — the 56 dp difference is the status and navigation bar band, which
- * this test theme does not draw under.
+ * against a frame [BatteryOptimizationCardReachabilityFixture] certifies equals the composition root — the
+ * whole 411x891 dp screen. This rig launches its activity through `createAndroidComposeRule`, whose window
+ * carries no status/navigation band, so the claim here is the full screen height rather than the 835 dp a
+ * `createComposeRule` rig reports for the same qualifier; the assertion measures what the harness really
+ * shows either way, and the 64 dp app bar the band starts below is reserved by the fixture.
  *
  * `@GraphicsMode(GraphicsMode.Mode.NATIVE)` per plan §2.1: without it `Paint.measureText` is stubbed and
  * font scale has no observable effect on layout.
@@ -36,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BatteryOptimizationCardFontScaleTest : BatteryOptimizationCardReachabilityFixture() {
     override val windowWidthDp = 411.dp
-    override val windowHeightDp = 835.dp
+    override val windowHeightDp = 891.dp
 
     @Test
     fun largeFont_expandedCardKeepsItsHeaderAndProfilePickerReachable() {

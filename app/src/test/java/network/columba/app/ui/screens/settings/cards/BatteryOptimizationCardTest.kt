@@ -6,7 +6,11 @@ import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,6 +20,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.Runs
@@ -265,13 +270,18 @@ class BatteryOptimizationCardTest {
         setExemption(exempted)
         composeRule.setContent {
             ColumbaTheme {
-                CompositionLocalProvider(LocalCapabilities provides caps) {
-                    BatteryOptimizationCard(
-                        isExpanded = isExpanded,
-                        onExpandedChange = { expandedRequests += it },
-                        batteryProfile = profile,
-                        onBatteryProfileChange = { profileRequests += it },
-                    )
+                // The band `SettingsScreen` really gives the card: the card is ~700 dp expanded, and in
+                // a bare composition its buttons sit below the test viewport, where a click aimed at them
+                // lands on nothing at all.
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    CompositionLocalProvider(LocalCapabilities provides caps) {
+                        BatteryOptimizationCard(
+                            isExpanded = isExpanded,
+                            onExpandedChange = { expandedRequests += it },
+                            batteryProfile = profile,
+                            onBatteryProfileChange = { profileRequests += it },
+                        )
+                    }
                 }
             }
         }
@@ -290,6 +300,7 @@ class BatteryOptimizationCardTest {
     private fun clickProfileRow(profile: BatteryProfile) {
         composeRule
             .onNode(SELECTABLE_ROW and hasText(res(nameRes(profile)), substring = false))
+            .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
     }
@@ -309,6 +320,7 @@ class BatteryOptimizationCardTest {
     private fun clickButton(labelRes: Int) {
         composeRule
             .onNode(hasClickAction() and hasText(res(labelRes), substring = false))
+            .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
     }

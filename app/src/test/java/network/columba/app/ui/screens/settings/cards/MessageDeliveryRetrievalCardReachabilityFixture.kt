@@ -361,11 +361,11 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
                 return
             }
             val wanted = if (bounds.bottom > reachable.bottom) 1f else -1f
-            val before = scrollOffset() ?: 0f
+            val before = scrollOffset(band) ?: 0f
             band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx) }
             composeRule.waitForIdle()
             steps++
-            val moved = (scrollOffset() ?: 0f) - before
+            val moved = (scrollOffset(band) ?: 0f) - before
             when {
                 moved == 0f -> stalled++
                 (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
@@ -389,21 +389,21 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
      */
     private fun scrollToEnd(band: SemanticsNodeInteraction): Pair<Float, Float> {
         val stepPx = SCROLL_STEP_DP.value * density()
-        if ((scrollOffset() ?: 0f) == 0f) {
+        if ((scrollOffset(band) ?: 0f) == 0f) {
             band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -advanceSign * stepPx) }
             composeRule.waitForIdle()
-            if ((scrollOffset() ?: 0f) > 0f) {
+            if ((scrollOffset(band) ?: 0f) > 0f) {
                 advanceSign = -advanceSign
             }
         }
         var steps = 0
         var stalled = 0
         while (steps < MAX_SCROLL_STEPS && stalled < STALLS_AT_SCROLL_END) {
-            val before = scrollOffset() ?: 0f
+            val before = scrollOffset(band) ?: 0f
             band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * stepPx) }
             composeRule.waitForIdle()
             steps++
-            val moved = (scrollOffset() ?: 0f) - before
+            val moved = (scrollOffset(band) ?: 0f) - before
             when {
                 moved > 0f -> stalled = 0
                 moved < 0f -> advanceSign = -advanceSign
@@ -445,17 +445,17 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
         )
     }
 
-    /** The band's current offset in px, or null when it publishes no vertical scroll axis. */
-    private fun scrollOffset(): Float? {
-        val config =
-            composeRule
-                .onNodeWithTag(BAND_TAG)
-                .fetchSemanticsNode("scroll band")
-                .config
-        // `SemanticsConfiguration` has `get`/`contains` but no `getOrNull`, and reading a key it does not
-        // publish throws — which would turn "this column cannot scroll" into a confusing crash.
-        return if (config.contains(AXIS_KEY)) config[AXIS_KEY].value() else null
-    }
+    /**
+     * The band's current scroll offset in px, read from the `VerticalScrollAxisRange` the printer shows.
+     *
+     * Not read from the node's `SemanticsConfiguration`: the tagged Column carries the scroll semantics and the
+     * `testTag` in the same modifier chain, and in this Compose version the config the test framework hands
+     * back for that node does not include the axis — every read came back absent, which the loops below would
+     * report as "the axis stopped moving" and turn a nine-dp shortfall into a false stranding. The printer's
+     * tree is the same source the non-vacuity check uses, so both agree.
+     */
+    private fun scrollOffset(band: SemanticsNodeInteraction): Float? =
+        SCROLL_AXIS.find(band.snapshotTree())?.groupValues?.get(1)?.toFloatOrNull()
 
     /**
      * `+1` when a positive `ScrollBy` delta advances the band toward its end, `-1` when this version reads the
@@ -627,9 +627,6 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
             Regex(
                 """VerticalScrollAxisRange = 'ScrollAxisRange\(value=([0-9.]+), maxValue=([0-9.]+)""",
             )
-
-        /** The scroll axis the band publishes once it is scrollable (`ScrollAxisRange`). */
-        private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
 
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp

@@ -3,7 +3,6 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import network.columba.app.R
@@ -112,9 +111,7 @@ class ThreadSheetRowsSemanticsTest {
         setRow(
             fixtureThreadRow(threadIdHex = "04", title = "Old notes", preview = "closed out", unreadCount = 1),
             archived = true,
-            archiveLabel = rigText(R.string.thread_action_unarchive),
-            archiveIcon = ThreadUnarchiveIcon,
-            menuActions = fixtureArchivedThreadMenu { },
+            affordances = archivedRowAffordances(),
         )
 
         val tree = tree()
@@ -258,9 +255,7 @@ class ThreadSheetRowsSemanticsTest {
         selectionMode: Boolean = false,
         checked: Boolean = false,
         archived: Boolean = false,
-        archiveLabel: String = rigText(R.string.thread_action_archive),
-        archiveIcon: ImageVector = ThreadArchiveIcon,
-        menuActions: List<ThreadRowMenuAction> = fixtureThreadMenu { },
+        affordances: RowAffordances = activeRowAffordances(),
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -270,9 +265,9 @@ class ThreadSheetRowsSemanticsTest {
                     selectionMode = selectionMode,
                     checked = checked,
                     archived = archived,
-                    archiveLabel = archiveLabel,
-                    archiveIcon = archiveIcon,
-                    menuActions = menuActions,
+                    archiveLabel = affordances.archiveLabel,
+                    archiveIcon = affordances.archiveIcon,
+                    menuActions = affordances.menuActions,
                     onOpen = {},
                     onToggleSelection = {},
                     onArchiveSwipe = {},

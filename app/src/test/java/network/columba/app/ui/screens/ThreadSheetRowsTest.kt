@@ -6,7 +6,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -145,9 +144,7 @@ class ThreadSheetRowsTest {
         setRow(
             fixtureThreadRow(threadIdHex = "04", title = "Old notes", preview = "closed out"),
             archived = true,
-            archiveLabel = rigText(R.string.thread_action_unarchive),
-            archiveIcon = ThreadUnarchiveIcon,
-            menuActions = fixtureArchivedThreadMenu { },
+            affordances = archivedRowAffordances(),
         )
 
         composeRule.onNodeWithText("Old notes").performTouchInput { swipeLeft() }
@@ -181,7 +178,7 @@ class ThreadSheetRowsTest {
     @Test
     fun checkboxShowsTheCheckedStateAndTapsToggleSelection() {
         val checked = mutableStateOf(false)
-        setRow(fixtureThreadRow(), selectionMode = true, checkedState = checked)
+        setRow(fixtureThreadRow(), selectionMode = true, checked = checked)
 
         assertEquals(ToggleableState.Off, checkboxState())
         composeRule.onNode(hasRole(Role.Checkbox)).performClick()
@@ -194,7 +191,7 @@ class ThreadSheetRowsTest {
 
     @Test
     fun emptyMenuListRemovesTheOverflowButton() {
-        setRow(fixtureThreadRow(), menuActions = emptyList())
+        setRow(fixtureThreadRow(), affordances = menulessRowAffordances())
 
         composeRule
             .onNodeWithContentDescription(rigText(R.string.thread_more_actions))
@@ -257,7 +254,7 @@ class ThreadSheetRowsTest {
     @Test
     fun onlyTheCurrentRowShowsThePinIndicator() {
         val isCurrent = mutableStateOf(false)
-        setRow(fixtureThreadRow(), isCurrentState = isCurrent)
+        setRow(fixtureThreadRow(), isCurrent = isCurrent)
 
         composeRule
             .onNodeWithContentDescription(rigText(R.string.thread_current_indicator))
@@ -442,29 +439,30 @@ class ThreadSheetRowsTest {
         composeRule.onNodeWithText(weekdayAsDate).assertDoesNotExist()
     }
 
+    /**
+     * Renders one row with the sheet's own wiring: each callback records the row's id, so a test
+     * asserts which control fired and how often. [isCurrent] and [checked] are states because two
+     * tests flip them in place to prove the flag — not a fresh composition — drives the change.
+     */
     private fun setRow(
         row: ThreadRowUi,
-        isCurrent: Boolean = false,
-        isCurrentState: MutableState<Boolean>? = null,
+        isCurrent: MutableState<Boolean> = mutableStateOf(false),
         selectionMode: Boolean = false,
-        checked: Boolean = false,
-        checkedState: MutableState<Boolean>? = null,
+        checked: MutableState<Boolean> = mutableStateOf(false),
         archived: Boolean = false,
-        archiveLabel: String = rigText(R.string.thread_action_archive),
-        archiveIcon: ImageVector = ThreadArchiveIcon,
-        menuActions: List<ThreadRowMenuAction> = fixtureThreadMenu { menuFires += it },
+        affordances: RowAffordances = activeRowAffordances { menuFires += it },
     ) {
         composeRule.setContent {
             MaterialTheme {
                 ThreadSheetRow(
                     row = row,
-                    isCurrent = isCurrentState?.value ?: isCurrent,
+                    isCurrent = isCurrent.value,
                     selectionMode = selectionMode,
-                    checked = checkedState?.value ?: checked,
+                    checked = checked.value,
                     archived = archived,
-                    archiveLabel = archiveLabel,
-                    archiveIcon = archiveIcon,
-                    menuActions = menuActions,
+                    archiveLabel = affordances.archiveLabel,
+                    archiveIcon = affordances.archiveIcon,
+                    menuActions = affordances.menuActions,
                     onOpen = { opens += row.threadIdHex },
                     onToggleSelection = { toggles += row.threadIdHex },
                     onArchiveSwipe = { swipes += row.threadIdHex },

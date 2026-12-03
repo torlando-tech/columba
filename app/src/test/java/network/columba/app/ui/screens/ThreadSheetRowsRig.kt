@@ -90,3 +90,33 @@ internal fun fixtureArchivedThreadMenu(
             destructive = true,
         ) { fire("delete") },
     )
+
+/**
+ * The `(label, icon, menu)` triple `ThreadSheetRowItem` derives from the section a row sits in
+ * (`ThreadSheet.kt:482-495`): the Archived section swaps the archive label and icon for the
+ * un-archive pair and replaces the menu's archive item.
+ */
+internal data class RowAffordances(
+    val archiveLabel: String,
+    val archiveIcon: ImageVector,
+    val menuActions: List<ThreadRowMenuAction>,
+)
+
+/** Active-list affordances: the archive label/icon plus the four-action menu. */
+internal fun activeRowAffordances(
+    fire: (String) -> Unit = { },
+): RowAffordances = RowAffordances(rigText(R.string.thread_action_archive), ThreadArchiveIcon, fixtureThreadMenu(fire))
+
+/** Archived-section affordances: the un-archive label/icon plus the menu without the archive item. */
+internal fun archivedRowAffordances(
+    fire: (String) -> Unit = { },
+): RowAffordances =
+    RowAffordances(
+        rigText(R.string.thread_action_unarchive),
+        ThreadUnarchiveIcon,
+        fixtureArchivedThreadMenu(fire),
+    )
+
+/** The active-list affordances with no trailing `⋮`, for the row's `menuActions.isEmpty()` guard. */
+internal fun menulessRowAffordances(): RowAffordances =
+    RowAffordances(rigText(R.string.thread_action_archive), ThreadArchiveIcon, emptyList())

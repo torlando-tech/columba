@@ -408,14 +408,21 @@ abstract class NotificationSettingsCardReachabilityFixture {
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
-        /** Well under both controls' natural 40-48 dp, well above a squeezed control's zero. */
+        /**
+         * Well below the smallest natural control height in this card — the master switch, measured 32 dp
+         * tall on this rig (see [MIN_OPERABLE_WIDTH_DP]'s probe) — and far above the zero a control squeezed
+         * out of the band's remaining height collapses to.
+         */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
-         * Measured here at 411x891 with 2x font and again in the 640x320 landscape band: the master switch
-         * held 52dp of width in both (the header's title half carries `weight(1f)` and absorbs the
-         * squeeze). Floored at a quarter of that so a switch genuinely collapsed by a layout change still
-         * reddens, while correct code never brushes the bound.
+         * Measured on this rig by raising the floor above the real value once, so the assertion message
+         * printed the offender's box: `DpRect(left=271.0.dp, top=104.0.dp, right=323.0.dp,
+         * bottom=136.0.dp)` in the 411x891 window at 2x font and `DpRect(left=500.0.dp, top=104.0.dp,
+         * right=552.0.dp, bottom=136.0.dp)` in the 640x320 landscape band — 52 dp wide and 32 dp tall in
+         * both, because the header's title half carries `weight(1f)` and absorbs the squeeze
+         * (`CollapsibleSettingsCard.kt:85-111`). Floored at a quarter of the measured width, so a switch a
+         * layout change really did collapse still reddens while correct code never brushes the bound.
          */
         private val MIN_OPERABLE_WIDTH_DP = 13.dp
 

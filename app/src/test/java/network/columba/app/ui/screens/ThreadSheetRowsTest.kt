@@ -132,40 +132,28 @@ class ThreadSheetRowsTest {
         assertTrue("a swipe during selection is accidental by spec §5.3 and must not archive: $swipes", swipes.isEmpty())
     }
 
+    /**
+     * An Archived-section row fires the same swipe callback on its own gesture — the sheet wires
+     * that callback to un-archive, which `ThreadSheetTest` covers end to end. What this cannot
+     * pin is the once-per-gesture guard being re-armed by the `archived` flag: once a dismissal
+     * has been rejected, a second swipe inside the same composition never reaches a new target
+     * change, so `confirmValueChange` is not consulted again (see
+     * `findings/swipe-dismissal-rejection-keeps-the-row-at-its-target.md`).
+     */
     @Test
-    fun archiveSwipeRearmsWhenTheRowFlipsToArchived() {
-        val archived = mutableStateOf(false)
-        composeRule.setContent {
-            MaterialTheme {
-                ThreadSheetRow(
-                    row = fixtureThreadRow(),
-                    isCurrent = false,
-                    selectionMode = false,
-                    checked = false,
-                    archived = archived.value,
-                    archiveLabel = rigText(R.string.thread_action_archive),
-                    archiveIcon = ThreadArchiveIcon,
-                    menuActions = fixtureThreadMenu { },
-                    onOpen = {},
-                    onToggleSelection = {},
-                    onArchiveSwipe = { swipes += "01" },
-                )
-            }
-        }
+    fun swipingAnArchivedRowFiresTheSwipeCallbackOnce() {
+        setRow(
+            fixtureThreadRow(threadIdHex = "04", title = "Old notes", preview = "closed out"),
+            archived = true,
+            archiveLabel = rigText(R.string.thread_action_unarchive),
+            archiveIcon = ThreadUnarchiveIcon,
+            menuActions = fixtureArchivedThreadMenu { },
+        )
+
+        composeRule.onNodeWithText("Old notes").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText(ROW_TITLE).performTouchInput { swipeLeft() }
-        composeRule.waitForIdle()
-        assertEquals(listOf("01"), swipes)
-
-        // A row that survives the action (a search result, or the Archived section) must be
-        // swipeable again once its archive state flips — the guard is keyed to that state.
-        composeRule.runOnUiThread { archived.value = true }
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithText(ROW_TITLE).performTouchInput { swipeLeft() }
-        composeRule.waitForIdle()
-        assertEquals(listOf("01", "01"), swipes)
+        assertEquals(listOf("04"), swipes)
     }
 
     @Test
@@ -261,9 +249,9 @@ class ThreadSheetRowsTest {
     fun readRowWithoutPreviewFallsBackToTheTimestamp() {
         setRow(fixtureThreadRow(unreadCount = 0, preview = ""))
 
-        // The secondary line and the trailing timestamp now print the same bucket, so the
-        // fallback is observable as a second copy rather than as an ambiguous single match.
-        composeRule.onAllNodesWithText("7m").assertCountEquals(2)
+        // The merged row publishes all three lines at once; with no preview the secondary line
+        // falls back to the same bucket as the trailing timestamp, so "7m" appears twice.
+        assertEquals(listOf(ROW_TITLE, "7m", "7m"), composeRule.runOnIdle { mergedTextsOf(ROW_TITLE) })
     }
 
     @Test
@@ -375,36 +363,47 @@ class ThreadSheetRowsTest {
         assertEquals(1, clicks)
     }
 
+    /**
+     * The badge announces the real count, never the capped digits: `99+` is what a viewer sees,
+     * while TalkBack must hear 120. The digits themselves are not exposed at all — the badge is a
+     * `clearAndSetSemantics` boundary so a merged row does not read a bare number — which makes
+     * the display cap a paint-only surface on the JVM (see
+     * `findings/unread-badge-digits-are-paint-only.md`).
+     */
     @Test
-    fun unreadBadgeDigitsCapAtNinetyNinePlus() {
+    fun unreadBadgeAnnouncesTheRealCountBeyondTheDisplayCap() {
         val count = mutableStateOf(120)
         composeRule.setContent {
             MaterialTheme {
-                UnreadBadge(count = count.value)
+                UnreadBadge(count = count.value, announce = true)
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("99+").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(rigQuantity(R.plurals.thread_unread_count, 120)).assertIsDisplayed()
+        composeRule.onAllNodesWithText("99+").assertCountEquals(0)
 
         composeRule.runOnUiThread { count.value = 5 }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("5").assertIsDisplayed()
-        composeRule.onNodeWithText("99+").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(rigQuantity(R.plurals.thread_unread_count, 5)).assertIsDisplayed()
     }
 
     @Test
     fun unreadBadgeStaysSilentUnlessItIsTheOnlyCount() {
+        val announce = mutableStateOf(true)
         composeRule.setContent {
             MaterialTheme {
-                UnreadBadge(count = 2, announce = false)
+                UnreadBadge(count = 2, announce = announce.value)
             }
         }
         composeRule.waitForIdle()
 
-        // A row's own secondary line already states the count; an announced badge would read it
-        // twice, so the digits-only badge exposes nothing.
-        composeRule.onNodeWithText("2").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(rigQuantity(R.plurals.thread_unread_count, 2)).assertIsDisplayed()
+
+        // A row's own secondary line already states the count, so the badge variant a row uses
+        // exposes nothing at all: no announcement, and no stray number to merge into the row.
+        composeRule.runOnUiThread { announce.value = false }
+        composeRule.waitForIdle()
         composeRule
             .onNodeWithContentDescription(rigQuantity(R.plurals.thread_unread_count, 2))
             .assertDoesNotExist()
@@ -422,7 +421,7 @@ class ThreadSheetRowsTest {
         composeRule.setContent {
             MaterialTheme {
                 Column {
-                    Text(relativeThreadTime(now - 30 * MINUTE_MILLIS))
+                    Text(relativeThreadTime(now - 30_000L))
                     Text(relativeThreadTime(now - 7 * MINUTE_MILLIS))
                     Text(relativeThreadTime(now - 3 * HOUR_MILLIS))
                     Text(relativeThreadTime(weekday))

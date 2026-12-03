@@ -190,7 +190,7 @@ class ThreadSheetRowsSemanticsTest {
     }
 
     @Test
-    fun cappedUnreadBadgeMatchesSemanticsSnapshot() {
+    fun announcedUnreadBadgeMatchesSemanticsSnapshot() {
         composeRule.setContent {
             MaterialTheme {
                 UnreadBadge(count = 120, announce = true)
@@ -199,10 +199,35 @@ class ThreadSheetRowsSemanticsTest {
         composeRule.waitForIdle()
 
         val tree = tree()
-        assertTreeHasContent(tree, "99+", "120 unread")
+        // The badge is a `clearAndSetSemantics` boundary, so the announced form carries the real
+        // count and nothing else — not even the `99+` the eye reads, which is therefore paint-only
+        // on the JVM (see findings/unread-badge-digits-are-paint-only.md).
+        assertTreeHasContent(tree, "120 unread", "ClearAndSetSemantics")
+        assertTreeLacksContent(tree, "99+", "Text = ")
         assertSnapshot(
-            "ThreadSheetRows_cappedUnreadBadge",
-            "badge for 120 unread messages: digits capped at 99+, announced as a count",
+            "ThreadSheetRows_announcedUnreadBadge",
+            "badge for 120 unread messages, announced as a count",
+            tree,
+        )
+    }
+
+    @Test
+    fun silentUnreadBadgeMatchesSemanticsSnapshot() {
+        composeRule.setContent {
+            MaterialTheme {
+                UnreadBadge(count = 2, announce = false)
+            }
+        }
+        composeRule.waitForIdle()
+
+        val tree = tree()
+        // The in-row variant exposes nothing at all: the digits must not merge into the row's
+        // text as a bare number, so only the semantics boundary remains.
+        assertTreeHasContent(tree, "ClearAndSetSemantics")
+        assertTreeLacksContent(tree, "Text = ", "unread")
+        assertSnapshot(
+            "ThreadSheetRows_silentUnreadBadge",
+            "badge for 2 unread messages with the announcement suppressed (the in-row variant)",
             tree,
         )
     }
@@ -218,7 +243,7 @@ class ThreadSheetRowsSemanticsTest {
 
         // The AlertDialog hosts its content in a window of its own, so the golden is the joined
         // tree of every window the rule shows.
-        val tree = composeRule.snapshotAllWindows()
+        val tree = composeRule.snapshotAllWindows().stabilizeLambdas()
         assertTreeHasContent(tree, "Delete thread?", "This removes the thread", "Delete", "Cancel")
         assertSnapshot(
             "ThreadSheetRows_deleteConfirmDialog",
@@ -257,7 +282,15 @@ class ThreadSheetRowsSemanticsTest {
         composeRule.waitForIdle()
     }
 
-    private fun tree(): String = composeRule.onRoot().snapshotTree()
+    private fun tree(): String = composeRule.onRoot().snapshotTree().stabilizeLambdas()
+
+    /**
+     * A published `CustomAccessibilityAction` prints the identity of the lambda behind it
+     * (`action=…Kt$$Lambda/0x…@1a2b3c`), which the shared sanitizer leaves alone because the JVM
+     * spells that token with a slash and a `0x` index instead of a plain class name. It differs
+     * per process, so the golden would drift without it; the label and the action's presence stay.
+     */
+    private fun String.stabilizeLambdas(): String = LAMBDA_IDENTITY.replace(this, "action=<lambda>")
 
     private fun assertTreeHasContent(
         tree: String,
@@ -323,5 +356,9 @@ class ThreadSheetRowsSemanticsTest {
             dir = dir.parentFile
         }
         return File(dir, "app/src/test/resources/semantics/$name.txt")
+    }
+
+    private companion object {
+        val LAMBDA_IDENTITY = Regex("action=[A-Za-z0-9_./\\$]*?@[0-9a-fA-F]+")
     }
 }

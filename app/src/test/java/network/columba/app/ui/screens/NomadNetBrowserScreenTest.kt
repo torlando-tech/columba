@@ -285,6 +285,7 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         // source rather than latch locally — so the stub drops the entry a real store would.
         coEvery { settingsRepository.toggleNomadNetSavedSite(NODE_HASH, INDEX_PATH, any(), null) } coAnswers {
             savedSitesFlow.value = emptyList()
+            true
         }
 
         awaitNode(
@@ -298,6 +299,7 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
             hasContentDescription(resText(R.string.nomadnet_bookmark_add_cd)),
             "add-saved action after the removal",
         )
+        composeRule.onNodeWithContentDescription(resText(R.string.nomadnet_bookmark_add_cd)).assertExists()
     }
 
     @Test
@@ -316,10 +318,13 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         clickMicronLink("Submit")
 
         composeRule.waitUntil(timeoutMillis = WAIT_UNTIL_MS) { submitted.get() != null }
-        val value = submitted.get()!!.substringAfter("\"$FIELD_NAME\":\"").substringBefore('"')
+        // Cursor placement in the harness is not the contract; what must hold is that the body is
+        // exactly the one form field, holding exactly the seeded preset plus the typed text.
+        val body = org.json.JSONObject(submitted.get()!!)
         assertTrue(
-            "the submitted body must carry the field's edited content, got \"$value\"",
-            value.contains(FIELD_DEFAULT) && value.contains("xyz"),
+            "the submitted body must carry the typed field value and nothing else, got $body",
+            body.length() == 1 &&
+                body.getString(FIELD_NAME) in setOf("xyz$FIELD_DEFAULT", "${FIELD_DEFAULT}xyz"),
         )
     }
 
@@ -364,6 +369,7 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         coVerify { settingsRepository.setNomadNetAutoIdentifyNode(NODE_HASH, true) }
         // The opt-in also confirms itself on screen: that snackbar is the observable half of the write.
         awaitNode(hasText(resText(R.string.nomadnet_auto_identify_enabled_snackbar)), "auto-identify snackbar")
+        composeRule.onNodeWithText(resText(R.string.nomadnet_auto_identify_enabled_snackbar)).assertExists()
     }
 
     @Test

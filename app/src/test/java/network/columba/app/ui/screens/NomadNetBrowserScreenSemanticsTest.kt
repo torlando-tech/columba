@@ -115,10 +115,11 @@ class NomadNetBrowserScreenSemanticsTest : NomadNetBrowserScreenHarness() {
         // The backend reports the link already identified, so no page refresh follows.
         identifyGate.complete(Result.success(true))
 
-        val manageAction = awaitNode(
-            hasContentDescription(resText(R.string.nomadnet_identify_manage_cd)),
-            "manage-identification action",
-        )
+        val manageAction =
+            awaitNode(
+                hasContentDescription(resText(R.string.nomadnet_identify_manage_cd)),
+                "manage-identification action",
+            )
         manageAction.performClick()
         composeRule.waitForIdle()
 

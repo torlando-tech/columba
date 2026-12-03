@@ -166,8 +166,7 @@ abstract class NomadNetBrowserScreenHarness {
         clearAllMocks()
     }
 
-    protected fun resText(id: Int): String =
-        ApplicationProvider.getApplicationContext<Application>().getString(id)
+    protected fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     /** Serve [source] for exactly this node + path, so a load of it completes without the network. */
     protected fun stubCachedPage(
@@ -291,19 +290,21 @@ abstract class NomadNetBrowserScreenHarness {
     ) {
         val bounds = node.fetchSemanticsNode("$label containment target").boundsInRoot
         val window = composeRule.onRoot().fetchSemanticsNode("harness window").boundsInRoot
+        val insideWindow =
+            bounds.left >= window.left &&
+                bounds.top >= window.top &&
+                bounds.right <= window.right &&
+                bounds.bottom <= window.bottom
         assertTrue(
-            "The $label at $bounds is not fully inside the window $window " +
-                "(a zero-area box is rejected too):",
-            bounds.right > bounds.left && bounds.bottom > bounds.top &&
-                bounds.left >= window.left && bounds.top >= window.top &&
-                bounds.right <= window.right && bounds.bottom <= window.bottom,
+            "The $label at $bounds is not fully inside the window $window (a zero-area box is rejected too):",
+            bounds.right > bounds.left && bounds.bottom > bounds.top && insideWindow,
         )
     }
 
     /**
-     * The reachability contract both layer-C classes pin: every top-bar action (back, identify,
-     * refresh, overflow) sits fully inside the window without scrolling, and the last row of a
-     * page taller than the window is bringable into view by the page's own scroll.
+     * The reachability contract both layer-C classes pin: every top-bar action (back, bookmark,
+     * identify, refresh, overflow) sits fully inside the window without scrolling, and the last row
+     * of a page taller than the window is bringable into view by the page's own scroll.
      */
     protected fun assertBrowserReachable(lastRowText: String) {
         assertFullyWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)), "back action")
@@ -318,6 +319,10 @@ abstract class NomadNetBrowserScreenHarness {
         assertFullyWithinWindow(
             composeRule.onNodeWithContentDescription(resText(R.string.nomadnet_menu_cd)),
             "overflow menu action",
+        )
+        assertFullyWithinWindow(
+            composeRule.onNodeWithContentDescription(resText(R.string.nomadnet_bookmark_add_cd)),
+            "bookmark action",
         )
         val lastRow = composeRule.onNodeWithText(lastRowText)
         lastRow.performScrollTo()

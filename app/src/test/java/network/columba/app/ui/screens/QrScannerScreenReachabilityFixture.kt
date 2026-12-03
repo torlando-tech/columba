@@ -98,8 +98,7 @@ abstract class QrScannerScreenReachabilityFixture {
  * one the screen auto-launched.
  */
 internal object QrScannerPermissionRequests {
-    fun latest(activity: ComponentActivity): ShadowActivity.PermissionsRequest? =
-        shadowOf(activity).lastRequestedPermission
+    fun latest(activity: ComponentActivity): ShadowActivity.PermissionsRequest? = shadowOf(activity).lastRequestedPermission
 
     /** The request [label] must have issued itself, never the one already pending. */
     fun requireIssuedByPress(

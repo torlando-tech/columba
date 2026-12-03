@@ -94,11 +94,12 @@ class QrScannerScreenSemanticsTest {
         val pendingBeforePress = QrScannerPermissionRequests.latest(composeRule.activity)
         composeRule.onNodeWithText(res(R.string.qr_scanner_grant_permission)).performClick()
         composeRule.waitForIdle()
-        val pressed = QrScannerPermissionRequests.requireIssuedByPress(
-            composeRule.activity,
-            pendingBeforePress,
-            "Grant Permission",
-        )
+        val pressed =
+            QrScannerPermissionRequests.requireIssuedByPress(
+                composeRule.activity,
+                pendingBeforePress,
+                "Grant Permission",
+            )
         deliverPermissionResult(pressed, granted = false)
 
         composeRule.onNodeWithText(res(R.string.qr_scanner_camera_permission_denied)).assertIsDisplayed()

@@ -78,11 +78,12 @@ class QrScannerScreenFontScaleTest : QrScannerScreenReachabilityFixture() {
             "Grant Permission started an activity; it must request the CAMERA permission instead.",
             shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity,
         )
-        val requested = QrScannerPermissionRequests.requireIssuedByPress(
-            composeRule.activity,
-            pendingBeforePress,
-            "Grant Permission",
-        )
+        val requested =
+            QrScannerPermissionRequests.requireIssuedByPress(
+                composeRule.activity,
+                pendingBeforePress,
+                "Grant Permission",
+            )
 
         // The request result is what advances the screen: granting leaves the prompt behind.
         @Suppress("DEPRECATION")

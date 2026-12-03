@@ -8,7 +8,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.test.RegisterComponentActivityRule
@@ -100,16 +101,32 @@ abstract class VoiceHistoryContentReachabilityFixture {
         // The first card is the primary action that must not need a scroll.
         assertFullyWithinViewport(composeRule.onNode(hasContentDescription(FIRST_PEER, substring = true)), FIRST_PEER)
 
-        // The deepest record is the one a lost bottom-bar clearance strands: bring it
-        // fully into the window and require it to be whole.
-        list.performScrollToNode(hasContentDescription(LAST_PEER, substring = true))
-        assertFullyWithinViewport(composeRule.onNode(hasContentDescription(LAST_PEER, substring = true)), LAST_PEER)
+        // The deepest record is the one a lost bottom-bar clearance strands. Scroll to it by
+        // index, not a minimal scroll-to-node: aligning the last item to the start clamps the
+        // list at maximum scroll, where its trailing `contentPadding` is actually realized and
+        // the card rests clear of the reserved band (a minimal scroll would instead bottom-align
+        // the card to the raw viewport edge, hiding the clearance whether or not it is present).
+        list.performScrollToIndex(LAST_CARD_INDEX)
+        assertFullyWithinViewport(
+            composeRule.onNode(hasContentDescription(LAST_PEER, substring = true)),
+            LAST_PEER,
+            LAST_CARD_BOTTOM_CLEARANCE_DP,
+        )
     }
 
     /**
      * The node's full measured box, at its full measured size, wholly inside the
-     * scrolling viewport - "the user can see and press this whole card". Clipped
-     * bounds are deliberately not used; see the class doc.
+     * scrolling viewport - "the user can see and press this whole card" - with its
+     * bottom at least [bottomClearance] above the viewport edge. Clipped bounds are
+     * deliberately not used; see the class doc.
+     *
+     * [bottomClearance] is what makes the deepest record's check bind to the app's
+     * bottom-bar reservation ([BottomBarClearance.kt]: 80dp plus the system inset,
+     * applied by [VoiceHistoryContent] as `contentPadding`). [VoiceHistoryContent] draws
+     * no bar of its own, so containment against the raw viewport would let a card resting
+     * inside that reserved band pass even if the clearance were dropped - which is exactly
+     * the overlay occlusion this layer exists to guard. Requiring the last card to clear
+     * the band is what turns a lost `contentPadding` red.
      *
      * [CONTAINMENT_TOLERANCE_DP] absorbs the px->dp rounding of two independently
      * computed edges, the same slack compose-ui-test's own bounds assertions use.
@@ -117,17 +134,20 @@ abstract class VoiceHistoryContentReachabilityFixture {
     private fun assertFullyWithinViewport(
         node: SemanticsNodeInteraction,
         label: String,
+        bottomClearance: Dp = 0.dp,
     ) {
         val bounds = node.getUnclippedBoundsInRoot()
         val viewport = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        val reachBottom = viewport.bottom - bottomClearance
         assertTrue(
-            "'$label' is ${(bounds.bottom - bounds.top).value}dp tall inside a " +
-                "${(viewport.bottom - viewport.top).value}dp scrolling viewport: at $bounds it is " +
-                "not wholly inside $viewport, so this record cannot be opened whole at this window size",
+            "'$label' sits at $bounds, bottom ${bounds.bottom.value}dp past the reachable limit " +
+                "${reachBottom.value}dp (viewport ${(viewport.bottom - viewport.top).value}dp tall " +
+                "minus ${bottomClearance.value}dp bottom-bar clearance): not wholly inside the " +
+                "reachable region, so this record cannot be opened whole at this window size",
             bounds.left >= viewport.left - CONTAINMENT_TOLERANCE_DP &&
                 bounds.top >= viewport.top - CONTAINMENT_TOLERANCE_DP &&
                 bounds.right <= viewport.right + CONTAINMENT_TOLERANCE_DP &&
-                bounds.bottom <= viewport.bottom + CONTAINMENT_TOLERANCE_DP,
+                bounds.bottom <= reachBottom + CONTAINMENT_TOLERANCE_DP,
         )
     }
 
@@ -173,5 +193,15 @@ abstract class VoiceHistoryContentReachabilityFixture {
 
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
+
+        /**
+         * The last card must rest at least this far above the viewport edge - below the
+         * 80dp+inset clearance [VoiceHistoryContent] reserves, but far above the window
+         * edge it would reach if that `contentPadding` were removed.
+         */
+        val LAST_CARD_BOTTOM_CLEARANCE_DP = 60.dp
+
+        /** Lazy-list item index of the last card: one day header, then `RECORD_COUNT` cards. */
+        const val LAST_CARD_INDEX = RECORD_COUNT
     }
 }

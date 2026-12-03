@@ -87,6 +87,11 @@ class PrivacyCardSemanticsTest {
             resText(R.string.settings_privacy_calls_blocked_hint),
         )
         assertSwitchStates(tree, listOf("Off", "Off"))
+        assertEquals(
+            "with nothing blocked the row must announce its label alone",
+            "[${resText(R.string.settings_privacy_blocked_users)}]",
+            mergedTextOf(tree, resText(R.string.settings_privacy_blocked_users)),
+        )
         assertSnapshot(
             "PrivacyCard-expanded",
             "expanded card with every setting at its default: header title and collapse chevron, both " +
@@ -171,14 +176,16 @@ class PrivacyCardSemanticsTest {
 
     @Test
     fun blockedPeers_matchesSemanticsSnapshot() {
-        renderCard(isExpanded = true, blockedPeerCount = 3)
+        renderCard(isExpanded = true, blockedPeerCount = BLOCKED_PEER_COUNT)
 
         val tree = tree()
         assertTreeHasContent(tree, resText(R.string.settings_privacy_blocked_users))
-        assertTrue(
-            "the blocked-peer count must render as its own text node in the Blocked Users row; the " +
-                "captured tree was:\n$tree",
-            tree.contains("Text = '[${BLOCKED_PEER_COUNT}]'"),
+        assertEquals(
+            "the Blocked Users row is one merged accessibility target, so the count has to render " +
+                "inside that row's own text — a count placed anywhere else is invisible to the " +
+                "screen-reader user the row is announced to",
+            "[${resText(R.string.settings_privacy_blocked_users)}, $BLOCKED_PEER_COUNT]",
+            mergedTextOf(tree, resText(R.string.settings_privacy_blocked_users)),
         )
         assertSnapshot(
             "PrivacyCard-withBlockedPeers",
@@ -261,6 +268,22 @@ class PrivacyCardSemanticsTest {
     }
 
     private fun toggleStates(tree: String): List<String> = SWITCH_STATE.findAll(tree).map { it.groupValues[1] }.toList()
+
+    /**
+     * The whole `Text = '[…]'` value of the single merged node that carries [label].
+     *
+     * `clickable` merges the row's descendants, so the label and the blocked count are one announced
+     * string rather than two nodes; asking for the value instead of a substring keeps a re-ordered or
+     * duplicated merge visible.
+     */
+    private fun mergedTextOf(
+        tree: String,
+        label: String,
+    ): String {
+        val lines = tree.lines().filter { it.contains("Text = '[") && it.contains(label) }
+        assertEquals("exactly one merged text node should carry '$label'", 1, lines.size)
+        return lines[0].substringAfter("Text = '").substringBeforeLast("'")
+    }
 
     /** Rows the chooser marks selected — the level contract, asserted once for the non-default golden. */
     private fun selectedRowMarkerCount(tree: String): Int = SELECTED_MARKER.findAll(tree).count()

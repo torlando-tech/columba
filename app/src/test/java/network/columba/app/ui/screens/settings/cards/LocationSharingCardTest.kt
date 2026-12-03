@@ -1151,20 +1151,18 @@ class LocationSharingCardTest {
         }
 
         // With a host already configured the card's row shows that contact's name rather than the
-        // "Select from contacts..." placeholder (`:759-766`), so the first opening goes through the
-        // name. The picker lists "None" only while a host is set (`:1447`), which is the branch here.
+        // "Select from contacts..." placeholder (`:759-766`), and the picker lists "None" only while a host
+        // is set (`:1447`) — so both openings go through the name. It keeps showing it after the unset
+        // click too: the card renders the props it was handed and nothing here mutates them, which is
+        // precisely why the reported argument, and not a re-rendered row, is the contract.
         composeTestRule.onNodeWithText("Alice", substring = false).performScrollTo().performClick()
         composeTestRule
             .onNodeWithText(resText(R.string.settings_location_none), substring = false)
             .performClick()
 
-        // Unsetting returns the row to its placeholder — that is how the second opening is reached —
-        // and the dialog's own identity row is labeled "<display name> (myself)" (`:1433`), with
+        // The dialog's own identity row is labeled "<display name> (myself)" (`:1433`), with
         // `localDisplayName` defaulting to "Myself" (`:126`).
-        composeTestRule
-            .onNodeWithText(resText(R.string.settings_location_select_from_contacts))
-            .performScrollTo()
-            .performClick()
+        composeTestRule.onNodeWithText("Alice", substring = false).performScrollTo().performClick()
         composeTestRule
             .onNodeWithText(harnessResText(R.string.settings_location_self, "Myself"), substring = false)
             .performClick()

@@ -298,9 +298,10 @@ abstract class LocationSharingCardReachabilityFixture {
      * All eight interval chips, in tree order: four in the send row, four in the request row.
      *
      * They go in `FlowRow`s, which wrap — so unlike the `Row` of chips issue 120 recorded, the last chip
-     * of a row is not squeezed sideways here, and the width floor below is what measures that rather than
-     * assumes it. All eight widths are measured before any of them is asserted, so a failure lists every
-     * chip rather than only the first one to break: `#0=…` through `#7=…` in dp.
+     * of a row is not squeezed sideways here. Measured, not assumed: with the floor lifted above reality
+     * once, the eight reported `92, 107, 107, 72` dp in the send row and the same four again in the request
+     * row, in the 411x891dp 2x runner. Every action gets [MIN_OPERABLE_WIDTH_DP] in
+     * [assertOperableExtent]; these lines add the full row to the failure message.
      */
     protected fun assertIntervalChipsReachable() {
         val chips = composeRule.onAllNodes(CHIP)
@@ -401,27 +402,30 @@ abstract class LocationSharingCardReachabilityFixture {
     }
 
     /**
-     * Flick the column to its end: bounded steps, stopping once the published axis stops moving, so a
-     * layout whose tail cannot be reached fails on the containment that follows with the position it
-     * reached in the message.
+     * Flick the column to its end, judged by the axis rather than by assumption. The loop runs while
+     * [residualDp] says distance remains; a step that fails to advance the axis while distance remains
+     * means [advanceSign] — a guess about this version's `ScrollBy` delta convention — points the wrong
+     * way, so it is reversed and the same distance retried. Two steps that move nothing end the loop, so a
+     * tail no scroll position can reach still fails on the containment that follows, residual in the
+     * message. Judging by the axis rather than by movement is what makes this work from the start of the
+     * scroll: there, a step pointed the wrong way moves nothing at all, which looks exactly like the end.
      */
     private fun scrollColumnToEnd(column: SemanticsNodeInteraction) {
         val stepPx = SCROLL_STEP_DP.value * density()
         var steps = 0
         var stalled = 0
-        while (steps < MAX_SCROLL_STEPS && stalled < 2) {
+        while (steps < MAX_SCROLL_STEPS && stalled < 2 && residualDp(column) > SCROLL_END_TOLERANCE_DP) {
             val before = scrollOffset() ?: 0f
             column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * stepPx) }
             composeRule.waitForIdle()
             steps++
-            val moved = (scrollOffset() ?: 0f) - before
-            when {
-                moved == 0f -> stalled++
-                // A step that lowered the axis ran the wrong way: [advanceSign] is a guess about this
-                // version's `ScrollBy` convention, and the axis value is the only authority on which way
-                // is toward the end. Reverse it and let the next iteration retry the same distance.
-                moved < 0f -> advanceSign = -advanceSign
-                else -> stalled = 0
+            if ((scrollOffset() ?: 0f) - before > 0f) {
+                stalled = 0
+            } else {
+                if (residualDp(column) > SCROLL_END_TOLERANCE_DP) {
+                    advanceSign = -advanceSign
+                }
+                stalled++
             }
         }
     }
@@ -564,8 +568,9 @@ abstract class LocationSharingCardReachabilityFixture {
      * The action's own extent, measured: at least [MIN_OPERABLE_HEIGHT_DP] tall. Containment alone is not
      * enough — once the rows above have consumed the band, the host `Column` measures the next child
      * against the height left, and a control squeezed that way still sits wholly inside the window with
-     * nothing of it left to press. The width counterpart is [assertIntervalChipsReachable], which measures
-     * all eight chips of a row at once.
+     * nothing of it left to press. Both axes are floored: the sideways squeeze issue 120 recorded
+     * (34.5dp, the last child of a non-wrapping `Row`) is invisible to containment in any of its forms, and
+     * the narrowest control this card actually composes measures 72dp wide.
      */
     private fun assertOperableExtent(
         node: SemanticsNodeInteraction,
@@ -578,6 +583,13 @@ abstract class LocationSharingCardReachabilityFixture {
                 "${windowHeightDp.value}dp window: under $MIN_OPERABLE_HEIGHT_DP there is nothing to " +
                 "press, even though a squeezed box still lies wholly inside the window",
             height >= MIN_OPERABLE_HEIGHT_DP,
+        )
+        val width = bounds.right - bounds.left
+        assertTrue(
+            "'$label' measures ${width.value}dp wide at $bounds in this ${windowWidthDp.value}x" +
+                "${windowHeightDp.value}dp window: under $MIN_OPERABLE_WIDTH_DP its label has been " +
+                "squeezed into a column of glyphs, which four-edge containment cannot see",
+            width >= MIN_OPERABLE_WIDTH_DP,
         )
     }
 
@@ -644,6 +656,12 @@ abstract class LocationSharingCardReachabilityFixture {
          * first step running the wrong way while it learns the delta sign from the axis.
          */
         private const val MAX_SCROLL_STEPS = 120
+
+        /**
+         * How far in dp the tail loop still treats the column as "not at its end". The axis is compared
+         * against this rather than zero, so the rounding of the last flick cannot spin the loop.
+         */
+        private const val SCROLL_END_TOLERANCE_DP = 1f
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

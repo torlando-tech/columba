@@ -377,9 +377,6 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      */
     private var advanceSign = -1f
 
-    /** The scroll axis the column publishes once it is scrollable (`ScrollAxisRange`). */
-    private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
-
     private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
         val columns = composeRule.onAllNodes(hasScrollAction())
         val found = columns.fetchSemanticsNodes().size
@@ -496,6 +493,9 @@ abstract class BatteryOptimizationCardReachabilityFixture {
             Regex(
                 """VerticalScrollAxisRange = 'ScrollAxisRange\(value=([0-9.]+), maxValue=([0-9.]+)""",
             )
+
+        /** The scroll axis the column publishes once it is scrollable (`ScrollAxisRange`). */
+        private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
 
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp

@@ -328,8 +328,7 @@ class BatteryOptimizationCardTest {
     private fun startedIntentActions(): List<String?> = drainStartedIntents().map { it.action }
 
     /** Consume Robolectric's started-activity queue so a second, unexpected intent cannot hide. */
-    private fun drainStartedIntents(): List<Intent> =
-        generateSequence { shadowOf(composeRule.activity).nextStartedActivity }.toList()
+    private fun drainStartedIntents(): List<Intent> = generateSequence { shadowOf(composeRule.activity).nextStartedActivity }.toList()
 
     /** `BatteryOptimizationManager.recordPromptShown`'s timestamp, read from the same prefs file. */
     private fun lastPromptRecordedAt(): Long =
@@ -380,7 +379,5 @@ class BatteryOptimizationCardTest {
         /** `BatteryOptimizationManager.kt:20-21` — the prefs file and key the prompt throttle reads. */
         private const val PREFS_NAME = "columba_prefs"
         private const val PREFS_KEY_LAST_PROMPT = "last_battery_prompt_time"
-
-        private const val DIRECT_RESOLVER_COMPONENT = ".BatteryOptimizationCardTestFakeExemptionActivity"
     }
 }

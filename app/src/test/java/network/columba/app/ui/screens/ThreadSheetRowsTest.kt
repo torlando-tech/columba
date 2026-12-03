@@ -440,6 +440,31 @@ class ThreadSheetRowsTest {
     }
 
     /**
+     * The delete confirmation's two buttons. Each owns exactly one callback: pressing `Delete`
+     * may not also dismiss, and pressing `Cancel` may not delete. (The dialog's own
+     * tap-outside-to-dismiss path is Material3's, wired to the same [onDismiss].)
+     */
+    @Test
+    fun deleteConfirmDialogRoutesEachButtonToItsOwnCallback() {
+        var confirms = 0
+        var dismisses = 0
+        composeRule.setContent {
+            MaterialTheme {
+                ThreadDeleteConfirmDialog(onConfirm = { confirms++ }, onDismiss = { dismisses++ })
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(rigText(R.string.thread_action_delete)).performClick()
+        assertEquals("the destructive button belongs to onConfirm alone", 1, confirms)
+        assertEquals(0, dismisses)
+
+        composeRule.onNodeWithText(rigText(R.string.thread_action_cancel)).performClick()
+        assertEquals("Cancel belongs to onDismiss alone", 1, dismisses)
+        assertEquals(1, confirms)
+    }
+
+    /**
      * Renders one row with the sheet's own wiring: each callback records the row's id, so a test
      * asserts which control fired and how often. [isCurrent] and [checked] are states because two
      * tests flip them in place to prove the flag — not a fresh composition — drives the change.

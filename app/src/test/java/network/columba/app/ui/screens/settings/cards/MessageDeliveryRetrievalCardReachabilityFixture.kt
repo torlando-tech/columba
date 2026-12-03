@@ -256,8 +256,9 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
      * still the last thing in the content, so the check also measures what lies **under** it at the end of
      * the scroll: the distance from the switch's bottom edge to the bottom of the reachable band. Only
      * padding may fill that distance, so a row added below the sort row reddens this whether or not it is
-     * tall enough to push the switch out of the viewport (mutation M4, a 900 dp block, is the coarse case;
-     * the bound below is what catches a short one).
+     * tall enough to push the switch out of the viewport: mutation M4 (a 900 dp block) is the coarse case,
+     * and branch `harness/msg-delivery-card-mutE` (a 40 dp row, which leaves both controls inside the band)
+     * is the short one the bound catches.
      *
      * The axis must also be at its maximum, because "inside the viewport at the end" is only a claim if the
      * scroll really finished. The axis is published in pixels and the edges in dp, so each is compared in
@@ -292,15 +293,6 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
             leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
         )
     }
-
-    /**
-     * What may lie under the card's deepest control at the end of the scroll: the card body's own bottom
-     * inset, this band's bottom pad ([SCREEN_PADDING_DP], which the host composes as well), and rounding
-     * from the axis' pixel units. A real control is at least a 32 dp switch plus the 8 dp the card puts
-     * between rows, so a bound this tight still reddens an addition rather than absorbing it. Mirrors the
-     * bound the BatteryOptimizationCard fixture uses for the same band construction.
-     */
-    private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
 
     private fun assertTextActionReachable(label: String) {
         val matcher = hasText(label, substring = false)
@@ -722,6 +714,24 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
          * pixel-quantised, so a fraction of a pixel is rounding rather than content nobody can reach.
          */
         private const val AT_SCROLL_END_TOLERANCE_PX = 2f
+
+        /**
+         * What may lie under the card's deepest control at the end of the scroll: nothing but padding.
+         *
+         * Measured, not derived. With nothing below the sort row the leftover is 66.5 dp in the 411x891
+         * 2x-font runner (switch bottom edge `824.5.dp`, band bottom `891.0.dp`) and at most 40 dp in the
+         * 640x320 short runner. A 40 dp row below the sort row — branch
+         * `harness/msg-delivery-card-mutE` — makes it 118.5 dp and 92.0 dp, and both runners fail. Any real
+         * addition (a 32 dp chip, or a 32 dp switch row plus the 8 dp between rows) lands past this bound
+         * even from the tightest baseline, while the slack up to it is what the card's own trailing padding
+         * needs.
+         *
+         * Chosen by measurement rather than by summing named insets: this card's body carries more trailing
+         * padding than the `16 dp + SCREEN_PADDING_DP + 8.dp` formula the BatteryOptimizationCard fixture
+         * derives for its band, and an assertion that guesses the layout's padding reports the guess, not
+         * the layout.
+         */
+        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 80.dp
 
         /** This rig's own tag on the scrolling column, so [requireBand] cannot land on a text field. */
         private const val BAND_TAG = "columba-ui-harness-band"

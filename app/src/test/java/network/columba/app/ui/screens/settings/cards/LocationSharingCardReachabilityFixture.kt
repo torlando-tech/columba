@@ -565,12 +565,13 @@ abstract class LocationSharingCardReachabilityFixture {
             bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP
 
     /**
-     * The action's own extent, measured: at least [MIN_OPERABLE_HEIGHT_DP] tall. Containment alone is not
-     * enough — once the rows above have consumed the band, the host `Column` measures the next child
-     * against the height left, and a control squeezed that way still sits wholly inside the window with
-     * nothing of it left to press. Both axes are floored: the sideways squeeze issue 120 recorded
-     * (34.5dp, the last child of a non-wrapping `Row`) is invisible to containment in any of its forms, and
-     * the narrowest control this card actually composes measures 72dp wide.
+     * The action's own extent, measured on both axes: at least [MIN_OPERABLE_HEIGHT_DP] tall and at least
+     * [MIN_OPERABLE_WIDTH_DP] wide. Containment alone is not enough — once the rows above have consumed the
+     * band, the host `Column` measures the next child against the height left, and a control squeezed that
+     * way still sits wholly inside the window with nothing of it left to press. The sideways case is the
+     * one no containment of any kind can see (issue 120's last child of a non-wrapping `Row` landed at
+     * 34.5dp), so the floor is the only instrument for it. Measured here, 411x891dp at 2x: chevron 40.0dp,
+     * session `Stop` 78.5dp, interval chips 72-107dp, every toggle row full width.
      */
     private fun assertOperableExtent(
         node: SemanticsNodeInteraction,
@@ -632,9 +633,10 @@ abstract class LocationSharingCardReachabilityFixture {
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
-         * Between the narrowest chip measured here (52.5 dp, the 411 dp 2x runner) and the 34.5 dp a
-         * squeezed chip landed at in issue 120, so a card that starts crushing its last chip reddens this
-         * instead of shipping.
+         * Material's own minimum interactive width, which is also the narrowest control this card composes:
+         * measured 40.0 dp on the collapse chevron in the 411 dp 2x runner, against 72-107 dp for the
+         * interval chips and 78.5 dp for a session `Stop`. It therefore sits above the 34.5 dp squeezed chip
+         * issue 120 shipped with, without floating arbitrarily below what correct layout produces.
          */
         private val MIN_OPERABLE_WIDTH_DP = 40.dp
 

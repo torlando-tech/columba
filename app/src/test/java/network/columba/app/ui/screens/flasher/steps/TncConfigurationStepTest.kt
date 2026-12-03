@@ -28,17 +28,22 @@ import org.robolectric.annotation.Config
 /**
  * Layer B for [TncConfigurationStep] (`.scratch/ui-extraction-harness/plan-harness.md` §5): every
  * callback of the real step, each asserted with the others known not to fire and (for the two form
- * callbacks that carry a value) with the exact argument, plus the step's five gating rules — these are
- * its only validation, since the composable is stateless and the caller owns the values:
+ * callbacks that carry a value) with the exact argument, plus the step's gating rules — these are its
+ * only validation, since the composable is stateless and the caller owns the values:
  *
- * 1. the region chips, the preset cards, all five override fields and the skip action are locked while
- *    a configuration write is in flight (`enabled = !isConfiguring`, `TncConfigurationStep.kt:169,196,248,275,291,300,317,326,376`);
- * 2. the primary Apply action additionally needs a chosen region
- *    (`TncConfigurationStep.kt:358`), so the step cannot be applied to no region at all.
+ * 1. the region chips (both the common six and the expanded remainder, which the step guards with a
+ *    separate `enabled` of its own), the preset cards, all five override fields and the skip action are
+ *    locked while a configuration write is in flight
+ *    (`TncConfigurationStep.kt:169,196,248,275,291,300,317,326,376`);
+ * 2. the primary Apply action additionally needs a chosen region (`TncConfigurationStep.kt:358`), so the
+ *    step cannot be applied to no region at all.
  *
  * The guarded paths are proven by the callback count, not only by the disabled flag: a disabled
  * Material 3 control keeps its click semantics and ignores them, so clicking it is what shows the
  * callback is unreachable (the same reasoning as `ThreadRenameDialogTest`).
+ *
+ * Every callback test ends in [assertOnlyCallbacksFired], which compares the whole callback ledger — so
+ * a click that also reached some other seam fails even when it fired the callback the test is named for.
  *
  * The class pins a phone-portrait window because the step is a scrolling column and a click injected
  * outside the window is dropped silently rather than reported; scrolling is explicit via the step's own
@@ -89,9 +94,7 @@ class TncConfigurationStepTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf(US_915), regionChoices)
-        assertEquals(0, presetChoices.size)
-        assertEquals(0, applyCalls)
-        assertEquals(0, skipCalls)
+        assertOnlyCallbacksFired(ON_REGION to 1)
     }
 
     @Test
@@ -109,6 +112,7 @@ class TncConfigurationStepTest {
         scrollToAndClick("Show fewer")
         composeRule.onNodeWithText("Brazil", substring = false).assertDoesNotExist()
         composeRule.onNodeWithText("Show all regions", substring = false).assertIsDisplayed()
+        assertOnlyCallbacksFired(ON_REGION to 1)
     }
 
     @Test
@@ -119,9 +123,7 @@ class TncConfigurationStepTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf(ModemPreset.LONG_SLOW), presetChoices)
-        assertEquals(0, regionChoices.size)
-        assertEquals(0, applyCalls)
-        assertEquals(0, skipCalls)
+        assertOnlyCallbacksFired(ON_PRESET to 1)
     }
 
     @Test
@@ -134,8 +136,7 @@ class TncConfigurationStepTest {
         apply.performClick()
         composeRule.waitForIdle()
 
-        assertEquals(0, applyCalls)
-        assertEquals(0, skipCalls)
+        assertOnlyCallbacksFired()
     }
 
     @Test
@@ -149,8 +150,7 @@ class TncConfigurationStepTest {
         apply.performClick()
         composeRule.waitForIdle()
 
-        assertEquals(1, applyCalls)
-        assertEquals(0, skipCalls)
+        assertOnlyCallbacksFired(ON_APPLY to 1)
     }
 
     @Test
@@ -165,8 +165,7 @@ class TncConfigurationStepTest {
         composeRule.onNodeWithText("Configuring...", substring = false).performClick()
         composeRule.waitForIdle()
 
-        assertEquals(0, applyCalls)
-        assertEquals(0, skipCalls)
+        assertOnlyCallbacksFired()
     }
 
     @Test
@@ -175,8 +174,7 @@ class TncConfigurationStepTest {
 
         scrollToAndClick("Skip (configure later)")
 
-        assertEquals(1, skipCalls)
-        assertEquals(0, applyCalls)
+        assertOnlyCallbacksFired(ON_SKIP to 1)
     }
 
     @Test
@@ -190,7 +188,7 @@ class TncConfigurationStepTest {
         skip.performClick()
         composeRule.waitForIdle()
 
-        assertEquals(0, skipCalls)
+        assertOnlyCallbacksFired()
     }
 
     @Test
@@ -203,7 +201,29 @@ class TncConfigurationStepTest {
         chip.performClick()
         composeRule.waitForIdle()
 
-        assertEquals(0, regionChoices.size)
+        assertOnlyCallbacksFired()
+    }
+
+    /**
+     * The list behind "Show all regions" is a second `FilterChip` block with its own
+     * `enabled = !isConfiguring` (`TncConfigurationStep.kt:189-198`), so the lock above says nothing
+     * about it: without this case the expanded list could stay live during a write and the suite would
+     * not notice. The toggle itself is not gated, which is what makes the case reachable at all.
+     */
+    @Test
+    fun expandedRegionListAlsoLocksWhileAWriteIsInFlight() {
+        configuring = true
+        render()
+
+        scrollToAndClick("Show all regions")
+        scrollTo("Brazil")
+        val chip = composeRule.onNodeWithText("Brazil", substring = false)
+        chip.assertIsNotEnabled()
+        chip.performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("an expanded-region chip must not be selectable mid-write", emptyList<FrequencyRegion>(), regionChoices)
+        assertOnlyCallbacksFired()
     }
 
     @Test
@@ -217,8 +237,7 @@ class TncConfigurationStepTest {
         card.performClick()
         composeRule.waitForIdle()
 
-        assertEquals(0, presetChoices.size)
-        assertEquals(0, applyCalls)
+        assertOnlyCallbacksFired()
     }
 
     @Test
@@ -232,15 +251,7 @@ class TncConfigurationStepTest {
             composeRule.onNodeWithText(label, substring = false).assertIsDisplayed()
             composeRule.onNode(hasText(label, substring = false) and hasSetTextAction()).assertDoesNotExist()
         }
-        assertEquals(
-            "no override callback may fire while a write is in flight",
-            0,
-            frequencyEdits.size +
-                bandwidthEdits.size +
-                spreadingFactorEdits.size +
-                codingRateEdits.size +
-                txPowerEdits.size,
-        )
+        assertOnlyCallbacksFired()
     }
 
     @Test
@@ -253,8 +264,7 @@ class TncConfigurationStepTest {
         composeRule.onNodeWithText("Skip (configure later)", substring = false).assertDoesNotExist()
         scrollToAndClick("Cancel")
 
-        assertEquals(1, skipCalls)
-        assertEquals(0, applyCalls)
+        assertOnlyCallbacksFired(ON_SKIP to 1)
     }
 
     @Test
@@ -280,36 +290,37 @@ class TncConfigurationStepTest {
 
         scrollToAndClick("Advanced Settings")
         composeRule.onNodeWithText("Frequency (MHz)", substring = false).assertDoesNotExist()
+        assertOnlyCallbacksFired()
     }
 
     @Test
     fun frequencyField_reportsItsTypedValueToItsOwnCallback() {
         frequency = ""
-        assertFieldWiring("Frequency (MHz)", "916.5", frequencyEdits)
+        assertFieldWiring("Frequency (MHz)", "916.5", frequencyEdits, ON_FREQUENCY)
     }
 
     @Test
     fun bandwidthField_reportsItsTypedValueToItsOwnCallback() {
         bandwidth = ""
-        assertFieldWiring("BW (kHz)", "125", bandwidthEdits)
+        assertFieldWiring("BW (kHz)", "125", bandwidthEdits, ON_BANDWIDTH)
     }
 
     @Test
     fun spreadingFactorField_reportsItsTypedValueToItsOwnCallback() {
         spreadingFactor = ""
-        assertFieldWiring("SF (7-12)", "9", spreadingFactorEdits)
+        assertFieldWiring("SF (7-12)", "9", spreadingFactorEdits, ON_SPREADING_FACTOR)
     }
 
     @Test
     fun codingRateField_reportsItsTypedValueToItsOwnCallback() {
         codingRate = ""
-        assertFieldWiring("CR (5-8)", "8", codingRateEdits)
+        assertFieldWiring("CR (5-8)", "8", codingRateEdits, ON_CODING_RATE)
     }
 
     @Test
     fun txPowerField_reportsItsTypedValueToItsOwnCallback() {
         txPower = ""
-        assertFieldWiring("TX Power (dBm)", "22", txPowerEdits)
+        assertFieldWiring("TX Power (dBm)", "22", txPowerEdits, ON_TX_POWER)
     }
 
     @Test
@@ -325,21 +336,20 @@ class TncConfigurationStepTest {
         scrollTo("Apply Configuration")
         composeRule.onNodeWithText("Apply Configuration", substring = false).assertIsEnabled()
         composeRule.onNodeWithText("Skip (configure later)", substring = false).assertIsEnabled()
+        assertOnlyCallbacksFired()
     }
 
     /**
-     * The field labelled [label] is editable, hands exactly [typed] to its own callback, and nothing to
-     * the four others. Rendered with every override value empty, so the argument is the typed text and
-     * not that text appended to whatever the caller holds.
+     * The field labelled [label] is editable, hands exactly [typed] to its own callback ([callbackName])
+     * and to no other seam. Rendered with every override value empty, so the argument is the typed text
+     * and not that text appended to whatever the caller holds.
      */
     private fun assertFieldWiring(
         label: String,
         typed: String,
         edits: MutableList<String>,
+        callbackName: String,
     ) {
-        val otherEdits: List<MutableList<String>> =
-            listOf(frequencyEdits, bandwidthEdits, spreadingFactorEdits, codingRateEdits, txPowerEdits)
-                .filterNot { it === edits }
         render()
         openAdvanced()
 
@@ -350,10 +360,33 @@ class TncConfigurationStepTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf(typed), edits)
-        for (other in otherEdits) {
-            assertEquals(0, other.size)
+        assertOnlyCallbacksFired(callbackName to 1)
+    }
+
+    /**
+     * The callback ledger: [expected] pairs a callback with the number of times it must have fired, and
+     * every callback of the step not listed must have fired zero times. Listing a callback the step does
+     * not have is caught too, because the filter only matches known names.
+     */
+    private fun assertOnlyCallbacksFired(vararg expected: Pair<String, Int>) {
+        val ledger =
+            linkedMapOf(
+                ON_REGION to regionChoices.size,
+                ON_PRESET to presetChoices.size,
+                ON_FREQUENCY to frequencyEdits.size,
+                ON_BANDWIDTH to bandwidthEdits.size,
+                ON_SPREADING_FACTOR to spreadingFactorEdits.size,
+                ON_CODING_RATE to codingRateEdits.size,
+                ON_TX_POWER to txPowerEdits.size,
+                ON_APPLY to applyCalls,
+                ON_SKIP to skipCalls,
+            )
+        for ((name, count) in expected) {
+            assertEquals("$name fired the wrong number of times", count, ledger[name])
         }
-        assertEquals(0, applyCalls)
+        val strays =
+            ledger.filterKeys { name -> name !in expected.map { it.first } }.filterValues { it != 0 }
+        assertEquals("callbacks fired that the scenario must not reach", emptyMap<String, Int>(), strays)
     }
 
     private fun render() {
@@ -399,6 +432,17 @@ class TncConfigurationStepTest {
     }
 
     companion object {
+        /** The step's callback names, as the ledger keys them. */
+        private const val ON_REGION = "onRegionSelected"
+        private const val ON_PRESET = "onPresetSelected"
+        private const val ON_FREQUENCY = "onFrequencyChanged"
+        private const val ON_BANDWIDTH = "onBandwidthChanged"
+        private const val ON_SPREADING_FACTOR = "onSpreadingFactorChanged"
+        private const val ON_CODING_RATE = "onCodingRateChanged"
+        private const val ON_TX_POWER = "onTxPowerChanged"
+        private const val ON_APPLY = "onApply"
+        private const val ON_SKIP = "onSkip"
+
         /** The step's five override fields, top to bottom. */
         private val OVERRIDE_FIELDS =
             listOf("Frequency (MHz)", "BW (kHz)", "SF (7-12)", "CR (5-8)", "TX Power (dBm)")

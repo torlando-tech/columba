@@ -313,7 +313,7 @@ private fun BoardSelectionCard(
                                 }
                             },
                             onClick = {
-                                onBoardSelected(board)
+                                // onBoardSelected(board)
                                 expanded = false
                             },
                         )

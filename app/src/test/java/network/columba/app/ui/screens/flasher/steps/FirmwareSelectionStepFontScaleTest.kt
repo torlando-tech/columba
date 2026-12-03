@@ -36,7 +36,7 @@ class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixt
         renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { PopulatedStep() }
         assertWholeInWindow("Firmware Selection", 40f)
         assertWholeInWindow("Choose the firmware to flash", 26f)
-        assertWholeInWindow("Firmware Source", 25f)
+        assertWholeInWindow("Firmware Source", 35f)
         assertWholeInWindow("RNode Official", 32f)
     }
 

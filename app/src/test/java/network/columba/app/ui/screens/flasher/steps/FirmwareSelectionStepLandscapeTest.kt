@@ -31,7 +31,7 @@ class FirmwareSelectionStepLandscapeTest : FirmwareSelectionStepReachabilityFixt
     fun shortLandscape_reachesTheProvisionActionAfterScrolling() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, SHORT_WINDOW_DP, 1f) { PopulatedStep() }
         assertScrollableContentOverflows()
-        scrollToAndAssertWholeInWindow(PROVISION_LABEL, 40f)
+        scrollToAndAssertWholeInWindow(PROVISION_LABEL, 32f)
         assertScrolledToTheTail()
     }
 
@@ -39,7 +39,7 @@ class FirmwareSelectionStepLandscapeTest : FirmwareSelectionStepReachabilityFixt
     fun shortLandscape_reachesThePickFileActionOfTheCustomBranch() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, SHORT_WINDOW_DP, 1f) { CustomStep() }
         assertScrollableContentOverflows()
-        scrollToAndAssertWholeInWindow("Pick .zip file", 40f)
+        scrollToAndAssertWholeInWindow("Pick .zip file", 32f)
     }
 
     @Test

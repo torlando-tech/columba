@@ -48,6 +48,31 @@ import java.io.File
  * inside the custom card (`FirmwareSelectionStep.kt:782-787`) — have to land wholly inside the window
  * once scrolled to, at their real measured size.
  *
+ * Measured in this harness against unmodified production (`@GraphicsMode(NATIVE)`), unclipped bounds in
+ * dp with the resulting height in brackets:
+ *
+ * ```
+ * frame 411x891 (its top edge sits at y=-28, a tall frame centred in the host viewport), scale 2
+ *   "Firmware Selection"      -12   … 33     [45]
+ *   subtitle                   33   … 70.5   [37.5]
+ *   "Firmware Source"          110.5 … 152.5 [42]
+ *   "RNode Official" chip      170   … 207.5 [37.5]
+ *   band chips, scrolled       706   … 743.5 [37.5]   (both chips share the row)
+ *   provision button, scrolled 756   … 847   [91]     (label wraps at this width)
+ *
+ * frame 640x320 (the shared helper's window)
+ *   scale 1  provision button, unscrolled  1170 … 1210 [40]   — three screens below the fold
+ *   scale 1  provision button, scrolled     264 … 304  [40]
+ *   scale 1  "Pick .zip file", scrolled      264 … 304  [40]
+ *   scale 2  "Firmware Selection"             16 … 61   [45]
+ *   scale 2  band chips, scrolled            266.5 … 304 [37.5]
+ * ```
+ *
+ * Every floor a runner passes sits under the measured height of that same node in that window and well
+ * above the 0-height a row squeezed by a parent that ran out of space measures. The two buttons measure
+ * exactly 40dp in the 320dp frame, so their floor is 32dp there — an equality floor would break on one
+ * pixel of rounding rather than on a real regression.
+ *
  * Non-vacuity is asserted, not assumed: [assertScrollableContentOverflows] fails if the published
  * `VerticalScrollAxisRange` says the content fits, which is what a green scroll assertion would
  * otherwise quietly mean, and [assertScrolledToTheTail] requires the last action to end the content

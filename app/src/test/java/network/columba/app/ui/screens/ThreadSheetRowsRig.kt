@@ -26,10 +26,10 @@ const val DAY_MILLIS: Long = 24 * HOUR_MILLIS
 const val WEEK_MILLIS: Long = 7 * DAY_MILLIS
 
 /** Resolves a string exactly as the sheet's `stringResource(...)` call would. */
-fun rigText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+internal fun rigText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
 /** Resolves the plural form the row's `pluralStringResource(...)` call would pick. */
-fun rigQuantity(id: Int, count: Int): String =
+internal fun rigQuantity(id: Int, count: Int): String =
     ApplicationProvider
         .getApplicationContext<Application>()
         .resources
@@ -42,7 +42,7 @@ fun rigQuantity(id: Int, count: Int): String =
  * `System.currentTimeMillis()`: a fixed epoch would age out of its bucket and make the
  * goldens drift.
  */
-fun fixtureThreadRow(
+internal fun fixtureThreadRow(
     threadIdHex: String = "01",
     title: String? = "Trip planning",
     autoTitle: String? = null,
@@ -63,7 +63,7 @@ fun fixtureThreadRow(
  * The four-action menu of an unarchived row, with every action recording which one fired
  * into [fire] (the sheet builds this list at `ThreadSheet.kt:468-480`).
  */
-fun fixtureThreadMenu(
+internal fun fixtureThreadMenu(
     fire: (String) -> Unit,
 ): List<ThreadRowMenuAction> =
     listOf(
@@ -78,7 +78,7 @@ fun fixtureThreadMenu(
     )
 
 /** The menu of a row rendered inside the Archived section: un-archive replaces archive. */
-fun fixtureArchivedThreadMenu(
+internal fun fixtureArchivedThreadMenu(
     fire: (String) -> Unit,
 ): List<ThreadRowMenuAction> =
     listOf(

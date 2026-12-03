@@ -9,11 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.ToggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasRole
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import network.columba.app.R
+import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.model.ThreadMainRowUi
 import network.columba.app.ui.model.ThreadRowUi
 import org.junit.Assert.assertEquals
@@ -474,28 +475,36 @@ class ThreadSheetRowsTest {
         composeRule.waitForIdle()
     }
 
+    /**
+     * The accessibility actions the row published. Compose exposes `customActions` only as a
+     * write-side property of the semantics receiver, so the published list is read back out of
+     * the node's own configuration — nothing else in a thread row's configuration holds
+     * [CustomAccessibilityAction] values.
+     */
     private fun customActionsOfRow(): List<CustomAccessibilityAction> =
         composeRule
             .onNode(hasText(ROW_TITLE))
             .fetchSemanticsNode("thread row")
             .config
-            .getOrNull(SemanticsProperties.CustomAccessibilityAction)
-            .orEmpty()
+            .flatMap { entry -> (entry.value as? List<*>).orEmpty().filterIsInstance<CustomAccessibilityAction>() }
 
-    private fun checkboxState(): ToggleableState? =
-        composeRule
-            .onNode(hasRole(Role.Checkbox))
-            .fetchSemanticsNode("row checkbox")
-            .config
-            .getOrNull(SemanticsProperties.ToggleableState)
+    /** `hasRole` is not part of this Compose version's test matchers; the fixture idiom is a key/value matcher. */
+    private fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
-    private fun mergedTextsOf(label: String): List<String> =
-        composeRule
-            .onNode(hasText(label))
-            .fetchSemanticsNode("row labelled $label")
-            .config
-            .getOrNull(SemanticsProperties.Text)
-            .orEmpty()
+    private fun checkboxState(): ToggleableState? {
+        val config = composeRule.onNode(hasRole(Role.Checkbox)).fetchSemanticsNode("row checkbox").config
+        return config.getOrElse(SemanticsProperties.ToggleableState) { null }
+    }
+
+    /** The merged text the node labelled [label] publishes, as plain strings. */
+    private fun mergedTextsOf(label: String): List<String> {
+        val config =
+            composeRule
+                .onNode(hasText(label))
+                .fetchSemanticsNode("row labelled $label")
+                .config
+        return config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+    }
 
     private companion object {
         const val ROW_TITLE = "Trip planning"

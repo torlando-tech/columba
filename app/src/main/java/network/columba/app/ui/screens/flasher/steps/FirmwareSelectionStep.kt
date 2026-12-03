@@ -549,7 +549,7 @@ private fun FirmwareVersionCard(
                             value = selectedVersion ?: stringResource(R.string.flasher_select_version),
                             onValueChange = {},
                             readOnly = true,
-                            enabled = !isDownloading,
+                            enabled = true,
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                             },

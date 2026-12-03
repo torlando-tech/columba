@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -334,39 +333,43 @@ abstract class LocationSharingCardReachabilityFixture {
      * added below pushes an already-scrollable control back above the band's top edge at full scroll.
      *
      * The emptiness pass below is the companion claim. A node that publishes a click action with no
-     * extent — clipped out of the composition, or collapsed to zero by a layout mistake — is tappable
-     * nowhere, and containment alone would wave it through wherever it sat.
+     * extent — collapsed to zero by a layout mistake — is tappable nowhere, and containment alone would
+     * wave it through wherever it sat. Unclipped bounds are what make that pass honest: a control merely
+     * scrolled out of the viewport reports an empty *clipped* rect, which is not a defect.
      */
     protected fun assertDeepestActionInsideBandAtTheEndOfTheScroll() {
         val column = requireSingleScrollColumn()
         scrollColumnToEnd(column)
         val actions = composeRule.onAllNodes(hasClickAction())
-        val nodes = actions.fetchSemanticsNodes()
+        val rects = actions.fetchSemanticsNodes().indices.map { actions[it].getUnclippedBoundsInRoot() }
         assertTrue(
             "the expanded card composes no clickable node at all, so the tail claim would be vacuous",
-            nodes.isNotEmpty(),
+            rects.isNotEmpty(),
         )
-        val empty = nodes.filter { it.boundsInRoot.let { rect -> rect.width <= 0f || rect.height <= 0f } }
+        val degenerate =
+            rects.mapIndexedNotNull { index, rect ->
+                if (rect.width <= 0f || rect.height <= 0f) {
+                    "#$index at $rect"
+                } else {
+                    null
+                }
+            }
         assertTrue(
-            "actionable nodes with no extent cannot be tapped: " + empty.joinToString { describe(it) },
-            empty.isEmpty(),
+            "actionable nodes with no extent cannot be tapped: " + degenerate.joinToString(", "),
+            degenerate.isEmpty(),
         )
         var deepest = 0
-        nodes.forEachIndexed { index, node ->
-            if (node.boundsInRoot.bottom > nodes[deepest].boundsInRoot.bottom) {
+        rects.forEachIndexed { index, rect ->
+            if (rect.bottom > rects[deepest].bottom) {
                 deepest = index
             }
         }
         assertOperable(
             actions[deepest],
-            "deepest action in the card (" + describe(nodes[deepest]) + ")",
+            "deepest action in the card (#$deepest at ${rects[deepest]}, residual ${residualDp(column)}dp)",
             atRest = true,
         )
     }
-
-    /** Enough of a node's identity to find it again in a layout dump. */
-    private fun describe(node: SemanticsNode): String =
-        "id=${node.id} rect=${node.boundsInRoot} config=${node.config}"
 
     /** The card header's master `Switch`, first `toggleable` node in the tree. */
     private fun onAllToggleables() = composeRule.onAllNodes(isToggleable())
@@ -411,8 +414,14 @@ abstract class LocationSharingCardReachabilityFixture {
             column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * stepPx) }
             composeRule.waitForIdle()
             steps++
-            if ((scrollOffset() ?: 0f) - before == 0f) {
-                stalled++
+            val moved = (scrollOffset() ?: 0f) - before
+            when {
+                moved == 0f -> stalled++
+                // A step that lowered the axis ran the wrong way: [advanceSign] is a guess about this
+                // version's `ScrollBy` convention, and the axis value is the only authority on which way
+                // is toward the end. Reverse it and let the next iteration retry the same distance.
+                moved < 0f -> advanceSign = -advanceSign
+                else -> stalled = 0
             }
         }
     }
@@ -629,8 +638,12 @@ abstract class LocationSharingCardReachabilityFixture {
         /** Flick size for the scroll loops, in dp of the runner's density. */
         private val SCROLL_STEP_DP = 48.dp
 
-        /** Cap on the flick loops: more than this card needs at any tested window size. */
-        private const val MAX_SCROLL_STEPS = 60
+        /**
+         * Cap on the flick loops: several times more than this card needs at any tested window size, so
+         * the loops end on the axis stalling rather than on the cap — [scrollColumnToEnd] may spend its
+         * first step running the wrong way while it learns the delta sign from the axis.
+         */
+        private const val MAX_SCROLL_STEPS = 120
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

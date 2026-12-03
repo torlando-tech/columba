@@ -49,20 +49,26 @@ import org.junit.rules.RuleChain
  * handshake line        —                          208.5 … 250.5 (h 42)  fits
  * ```
  *
- * The same step in a modern-phone frame (`withWindowHeightDp(891)` under `w411dp-h891dp-xhdpi`)
- * keeps everything, including the action, whole at both scales:
+ * The same step in the 411x891dp phone frame [phoneWindow] builds — the width the runner's
+ * `w411dp-h891dp-xhdpi` qualifier describes, which [withWindowHeightDp] cannot express because it pins
+ * 640dp. Everything, including the action, is whole there at 2x type; unclipped bounds in dp:
  *
  * ```
- *                       scale 1                    scale 2
- * frame                 -28 … 863                  -28 … 863
- * "Detection Failed"    76 … 100  (h 24)           110.5 … 152.5  (h 42)
- * "Manual Selection"    168 … 192 (h 24)           275.5 … 317.5  (h 42)
- * manual button         260 … 300 (h 40)           454 … 507.5    (h 53.5)
- * "Device Detected"     76 … 100  (h 24)           110.5 … 152.5  (h 42)
- * Status row            301 … 321 (h 20)           479 … 516.5    (h 37.5)
- * manual button (unkn.) 461 … 501 (h 40)           743 … 796.5    (h 53.5)
- * handshake line        —                          490 … 532      (h 42)
+ * frame                 -28 … 863, width 411
+ * "Device Detection"    -12 … 33        (h 45)
+ * subtitle              33 … 70.5       (h 37.5)
+ * "Detection Failed"    110.5 … 152.5   (h 42)
+ * "Manual Selection"    313 … 355       (h 42)
+ * manual button         529 … 620       (h 91 — the label wraps to two lines at this width)
+ * "Device Detected"     110.5 … 152.5   (h 42)
+ * "Select Board Type"   564.5 … 606.5   (h 42)
+ * manual button (unkn.) 780.5 … 831     (h 50.5, 32dp of frame left)
+ * handshake line        469 … 553       (h 84, wraps)
  * ```
+ *
+ * Narrower width means taller wrapped rows: the same buttons measured h 53.5 and the handshake line
+ * h 42 in the 640dp frame. The action floors in the runner sit below the narrow frame's smallest
+ * measured action height (50.5dp) and far above the 0-4dp a stranded row measures in the short frame.
  *
  * So the contract is split by window, exactly as the `DeviceDiscoveryStep` and `QrScannerScreen`
  * findings split theirs (`harness-wave2-device-discovery-step-fontscale-unreachable-action.md`,
@@ -77,8 +83,8 @@ import org.junit.rules.RuleChain
  * Assertions are unclipped containment plus a height floor, not the shared `assertWithinWindow`
  * overlap test: a row squeezed to zero height sits "inside" any window by overlap, which is exactly
  * the failure mode here. `ComposeUiHarness.kt` is Phase-0-owned (§0.1), so the strict version lives
- * here, and its window reference is the frame node `withWindowHeightDp` publishes — the same tag the
- * helper's private `HARNESS_WINDOW_TAG` uses, mirrored because it is not exported.
+ * here, and its window reference is the frame node the runner asked for — the harness helper's frame,
+ * whose private `HARNESS_WINDOW_TAG` is mirrored here because it is not exported, or [phoneWindow]'s.
  *
  * The runners live in `DeviceDetectionStepFontScaleTest` / `DeviceDetectionStepLandscapeTest` — one
  * class per file so CI's filename-based test-shard discovery selects them.
@@ -225,7 +231,6 @@ abstract class DeviceDetectionStepReachabilityFixture {
         assertWithinWindow(node)
         val bounds = node.getUnclippedBoundsInRoot()
         val frame = frameBounds()
-        println("MEASURE[$text] bounds=$bounds frame=$frame")
         val height = (bounds.bottom - bounds.top).value
         assertTrue(
             "'$text' measures ${height}dp tall at $bounds; this content needs at least " +

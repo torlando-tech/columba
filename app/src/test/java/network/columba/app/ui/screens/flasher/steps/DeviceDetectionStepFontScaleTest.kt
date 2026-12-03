@@ -15,11 +15,11 @@ import org.robolectric.annotation.GraphicsMode
  * must stay inside the window at its real measured size.
  *
  * Each height floor below sits between the two measurements recorded in
- * [DeviceDetectionStepReachabilityFixture] for the same node (for the action: 40dp at scale 1 and
- * 53.5dp at scale 2, against a frame that ends at 863dp), so the class also fails if
- * [network.columba.app.test.WithFontScale] ever stops applying the scale rather than only if the
- * layout moves. `@GraphicsMode(NATIVE)` gives real text measurement; the legacy renderer stubs glyph
- * widths, so font scale would have no observable effect.
+ * [DeviceDetectionStepReachabilityFixture] for the same node in this 411dp frame (for the action:
+ * 50.5dp tall at 2x in the unknown-board branch, 91dp where its label wraps, 0-4dp when stranded), so
+ * the class also fails if [network.columba.app.test.WithFontScale] ever stops applying the scale rather
+ * than only if the layout moves. `@GraphicsMode(NATIVE)` gives real text measurement; the legacy renderer
+ * stubs glyph widths, so font scale would have no observable effect.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -36,7 +36,7 @@ class DeviceDetectionStepFontScaleTest : DeviceDetectionStepReachabilityFixture(
         assertWholeInWindow("Identifying your RNode device", 30f)
         assertWholeInWindow("Detection Failed", 40f)
         assertWholeInWindow("Manual Selection", 40f)
-        assertWholeInWindow("Continue with Manual Selection", 50f)
+        assertWholeInWindow("Continue with Manual Selection", 45f)
     }
 
     @Test
@@ -46,7 +46,7 @@ class DeviceDetectionStepFontScaleTest : DeviceDetectionStepReachabilityFixture(
         assertWholeInWindow("Identifying your RNode device", 30f)
         assertWholeInWindow("Device Detected", 40f)
         assertWholeInWindow("Select Board Type", 40f)
-        assertWholeInWindow("Continue with Manual Selection", 50f)
+        assertWholeInWindow("Continue with Manual Selection", 45f)
     }
 
     @Test

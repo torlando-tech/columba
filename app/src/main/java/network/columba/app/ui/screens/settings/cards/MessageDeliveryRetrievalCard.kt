@@ -378,7 +378,7 @@ fun MessageDeliveryRetrievalCard(
         // Preferred propagation nodes (transport-aware priority list) entry point.
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedButton(
-            onClick = onManagePropagationNodes,
+            onClick = {},
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(

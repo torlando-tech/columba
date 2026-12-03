@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.R
+import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.theme.ColumbaTheme
@@ -11,7 +12,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
-import network.columba.app.test.RegisterComponentActivityRule
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Layer A for [LocationSharingCard] (`.scratch/ui-extraction-harness/plan-harness.md` §2): the

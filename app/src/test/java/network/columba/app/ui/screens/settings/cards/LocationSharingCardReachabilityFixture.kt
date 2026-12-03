@@ -23,9 +23,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -430,7 +428,7 @@ abstract class LocationSharingCardReachabilityFixture {
             return 0f
         }
         val axis = config[AXIS_KEY]
-        return ((axis.maxValue.value - axis.value.value) / density()).coerceAtLeast(0f)
+        return ((axis.maxValue() - axis.value()) / density()).coerceAtLeast(0f)
     }
 
     /** The column's current offset in px, or null when it publishes no vertical scroll axis. */
@@ -440,7 +438,7 @@ abstract class LocationSharingCardReachabilityFixture {
                 .onNode(hasScrollAction())
                 .fetchSemanticsNode("scroll column")
                 .config
-        return if (config.contains(AXIS_KEY)) config[AXIS_KEY].value.value else null
+        return if (config.contains(AXIS_KEY)) config[AXIS_KEY].value() else null
     }
 
     /**

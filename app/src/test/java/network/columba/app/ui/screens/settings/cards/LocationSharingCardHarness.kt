@@ -20,9 +20,9 @@ import java.io.File
  * every callback the card exposes is recorded with its argument, so a wrong argument fails
  * as loudly as a missing call, and no test can pass by clicking nothing.
  *
- * Named without a `Test` suffix on purpose (plan §0 rule 11): CI derives shard membership
- * from `**/*Test.kt` filenames, so a class in this directory that looked like a test would
- * run — and a helper class in a `*Test.kt` file would not run at all.
+ * Named without a `Test` suffix on purpose (plan §0 rule 11): CI derives shard membership from the
+ * `Test.kt` filename pattern, so a class in this directory that looked like a test would run — and a
+ * helper class inside a test-suffixed file would not run at all.
  */
 class LocationSharingCardParams {
     var isExpanded: Boolean = true

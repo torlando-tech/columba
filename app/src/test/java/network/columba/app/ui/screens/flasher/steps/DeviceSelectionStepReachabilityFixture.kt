@@ -13,13 +13,14 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.rns.host.usb.UsbDeviceInfo
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.UiMessage
@@ -41,10 +42,12 @@ import org.junit.rules.RuleChain
  *
  * The two contracts:
  *
- *  1. The refresh action sits in the header, outside the scrolling list. It must stay inside the
- *     harness window unscrolled (a user who cannot refresh cannot re-scan a hub), and it must stay
- *     clear of the list's top edge — the moment it lands inside the scrolling band it either
- *     overlaps the first row or scrolls away with it.
+ *  1. The refresh action sits in the header, outside the scrolling list. Its whole measured box
+ *     must lie inside the harness window on all four edges, unscrolled (a user who cannot refresh
+ *     cannot re-scan a hub), and it must stay clear of the list's top edge — the moment it lands
+ *     inside the scrolling band it either overlaps the first row or scrolls away with it. Overlap
+ *     is not enough here: an action half cut off by the top edge of a short landscape window is
+ *     still "visible" and still satisfies an overlap test.
  *  2. Every device row, down to the last candidate in the list, must be bringable *whole* inside
  *     the list viewport. Measured with `getUnclippedBoundsInRoot` rather than the clipped
  *     `SemanticsNode.boundsInRoot`, because clipped bounds report an over-tall or half-cut row as
@@ -92,7 +95,7 @@ abstract class DeviceSelectionStepReachabilityFixture {
     protected fun assertActionsReachable() {
         val refresh =
             composeRule.onNode(hasClickAction() and hasContentDescription(resText(R.string.flasher_cd_refresh_devices)))
-        assertWithinWindow(refresh)
+        assertFullyWithinWindow(refresh, "refresh action (unscrolled)")
 
         val pages = composeRule.onAllNodes(hasScrollAction())
         assertEquals(
@@ -136,12 +139,44 @@ abstract class DeviceSelectionStepReachabilityFixture {
         assertScrolledToEndOfDeviceList()
 
         // Scrolling rows in and out must not have moved the pinned action.
-        assertWithinWindow(refresh)
+        assertFullyWithinWindow(refresh, "refresh action (after scrolling the list)")
     }
 
     /**
+     * The node's full measured box, wholly inside the harness window on all four edges — the same
+     * strict geometry the device rows are held to below.
+     */
+    private fun assertFullyWithinWindow(
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) {
+        val bounds = node.getUnclippedBoundsInRoot()
+        val window = harnessWindowBounds()
+        assertTrue(
+            "'$label' is ${(bounds.bottom - bounds.top).value}dp tall inside a " +
+                "${(window.bottom - window.top).value}dp window: at $bounds it is not wholly inside " +
+                "$window, so this pinned action is clipped by a window edge at this size and " +
+                "cannot be operated whole",
+            bounds.left >= window.left - CONTAINMENT_TOLERANCE_DP &&
+                bounds.top >= window.top - CONTAINMENT_TOLERANCE_DP &&
+                bounds.right <= window.right + CONTAINMENT_TOLERANCE_DP &&
+                bounds.bottom <= window.bottom + CONTAINMENT_TOLERANCE_DP,
+        )
+    }
+
+    /**
+     * Bounds of the frame `withWindowHeightDp` established, the only window these variants measure
+     * against. It marks that frame with a reserved tag whose constant is private in
+     * `ComposeUiHarness.kt` — a Phase-0-owned file (§0.1) this task may not edit — so the reserved
+     * value is repeated here. If the two ever drift, the lookup fails with "Expected exactly 1 node
+     * with tag …" instead of silently measuring against something else.
+     */
+    private fun harnessWindowBounds(): DpRect =
+        composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
+
+    /**
      * The row's full measured box, at its full measured size, wholly inside the list viewport —
-     * "the user can see and press this whole device card". The shared [assertWithinWindow] accepts
+     * "the user can see and press this whole device card". The shared harness assertion accepts
      * any overlap, which is weaker still (finding
      * `assert-within-window-only-requires-overlap.md`); `ComposeUiHarness.kt` is Phase-0-owned
      * (§0.1), so the strict version lives here.
@@ -232,5 +267,8 @@ abstract class DeviceSelectionStepReachabilityFixture {
 
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
+
+        /** `ComposeUiHarness`'s reserved window-frame tag; see `harnessWindowBounds`. */
+        private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
     }
 }

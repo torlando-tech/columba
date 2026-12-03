@@ -40,7 +40,8 @@ import org.robolectric.annotation.Config
  * path the same parameter drives by swapping its icon for a spinner.
  *
  * No prior test rendered this step. The card's text composition (name / VID-PID / optional
- * manufacturer, with the hex formatting of the identifiers) is pinned here as the row contract,
+ * manufacturer, with the identifiers rendered upper-case and zero-padded to four hex digits — the
+ * padding pinned by an identifier short enough to need it) is fixed here as the row contract,
  * because those fallbacks are render decisions the goldens alone would only pin incidentally.
  *
  * The class pins a phone-portrait screen qualifier: the harness host's default window is short
@@ -245,6 +246,15 @@ class DeviceSelectionStepTest {
     }
 
     @Test
+    fun shortUsbIdentifiersRenderZeroPaddedToFourHexDigits() {
+        render(devices = listOf(SHORT_IDS), selectedDevice = null)
+        assertEquals(
+            listOf(SHORT_IDS.productName!!, resText(R.string.flasher_device_vid_pid, "0x000A", "0x0005")),
+            card(SHORT_IDS.productName!!).fetchSemanticsNode("short-identifier device card").texts(),
+        )
+    }
+
+    @Test
     fun selectedDeviceMarksOnlyItsOwnRow() {
         render(devices = listOf(TBEAM, GENERIC), selectedDevice = TBEAM)
         val (texts, descriptions) = markedCard()
@@ -312,6 +322,19 @@ class DeviceSelectionStepTest {
                 deviceName = "/dev/ttyUSB1",
                 manufacturerName = null,
                 productName = null,
+                serialNumber = null,
+                driverType = "CH340",
+            )
+
+        /** Identifiers too short for the four hex digits the row formats them into. */
+        private val SHORT_IDS =
+            UsbDeviceInfo(
+                deviceId = 11,
+                vendorId = 0x000A,
+                productId = 0x0005,
+                deviceName = "/dev/ttyUSB2",
+                manufacturerName = null,
+                productName = "RNode Prototype Board",
                 serialNumber = null,
                 driverType = "CH340",
             )

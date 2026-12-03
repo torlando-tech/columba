@@ -648,14 +648,15 @@ class AutoAnnounceCardTest {
         field.performTextClearance()
         field.performTextInput("7")
         assertEquals("7", editableHours())
+        // A letter while the value is one digit: the candidate `7a` sits inside the two-character bound,
+        // so only the `isDigit()` half of `AutoAnnounceCard.kt:353-357` can refuse it.
+        field.performTextInput("a")
+        assertEquals("7", editableHours())
         field.performTextInput("3")
         assertEquals("73", editableHours())
-        // `AutoAnnounceCard.kt:353-357` gates on the whole candidate value, so a refused edit leaves the
-        // field exactly as it was rather than truncating to what would fit: `735` is over the
-        // two-character bound and `73a` is not all digits, so neither lands even partly.
+        // A third digit: the candidate `735` is all digits, so only the two-character half can refuse it
+        // — and a refusal leaves the field exactly as it was rather than truncating to what would fit.
         field.performTextInput("5")
-        assertEquals("73", editableHours())
-        field.performTextInput("a")
         assertEquals("73", editableHours())
     }
 
@@ -666,7 +667,7 @@ class AutoAnnounceCardTest {
      * text list, so a combined-text assertion describes the label, not the typed value.
      */
     private fun editableHours(): String =
-        composeRule
+        composeTestRule
             .onNode(hasSetTextAction())
             .fetchSemanticsNode("the custom-interval hours field")
             .config[SemanticsProperties.EditableText]

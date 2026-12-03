@@ -517,7 +517,7 @@ class MapSourcesCardTest {
             )
         }
 
-        // The header's icon+title row, not the chevron: `CollapsibleSettingsCard.kt:88` puts `clickable`
+        // The header's icon+title row, not the chevron: `CollapsibleSettingsCard.kt:91` puts `clickable`
         // on it, so tapping the card title is a second way to open it.
         composeTestRule.onNode(hasClickAction() and hasText("Map", substring = false)).performClick()
 

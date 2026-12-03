@@ -55,7 +55,7 @@ import org.junit.rules.RuleChain
  * "nothing here needs scrolling" is a far weaker claim about a page this long than the one the app gives
  * its users. Its height is a lower bound on the real page content, not a measured value.
  *
- * The card's whole touch surface is three controls: the collapse chevron (`CollapsibleSettingsCard.kt:116`),
+ * The card's whole touch surface is three controls: the collapse chevron (`CollapsibleSettingsCard.kt:115`),
  * the HTTP source row and the marker-declutter row, both clickable rows of `MapSourceToggle`
  * (`MapSourcesCard.kt:173-179`) whose `Switch` sits inside them. The RMSP toggle is not among them —
  * `RMSP_FEATURE_ENABLED` is `false` (`MapSourcesCard.kt:30`), so a layer-C rig that measured it would be
@@ -131,7 +131,7 @@ abstract class MapSourcesCardReachabilityFixture {
                     // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
                     // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between
                     // them (`SettingsScreen.kt:324-332`), and that `paddingValues` is the 64 dp
-                    // `TopAppBar` (`SettingsScreen.kt:302-315`). Left out, this rig would hand the card a
+                    // `TopAppBar` (`SettingsScreen.kt:303-312`). Left out, this rig would hand the card a
                     // band 64 dp taller than the user's, so a control could pass here and be stranded on
                     // the real page.
                     Column(
@@ -199,8 +199,8 @@ abstract class MapSourcesCardReachabilityFixture {
     /**
      * The collapse chevron: the card-chrome control that opens and shuts the body being measured.
      *
-     * No width floor: it is the `IconButton` of `CollapsibleSettingsCard.kt:116-124`, which measures 40 dp
-     * wide by design (measured `DpRect(left=339.0, right=379.0)` at 2x font in the 411 dp portrait runner),
+     * No width floor: it is the `IconButton` of `CollapsibleSettingsCard.kt:115-124`, which measures 40 dp
+     * wide by design (measured `DpRect(left=335.0, right=375.0)` at 2x font in the 411 dp portrait runner),
      * so the row-width floor below — which exists for this card's full-width toggle rows — would redden
      * correct code here.
      */

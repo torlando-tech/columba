@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -280,6 +281,12 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         savedSitesFlow.value =
             listOf(NomadNetSavedSite(nodeHash = NODE_HASH, persistPath = INDEX_PATH, label = "Test Node", savedAt = 0L))
 
+        // Removing a saved page is a repository write, and the action must follow the saved-sites
+        // source rather than latch locally — so the stub drops the entry a real store would.
+        coEvery { settingsRepository.toggleNomadNetSavedSite(NODE_HASH, INDEX_PATH, any(), null) } coAnswers {
+            savedSitesFlow.value = emptyList()
+        }
+
         awaitNode(
             hasContentDescription(resText(R.string.nomadnet_bookmark_remove_cd)),
             "remove-saved action",
@@ -287,6 +294,10 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         clickAction(resText(R.string.nomadnet_bookmark_remove_cd))
 
         coVerify { settingsRepository.toggleNomadNetSavedSite(NODE_HASH, INDEX_PATH, any(), null) }
+        awaitNode(
+            hasContentDescription(resText(R.string.nomadnet_bookmark_add_cd)),
+            "add-saved action after the removal",
+        )
     }
 
     @Test
@@ -351,6 +362,8 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
         composeRule.waitForIdle()
 
         coVerify { settingsRepository.setNomadNetAutoIdentifyNode(NODE_HASH, true) }
+        // The opt-in also confirms itself on screen: that snackbar is the observable half of the write.
+        awaitNode(hasText(resText(R.string.nomadnet_auto_identify_enabled_snackbar)), "auto-identify snackbar")
     }
 
     @Test
@@ -372,14 +385,17 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
     }
 
     @Test
-    fun browserScreen_renderingMode_choicePersists() {
+    fun browserScreen_renderingMode_choicePersistsAndReRendersTheBody() {
         stubCachedPage()
         renderBrowser()
 
         clickAction(resText(R.string.nomadnet_menu_cd))
-        clickText(resText(R.string.nomadnet_rendering_monospace_zoom))
+        clickText(resText(R.string.nomadnet_rendering_proportional_wrap))
 
-        coVerify { settingsRepository.saveNomadNetRenderingMode(RenderingMode.MONOSPACE_ZOOM.name) }
+        coVerify { settingsRepository.saveNomadNetRenderingMode(RenderingMode.PROPORTIONAL_WRAP.name) }
+        // Only that mode renders the wrapped lazy body (see the `wrapRenderingMode` golden), so the
+        // screen really re-read the mode it just persisted.
+        composeRule.onNode(hasScrollToIndexAction()).assertExists()
     }
 
     @Test

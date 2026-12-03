@@ -183,11 +183,12 @@ abstract class NomadNetBrowserScreenHarness {
      * [settleToIdle] must be `false` for any state containing an indeterminate progress
      * indicator (plan §2.1 note 5): its infinite animation means `waitForIdle()` never settles.
      * One frame composes the state, and [awaitNode] drives further frames.
+     *
+     * The rig always opens the node's index path without session restore: [stubCachedPage]
+     * serves that page from the faked cache, so the first composed frame is already the page.
      */
     protected fun renderBrowser(
         destinationHash: String = NODE_HASH,
-        initialPath: String = INDEX_PATH,
-        restoreSession: Boolean = false,
         onCloseSite: (() -> Unit)? = null,
         onBackClick: () -> Unit = {},
         onOpenConversation: (String) -> Unit = {},
@@ -202,8 +203,8 @@ abstract class NomadNetBrowserScreenHarness {
             wrapper {
                 NomadNetBrowserScreen(
                     destinationHash = destinationHash,
-                    initialPath = initialPath,
-                    restoreSession = restoreSession,
+                    initialPath = INDEX_PATH,
+                    restoreSession = false,
                     onBackClick = onBackClick,
                     onCloseSite = onCloseSite,
                     onOpenConversation = onOpenConversation,

@@ -186,13 +186,18 @@ abstract class DataMigrationCardReachabilityFixture {
      * because those ask only that a control fit where the viewport happens to rest.
      */
     protected fun assertNothingLiesBelowTheAction() {
+        // The published `ScrollAxisRange` is in pixels — `verticalScroll` publishes px offsets — so the
+        // tail is converted through the display density before it meets a dp bound. Compared raw, the
+        // allowance below would silently halve at xhdpi and redden a card whose action is fully visible.
         val extent = scrollExtent()
+        val leftoverDp = if (extent == null) 0f else (extent.maxValue - extent.value) / density()
         assertTrue(
-            "the band hosting the card reports ${extent?.let { "${it.value} of ${it.maxValue}" } ?: "no"} " +
-                "scroll extent in this ${windowWidthDp.value}x${windowHeightDp.value}dp window: " +
-                "the expanded card's tail is its '${migrationLabel()}' action, so at most " +
-                "$MAX_TAIL_BELOW_DEEPEST_ACTION_DP of card and screen padding may fall outside the band",
-            extent == null || extent.maxValue <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
+            "after the band's tail action ('${migrationLabel()}') the column still leaves ${leftoverDp}dp " +
+                "of content under the viewport (axis at ${extent?.value ?: 0f} of " +
+                "${extent?.maxValue ?: 0f}px) in this ${windowWidthDp.value}x${windowHeightDp.value}dp " +
+                "window: at most $MAX_TAIL_BELOW_DEEPEST_ACTION_DP of card and screen padding may fall " +
+                "outside the band",
+            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
         )
     }
 
@@ -353,6 +358,12 @@ abstract class DataMigrationCardReachabilityFixture {
         ApplicationProvider
             .getApplicationContext<Application>()
             .getString(id)
+
+    /** Display density, for reading the pixel-valued scroll axis beside dp bounds. */
+    private fun density(): Float =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources.displayMetrics.density
 
     private fun dpNear(
         actual: Dp,

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -322,7 +323,7 @@ abstract class PrivacyCardReachabilityFixture {
     ) {
         node.assertExists("the $label must be composed for reachability to mean anything")
         if (clickable) {
-            node.assert(hasClickAction(), "$label must publish the tap the user aims at")
+            node.assert(hasClickAction()) { "$label must publish the tap the user aims at" }
         }
         if (!atRest) {
             val column = requireSingleScrollColumn()

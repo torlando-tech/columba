@@ -1,6 +1,5 @@
 package network.columba.app.ui.screens.flasher.steps
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
@@ -28,41 +27,61 @@ import org.junit.rules.RuleChain
 /**
  * Shared wiring for the layer-C variants of [FlashProgressStep] (issue 112).
  *
- * The step has no scroll container anywhere: its root is `Box(modifier.fillMaxSize(),
- * contentAlignment = Center)` (`FlashProgressStep.kt:91-95`) and each of the three branches below it
- * is a plain non-scrolling `Column` (`FlashProgressStep.kt:134-141`, `:237-244`, `:324-331`). A window
- * shorter than the branch therefore does not hide its tail behind a fold — the Box *centres* the
- * over-tall Column, so the overflow is split across both edges at once: the head of the step leaves
- * the frame through the top while the action leaves it through the bottom.
+ * Nothing in this step scrolls: its root is `Box(modifier.fillMaxSize(), contentAlignment = Center)`
+ * (`FlashProgressStep.kt:91-133`) and each of the three branches below it is a plain non-scrolling
+ * `Column` (`:134-141`, `:237-244`, `:324-331`). In a window shorter than the branch, therefore, the
+ * tail does not hide behind a fold the user could scroll: the Column is measured against what the
+ * window leaves, so each child after the budget is spent is measured at zero height. That is the
+ * failure mode this fixture's height floors exist to catch, and it is what the measurements below show
+ * on unmodified production — unclipped boxes, dp in root coordinates.
  *
- * Measured in this harness, unmodified production, unclipped bounds in dp against the frame node:
+ * The 411x891dp phone frame [windowFrame] builds (the width and height a modern phone portrait has):
+ * everything of every branch is whole, including the action, at both type sizes.
  *
  * ```
- * 411x891 phone frame, scale 2 (effective ~1.7x)
- *   frame                 …
- *
- * 640x320 short window, scale 1
- *   frame                 …
+ *                        scale 1                                    scale 2 (effective ~1.7x)
+ * flashing   title 269.5…301.5 h32                    195…243 h48
+ *            '45%' 349.5…393.5 h44                    291…344 h53
+ *            status 433.5…453.5 h20                   384…459 h75 (wraps)
+ *            warning 513.5…545.5 h32                  519…615 h96
+ *            Cancel 625.5…665.5 h40                   691…744.5 h53.5
+ * reset      heading h32 / 291.5                       heading h48 / 196.5
+ *            'Flashing complete!' h24                  h42
+ *            status h20                                h75
+ *            instructions h32 (1 line)                 h128 (wraps)
+ *            button 603.5…643.5 h40                   689.5…743 h53.5
+ * provisioning heading h32 / h48 · status h20 / h75 · note h32 / h96 · actions=0 in both
  * ```
  *
- * (The probe run that produced the floors below measured every row of these two frames; the numbers
- * are written into the runners' KDoc.)
+ * The same step in a 640x320dp short window, where the branch is taller than the frame:
  *
- * The frame is built here rather than with `withWindowHeightDp` because that helper pins the width to
- * 640dp, which is the *landscape* half of the plan's "short and wide" condition; the font-scale
- * variant needs the width a phone actually has, and both runners must assert containment against a
- * frame whose width they know. Same mechanism as the helper — a `requiredSize` layout frame plus a
- * matching [LocalConfiguration], not a resized display, so the device shape still comes from the
- * class' `@Config(qualifiers = …)`. The frame keeps the harness window tag (`withWindowHeightDp`'s
- * private `HARNESS_WINDOW_TAG`, mirrored below because it is not exported) so that the shared
- * [assertWithinWindow] recognises it as the window instead of falling back to the composition root.
+ * ```
+ *                        scale 1                                    scale 2
+ * flashing   title 112…144 h32 (whole)                112…160 h48 (whole)
+ *            '45%' 192…236 h44 (whole)                208…240 h32 (whole, squeezed by the title)
+ *            status h0                                h0
+ *            warning h0                               h0
+ *            Cancel 264…264 h0                        264…264 h0
+ * reset      heading 112…144 h32, 'Flashing complete!' h24 / h32, status h8 / h0, note h0, button h0
+ * provisioning heading h32 / h48, status h20 / h8, note h0
+ * ```
  *
- * The assertions are unclipped four-edge containment plus a height floor, not the shared
- * [assertWithinWindow] overlap test: a row squeezed to zero height by a Box that centred an over-tall
- * Column, or a row whose top edge sits above the frame while its bottom is inside it, both "overlap"
- * the window. Containment catches the displaced row, the floor catches the collapsed one, and the
- * floors sit between the healthy and the collapsed measurements quoted in the runners, so a
- * `WithFontScale` that ignored its argument trips every one of them.
+ * The collapsed rows are *inside* the frame — their top and bottom edges coincide at, e.g., `t264` —
+ * so no displacement test sees them: only a height floor does. That is why [assertWholeInWindow] runs
+ * the floor before the containment check and the overlap helper last, and why the layer-C runners stop
+ * at the rows the table marks whole. The collapse of the cancel and reset actions is written up in
+ * `.scratch/ui-extraction-harness/findings/flash-progress-step-collapses-its-actions-in-short-windows.md`;
+ * asserting them unreachable here would bless it.
+ *
+ * [windowFrame] builds the frame rather than using `withWindowHeightDp` because that helper pins the
+ * width at 640dp — the *landscape* half of the plan's "short and wide" condition — so a font-scale
+ * variant rendered through it would be laid out 56% wider than a phone, and the extra width is exactly
+ * what hides font-scale stranding (the same correction the sibling 108/109 runs made). Same mechanism,
+ * same caveat: a `requiredSize` layout frame plus a matching [LocalConfiguration], not a resized
+ * display, so the device shape still comes from the runner's `@Config(qualifiers = …)`. The frame keeps
+ * the harness window tag (`withWindowHeightDp`'s private `HARNESS_WINDOW_TAG`, mirrored below because
+ * it is not exported), so [assertWithinWindow] recognises it as the window instead of falling back to
+ * the composition root, and `assertFrameIs` refuses a frame that is not the one the runner asked for.
  *
  * The runners are `FlashProgressStepFontScaleTest` / `FlashProgressStepLandscapeTest` — one class per
  * file, so CI's filename-based test-shard discovery selects them.
@@ -74,7 +93,7 @@ abstract class FlashProgressStepReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    /** Renders [step] at [scale] inside a [widthDp]x[heightDp] frame, then verifies the frame itself. */
+    /** Renders [step] at [scale] inside a [windowWidthDp]x[windowHeightDp] frame, then verifies the frame itself. */
     protected fun renderInWindow(
         windowWidthDp: Int,
         windowHeightDp: Int,
@@ -94,8 +113,8 @@ abstract class FlashProgressStepReachabilityFixture {
 
     /**
      * A frame of exactly [widthDp]x[heightDp] dp, forced through `requiredSize` and republished as
-     * [LocalConfiguration] so anything reading the window size sees the same frame the assertions
-     * measure against.
+     * [LocalConfiguration] so anything reading the window size sees the frame the assertions measure
+     * against.
      */
     @Composable
     private fun windowFrame(
@@ -164,7 +183,7 @@ abstract class FlashProgressStepReachabilityFixture {
 
     /**
      * The frame the runner asked for really is this wide and this tall, so the containment assertions
-     * below are measuring the window they claim to characterize and not the host viewport.
+     * below measure the window they claim to characterize and not the host viewport.
      */
     private fun assertFrameIs(
         windowWidthDp: Int,
@@ -207,6 +226,18 @@ abstract class FlashProgressStepReachabilityFixture {
         )
     }
 
+    /**
+     * The node's full measured box, at its full measured size, wholly inside the harness frame, and at
+     * least [minHeightDp] tall.
+     *
+     * `getUnclippedBoundsInRoot` rather than the clipped `SemanticsNode.boundsInRoot`: clipped bounds
+     * report a row that overflows as exactly the band it is visible in, and this step's rows collapse
+     * to a zero-height point which both the clipped bounds and any overlap test accept. The floor is
+     * checked first for the same reason: it is what turns "measured against zero remaining height" into
+     * a failure with the right message. Every floor below sits between the healthy measurement quoted
+     * in the class KDoc and the 0dp a collapsed row measures, so a `WithFontScale` that ignored its
+     * argument, or a layout change that spends the window earlier, trips them.
+     */
     private fun assertWholeInWindow(
         label: String,
         node: SemanticsNodeInteraction,
@@ -217,7 +248,7 @@ abstract class FlashProgressStepReachabilityFixture {
         val height = (bounds.bottom - bounds.top).value
         assertTrue(
             "$label measures ${height}dp tall at $bounds; it needs at least ${minHeightDp}dp to be " +
-                "read and pressed at all, so this row has been squeezed to nothing",
+                "read and pressed at all, so this row has been squeezed out of the step",
             height >= minHeightDp,
         )
         assertTrue(
@@ -228,9 +259,8 @@ abstract class FlashProgressStepReachabilityFixture {
                 bounds.right <= frame.right + CONTAINMENT_TOLERANCE_DP &&
                 bounds.bottom <= frame.bottom + CONTAINMENT_TOLERANCE_DP,
         )
-        // Last, and deliberately: a row the centring `Box` squeezed to zero height also stops
-        // overlapping any window, so running the overlap check first would report the displacement
-        // failure for a row that was actually squeezed away.
+        // Last, and deliberately: this only adds that the node's own lineage really does sit inside the
+        // harness frame, and a row the collapsing Column squeezed to nothing stops overlapping it too.
         assertWithinWindow(node)
     }
 

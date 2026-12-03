@@ -8,21 +8,33 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Layer C, large-type variant for [FlashProgressStep] (issue 112): at font scale 2 in the 411x891dp
- * frame a phone actually has, every row of every branch — including the action a user needs — must keep
- * its real measured height and sit wholly inside the frame. The frame is asserted at both dimensions
- * before any content assertion runs, so these checks cannot silently degrade into a wider window
- * (`withWindowHeightDp` pins 640dp wide, which is why this fixture builds its own frame).
+ * Layer C, large-type variant for [FlashProgressStep] (issue 112): at font scale 2 (effective ~1.7x) in
+ * the 411x891dp frame a phone portrait actually has, every row of every branch — including the action a
+ * user needs — must keep its real measured height and sit wholly inside the frame on all four edges.
+ * [renderInWindow] verifies the frame at both dimensions before any content assertion runs, so these
+ * checks cannot degrade into the wider window `withWindowHeightDp` would give (see the fixture).
  *
- * Measured in this frame, unmodified production, unclipped bounds in dp:
+ * Measured here, unmodified production, unclipped boxes in dp (fixture KDoc has both frames):
  *
  * ```
+ *                        scale 1                    scale 2 (asserted below)
+ * flashing   title      269.5…301.5 h32             195…243 h48
+ *            '45%'      349.5…393.5 h44             291…344 h53
+ *            status     433.5…453.5 h20             384…459 h75
+ *            warning    513.5…545.5 h32             519…615 h96
+ *            Cancel     625.5…665.5 h40             691…744.5 h53.5
+ * reset      heading    h32                          h48
+ *            'Flashing complete!' h24                h42
+ *            status     h20                          h75
+ *            instructions h32                        h128
+ *            button     603.5…643.5 h40             689.5…743 h53.5
+ * provisioning heading  h32 / status h20 / note h32   h48 / h75 / h96
  * ```
  *
- * The floors below sit under the smallest healthy measurement of each row and far above what the same
- * row measures when the Box has centred an over-tall Column and the row has been pushed out of the
- * frame, so a `WithFontScale` that ignored its argument, or a layout change that strands the action,
- * fails here rather than in a manual checklist.
+ * Every floor sits between the scale-2 measurement and the scale-1 one, so a `WithFontScale` that
+ * ignored its argument fails these tests rather than passing them: the status row would measure 20dp
+ * against a 60dp floor, the warning row 32dp against 78dp. The actions are located through their click
+ * action, so the assertion is about the button, not about its label.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -35,32 +47,32 @@ class FlashProgressStepFontScaleTest : FlashProgressStepReachabilityFixture() {
     @Test
     fun largeType_flashingBranchKeepsTheProgressAndTheCancelActionWhole() {
         renderInWindow(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, LARGE_FONT_SCALE) { FlashingState() }
-        assertWholeInWindow("Flashing Firmware", 30f)
-        assertWholeInWindow("45%", 40f)
-        assertWholeInWindow("Erasing application region", 15f)
-        assertWholeInWindow("Do not disconnect the device while flashing is in progress.", 15f)
-        assertActionWholeInWindow("Cancel", 40f)
+        assertWholeInWindow("Flashing Firmware", 38f)
+        assertWholeInWindow("45%", 42f)
+        assertWholeInWindow("Erasing application region", 60f)
+        assertWholeInWindow("Do not disconnect the device while flashing is in progress.", 78f)
+        assertActionWholeInWindow("Cancel", 44f)
     }
 
     @Test
     fun largeType_manualResetBranchKeepsItsResetActionWhole() {
         renderInWindow(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, LARGE_FONT_SCALE) { ManualResetState() }
-        assertWholeInWindow("Reset Required", 30f)
-        assertWholeInWindow("Flashing complete!", 20f)
-        assertWholeInWindow("Bootloader ready, waiting for the reset", 15f)
+        assertWholeInWindow("Reset Required", 38f)
+        assertWholeInWindow("Flashing complete!", 33f)
+        assertWholeInWindow("Bootloader ready, waiting for the reset", 60f)
         assertWholeInWindow(
             "Press the RESET (RST) button on your device, then tap the button below to continue with provisioning.",
-            15f,
+            100f,
         )
-        assertActionWholeInWindow("I've Reset the Device", 40f)
+        assertActionWholeInWindow("I've Reset the Device", 44f)
     }
 
     @Test
     fun largeType_provisioningBranchKeepsItsNoteWhole() {
         renderInWindow(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, LARGE_FONT_SCALE) { ProvisioningState() }
-        assertWholeInWindow("Provisioning Device", 30f)
-        assertWholeInWindow("Writing the identity keypair", 15f)
-        assertWholeInWindow("Setting up device identity and firmware verification. This may take a moment.", 15f)
+        assertWholeInWindow("Provisioning Device", 38f)
+        assertWholeInWindow("Writing the identity keypair", 60f)
+        assertWholeInWindow("Setting up device identity and firmware verification. This may take a moment.", 78f)
     }
 
     private companion object {

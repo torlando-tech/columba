@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -41,8 +42,10 @@ import org.robolectric.annotation.Config
  *
  * Covered: the master Switch in both directions (the value it must hand over is the *toggled* one, never
  * the rendered one), that it stays reachable and still toggles while the card is collapsed (it lives in
- * the header, `NotificationSettingsCard.kt:30-35`, not in the animated body), that it reflects the
- * `notificationsEnabled` parameter rather than its own memory, which of the two hint strings the flag
+ * the header, `NotificationSettingsCard.kt:30-35`, not in the animated body), that it follows the
+ * `notificationsEnabled` parameter across a live recomposition
+ * (`callerFlipsTheFlag_liveCompositionFollowsWithoutFiringAnyCallback`) instead of latching it into its own
+ * memory, which of the two hint strings the flag
  * selects (`:38-47`) and that the other is absent rather than merely hidden, that the full-width
  * "Manage Notifications" button fires `onManageClick` once and no other seam, that the chevron reaches
  * `onExpandedChange` and never the notification sink — the two callbacks are one `Row` apart, and crossing
@@ -119,10 +122,9 @@ class NotificationSettingsCardTest {
 
     /**
      * The switch renders the parameter, not its own memory: with the flag on it is `On`, and the collapsed
-     * test above finds it `Off`. A `:ui` extraction that hoists the checked state into a local `remember`
-     * keeps every click test here green while the switch quietly stops following the ViewModel, so the
-     * rendered state is pinned on its own — and pinned together with the claim that merely rendering the
-     * card raises nothing, which is what stops that check passing on a click nobody made.
+     * test above finds it `Off`. The companion test below is what makes this more than a snapshot of one
+     * constant — rendering a fixed value per test would also pass a card that latched the flag into its own
+     * `remember` — and the assertion that nothing was raised keeps this from passing on a click nobody made.
      */
     @Test
     fun enabledCard_switchRendersOnAndRaisesNothingUntilTapped() {
@@ -132,6 +134,41 @@ class NotificationSettingsCardTest {
         masterSwitch().assertIsOn()
 
         assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
+    }
+
+    /**
+     * The hole every state-per-test above leaves open, closed on its own: a card that latched
+     * `notificationsEnabled` into a `remember` would pass all of them, because each hands one constant to a
+     * fresh composition. Here the caller's state changes *inside* a live composition — which is what the
+     * Settings screen does when the permission flow, another card, or a repository update moves the flag
+     * (`SettingsScreen.kt:395-412`) — and the card must follow it: the Switch flips, the hint swaps, the old
+     * hint leaves the tree, and no sink fires, because a recomposition is not a user action.
+     */
+    @Test
+    fun callerFlipsTheFlag_liveCompositionFollowsWithoutFiringAnyCallback() {
+        val recorder = Recorder()
+        val notificationsEnabled = mutableStateOf(false)
+        renderCardReadingFlag(isExpanded = true, notificationsEnabled = { notificationsEnabled.value }, recorder = recorder)
+
+        masterSwitch().assertIsOff()
+        composeRule
+            .onNodeWithText(resText(R.string.settings_notif_card_disabled_hint), substring = false)
+            .assertIsDisplayed()
+
+        composeRule.runOnIdle { notificationsEnabled.value = true }
+        composeRule.waitForIdle()
+
+        masterSwitch().assertIsOn()
+        composeRule
+            .onNodeWithText(resText(R.string.settings_notif_card_enabled_hint), substring = false)
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText(resText(R.string.settings_notif_card_disabled_hint), substring = false)
+            .assertDoesNotExist()
+
+        assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
+        assertEquals(emptyList<Boolean>(), recorder.expansionRequests)
+        assertEquals(0, recorder.manageCalls)
     }
 
     // ========== Which hint the flag selects ==========
@@ -263,13 +300,26 @@ class NotificationSettingsCardTest {
         notificationsEnabled: Boolean,
         recorder: Recorder = Recorder(),
     ) {
+        renderCardReadingFlag(isExpanded, { notificationsEnabled }, recorder)
+    }
+
+    /**
+     * Same rig, with the flag handed in lazily so a test can pass a snapshot state holder instead of a
+     * constant and drive a recomposition through the live composition — the one transition the
+     * state-per-test renders above cannot express.
+     */
+    private fun renderCardReadingFlag(
+        isExpanded: Boolean,
+        notificationsEnabled: () -> Boolean,
+        recorder: Recorder = Recorder(),
+    ) {
         composeRule.setContent {
             ColumbaTheme {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                     NotificationSettingsCard(
                         isExpanded = isExpanded,
                         onExpandedChange = { recorder.expansionRequests += it },
-                        notificationsEnabled = notificationsEnabled,
+                        notificationsEnabled = notificationsEnabled(),
                         onNotificationsEnabledChange = { recorder.notificationToggleRequests += it },
                         onManageClick = { recorder.manageCalls++ },
                     )

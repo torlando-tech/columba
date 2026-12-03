@@ -20,6 +20,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * Layer B for [FlashProgressStep] (`.scratch/ui-extraction-harness/plan-harness.md` §5): all four
@@ -27,12 +28,14 @@ import org.robolectric.annotation.Config
  * from — the progress value onto the percentage label and the determinate bar, and the three-way
  * branch (`needsManualReset` > `isProvisioning` > flashing) that decides which action exists at all.
  *
- * The guarded half of the contract is the interesting one: [network.columba.app.ui.screens.flasher.RNodeFlasherScreen]
- * keeps the cancel affordance reachable only while bytes are being written, so while the device is
- * waiting for a manual reset there is exactly one pressable node (the reset button) and while it is
- * being provisioned there is none — the cancel callback cannot fire from those branches because the
- * step renders no control wired to it. [onCancelFlash] is likewise unreachable except through the
- * confirmation dialog, which is what the first two tests pin from both sides.
+ * The guarded half of the contract is the interesting one: the branch decides which of the step's **own**
+ * actions exists, so while the device is waiting for a manual reset there is exactly one pressable node
+ * (the reset button) and while it is being provisioned there is none — those branches render no control
+ * wired to [onShowCancelConfirmation]. That is the step's own button only:
+ * [network.columba.app.ui.screens.flasher.RNodeFlasherScreen] opens the confirmation dialog on Back at any
+ * point in the flash stage, and the step renders that dialog outside the branch selection, so the dialog
+ * tests below drive it over all three branches. [onCancelFlash] is unreachable except through that dialog,
+ * which is what the first two tests pin from both sides.
  *
  * Callbacks are recorded by hand into counters rather than mocked: every assertion states which
  * callback fired how often and which stayed silent, so a step that fired two of them on one tap
@@ -148,12 +151,65 @@ class FlashProgressStepTest {
     }
 
     @Test
-    fun confirmationDialog_keepsTheFlashingBranchBehindItAndAddsExactlyTwoActions() {
+    fun confirmationDialog_overTheFlashingBranch_addsTwoActionsToTheStepsOwnCancel() {
         renderStep(showCancelConfirmation = true)
         composeRule.onNodeWithText("Flashing Firmware").assertExists()
         composeRule.onNodeWithText("Cancel Flashing?").assertExists()
-        // The step's own cancel request plus the dialog's two buttons: nothing else is pressable.
+        // The step's own cancel request plus the dialog's two buttons: nothing else is pressable. Nodes
+        // behind the dialog stay in the semantics tree and are counted.
         composeRule.onAllNodes(hasClickAction()).assertCountEquals(3)
+    }
+
+    @Test
+    fun confirmationDialog_overTheManualResetBranch_stillRendersAndStillHidesOnContinue() {
+        // The caller can open the dialog on Back while the step is in this branch, so the step must show
+        // it there too, over a branch that has an action of its own.
+        renderStep(needsManualReset = true, showCancelConfirmation = true)
+        composeRule.onNodeWithText("I've Reset the Device").assertExists()
+        composeRule.onNodeWithText("Cancel Flashing?").assertExists()
+        // The reset button behind the dialog plus the dialog's two buttons.
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(3)
+        composeRule.onNodeWithText("Continue Flashing").performClick()
+        assertEquals(1, hideConfirmationCalls)
+        assertEquals(0, deviceResetCalls)
+        assertEquals(0, cancelFlashCalls)
+        assertEquals(0, showConfirmationCalls)
+    }
+
+    @Test
+    fun confirmationDialog_overTheProvisioningBranch_stillRendersAndStillCancels() {
+        renderStep(isProvisioning = true, showCancelConfirmation = true)
+        composeRule.onNodeWithText("Provisioning Device").assertExists()
+        composeRule.onNodeWithText("Cancel Flashing?").assertExists()
+        // The provisioning branch contributes no action, so these are exactly the dialog's two.
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(2)
+        composeRule.onNodeWithText("Cancel Flash").performClick()
+        assertEquals(1, cancelFlashCalls)
+        assertEquals(0, hideConfirmationCalls)
+        assertEquals(0, deviceResetCalls)
+        assertEquals(0, showConfirmationCalls)
+    }
+
+    /**
+     * Back (or a tap outside the card) reaches the dialog through its `onDismissRequest`, a third path
+     * distinct from both buttons: wiring it to [onCancelFlash] — or to nothing — leaves the button tests
+     * green while an accidental outside tap either aborts a firmware flash or leaves the dialog stuck.
+     * Injected key events stop at the host view under Robolectric, so the press is delivered to the
+     * dialog's own window, following [network.columba.app.ui.components.CodecSelectionDialogTest].
+     */
+    @Test
+    fun confirmationDialog_backPress_hidesTheDialogAndNeverCancelsTheFlash() {
+        renderStep(showCancelConfirmation = true)
+        val dialogWindow =
+            requireNotNull(ShadowDialog.getLatestDialog()) {
+                "the confirmation dialog must own a platform window"
+            }
+        dialogWindow.onBackPressed()
+        composeRule.waitForIdle()
+        assertEquals(1, hideConfirmationCalls)
+        assertEquals(0, cancelFlashCalls)
+        assertEquals(0, showConfirmationCalls)
+        assertEquals(0, deviceResetCalls)
     }
 
     private fun renderStep(

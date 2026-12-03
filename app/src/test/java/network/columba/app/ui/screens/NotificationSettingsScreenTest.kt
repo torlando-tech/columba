@@ -242,6 +242,9 @@ class NotificationSettingsScreenTest {
         switchAt(BLE_DISCONNECTED_WITH_SUBOPTIONS).performClick()
 
         assertPersisted(listOf("bleConnected=true", "bleDisconnected=false"))
+        composeRule.waitForIdle()
+        switchAt(BLE_CONNECTED_WITH_SUBOPTIONS).assertIsOn()
+        switchAt(BLE_DISCONNECTED_WITH_SUBOPTIONS).assertIsOff()
     }
 
     @Test
@@ -277,6 +280,20 @@ class NotificationSettingsScreenTest {
         // radio role stays enabled.
         composeRule.onAllNodes(hasRole(Role.RadioButton)).assertCountEquals(PRIVACY_CONTROL_COUNT)
         composeRule.onAllNodes(hasRole(Role.RadioButton) and isEnabled()).assertCountEquals(0)
+
+        assertPersisted(emptyList())
+    }
+
+    @Test
+    fun masterOffWithAnnounceOn_disablesIndentedSubOptionsAndPersistsNothing() {
+        notificationsEnabled.value = false
+        showScreen()
+        // Announce on keeps the two indented rows rendered, so this is the only master-off
+        // layout where their `enabled = masterEnabled` wiring is observable.
+        composeRule.onAllNodes(hasRole(Role.Switch)).assertCountEquals(WITH_SUBOPTIONS_SWITCH_COUNT)
+
+        switchAt(ANNOUNCE_DIRECT_ONLY).assertIsNotEnabled()
+        switchAt(ANNOUNCE_EXCLUDE_TCP).assertIsNotEnabled()
 
         assertPersisted(emptyList())
     }
@@ -338,6 +355,9 @@ class NotificationSettingsScreenTest {
 
         /** Layout without the indented rows: the BLE rows sit two places earlier. */
         const val BLE_DISCONNECTED_WITHOUT_SUBOPTIONS = 5
+
+        /** Layout with the indented rows present: master plus seven type rows. */
+        const val WITH_SUBOPTIONS_SWITCH_COUNT = 8
 
         /** The three selectable rows. */
         const val PRIVACY_ROW_COUNT = 3

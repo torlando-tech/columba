@@ -23,8 +23,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
@@ -106,9 +106,7 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
      * Render the expanded card in its worst-case state inside the band the app actually gives it, then
      * certify the window. [wrapper] lets a runner re-wrap the card (the font-scale variant does).
      */
-    protected fun renderExpandedCard(
-        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
-    ) {
+    protected fun renderExpandedCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
             ColumbaTheme {
                 Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
@@ -283,6 +281,7 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
         val matcher = hasText(label, substring = false)
         assertActionReachable(matcher, requireSingle(matcher, "'$label'"), "'$label'")
     }
+
     /**
      * A control whose label is shared with the same control in another section: exactly [expectedCount]
      * nodes must exist or the index would silently point at the wrong section, and the scroll target is that
@@ -447,8 +446,10 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
      * report as "the axis stopped moving" and turn a nine-dp shortfall into a false stranding. The printer's
      * tree is the same source the non-vacuity check uses, so both agree.
      */
-    private fun scrollOffset(band: SemanticsNodeInteraction): Float? =
-        SCROLL_AXIS.find(band.snapshotTree())?.groupValues?.get(1)?.toFloatOrNull()
+    private fun scrollOffset(band: SemanticsNodeInteraction): Float? {
+        val axis = SCROLL_AXIS.find(band.snapshotTree()) ?: return null
+        return axis.groupValues[1].toFloatOrNull()
+    }
 
     /** One `ScrollBy` semantics flick of [deltaPx] — the way a user's next drag moves the column. */
     private fun flick(

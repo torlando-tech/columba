@@ -1658,7 +1658,8 @@ class MessageDeliveryRetrievalCardTest {
     fun managePreferredButton_click_invokesOnManagePropagationNodes() {
         setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.defaultState())
 
-        composeTestRule.onNodeWithText("Manage preferred nodes")
+        composeTestRule
+            .onNodeWithText("Manage preferred nodes")
             .performScrollTo()
             .performClick()
 
@@ -1670,10 +1671,12 @@ class MessageDeliveryRetrievalCardTest {
         setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.defaultState())
 
         composeTestRule.onNodeWithText("Sort by sender's time").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Messages ordered by when you received them")
+        composeTestRule
+            .onNodeWithText("Messages ordered by when you received them")
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Messages ordered by sender's clock (may be inaccurate)")
+        composeTestRule
+            .onNodeWithText("Messages ordered by sender's clock (may be inaccurate)")
             .assertDoesNotExist()
     }
 
@@ -1684,7 +1687,8 @@ class MessageDeliveryRetrievalCardTest {
             sortMessagesBySentTime = true,
         )
 
-        composeTestRule.onNodeWithText("Messages ordered by sender's clock (may be inaccurate)")
+        composeTestRule
+            .onNodeWithText("Messages ordered by sender's clock (may be inaccurate)")
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Messages ordered by when you received them").assertDoesNotExist()

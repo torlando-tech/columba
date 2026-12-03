@@ -185,7 +185,7 @@ abstract class AutoAnnounceCardReachabilityFixture {
         )
         assertControlReachable(
             rowLabel = resText(R.string.settings_announce_title),
-            node = switch,
+            node = toggles[0],
             label = "enable switch",
         )
     }

@@ -2,12 +2,11 @@ package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.semantics.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -201,7 +200,7 @@ class FlashProgressStepTest {
         val range = config[SemanticsProperties.ProgressBarRangeInfo]
         assertTrue(
             "progress $expected renders as $range; the bar must publish the value the step was given",
-            range.rangeInfo.currentValue == expected,
+            range.current == expected,
         )
     }
 }

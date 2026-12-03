@@ -533,14 +533,18 @@ abstract class IdentityCardReachabilityFixture {
         /**
          * Narrowest full-width action that still counts as this card's action row. Both buttons are
          * `Modifier.fillMaxWidth()` inside the card's body column (`IdentityCard.kt:52,70`), so their
-         * width is the band's, not their content's: PROBE_WIDTH. The floor sits far below what the layout
-         * produces today and far above zero, so a `Row` that split the two actions between it — the change
-         * that would make a 411 dp band squeeze one of them — reddens here instead of passing containment.
+         * width is the band's, not their content's. Measured: **347 dp** in the 411 dp portrait runner at
+         * 2x font (`DpRect(left=32.0, right=379.0)`) and **576 dp** in the 640 dp landscape runner
+         * (`DpRect(left=32.0, right=608.0)`). The floor sits between that measurement and what the layout
+         * would produce if an extraction ever placed the two actions side by side in one `Row` — about
+         * 171 dp and 288 dp in those two windows — so the change reddens here instead of passing
+         * containment, while a narrower device than either tested window (296 dp of card content at
+         * 320 dp screen width) stays green.
          */
-        private val MIN_OPERABLE_ACTION_WIDTH_DP = 100.dp
+        private val MIN_OPERABLE_ACTION_WIDTH_DP = 200.dp
 
         /**
-         * Narrowest label strip the two actions may render at. Read from the unmerged tree, because the
+         * Narrowest label strip the two actions may render at, read out of the unmerged tree because the
          * merged button node reports the button's full width and never its label's. PROBE_LABEL.
          */
         private val MIN_READABLE_LABEL_WIDTH_DP = 60.dp

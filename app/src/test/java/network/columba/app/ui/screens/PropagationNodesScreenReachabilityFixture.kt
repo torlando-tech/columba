@@ -55,13 +55,13 @@ abstract class PropagationNodesScreenReachabilityFixture {
 
     protected fun pinnedNodesViewModel(): PropagationNodesViewModel {
         val viewModel = mockk<PropagationNodesViewModel>()
-        every { viewModel.state } returns MutableStateFlow(
+        val pinned =
             PropagationNodesUiState(
                 list = NODES,
                 activeHash = NODES.first().destinationHash,
                 activeName = ACTIVE_RELAY_NAME,
-            ),
-        )
+            )
+        every { viewModel.state } returns MutableStateFlow(pinned)
         return viewModel
     }
 

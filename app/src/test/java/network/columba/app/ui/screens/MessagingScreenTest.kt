@@ -35,7 +35,11 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
@@ -50,6 +54,7 @@ import network.columba.app.ui.model.AudioAttachmentMode
 import network.columba.app.ui.model.AudioAttachmentPayloadRef
 import network.columba.app.ui.model.AudioAttachmentUi
 import network.columba.app.ui.model.CodecProfile
+import network.columba.app.ui.model.MessageUi
 import network.columba.app.ui.model.LocationSharingState
 import network.columba.app.ui.model.ReplyPreviewUi
 import network.columba.app.viewmodel.ContactToggleErrorReason
@@ -67,6 +72,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -136,7 +142,7 @@ class MessagingScreenTest {
         every { mockViewModel.toggleContact() } just Runs
         every { mockViewModel.sendMessage(any(), any()) } just Runs
         every { mockViewModel.clearSelectedImage() } just Runs
-        every { mockViewModel.loadMessages(any(), any()) } just Runs
+        every { mockViewModel.loadMessages(any(), any(), any()) } just Runs
         every { mockViewModel.loadImageAsync(any(), any()) } just Runs
         every { mockViewModel.clearReplyTo() } just Runs
         every { mockViewModel.loadReplyPreviewAsync(any(), any()) } just Runs
@@ -210,8 +216,8 @@ class MessagingScreenTest {
 
     @Test
     fun emptyState_displaysNoMessagesYet() {
-        // Given - empty messages
-        every { mockViewModel.messages } returns flowOf(PagingData.empty())
+        // Given - a load that finished with nothing in it
+        every { mockViewModel.messages } returns MessagingTestFixtures.completedMessagesFlow()
 
         // When
         composeTestRule.setContent {
@@ -225,9 +231,63 @@ class MessagingScreenTest {
             )
         }
 
-        // Then
+        // Then - only a completed empty load says the chat is empty
+        composeTestRule.waitForCondition {
+            composeTestRule
+                .onAllNodesWithText("No messages yet")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
         composeTestRule.onNodeWithText("No messages yet").assertIsDisplayed()
         composeTestRule.onNodeWithText("Send a message to start the conversation").assertIsDisplayed()
+    }
+
+    @Test
+    fun emptyState_doesNotClaimAnUnloadedChat() {
+        // Given a first page that has not landed yet: the pager has already applied
+        // its empty snapshot, so the list is empty only because the query is still
+        // running - which is what made the empty screen blink on every open.
+        val firstPage = CompletableDeferred<Unit>()
+        every { mockViewModel.messages } returns
+            Pager(
+                PagingConfig(pageSize = 20),
+                pagingSourceFactory = {
+                    object : PagingSource<Int, MessageUi>() {
+                        override suspend fun load(
+                            params: LoadParams<Int>,
+                        ): LoadResult<Int, MessageUi> {
+                            firstPage.await()
+                            return LoadResult.Page(
+                                MessagingTestFixtures.createMultipleMessages(1),
+                                null,
+                                null,
+                            )
+                        }
+
+                        override fun getRefreshKey(state: PagingState<Int, MessageUi>): Int? = null
+                    }
+                },
+            ).flow
+
+        // When
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - nothing has loaded, so the screen must not claim the chat is empty
+        composeTestRule.onNodeWithText("No messages yet").assertDoesNotExist()
+
+        // And the page that lands takes over the blank without the empty screen
+        // ever having been shown.
+        firstPage.complete(Unit)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("No messages yet").assertDoesNotExist()
     }
 
     // ========== TopAppBar Tests ==========
@@ -1225,6 +1285,38 @@ class MessagingScreenTest {
         // Then
         assertTrue("Screen composition should succeed", result.isSuccess)
         verify { mockViewModel.loadMessages(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH, MessagingTestFixtures.Constants.TEST_PEER_NAME) }
+    }
+
+    @Test
+    fun screen_passesTheRouteThread_toLoadMessages_onComposition() {
+        // Given a route that names a thread, as a chat card whose preview came from
+        // one does: the target must reach the view model in the entry step, or the
+        // first page shown is Main's.
+        val threadHex = "c3".repeat(16)
+
+        // When
+        val result =
+            runCatching {
+                composeTestRule.setContent {
+                    MessagingScreen(
+                        destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                        peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                        initialThreadId = threadHex,
+                        onBackClick = {},
+                        viewModel = mockViewModel,
+                    )
+                }
+            }
+
+        // Then
+        assertTrue("Screen composition should succeed", result.isSuccess)
+        verify(timeout = 1_000) {
+            mockViewModel.loadMessages(
+                MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                threadHex,
+            )
+        }
     }
 
     // ========== Message Display Tests ==========

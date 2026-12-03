@@ -254,30 +254,33 @@ abstract class AutoAnnounceCardReachabilityFixture {
         )
     }
 
-    private fun chip(label: String): SemanticsNodeInteraction {
-        val matcher = hasClickAction() and hasText(label, substring = false)
+    /**
+     * The one clickable node that carries [label]. Every check below measures a single node, so a second
+     * match would make `[0]` — and the scroll that precedes it — a guess about which affordance the
+     * assertion is talking about; the count is asserted rather than assumed.
+     */
+    private fun singleClickable(
+        label: String,
+        matcher: SemanticsMatcher = hasClickAction() and hasText(label, substring = false),
+    ): SemanticsNodeInteraction {
         val matches = composeRule.onAllNodes(matcher).fetchSemanticsNodes().size
         assertTrue(
-            "expected exactly one clickable '$label' chip in this state, found $matches — the locator " +
-                "below would have to guess which one the scroll moved",
+            "expected exactly one clickable '$label' affordance in this state, found $matches — the " +
+                "checks below would have to guess which node the scroll moved or measured",
             matches == 1,
         )
         return composeRule.onAllNodes(matcher)[0]
     }
 
+    private fun chip(label: String): SemanticsNodeInteraction = singleClickable(label)
+
+    /** `Announce Now` is one merged node whose `Text` and `ContentDescription` both carry the label. */
     private fun assertButtonReachable(label: String) {
-        val matcher = hasClickAction() and hasText(label, substring = false)
-        val matches = composeRule.onAllNodes(matcher).fetchSemanticsNodes().size
-        assertTrue(
-            "expected at least one clickable '$label' affordance in this state, found $matches — the " +
-                "state the runner asked for is not the state on screen",
-            matches >= 1,
-        )
         assertControlReachable(
             rowLabel = label,
-            node = composeRule.onAllNodes(matcher)[0],
+            node = singleClickable(label),
             label = "'$label' button",
-            matcher = matcher,
+            matcher = hasClickAction() and hasText(label, substring = false),
         )
     }
 

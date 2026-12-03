@@ -359,6 +359,8 @@ class AutoAnnounceCardSemanticsTest {
         composeRule.waitForIdle()
     }
 
+    // Every parameter is one of the card's own, so a state reads as the parameters it changes.
+    @Suppress("LongParameterList")
     private fun renderCard(
         isExpanded: Boolean = true,
         enabled: Boolean = true,

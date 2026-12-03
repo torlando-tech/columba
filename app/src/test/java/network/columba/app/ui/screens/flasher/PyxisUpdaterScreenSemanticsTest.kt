@@ -181,16 +181,22 @@ class PyxisUpdaterScreenSemanticsTest {
         )
 
         val tree = composeRule.snapshotAllWindows()
-        assertTreeHasContent(tree, PACKAGE_NAME, REJECTED_PACKAGE_ERROR, resText(R.string.pyxis_update_package_choose))
+        assertTreeHasContent(
+            tree,
+            REJECTED_PACKAGE_ERROR,
+            resText(R.string.pyxis_update_package_prompt),
+            resText(R.string.pyxis_update_package_choose),
+        )
         assertTreeLacksContent(
             tree,
+            PACKAGE_NAME,
             resText(R.string.pyxis_update_package_version, PACKAGE_VERSION),
             resText(R.string.pyxis_update_package_verifying),
         )
         assertSnapshot(
             "PyxisUpdaterScreen-packageRejected",
-            "validation failure: the chosen file keeps its name and carries the localized " +
-                "validation error, no version line",
+            "validation failure: the rejected file is never named — the prompt returns with the " +
+                "localized validation error above the picker, no version line",
             tree,
         )
     }
@@ -478,7 +484,7 @@ class PyxisUpdaterScreenSemanticsTest {
                 productId = 0x7523,
                 deviceName = "/dev/bus/usb/001/002",
                 manufacturerName = "WCH",
-                productName = "T-Deck Plus",
+                productName = "OTG-Serial-Adapter",
                 serialNumber = "2007111810",
                 driverType = "CH340",
             )

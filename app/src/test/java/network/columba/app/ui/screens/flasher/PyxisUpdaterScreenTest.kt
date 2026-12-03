@@ -444,7 +444,7 @@ class PyxisUpdaterScreenTest {
                 productId = 0x7523,
                 deviceName = "/dev/bus/usb/001/002",
                 manufacturerName = "WCH",
-                productName = "T-Deck Plus",
+                productName = "OTG-Serial-Adapter",
                 serialNumber = "2007111810",
                 driverType = "CH340",
             )

@@ -361,12 +361,14 @@ class MigrationImporter
                         database.localIdentityDao().identityExists(it.identityHash)
                 }
             importThreads(validThreads)
-            // Bundles carry the conversation preview and the message rows apart,
-            // so which thread a preview came from is only knowable once the
-            // messages landed. Only conversations this bundle restored are in
-            // scope: every other chat already pairs its preview with the thread
-            // that produced it, and timestamps cannot recover that pairing.
-            repairImportedPreviewThreads(validConversations)
+            // A v10 bundle names the thread each preview came from next to the
+            // preview itself. Older bundles do not, and there the pairing is only
+            // recoverable once the message rows landed, from the preview text:
+            // bundles export no arrival time, so for a received preview the
+            // stored preview timestamp matches no imported row.
+            if (bundle.version < MigrationBundle.PREVIEW_THREAD_FIELD_VERSION) {
+                repairImportedPreviewThreads(validConversations)
+            }
             onProgress(0.7f)
 
             val validContacts =
@@ -467,6 +469,7 @@ class MigrationImporter
                         lastMessageTimestamp = conv.lastMessageTimestamp,
                         unreadCount = conv.unreadCount,
                         lastSeenTimestamp = conv.lastSeenTimestamp,
+                        lastMessageThreadId = conv.lastMessageThreadId?.hexToBytesOrNullBackup(),
                     )
                 }
             database.conversationDao().insertConversations(entities)
@@ -555,10 +558,11 @@ class MigrationImporter
         }
 
         /**
-         * Restore the preview/preview-thread pairing for the conversations this
-         * bundle carried (see [ConversationDao.repairPreviewThreadsFor]). Peers
-         * are chunked per identity so one statement never exceeds SQLite's
-         * variable limit on a large bundle.
+         * Pair the preview with its thread for the conversations of a bundle that
+         * predates `ConversationExport.lastMessageThreadId`, by matching the
+         * preview text (see [ConversationDao.repairPreviewThreadsFor]). Peers are
+         * chunked per identity so one statement never exceeds SQLite's variable
+         * limit on a large bundle.
          */
         private suspend fun repairImportedPreviewThreads(conversations: List<ConversationExport>) {
             conversations

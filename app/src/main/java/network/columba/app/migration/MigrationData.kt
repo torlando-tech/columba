@@ -32,7 +32,10 @@ data class MigrationBundle(
     val keysEncrypted: Boolean = false,
 ) {
     companion object {
-        const val CURRENT_VERSION = 9
+        const val CURRENT_VERSION = 10
+
+        /** First bundle version whose `ConversationExport` carries the preview's thread. */
+        const val PREVIEW_THREAD_FIELD_VERSION = 10
 
         // Minimum version we can import - older files may have incompatible structure
         const val MINIMUM_VERSION = 1
@@ -84,6 +87,12 @@ data class ConversationExport(
     val lastMessageTimestamp: Long,
     val unreadCount: Int,
     val lastSeenTimestamp: Long,
+    /**
+     * Hex of the raw `FIELD_THREAD` (0x08) bytes of the message this preview came
+     * from; null means Main. Bundles from before v10 carry no value, and the
+     * import recovers the pairing from the preview text there.
+     */
+    val lastMessageThreadId: String? = null,
 )
 
 /**

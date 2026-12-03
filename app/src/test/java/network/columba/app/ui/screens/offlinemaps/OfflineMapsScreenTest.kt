@@ -1,7 +1,11 @@
 package network.columba.app.ui.screens.offlinemaps
 
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -31,13 +35,16 @@ import network.columba.app.viewmodel.OfflineMapsState
 import network.columba.app.viewmodel.OfflineMapsViewModel
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.UpdateCheckResult
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -74,6 +81,9 @@ import org.robolectric.annotation.Config
 class OfflineMapsScreenTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
+
+    /** The Compose test host: the picker request goes to it, and the answer comes back from it. */
+    private lateinit var hostActivity: Activity
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
@@ -964,6 +974,51 @@ class OfflineMapsScreenTest {
     }
 
     @Test
+    fun screen_importAction_launchesTheDocumentPickerAndImportsThePickedUri() {
+        val viewModel = renderScreen(twoRegionState())
+        val picked = Uri.parse("content://downloads/public_downloads/42")
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_import_content_description))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        val request = shadowOf(hostActivity).peekNextStartedActivityForResult()
+        assertNotNull("the enabled import action must hand a picker request to the host", request)
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request!!.intent.action)
+        assertArrayEquals(
+            arrayOf("application/octet-stream", "*/*"),
+            request.intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES),
+        )
+
+        shadowOf(hostActivity)
+            .callOnActivityResult(request.requestCode, Activity.RESULT_OK, Intent().setData(picked))
+        composeTestRule.waitForIdle()
+
+        // the uri the picker answered with is the uri handed to the import, not some other one
+        verify(exactly = 1) { viewModel.importMbtilesFile(picked) }
+    }
+
+    @Test
+    fun screen_importCancelled_launchesThePickerButImportsNothing() {
+        val viewModel = renderScreen(twoRegionState())
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_import_content_description))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        val request = shadowOf(hostActivity).peekNextStartedActivityForResult()
+        assertNotNull(request)
+        shadowOf(hostActivity)
+            .callOnActivityResult(request!!.requestCode, Activity.RESULT_CANCELED, null)
+        composeTestRule.waitForIdle()
+
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.intent.action)
+        verify(exactly = 0) { viewModel.importMbtilesFile(any()) }
+    }
+
+    @Test
     fun screen_loadingState_rendersNeitherEmptyStateNorStorageSummary() {
         renderScreen(OfflineMapsState(regions = emptyList(), totalStorageBytes = 0L, isLoading = true))
 
@@ -1046,7 +1101,9 @@ class OfflineMapsScreenTest {
         every { viewModel.setDefaultRegion(any()) } just Runs
         every { viewModel.clearDefaultRegion() } just Runs
         every { viewModel.clearError() } just Runs
+        every { viewModel.importMbtilesFile(any()) } just Runs
         composeTestRule.setContent {
+            hostActivity = LocalContext.current as Activity
             MaterialTheme {
                 OfflineMapsScreen(
                     onNavigateBack = onNavigateBack,

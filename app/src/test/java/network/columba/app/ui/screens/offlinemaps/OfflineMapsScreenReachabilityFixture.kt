@@ -285,6 +285,26 @@ abstract class OfflineMapsScreenReachabilityFixture {
         composeRule.waitForIdle()
         scrollUntilInsideWindow(list, node)
         assertWholeInWindow(node, label, minHeightDp)
+        assertInsideListViewport(node, label)
+    }
+
+    /**
+     * A scrolled control must lie inside [reachableBand], not merely inside the window: the part of a
+     * card row that slips behind the list's top edge is neither readable nor pressable, and the window
+     * alone cannot see that.
+     */
+    private fun assertInsideListViewport(
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) {
+        val band = reachableBand()
+        val bounds = node.getUnclippedBoundsInRoot()
+        assertTrue(
+            "'$label' at $bounds is not wholly inside the region list's own box $band — the window is " +
+                "bigger than the band the list can show, and what passes behind its top edge is not on " +
+                "the display",
+            contains(band, bounds),
+        )
     }
 
     /**
@@ -364,6 +384,23 @@ abstract class OfflineMapsScreenReachabilityFixture {
 
     private fun frameBounds() = composeRule.onNodeWithTag(VISIBLE_WINDOW_TAG).getUnclippedBoundsInRoot()
 
+    /**
+     * The band list content can actually rest in: the tagged window narrowed to the list's own box.
+     * The window is taller than what the user can read of a scrolled row — the list begins under the
+     * top bar and content slides out behind it — so checking against the window alone would let a
+     * control sit half-hidden under that bar and still pass.
+     */
+    private fun reachableBand(): DpRect {
+        val window = frameBounds()
+        val list = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        return DpRect(
+            left = maxOf(window.left, list.left),
+            top = maxOf(window.top, list.top),
+            right = minOf(window.right, list.right),
+            bottom = minOf(window.bottom, list.bottom),
+        )
+    }
+
     /** The list's current offset in px, or null when it publishes no vertical scroll axis. */
     private fun scrollOffset(): Float? = scrollRange()?.value()
 
@@ -376,9 +413,10 @@ abstract class OfflineMapsScreenReachabilityFixture {
     private var advanceSign = -1f
 
     /**
-     * Flicks [list] until [node]'s box lies wholly inside the tagged window: at most
-     * [MAX_SCROLL_STEPS] steps of [SCROLL_STEP_PX], each in the direction the measurement says is
-     * short, and early once the axis stops moving, which means that end of the list is reached.
+     * Flicks [list] until [node]'s box lies wholly inside [reachableBand] — the list's own box within
+     * the tagged window, not the window itself: at most [MAX_SCROLL_STEPS] steps of [SCROLL_STEP_PX],
+     * each in the direction the measurement says is short, and early once the axis stops moving, which
+     * means that end of the list is reached.
      */
     private fun scrollUntilInsideWindow(
         list: SemanticsNodeInteraction,
@@ -387,7 +425,7 @@ abstract class OfflineMapsScreenReachabilityFixture {
         var steps = 0
         var stalled = 0
         while (steps < MAX_SCROLL_STEPS) {
-            val frame = frameBounds()
+            val frame = reachableBand()
             val bounds = node.getUnclippedBoundsInRoot()
             if (contains(frame, bounds)) {
                 return

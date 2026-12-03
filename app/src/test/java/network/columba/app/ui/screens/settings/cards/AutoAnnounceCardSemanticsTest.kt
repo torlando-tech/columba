@@ -236,7 +236,7 @@ class AutoAnnounceCardSemanticsTest {
             tree,
             resText(R.string.settings_announce_announcing),
         )
-        assertTreeLacksExactText(
+        assertTreeLacksContent(
             tree,
             resText(R.string.settings_announce_now),
         )
@@ -433,24 +433,6 @@ class AutoAnnounceCardSemanticsTest {
         val present = forbidden.filter { tree.contains(it) }
         assertTrue(
             "Semantics snapshot must not contain $present; the captured tree was:\n$tree",
-            present.isEmpty(),
-        )
-    }
-
-    /**
-     * Absence of a semantics node whose entire `Text` property is this string (`Text = '[Announce Now]'`).
-     * [assertTreeLacksContent] reads the tree as one blob, which is right for a value nothing else spells
-     * and wrong for `Announce Now`, the send icon's content description in the very state where the label
-     * was replaced by `Announcing...`.
-     */
-    private fun assertTreeLacksExactText(
-        tree: String,
-        vararg forbidden: String,
-    ) {
-        val present = forbidden.filter { tree.contains("Text = '[$it]'") }
-        assertTrue(
-            "Semantics snapshot must not carry a node whose whole text is $present; the captured tree " +
-                "was:\n$tree",
             present.isEmpty(),
         )
     }

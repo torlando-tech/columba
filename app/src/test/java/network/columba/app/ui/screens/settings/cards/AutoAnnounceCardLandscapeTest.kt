@@ -59,7 +59,7 @@ class AutoAnnounceCardLandscapeTest : AutoAnnounceCardReachabilityFixture() {
     /** The value-labelled custom chip and the announce button live in the same render of the card. */
     @Test
     fun shortLandscape_announceButtonStaysReachableBeneathItsCustomIntervalChip() {
-        renderExpandedCard(intervalHours = 5)
+        renderExpandedCard(intervalHours = CUSTOM_INTERVAL_HOURS)
 
         assertCustomChipWithValueReachable()
         assertManualAnnounceButtonReachable()

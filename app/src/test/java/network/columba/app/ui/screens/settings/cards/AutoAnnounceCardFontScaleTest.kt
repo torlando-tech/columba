@@ -60,7 +60,7 @@ class AutoAnnounceCardFontScaleTest : AutoAnnounceCardReachabilityFixture() {
     /** The value-labelled custom chip and the announce button live in the same render of the card. */
     @Test
     fun largeFont_announceButtonStaysReachableBeneathItsCustomIntervalChip() {
-        renderExpandedCard(intervalHours = 5) { content -> WithFontScale(2f) { content() } }
+        renderExpandedCard(intervalHours = CUSTOM_INTERVAL_HOURS) { content -> WithFontScale(2f) { content() } }
 
         assertCustomChipWithValueReachable()
         assertManualAnnounceButtonReachable()

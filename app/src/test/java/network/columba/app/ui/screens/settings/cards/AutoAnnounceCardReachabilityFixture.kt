@@ -105,7 +105,7 @@ abstract class AutoAnnounceCardReachabilityFixture {
      * `SettingsScreen`, and a section that only overflows at the real width would read as reachable.
      */
     protected fun renderExpandedCard(
-        intervalHours: Int = 3,
+        intervalHours: Int = CUSTOM_INTERVAL_HOURS,
         wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
     ) {
         composeRule.setContent {
@@ -176,12 +176,12 @@ abstract class AutoAnnounceCardReachabilityFixture {
      * selectable, not toggleable — so this locator cannot quietly become "whichever switch is first".
      */
     protected fun assertEnableSwitchReachable() {
-        val switch = composeRule.onNode(isToggleable())
-        val toggleState =
-            switch.fetchSemanticsNode("enable switch").config.getOrNull(SemanticsProperties.ToggleState)
+        val toggles = composeRule.onAllNodes(isToggleable())
+        val found = toggles.fetchSemanticsNodes().size
         assertTrue(
-            "the card header must expose one switch with a toggle state, got $toggleState",
-            toggleState != null,
+            "expected exactly one toggleable control in this card — its enable switch — found $found: " +
+                "the checks below would have to guess which one carries onToggle",
+            found == 1,
         )
         assertControlReachable(
             rowLabel = resText(R.string.settings_announce_title),
@@ -193,6 +193,23 @@ abstract class AutoAnnounceCardReachabilityFixture {
     /** The four preset interval chips, each whole inside the band after scrolling. */
     protected fun assertPresetChipsReachable() {
         listOf("1h", "3h", "6h", "12h").forEach { label -> assertControlReachable(rowLabel = label, node = chip(label), label = "'$label' chip") }
+    }
+
+    /** The custom-interval chip under its preset-covered label. */
+    protected fun assertCustomChipReachable() {
+        val label = resText(R.string.settings_announce_custom)
+        assertControlReachable(rowLabel = label, node = chip(label), label = "'$label' chip")
+    }
+
+    /** The same chip when it carries the interval's hours instead of the bare word. */
+    protected fun assertCustomChipWithValueReachable() {
+        val label = resText(R.string.settings_announce_custom_value, CUSTOM_INTERVAL_HOURS)
+        assertControlReachable(rowLabel = label, node = chip(label), label = "'$label' chip")
+    }
+
+    /** `Announce Now`, the card's one tail action, whole inside the band. */
+    protected fun assertManualAnnounceButtonReachable() {
+        assertButtonReachable(resText(R.string.settings_announce_now))
     }
 
     /**
@@ -486,6 +503,9 @@ abstract class AutoAnnounceCardReachabilityFixture {
 
         /** The card's inner bottom padding (`CollapsibleSettingsCard.kt:75`) plus the host column's 16 dp. */
         private val MAX_TAIL_BELOW_LAST_ROW_DP = 32.dp
+
+        /** The interval the runners put the card in, so the chip's value label and the render agree. */
+        protected const val CUSTOM_INTERVAL_HOURS = 5
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import network.columba.app.R
 import network.columba.app.rns.api.model.CallAudioRoute
 import network.columba.app.rns.api.model.CallState
@@ -158,16 +159,28 @@ class VoiceCallScreenContractTest {
     fun pttPress_opensThenClosesTheTransmitGate() {
         render(callMode = "HDX")
 
-        composeRule.onNodeWithTag("pttButton").performTouchInput {
-            down(center)
-            advanceEventTime(50L)
-            up()
-        }
+        // Press and HOLD. While the finger is down the transmit gate must be open and nothing may
+        // have been released yet: a button that closed transmit the moment it opened, or that sent
+        // the release before the press, would pass a counts-only-after-release check.
+        composeRule.onNodeWithTag("pttButton").performTouchInput { down(center) }
+        composeRule.waitForIdle()
 
         coVerify(exactly = 1) { harness!!.telephony.setPttActiveLocally(true) }
         coVerify(exactly = 1) { harness!!.telephony.setPttActive(true) }
+        coVerify(exactly = 0) { harness!!.telephony.setPttActiveLocally(false) }
+        coVerify(exactly = 0) { harness!!.telephony.setPttActive(false) }
+
+        composeRule.onNodeWithTag("pttButton").performTouchInput { up() }
+
         coVerify(exactly = 1) { harness!!.telephony.setPttActiveLocally(false) }
         coVerify(exactly = 1) { harness!!.telephony.setPttActive(false) }
+        // Open locally, ask the peer, then the release in the same direction — not the reverse.
+        coVerifyOrder {
+            harness!!.telephony.setPttActiveLocally(true)
+            harness!!.telephony.setPttActive(true)
+            harness!!.telephony.setPttActiveLocally(false)
+            harness!!.telephony.setPttActive(false)
+        }
 
         // A finished press leaves the transmit control in place, ready to be pressed again.
         composeRule.onNodeWithTag("pttButton").assertExists()

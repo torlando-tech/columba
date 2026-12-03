@@ -130,7 +130,7 @@ class MapSourcesCardSemanticsTest {
 
     @Test
     fun expandedCardWithNoMapSource_matchesSemanticsSnapshot() {
-        renderCard(httpEnabled = false)
+        renderCard(httpEnabled = false, rmspEnabled = true, rmspServerCount = 3)
 
         val tree = tree()
         assertTreeHasContent(
@@ -149,9 +149,10 @@ class MapSourcesCardSemanticsTest {
         assertRmspSeamsAbsent(tree)
         assertSnapshot(
             "MapSourcesCard-noMapSource",
-            "expanded card with httpEnabled false and hasOfflineMaps false (RMSP compiled out, so no " +
-                "source is left): the error-tinted warning row with its Warning icon after the " +
-                "declutter toggle, the HTTP switch off while the declutter switch stays on",
+            "expanded card with httpEnabled false, hasOfflineMaps false, and `rmspEnabled = true` with " +
+                "`rmspServerCount = 3` (RMSP compiled out, so no source is left): the error-tinted warning " +
+                "row with its Warning icon after the declutter toggle, the HTTP switch off while the " +
+                "declutter switch stays on",
             tree,
         )
     }
@@ -245,8 +246,10 @@ class MapSourcesCardSemanticsTest {
      * The RMSP toggle and the strings behind it must be absent from every recorded state:
      * `RMSP_FEATURE_ENABLED` is `false`, so the block at `MapSourcesCard.kt:96-113` — and with it the
      * `canDisableRmsp` rule and the `settings_map_rmsp_servers_available` plural — composes nothing.
-     * `rmspEnabled`/`rmspServerCount` are still passed to the card, so a golden set that reads "absent"
-     * also pins that those parameters are inert today.
+     * Every state here hands the two RMSP parameters their defaults except the no-source one, which passes
+     * `rmspEnabled = true` with `rmspServerCount = 3`: the recorded absence is then the flag's doing, not a
+     * consequence of the arguments. The plural's two forms are named because they are the strings the dead
+     * block would resolve if the flag ever flipped.
      */
     private fun assertRmspSeamsAbsent(tree: String) {
         assertTreeLacksContent(

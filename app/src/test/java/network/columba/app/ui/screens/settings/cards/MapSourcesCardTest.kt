@@ -539,7 +539,8 @@ class MapSourcesCardTest {
         }
 
         composeTestRule.onNodeWithText(DECLUTTER_TITLE).assertDoesNotExist()
-        composeTestRule.onNodeWithText("Offline maps available - they will be used when location is covered")
+        composeTestRule
+            .onNodeWithText("Offline maps available - they will be used when location is covered")
             .assertDoesNotExist()
         composeTestRule.onAllNodes(isToggleable()).assertCountEquals(0)
     }

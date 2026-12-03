@@ -1,4 +1,4 @@
-# expanded card with httpEnabled false and hasOfflineMaps false (RMSP compiled out, so no source is left): the error-tinted warning row with its Warning icon after the declutter toggle, the HTTP switch off while the declutter switch stays on
+# expanded card with httpEnabled false, hasOfflineMaps false, and `rmspEnabled = true` with `rmspServerCount = 3` (RMSP compiled out, so no source is left): the error-tinted warning row with its Warning icon after the declutter toggle, the HTTP switch off while the declutter switch stays on
 Printing with useUnmergedTree = 'false'
 Node
  |-Node, Tag: 'columba-ui-harness-window'

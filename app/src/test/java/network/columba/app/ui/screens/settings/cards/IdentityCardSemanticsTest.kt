@@ -29,9 +29,16 @@ import java.io.File
  * able to show. Both callbacks render nothing, so what the goldens can hold them to is the touch surface
  * that leads to them: the two body descriptions, the primary `View My Identity` button and the secondary
  * `Manage Identities` outlined button, and the chevron whose label flips with `isExpanded`. That split
- * matters for the `:ui` extraction because the two buttons are the only thing in the card that a user can
- * act on, and one is a filled `Button` while the other is outlined — a swap of the two composables keeps
- * the same texts and the same callbacks and would otherwise be invisible to every other layer.
+ * matters for the `:ui` extraction because the two buttons are the only thing in the card a user can act
+ * on, so the goldens pin which actions exist, in which order, under which label, and with which actions
+ * attached.
+ *
+ * What this layer cannot pin, recorded here so the migration does not assume it: both actions print
+ * identically apart from their text — the same `Role = 'Button'`, the same `CircleShape` (`CornerSize(size =
+ * 50.0%)`) and the same `Actions` list — because neither a container fill nor a border reaches the
+ * semantics tree. Swapping `Button` for `OutlinedButton` therefore passes every assertion here, and nothing
+ * in the harness distinguishes the two styles; only the gated pixel goldens of plan §1 Phase 3 could, and
+ * nobody is to add that dependency without approval.
  *
  * Two goldens, one per value of `isExpanded`, which is the card's only state: the collapsed tree pins
  * that the body is composed out entirely (an `AnimatedVisibility` body left in the tree while collapsed

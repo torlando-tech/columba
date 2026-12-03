@@ -11,11 +11,14 @@ import org.robolectric.annotation.GraphicsMode
  * Layer C, font-scale variant for [DeviceDetectionStep] (issue 108): 2x type inflates every row of
  * the failure and unknown-board branches, whose action already sits at the foot of a stack of cards.
  * In a modern-phone window the whole step — headings, cards, and the `Continue with Manual Selection`
- * button — must stay inside the window with its real measured size, and the height floors below are
- * placed between the 1x and 2x measurements recorded in
- * [DeviceDetectionStepReachabilityFixture], so they also prove the type scale really was applied.
- * `@GraphicsMode(NATIVE)` gives real text measurement; the legacy renderer stubs glyph widths, so
- * font scale would have no observable effect.
+ * button — must stay inside the window at its real measured size.
+ *
+ * Each height floor below sits between the two measurements recorded in
+ * [DeviceDetectionStepReachabilityFixture] for the same node (for the action: 40dp at scale 1 and
+ * 53.5dp at scale 2, against a frame that ends at 863dp), so the class also fails if
+ * [network.columba.app.test.WithFontScale] ever stops applying the scale rather than only if the
+ * layout moves. `@GraphicsMode(NATIVE)` gives real text measurement; the legacy renderer stubs glyph
+ * widths, so font scale would have no observable effect.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -28,27 +31,27 @@ class DeviceDetectionStepFontScaleTest : DeviceDetectionStepReachabilityFixture(
     @Test
     fun largeFont_keepsTheFailureBranchAndItsActionWhole() {
         renderInWindow(PHONE_WINDOW_DP, 2f) { ErrorStep() }
-        assertWholeInWindow(TITLE, 32f)
-        assertWholeInWindow(SUBTITLE, 30f)
+        assertWholeInWindow("Device Detection", 32f)
+        assertWholeInWindow("Identifying your RNode device", 30f)
         assertWholeInWindow("Detection Failed", 40f)
         assertWholeInWindow("Manual Selection", 40f)
-        assertWholeInWindow(MANUAL_BUTTON, 50f)
+        assertWholeInWindow("Continue with Manual Selection", 50f)
     }
 
     @Test
     fun largeFont_keepsTheUnknownBoardBranchAndItsActionWhole() {
         renderInWindow(PHONE_WINDOW_DP, 2f) { UnknownBoardStep() }
-        assertWholeInWindow(TITLE, 32f)
-        assertWholeInWindow(SUBTITLE, 30f)
+        assertWholeInWindow("Device Detection", 32f)
+        assertWholeInWindow("Identifying your RNode device", 30f)
         assertWholeInWindow("Device Detected", 40f)
         assertWholeInWindow("Select Board Type", 40f)
-        assertWholeInWindow(MANUAL_BUTTON, 50f)
+        assertWholeInWindow("Continue with Manual Selection", 50f)
     }
 
     @Test
     fun largeFont_keepsTheHandshakeLineWhole() {
         renderInWindow(PHONE_WINDOW_DP, 2f) { DetectingStep() }
-        assertWholeInWindow(HANDSHAKE_MESSAGE, 30f)
+        assertWholeInWindow("Opening /dev/ttyACM0 at 115200 baud", 30f)
     }
 
     companion object {

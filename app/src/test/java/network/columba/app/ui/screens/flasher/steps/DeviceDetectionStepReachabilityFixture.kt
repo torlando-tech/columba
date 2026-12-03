@@ -173,13 +173,13 @@ abstract class DeviceDetectionStepReachabilityFixture {
         val frame = frameBounds()
         val height = (bounds.bottom - bounds.top).value
         assertTrue(
-            "'$text' measures ${(bounds.bottom - bounds.top).value}dp tall at $bounds; this content " +
-                "needs at least ${minHeightDp}dp to be readable and pressable at all",
+            "'$text' measures ${height}dp tall at $bounds; this content needs at least " +
+                "${minHeightDp}dp to be readable and pressable at all",
             height >= minHeightDp,
         )
         assertTrue(
-            "'$text' at $bounds is not wholly inside the ${frameHeightLabel()} window $frame — it is " +
-                "either scrolled out of reach (nothing here scrolls) or clipped by the window edge",
+            "'$text' at $bounds is not wholly inside the ${frameHeightLabel()} $frame — it is either " +
+                "scrolled out of reach (nothing on this screen scrolls) or clipped by the window edge",
             bounds.left >= frame.left - CONTAINMENT_TOLERANCE_DP &&
                 bounds.top >= frame.top - CONTAINMENT_TOLERANCE_DP &&
                 bounds.right <= frame.right + CONTAINMENT_TOLERANCE_DP &&
@@ -195,11 +195,8 @@ abstract class DeviceDetectionStepReachabilityFixture {
     private fun frameBounds() = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
 
     companion object {
-        const val MANUAL_BUTTON = "Continue with Manual Selection"
-        const val TITLE = "Device Detection"
-        const val SUBTITLE = "Identifying your RNode device"
-        const val DETECTION_ERROR = "No RNode device responded on /dev/ttyACM0"
-        const val HANDSHAKE_MESSAGE = "Opening /dev/ttyACM0 at 115200 baud"
+        private const val DETECTION_ERROR = "No RNode device responded on /dev/ttyACM0"
+        private const val HANDSHAKE_MESSAGE = "Opening /dev/ttyACM0 at 115200 baud"
 
         /** Mirrors the private `HARNESS_WINDOW_TAG` in `ComposeUiHarness.kt`, which is not exported. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

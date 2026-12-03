@@ -122,7 +122,8 @@ abstract class ThreadSheetRowsReachabilityFixture {
         assertWithinWindow(composeRule.onAllNodesWithContentDescription(menuLabel).onLast())
 
         val list = composeRule.onNode(hasScrollAction()).fetchSemanticsNode()
-        val lastRowBottom = composeRule.onNodeWithText(lastTitle).fetchSemanticsNode().boundsInRoot.bottom
+        val lastRowNode = composeRule.onNodeWithText(lastTitle).fetchSemanticsNode()
+        val lastRowBottom = lastRowNode.boundsInRoot.bottom
         assertTrue(
             "the last thread row ends at y=$lastRowBottom, below the list's own bottom edge at " +
                 "y=${list.boundsInRoot.bottom}: a row taller than the frame has its unread badge " +
@@ -131,7 +132,8 @@ abstract class ThreadSheetRowsReachabilityFixture {
         )
 
         val footer = composeRule.onNodeWithText(footerTitle).fetchSemanticsNode()
-        val rigBottom = composeRule.onNodeWithTag(RIG_ROOT_TAG).fetchSemanticsNode().boundsInRoot.bottom
+        val rigNode = composeRule.onNodeWithTag(RIG_ROOT_TAG).fetchSemanticsNode()
+        val rigBottom = rigNode.boundsInRoot.bottom
         assertTrue(
             "the pinned section footer spans y=${footer.boundsInRoot.top}..${footer.boundsInRoot.bottom}, " +
                 "past the window's bottom edge at y=$rigBottom: the Archived/Dormant toggle is " +

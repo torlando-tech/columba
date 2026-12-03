@@ -30,9 +30,11 @@ const val WEEK_MILLIS: Long = 7 * DAY_MILLIS
 internal fun rigText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
 /** Resolves the plural form the row's `pluralStringResource(...)` call would pick. */
-internal fun rigQuantity(id: Int, count: Int): String =
-    ApplicationProvider
-        .getApplicationContext<Application>()
+internal fun rigQuantity(
+    id: Int,
+    count: Int,
+): String =
+    ApplicationProvider.getApplicationContext<Application>()
         .resources
         .getQuantityString(id, count, count)
 
@@ -64,33 +66,27 @@ internal fun fixtureThreadRow(
  * The four-action menu of an unarchived row, with every action recording which one fired
  * into [fire] (the sheet builds this list at `ThreadSheet.kt:468-480`).
  */
-internal fun fixtureThreadMenu(
-    fire: (String) -> Unit,
-): List<ThreadRowMenuAction> =
-    listOf(
-        ThreadRowMenuAction(rigText(R.string.thread_action_rename), ThreadRenameIcon) { fire("rename") },
-        ThreadRowMenuAction(rigText(R.string.thread_action_mark_read), ThreadMarkReadIcon) { fire("markRead") },
-        ThreadRowMenuAction(rigText(R.string.thread_action_archive), ThreadArchiveIcon) { fire("archive") },
-        ThreadRowMenuAction(
-            rigText(R.string.thread_action_delete),
-            ThreadDeleteIcon,
-            destructive = true,
-        ) { fire("delete") },
-    )
+internal fun fixtureThreadMenu(fire: (String) -> Unit): List<ThreadRowMenuAction> = listOf(
+    ThreadRowMenuAction(rigText(R.string.thread_action_rename), ThreadRenameIcon) { fire("rename") },
+    ThreadRowMenuAction(rigText(R.string.thread_action_mark_read), ThreadMarkReadIcon) { fire("markRead") },
+    ThreadRowMenuAction(rigText(R.string.thread_action_archive), ThreadArchiveIcon) { fire("archive") },
+    ThreadRowMenuAction(
+        rigText(R.string.thread_action_delete),
+        ThreadDeleteIcon,
+        destructive = true,
+    ) { fire("delete") },
+)
 
 /** The menu of a row rendered inside the Archived section: un-archive replaces archive. */
-internal fun fixtureArchivedThreadMenu(
-    fire: (String) -> Unit,
-): List<ThreadRowMenuAction> =
-    listOf(
-        ThreadRowMenuAction(rigText(R.string.thread_action_rename), ThreadRenameIcon) { fire("rename") },
-        ThreadRowMenuAction(rigText(R.string.thread_action_unarchive), ThreadUnarchiveIcon) { fire("unarchive") },
-        ThreadRowMenuAction(
-            rigText(R.string.thread_action_delete),
-            ThreadDeleteIcon,
-            destructive = true,
-        ) { fire("delete") },
-    )
+internal fun fixtureArchivedThreadMenu(fire: (String) -> Unit): List<ThreadRowMenuAction> = listOf(
+    ThreadRowMenuAction(rigText(R.string.thread_action_rename), ThreadRenameIcon) { fire("rename") },
+    ThreadRowMenuAction(rigText(R.string.thread_action_unarchive), ThreadUnarchiveIcon) { fire("unarchive") },
+    ThreadRowMenuAction(
+        rigText(R.string.thread_action_delete),
+        ThreadDeleteIcon,
+        destructive = true,
+    ) { fire("delete") },
+)
 
 /**
  * The `(label, icon, menu)` triple `ThreadSheetRowItem` derives from the section a row sits in
@@ -104,14 +100,15 @@ internal data class RowAffordances(
 )
 
 /** Active-list affordances: the archive label/icon plus the four-action menu. */
-internal fun activeRowAffordances(
-    fire: (String) -> Unit = { },
-): RowAffordances = RowAffordances(rigText(R.string.thread_action_archive), ThreadArchiveIcon, fixtureThreadMenu(fire))
+internal fun activeRowAffordances(fire: (String) -> Unit = { }): RowAffordances =
+    RowAffordances(
+        rigText(R.string.thread_action_archive),
+        ThreadArchiveIcon,
+        fixtureThreadMenu(fire),
+    )
 
 /** Archived-section affordances: the un-archive label/icon plus the menu without the archive item. */
-internal fun archivedRowAffordances(
-    fire: (String) -> Unit = { },
-): RowAffordances =
+internal fun archivedRowAffordances(fire: (String) -> Unit = { }): RowAffordances =
     RowAffordances(
         rigText(R.string.thread_action_unarchive),
         ThreadUnarchiveIcon,
@@ -119,5 +116,4 @@ internal fun archivedRowAffordances(
     )
 
 /** The active-list affordances with no trailing `⋮`, for the row's `menuActions.isEmpty()` guard. */
-internal fun menulessRowAffordances(): RowAffordances =
-    RowAffordances(rigText(R.string.thread_action_archive), ThreadArchiveIcon, emptyList())
+internal fun menulessRowAffordances(): RowAffordances = RowAffordances(rigText(R.string.thread_action_archive), ThreadArchiveIcon, emptyList())

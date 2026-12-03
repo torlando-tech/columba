@@ -232,7 +232,15 @@ class TncConfigurationStepTest {
             composeRule.onNodeWithText(label, substring = false).assertIsDisplayed()
             composeRule.onNode(hasText(label, substring = false) and hasSetTextAction()).assertDoesNotExist()
         }
-        assertEquals(0, frequencyEdits.size + bandwidthEdits.size + spreadingFactorEdits.size + codingRateEdits.size)
+        assertEquals(
+            "no override callback may fire while a write is in flight",
+            0,
+            frequencyEdits.size +
+                bandwidthEdits.size +
+                spreadingFactorEdits.size +
+                codingRateEdits.size +
+                txPowerEdits.size,
+        )
     }
 
     @Test

@@ -8,12 +8,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.test.AutoAnnounceTestFixtures
 import network.columba.app.test.AutoAnnounceTestFixtures.CardConfig
 import network.columba.app.test.RegisterComponentActivityRule
@@ -48,22 +54,27 @@ class AutoAnnounceCardTest {
     private var toggleChanged: Boolean? = null
     private var intervalChanged: Int? = null
     private var manualAnnounceCalled = false
+    private var expandedChanged: Boolean? = null
 
     @Before
     fun resetCallbackTrackers() {
         toggleChanged = null
         intervalChanged = null
         manualAnnounceCalled = false
+        expandedChanged = null
     }
 
     // ========== Setup Helper ==========
 
-    private fun setUpCardWithConfig(config: CardConfig) {
+    private fun setUpCardWithConfig(
+        config: CardConfig,
+        isExpanded: Boolean = true,
+    ) {
         composeTestRule.setContent {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 AutoAnnounceCard(
-                    isExpanded = true,
-                    onExpandedChange = {},
+                    isExpanded = isExpanded,
+                    onExpandedChange = { expandedChanged = it },
                     enabled = config.enabled,
                     intervalHours = config.intervalHours,
                     lastAnnounceTime = config.lastAnnounceTime,
@@ -568,4 +579,87 @@ class AutoAnnounceCardTest {
             .performScrollTo()
             .assertIsDisplayed()
     }
+
+    // ========== Layer B extension (issue 118): callbacks and guards the tests above never fire ==========
+
+    @Test
+    fun toggle_enabledSwitchClick_invokesOnToggleWithFalse() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState())
+
+        composeTestRule.onNode(isToggleable()).performClick()
+
+        assertEquals(false, toggleChanged)
+    }
+
+    @Test
+    fun toggle_disabledSwitchClick_invokesOnToggleWithTrue() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.disabledState())
+
+        composeTestRule.onNode(isToggleable()).performClick()
+
+        assertEquals(true, toggleChanged)
+    }
+
+    @Test
+    fun collapse_expandedCardChevronClick_invokesOnExpandedChangeWithFalse() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState())
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.collapsible_card_collapse))
+            .performClick()
+
+        assertEquals(false, expandedChanged)
+    }
+
+    @Test
+    fun expand_collapsedCardChevronClick_invokesOnExpandedChangeWithTrue() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState(), isExpanded = false)
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.collapsible_card_expand))
+            .performClick()
+
+        assertEquals(true, expandedChanged)
+    }
+
+    @Test
+    fun intervalChips_nonPresetInterval_customChipCarriesItsHoursAndIsSelected() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.customInterval2hState())
+
+        val label = resText(R.string.settings_announce_custom_value, 2)
+        composeTestRule.onNodeWithText(label, substring = false)
+            .performScrollTo()
+            .assertIsSelected()
+        composeTestRule.onNodeWithText(resText(R.string.settings_announce_custom), substring = false)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun customIntervalDialog_letterAndThirdDigit_areDroppedByTheFieldGuard() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState())
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.settings_announce_custom), substring = false)
+            .performScrollTo()
+            .performClick()
+
+        val field = composeTestRule.onNode(hasSetTextAction())
+        field.performTextClearance()
+        field.performTextInput("7")
+        field.assertTextEquals("7")
+        // `AutoAnnounceCard.kt:352-358` is what stops these two edits: the field only takes an all-digit
+        // value of at most two characters, so neither reaches the state the 1..12 confirm gate would reject.
+        field.performTextInput("a")
+        field.assertTextEquals("7")
+        field.performTextInput("35")
+        field.assertTextEquals("73")
+    }
+
+    private fun resText(
+        id: Int,
+        vararg args: Any,
+    ): String =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .getString(id, *args)
 }

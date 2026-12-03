@@ -11,8 +11,11 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Layer C, short-landscape variant for [NetworkCard] (issue 127): a phone turned sideways leaves 320 dp, and
- * the band `SettingsScreen` gives a card inside it is what remains after the 64 dp app bar and the page's
- * own padding — far less than this card's two descriptions plus three full-width actions.
+ * the band `SettingsScreen` gives a card inside it measures 256 dp — `DpRect(left=0.0.dp, top=64.0.dp,
+ * right=640.0.dp, bottom=320.0.dp)` as the rig reports it, i.e. the certified 640x320 frame minus the 64 dp
+ * app bar the scrolling column starts below. That is far less than this card's two descriptions plus three
+ * full-width actions, so the column does publish a scroll range here (the portrait variant proves the
+ * opposite for the same card).
  *
  * So the claim here is the band's, not the first-paint one the portrait variant can afford: the column must
  * publish a positive scroll extent (otherwise the checks below would be measuring a card that never needed

@@ -23,9 +23,16 @@ import org.robolectric.annotation.GraphicsMode
  *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and measures
  * against a frame [NetworkCardReachabilityFixture] certifies equals the composition root — the whole
- * 411x891 dp screen. This rig launches its activity through `createAndroidComposeRule`, whose window carries
- * no status/navigation band, so the claim here is the full screen height; the 64 dp app bar the band starts
- * below is reserved by the fixture, which leaves the band its measured height.
+ * 411x891 dp screen, so the band the card has to fit is 827 dp (that measured frame, less the 64 dp
+ * app-bar inset the fixture reserves on top). This rig launches its activity through
+ * `createAndroidComposeRule`, whose window carries no status/navigation band, so the claim here is the full
+ * screen height rather than the shorter inset-clipped frame a `createComposeRule` rig reports for the same
+ * qualifier.
+ *
+ * The first-paint claim is not vacuous: making the last action too tall for the band (`Modifier.size(900.dp)`
+ * on the BLE button) makes the column publish `ScrollAxisRange(value=0.0, maxValue=1446.0px)` — 723 dp of
+ * content under the viewport — and this variant reddens on that measurement before it ever reaches a
+ * containment check.
  *
  * `@GraphicsMode(GraphicsMode.Mode.NATIVE)` per plan §2.1: without it `Paint.measureText` is stubbed and
  * font scale has no observable effect on layout.

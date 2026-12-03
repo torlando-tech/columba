@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasRole
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -516,7 +515,7 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
      */
     private fun requireSwitchAt(index: Int): SemanticsNodeInteraction =
         requireAt(
-            hasRole(SWITCH_ROLE),
+            SWITCH_ROLE_MATCHER,
             index,
             SWITCH_COUNT,
             "switch #$index of retry / auto-retrieve / sort",
@@ -598,8 +597,8 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
     ): Boolean = abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
 
     companion object {
-        /** The role every Material 3 `Switch` publishes; none of this card's other controls does. */
-        private val SWITCH_ROLE = Role.Switch
+        /** Every Material 3 `Switch` publishes this role; none of this card's other controls does. */
+        private val SWITCH_ROLE_MATCHER = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
 
         /** Retry-via-relay, auto-retrieve, sort-by-sender's-time — in composition order. */
         private const val SWITCH_COUNT = 3
@@ -618,6 +617,8 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
 
         /** Both custom chips print the same label, so the sections are told apart by tree order. */
         private const val CUSTOM_CHIP_COUNT = 2
+
+        private const val INTERVAL_CUSTOM_CHIP_INDEX = 0
 
         private const val SIZE_CUSTOM_CHIP_INDEX = 1
 

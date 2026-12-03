@@ -74,7 +74,7 @@ import org.junit.rules.RuleChain
  * ```
  *
  * The runners are `TncConfigurationStepFontScaleTest` / `TncConfigurationStepLandscapeTest` — one class
- * per file, because CI's shard discovery selects on `**/*Test.kt` filenames (plan §0.11).
+ * per file, because CI's shard discovery selects files whose name ends in Test.kt (plan §0.11).
  */
 abstract class TncConfigurationStepReachabilityFixture {
     protected val registerActivityRule = RegisterComponentActivityRule()

@@ -326,8 +326,9 @@ class TncConfigurationStepTest {
         typed: String,
         edits: MutableList<String>,
     ) {
-        val emptyEdits =
-            listOf(frequencyEdits, bandwidthEdits, spreadingFactorEdits, codingRateEdits, txPowerEdits) - edits
+        val otherEdits: List<MutableList<String>> =
+            listOf(frequencyEdits, bandwidthEdits, spreadingFactorEdits, codingRateEdits, txPowerEdits)
+                .filterNot { it === edits }
         render()
         openAdvanced()
 
@@ -338,7 +339,7 @@ class TncConfigurationStepTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf(typed), edits)
-        for (other in emptyEdits) {
+        for (other in otherEdits) {
             assertEquals(0, other.size)
         }
         assertEquals(0, applyCalls)

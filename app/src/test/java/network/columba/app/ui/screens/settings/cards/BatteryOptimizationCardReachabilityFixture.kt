@@ -16,19 +16,22 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsNodeInteraction
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsNodeInteraction as ComposeSemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -61,16 +64,21 @@ import network.columba.app.rns.api.R as RnsApiR
  * branch's single action. The layer-A goldens preserve their labels as text and nothing else about them,
  * so their geometry is pinned here and only here.
  *
- * Every check is containment on `getUnclippedBoundsInRoot`: clipped bounds report a half-cut row as
- * exactly the band that happens to be visible, so an action that cannot be operated whole would pass on
- * them (finding `assert-within-window-only-requires-overlap.md`; the shared `assertWithinWindow` accepts
- * any overlap and `ComposeUiHarness.kt` is Phase-0-owned, so the strict version lives here — both run).
- * Scrolling is driven by `performScrollToNode`, never injected swipes (finding
- * `robolectric-verticalscroll-scroll-execution.md`), and its non-vacuity is measured first: the column
- * must publish a positive scroll range, which is also what reddens a card that cannot be scrolled at all.
- * Because a `Column` measures each child against the height left in the band, a control squeezed to a
- * sliver still lies wholly inside the window, so each action additionally carries a measured height
- * floor.
+ * Every check is containment on `getUnclippedBoundsInRoot` against the [reachableBand] (the harness
+ * window narrowed to the scroll column's own box) and against the window: clipped bounds report a
+ * half-cut row as exactly the band that happens to be visible, so an action that cannot be operated whole
+ * would pass on them (finding `assert-within-window-only-requires-overlap.md`; the shared
+ * `assertWithinWindow` accepts any overlap and `ComposeUiHarness.kt` is Phase-0-owned, so the strict
+ * version lives here — both run). Because a `Column` measures each child against the height left in the
+ * band, a control squeezed to a sliver still lies wholly inside it, so each action additionally carries a
+ * measured height floor.
+ *
+ * Scrolling is `performScrollToNode` plus the column's own `ScrollBy` semantics action, never injected
+ * swipes (finding `robolectric-verticalscroll-scroll-execution.md`): `performScrollToNode` reveals the
+ * target and stops short — measured on the sibling settings cards — so [scrollUntilInsideBand] closes the
+ * remaining distance in bounded steps, in the direction the measurement says is short, with the sign
+ * convention calibrated rather than assumed. Non-vacuity is measured first: the column must publish a
+ * positive scroll range, which is also what reddens a card that cannot be scrolled at all.
  *
  * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is
  * wrapped in a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment
@@ -174,12 +182,14 @@ abstract class BatteryOptimizationCardReachabilityFixture {
 
     /** The collapse chevron: the card-chrome control that must never need a scroll. */
     protected fun assertCollapseChevronStaysInsideWindow() {
-        val chevron = composeRule.onNodeWithContentDescription(
-            resText(R.string.collapsible_card_collapse),
-            useUnmergedTree = true,
-        )
+        val chevron =
+            composeRule.onNodeWithContentDescription(
+                resText(R.string.collapsible_card_collapse),
+                useUnmergedTree = true,
+            )
         chevron.assertExists("the expanded card must offer a collapse action")
         assertWithinWindow(chevron)
+        assertContainedInBand(chevron, "collapse chevron")
         assertContainedInWindow(chevron, "collapse chevron")
         assertOperableHeight(chevron, "collapse chevron")
     }
@@ -228,10 +238,13 @@ abstract class BatteryOptimizationCardReachabilityFixture {
 
     private fun assertDeepestActionRestsAtTheScrollEnd(label: String) {
         val column = requireSingleScrollColumn()
-        column.performScrollToNode(hasText(label, substring = false))
-
         val button = composeRule.onNode(hasClickAction() and hasText(label, substring = false))
-        assertContainedInViewport(button, label)
+        column.performScrollToNode(hasText(label, substring = false))
+        composeRule.waitForIdle()
+        scrollUntilInsideBand(column, button)
+
+        assertWithinWindow(button)
+        assertContainedInBand(button, label)
         assertContainedInWindow(button, label)
         assertOperableHeight(button, label)
 
@@ -252,21 +265,19 @@ abstract class BatteryOptimizationCardReachabilityFixture {
     }
 
     private fun assertButtonReachable(label: String) {
-        assertActionReachable(
-            hasClickAction() and hasText(label, substring = false),
-            composeRule.onNode(hasClickAction() and hasText(label, substring = false)),
-            "'$label' button",
-        )
+        val matcher = hasClickAction() and hasText(label, substring = false)
+        assertActionReachable(matcher, composeRule.onNode(matcher), "'$label' button")
     }
 
     /**
-     * Scroll the card band to [matcher], then require the found node whole inside the viewport, whole
-     * inside the window, and tall enough to press. The shared [assertWithinWindow] runs too: it is what
-     * the plan prescribes, and it catches overflow on the clipped bounds the containment checks skip.
+     * Scroll the card band to [matcher], close any distance the reveal leaves, then require the found
+     * node whole inside the reachable band, whole inside the window, and tall enough to press. The shared
+     * [assertWithinWindow] runs too: it is what the plan prescribes, and it catches overflow on the
+     * clipped bounds the containment checks skip.
      */
     private fun assertActionReachable(
         matcher: SemanticsMatcher,
-        node: SemanticsNodeInteraction,
+        node: ComposeSemanticsNodeInteraction,
         label: String,
     ) {
         val column = requireSingleScrollColumn()
@@ -284,13 +295,88 @@ abstract class BatteryOptimizationCardReachabilityFixture {
         )
 
         column.performScrollToNode(matcher)
+        composeRule.waitForIdle()
+        scrollUntilInsideBand(column, node)
         assertWithinWindow(node)
-        assertContainedInViewport(node, label)
+        assertContainedInBand(node, label)
         assertContainedInWindow(node, label)
         assertOperableHeight(node, label)
     }
 
-    private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
+    /**
+     * `performScrollToNode` reveals the target row and stops — measured on the sibling settings cards, a
+     * switch there still straddled the foot of the 272 dp band by 6.5 dp after it, the shape issue 115
+     * recorded (`compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`). There is no
+     * `performScroll(DpOffset)` in compose-ui-test 1.11.2, so the remaining distance is closed the way a
+     * user's next flick closes it: fire the column's own `ScrollBy` semantics action until the control lies
+     * wholly inside [reachableBand]. Bounded by [MAX_SCROLL_STEPS] and stopped once the axis stops moving,
+     * so a control that no scroll position can bring inside still fails, on the containment assertions
+     * that follow, with the position it reached in the message.
+     */
+    private fun scrollUntilInsideBand(
+        column: ComposeSemanticsNodeInteraction,
+        node: ComposeSemanticsNodeInteraction,
+    ) {
+        val stepPx = SCROLL_STEP_DP.value * density()
+        var steps = 0
+        var stalled = 0
+        while (steps < MAX_SCROLL_STEPS) {
+            val band = reachableBand()
+            val bounds = node.getUnclippedBoundsInRoot()
+            if (containedBy(band, bounds)) {
+                return
+            }
+            val wanted = if (bounds.bottom > band.bottom) 1f else -1f
+            val before = scrollOffset() ?: 0f
+            column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx) }
+            composeRule.waitForIdle()
+            steps++
+            val moved = (scrollOffset() ?: 0f) - before
+            when {
+                moved == 0f -> stalled++
+                (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
+                else -> stalled = 0
+            }
+            if (stalled >= 2) {
+                return
+            }
+        }
+    }
+
+    /**
+     * The band scrolled content can actually rest in: the tagged window narrowed to the scroll column's
+     * own box. A row that slips behind the column's top edge — under the settings app bar in this rig — is
+     * neither readable nor pressable, and the window alone cannot see that.
+     */
+    private fun reachableBand(): DpRect {
+        val window = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
+        val scroller = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        return DpRect(
+            left = maxOf(window.left, scroller.left),
+            top = maxOf(window.top, scroller.top),
+            right = minOf(window.right, scroller.right),
+            bottom = minOf(window.bottom, scroller.bottom),
+        )
+    }
+
+    /** The column's current offset in px, or null when it publishes no vertical scroll axis. */
+    private fun scrollOffset(): Float? =
+        composeRule
+            .onNode(hasScrollAction())
+            .fetchSemanticsNode("scroll column")
+            .config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+            ?.value
+
+    /**
+     * `+1` when a positive `ScrollBy` delta advances the column toward its end, `-1` when this version
+     * reads the delta as the gesture instead (whose positive direction moves content back). Calibrated on
+     * the first flick that moves the axis rather than assumed: a layer-C failure must mean "this layout
+     * strands a control", never "compose-ui-test changed a sign convention".
+     */
+    private var advanceSign = -1f
+
+    private fun requireSingleScrollColumn(): ComposeSemanticsNodeInteraction {
         val columns = composeRule.onAllNodes(hasScrollAction())
         val found = columns.fetchSemanticsNodes().size
         assertTrue(
@@ -301,23 +387,23 @@ abstract class BatteryOptimizationCardReachabilityFixture {
         return columns[0]
     }
 
-    /** The node's full measured box, wholly inside the scrolling viewport — operable whole. */
-    private fun assertContainedInViewport(
-        node: SemanticsNodeInteraction,
+    /** The node's full measured box, wholly inside the reachable band — operable whole. */
+    private fun assertContainedInBand(
+        node: ComposeSemanticsNodeInteraction,
         label: String,
-    ) = assertContained(node, composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot(), label, "viewport")
+    ) = assertContained(node, reachableBand(), label, "reachable band")
 
     /**
      * The node's full measured box, wholly inside the harness window on all four edges. The shared
      * [assertWithinWindow] accepts any overlap, so the strict version lives here and both run.
      */
     private fun assertContainedInWindow(
-        node: SemanticsNodeInteraction,
+        node: ComposeSemanticsNodeInteraction,
         label: String,
     ) = assertContained(node, composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot(), label, "window")
 
     private fun assertContained(
-        node: SemanticsNodeInteraction,
+        node: ComposeSemanticsNodeInteraction,
         container: DpRect,
         label: String,
         containerName: String,
@@ -328,12 +414,18 @@ abstract class BatteryOptimizationCardReachabilityFixture {
                 "${(container.bottom - container.top).value}dp $containerName: at $bounds it is not " +
                 "wholly inside $container, so this action cannot be operated whole in this " +
                 "${windowWidthDp.value}x${windowHeightDp.value}dp window",
-            bounds.left >= container.left - CONTAINMENT_TOLERANCE_DP &&
-                bounds.top >= container.top - CONTAINMENT_TOLERANCE_DP &&
-                bounds.right <= container.right + CONTAINMENT_TOLERANCE_DP &&
-                bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP,
+            containedBy(container, bounds),
         )
     }
+
+    private fun containedBy(
+        container: DpRect,
+        bounds: DpRect,
+    ): Boolean =
+        bounds.left >= container.left - CONTAINMENT_TOLERANCE_DP &&
+            bounds.top >= container.top - CONTAINMENT_TOLERANCE_DP &&
+            bounds.right <= container.right + CONTAINMENT_TOLERANCE_DP &&
+            bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP
 
     /**
      * The action's own height, measured: [MIN_OPERABLE_HEIGHT_DP] or more. Containment alone is not
@@ -342,7 +434,7 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      * left to press.
      */
     private fun assertOperableHeight(
-        node: SemanticsNodeInteraction,
+        node: ComposeSemanticsNodeInteraction,
         label: String,
     ) {
         val bounds = node.getUnclippedBoundsInRoot()
@@ -415,6 +507,12 @@ abstract class BatteryOptimizationCardReachabilityFixture {
 
         /** `SettingsScreen`'s `Arrangement.spacedBy(16.dp)` between cards. */
         private val CARD_SPACING_DP = 16.dp
+
+        /** Flick size for [scrollUntilInsideBand], in dp of the runner's density. */
+        private val SCROLL_STEP_DP = 48.dp
+
+        /** Cap on [scrollUntilInsideBand]: more than this card needs at any tested window size. */
+        private const val MAX_SCROLL_STEPS = 40
 
         /**
          * With the card's deepest action scrolled into view, only padding may still lie under the

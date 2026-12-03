@@ -195,16 +195,17 @@ class DataMigrationCardTest {
         composeRule.waitForIdle()
     }
 
-    /**
-     * The header's title row: the clickable node carrying the title. Not `onNodeWithText(title)` alone —
-     * the label inside that row is a different, non-clickable node, and tapping it would prove nothing
-     * about the row's own hit box.
-     */
-    private fun headerRow() = composeRule.onNode(hasClickAction() and hasText(resText(R.string.settings_migration_title), substring = false))
+    private fun headerRow() = clickableRowWith(resText(R.string.settings_migration_title))
 
     /** The card's route affordance: the clickable node labelled "Export / Import Data". */
-    private fun migrationAction() =
-        composeRule.onNode(hasClickAction() and hasText(resText(R.string.settings_migration_export_import), substring = false))
+    private fun migrationAction() = clickableRowWith(resText(R.string.settings_migration_export_import))
+
+    /**
+     * The clickable node whose merged label is [label]. Not `onNodeWithText(label)` alone — the label
+     * inside the row is a different, non-clickable node, and tapping it would prove nothing about the
+     * row's own hit box.
+     */
+    private fun clickableRowWith(label: String) = composeRule.onNode(hasClickAction() and hasText(label, substring = false))
 
     private fun resText(id: Int): String =
         ApplicationProvider

@@ -19,8 +19,8 @@ import org.robolectric.annotation.GraphicsMode
  * card opens": the user expands Data Migration on the Settings page and the "Export / Import Data"
  * button is what they came for. At 2x font the description grows to several wrapped lines and the action
  * row grows with it, so this variant pins that the enlarged pair still lands whole inside the band the
- * Settings screen gives the card — 891 dp less the 64 dp app bar and the page padding — with nothing left
- * below it that the user would have to scroll for.
+ * Settings screen gives the card — measured 827 dp in this 411x891 window — with nothing left below it
+ * that the user would have to scroll for.
  *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and measures
  * against a frame [DataMigrationCardReachabilityFixture] certifies equals the composition root — the whole

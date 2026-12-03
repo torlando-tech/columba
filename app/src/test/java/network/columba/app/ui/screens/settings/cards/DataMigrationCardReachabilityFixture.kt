@@ -21,8 +21,8 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -208,9 +208,7 @@ abstract class DataMigrationCardReachabilityFixture {
      * child, so its action is the upper one. The claim is ordering, never a multiple: Android's
      * font-scale table is non-linear, and `2f` renders at an effective ~1.7x (plan §2.1 item 2).
      */
-    protected fun assertRouteActionGrewUnder(
-        scaled: @Composable (@Composable () -> Unit) -> Unit,
-    ) {
+    protected fun assertRouteActionGrewUnder(scaled: @Composable (@Composable () -> Unit) -> Unit) {
         renderInHostBand {
             migrationCard { content -> content() }
             migrationCard(scaled)
@@ -347,8 +345,7 @@ abstract class DataMigrationCardReachabilityFixture {
         )
     }
 
-    private fun migrationAction(): SemanticsNodeInteraction =
-        composeRule.onNode(hasClickAction() and hasText(migrationLabel(), substring = false))
+    private fun migrationAction(): SemanticsNodeInteraction = composeRule.onNode(hasClickAction() and hasText(migrationLabel(), substring = false))
 
     private fun migrationLabel(): String = resText(R.string.settings_migration_export_import)
 

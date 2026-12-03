@@ -11,8 +11,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Layer C, short-landscape variant for [DataMigrationCard] (issue 121): a phone turned sideways leaves
- * 320 dp, of which the Settings app bar takes 64 dp and the page padding 32 dp, so the band the card
- * expands into is barely 224 dp — about a header, a two-line description and a button.
+ * 320 dp, and the band `SettingsScreen` gives a card inside it measures 256 dp once the 64 dp app bar is
+ * reserved — barely more than this card's header, description and action row.
  *
  * That is exactly the card's budget, so the claim here is tight rather than merely "scrollable": the
  * collapse chevron and the "Export / Import Data" action both land whole inside the band on first paint,

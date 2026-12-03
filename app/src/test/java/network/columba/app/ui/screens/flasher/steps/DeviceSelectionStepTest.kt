@@ -3,6 +3,7 @@ package network.columba.app.ui.screens.flasher.steps
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -97,13 +98,16 @@ class DeviceSelectionStepTest {
 
     private fun card(name: String) = composeRule.onNode(hasClickAction() and hasText(name, substring = false))
 
-    private fun markedCard(): Pair<String, List<String>> {
+    /** The node's merged text values as plain strings (the semantics property is annotated). */
+    private fun SemanticsNode.texts(): List<String> = config[SemanticsProperties.Text].map { it.getString() }
+
+    private fun markedCard(): Pair<List<String>, List<String>> {
         val marked =
             composeRule
                 .onAllNodes(hasContentDescription(resText(R.string.flasher_cd_selected)))
                 .fetchSemanticsNodes()
         assertEquals("exactly one row may carry the selected marker", 1, marked.size)
-        return marked[0].config[SemanticsProperties.Text] to marked[0].config[SemanticsProperties.ContentDescription]
+        return marked[0].texts() to marked[0].config[SemanticsProperties.ContentDescription]
     }
 
     @Test
@@ -229,16 +233,14 @@ class DeviceSelectionStepTest {
                 resText(R.string.flasher_device_vid_pid, "0x239F", "0x6F02"),
                 TBEAM.manufacturerName!!,
             ),
-            card(TBEAM.productName!!).fetchSemanticsNode("known device card").config[SemanticsProperties.Text],
+            card(TBEAM.productName!!).fetchSemanticsNode("known device card").texts(),
         )
         assertEquals(
             listOf(
                 resText(R.string.flasher_unknown_device),
                 resText(R.string.flasher_device_vid_pid, "0x1A86", "0x7523"),
             ),
-            card(resText(R.string.flasher_unknown_device))
-                .fetchSemanticsNode("unnamed device card")
-                .config[SemanticsProperties.Text],
+            card(resText(R.string.flasher_unknown_device)).fetchSemanticsNode("unnamed device card").texts(),
         )
     }
 

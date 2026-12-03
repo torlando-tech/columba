@@ -95,7 +95,12 @@ abstract class WelcomeScreenReachabilityFixture {
     protected fun assertLastRowReachable(label: String) {
         assertExitReachable(label)
         val range = scrollRange() ?: error("the welcome body published no scroll range")
-        val viewportHeight = composeRule.onNode(hasScrollAction()).fetchSemanticsNode("welcome body").boundsInRoot.height
+        val viewportHeight =
+            composeRule
+                .onNode(hasScrollAction())
+                .fetchSemanticsNode("welcome body")
+                .boundsInRoot
+                .height
         assertTrue(
             "after scrolling to the footer the body reports offset=${range.value} of max=${range.maxValue} " +
                 "with a ${viewportHeight}px viewport: the scroll must finish within one screenful of the " +

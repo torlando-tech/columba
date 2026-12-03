@@ -184,6 +184,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import coil.compose.AsyncImage
@@ -1530,9 +1531,17 @@ fun MessagingScreen(
                             .weight(1f)
                             .fillMaxWidth(),
                 ) {
-                    if (pagingItems.itemCount == 0) {
+                    // `itemCount` is 0 while a freshly opened target's first page
+                    // is still in flight - the pager starts in Loading and applies
+                    // an empty snapshot before any item lands - so on its own it is
+                    // not evidence that there is nothing to read: the empty screen
+                    // blinked over every chat and thread open. It is a real state
+                    // once a load finished with nothing in it; an errored load
+                    // keeps showing it, as before, rather than a bare blank list.
+                    val messageLoaded = pagingItems.loadState.refresh !is LoadState.Loading
+                    if (pagingItems.itemCount == 0 && messageLoaded) {
                         EmptyMessagesState()
-                    } else {
+                    } else if (pagingItems.itemCount > 0) {
                         LazyColumn(
                             state = listState,
                             modifier =

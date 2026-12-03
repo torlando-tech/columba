@@ -352,6 +352,7 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
         node: SemanticsNodeInteraction,
     ) {
         val stepPx = SCROLL_STEP_DP.value * density()
+        ensureAdvanceSign(band)
         var steps = 0
         var stalled = 0
         while (steps < MAX_SCROLL_STEPS) {
@@ -362,8 +363,7 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
             }
             val wanted = if (bounds.bottom > reachable.bottom) 1f else -1f
             val before = scrollOffset(band) ?: 0f
-            band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx) }
-            composeRule.waitForIdle()
+            flick(band, wanted * advanceSign * stepPx)
             steps++
             val moved = (scrollOffset(band) ?: 0f) - before
             when {
@@ -383,25 +383,18 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
      * stops moving — and returning the axis is what keeps the caller honest: a tail assertion measured before
      * the scroll finished is no tail assertion at all.
      *
-     * At offset 0 the sign of a `ScrollBy` delta matters most, because a wrong sign there clamps against the
-     * start, the axis looks like it stopped, and the start of the content would be reported as its end. So
-     * the direction is probed once from 0 rather than assumed, and only then is the loop run.
+     * The direction is measured by [ensureAdvanceSign] before the loop runs: a wrong sign that clamps against
+     * the head would report the start of the content as its end, and the tail claim below would be measured
+     * against the top of the card.
      */
     private fun scrollToEnd(band: SemanticsNodeInteraction): Pair<Float, Float> {
         val stepPx = SCROLL_STEP_DP.value * density()
-        if ((scrollOffset(band) ?: 0f) == 0f) {
-            band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -advanceSign * stepPx) }
-            composeRule.waitForIdle()
-            if ((scrollOffset(band) ?: 0f) > 0f) {
-                advanceSign = -advanceSign
-            }
-        }
+        ensureAdvanceSign(band)
         var steps = 0
         var stalled = 0
         while (steps < MAX_SCROLL_STEPS && stalled < STALLS_AT_SCROLL_END) {
             val before = scrollOffset(band) ?: 0f
-            band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * stepPx) }
-            composeRule.waitForIdle()
+            flick(band, advanceSign * stepPx)
             steps++
             val moved = (scrollOffset(band) ?: 0f) - before
             when {
@@ -457,13 +450,59 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
     private fun scrollOffset(band: SemanticsNodeInteraction): Float? =
         SCROLL_AXIS.find(band.snapshotTree())?.groupValues?.get(1)?.toFloatOrNull()
 
+    /** One `ScrollBy` semantics flick of [deltaPx] — the way a user's next drag moves the column. */
+    private fun flick(
+        band: SemanticsNodeInteraction,
+        deltaPx: Float,
+    ) {
+        band.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, deltaPx) }
+        composeRule.waitForIdle()
+    }
+
     /**
      * `+1` when a positive `ScrollBy` delta advances the band toward its end, `-1` when this version reads the
-     * delta as the gesture instead (whose positive direction moves content back). Calibrated on the first flick
-     * that moves the axis rather than assumed: a layer-C failure must mean "this layout strands a control",
-     * never "compose-ui-test changed a sign convention".
+     * delta as the gesture instead (whose positive direction moves content back). Decided by
+     * [ensureAdvanceSign], never by assumption.
      */
     private var advanceSign = -1f
+
+    private var advanceSignMeasured = false
+
+    /**
+     * Decide [advanceSign] by measurement, once per test, before any loop depends on it.
+     *
+     * Both scroll loops stop when the axis stops moving, which is also exactly what a wrong sign looks like
+     * where the axis is clamped: at the head of the content a backward flick moves nothing, so a loop that
+     * guessed the convention concludes the band cannot scroll and the containment assertion reddens a control
+     * sitting a few dp past the foot of the band — a false stranding in a correct layout, and the first
+     * control of the first landscape test is always one the reveal left unscrolled.
+     *
+     * Two probes settle it from any position: fire `+step`, and fire `-step` only if the axis refused to
+     * move; the sign of the delta that did move it is the convention. A band that moves neither way
+     * contradicts the positive-extent check every caller runs first, so it fails here rather than
+     * mis-attributing a layout.
+     */
+    private fun ensureAdvanceSign(band: SemanticsNodeInteraction) {
+        if (advanceSignMeasured) {
+            return
+        }
+        val stepPx = SCROLL_STEP_DP.value * density()
+        val start = scrollOffset(band) ?: 0f
+        flick(band, stepPx)
+        var delta = (scrollOffset(band) ?: 0f) - start
+        if (delta == 0f) {
+            flick(band, -stepPx)
+            delta = (scrollOffset(band) ?: 0f) - start
+        }
+        assertTrue(
+            "flicking the column a step each way changed its scroll offset by $delta in this " +
+                "${windowWidthDp}x$windowHeightDp window, so this rig cannot tell which end of the content " +
+                "its scroll axis is at and no reachability claim here would mean anything",
+            delta != 0f,
+        )
+        advanceSign = if (delta > 0f) 1f else -1f
+        advanceSignMeasured = true
+    }
 
     /** The scrolling column around the card: tagged by this rig, and the only node that is both tagged and scrollable. */
     private fun requireBand(): SemanticsNodeInteraction {

@@ -470,6 +470,21 @@ class NetworkCardTest {
         assertEquals(listOf(false), requests)
     }
 
+    /**
+     * The opening half of the same affordance: a header row that always sent `false` would pass
+     * [expandedCard_headerTitleRowClickRequestsCollapse], both chevron tests and every golden, and a
+     * collapsed card could then never be opened from the row a user reads as the tap target.
+     */
+    @Test
+    fun collapsedCard_headerTitleRowClickRequestsExpansion() {
+        val requests = mutableListOf<Boolean>()
+        renderCard(isExpanded = false, onExpandedChange = { requests += it })
+
+        clickableRowWith(resText(R.string.settings_network_title)).performClick()
+
+        assertEquals(listOf(true), requests)
+    }
+
     // ========== Guarded path: collapsed ==========
 
     /**
@@ -499,21 +514,28 @@ class NetworkCardTest {
     @Test
     fun expandedCard_tappingADescriptionFiresNoCallback() {
         var statusClicks = 0
+        var manageClicks = 0
         var bleClicks = 0
         val requests = mutableListOf<Boolean>()
         renderCard(
             onExpandedChange = { requests += it },
             onViewStatus = { statusClicks++ },
+            onManageInterfaces = { manageClicks++ },
             onBleConnections = { bleClicks++ },
         )
 
-        composeTestRule
-            .onNodeWithText(resText(R.string.settings_network_status_description))
-            .assertIsDisplayed()
-            .performClick()
-
-        assertEquals(0, statusClicks)
-        assertEquals(0, bleClicks)
+        // Both descriptions, because the interfaces copy sits directly above the button whose route the
+        // finding is about: wrapping the card body in the header's `clickable` is what makes a paragraph
+        // pressable, and only the second tap catches a variant that does it to the interface block.
+        listOf(
+            resText(R.string.settings_network_status_description),
+            resText(R.string.settings_network_interfaces_description),
+        ).forEach { text ->
+            composeTestRule.onNodeWithText(text).assertIsDisplayed().performClick()
+            assertEquals(0, statusClicks)
+            assertEquals(0, manageClicks)
+            assertEquals(0, bleClicks)
+        }
         assertEquals(emptyList<Boolean>(), requests)
     }
 

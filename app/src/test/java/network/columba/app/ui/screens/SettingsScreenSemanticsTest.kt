@@ -34,7 +34,7 @@ import java.io.File
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts` to
  * rewrite the files under `app/src/test/resources/semantics/` instead of asserting against them
- * (omit the flag entirely to compare — `-PrecordTexts=false` still records).
+ * (omit the flag, or pass `-PrecordTexts=false`, to assert against what is already recorded).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)

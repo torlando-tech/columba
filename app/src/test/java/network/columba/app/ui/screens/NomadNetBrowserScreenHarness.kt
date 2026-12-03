@@ -288,6 +288,10 @@ abstract class NomadNetBrowserScreenHarness {
         node: SemanticsNodeInteraction,
         label: String,
     ) {
+        // `boundsInRoot` (px, clipped at ancestor clip boundaries) is the only bounds surface
+        // compose-ui-test 1.11.2 exposes: `unclippedBoundsInRoot` there is a private file-level
+        // extension on SemanticsNode. Non-vacuity therefore comes from the published scroll
+        // extent asserted in [assertBrowserReachable], which proves content outside the viewport.
         val bounds = node.fetchSemanticsNode("$label containment target").boundsInRoot
         val window = composeRule.onRoot().fetchSemanticsNode("harness window").boundsInRoot
         val insideWindow =
@@ -323,6 +327,12 @@ abstract class NomadNetBrowserScreenHarness {
         assertFullyWithinWindow(
             composeRule.onNodeWithContentDescription(resText(R.string.nomadnet_bookmark_add_cd)),
             "bookmark action",
+        )
+        // The page must genuinely overflow the window, or containing the last row after scrolling
+        // would be vacuous.
+        assertTrue(
+            "the page must overflow the window for the scroll contract to have a subject",
+            verticalScrollExtentPx() > 0,
         )
         val lastRow = composeRule.onNodeWithText(lastRowText)
         lastRow.performScrollTo()

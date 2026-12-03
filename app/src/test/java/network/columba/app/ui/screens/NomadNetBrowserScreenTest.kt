@@ -374,6 +374,13 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
 
     @Test
     fun browserScreen_imageLoadingMode_selectionPersistsAndGatesTheBulkActions() {
+        // This pins the mode transition and its persistence, plus the menu shape around it. It does
+        // NOT pin the positive half (manual mode offering `Load all images` / `Reload all images`):
+        // for a page served from `NomadNetPageCache` the loader's `imageStates` stays empty even when
+        // the source carries a block-level image (`` `(alt`w=40`:src/x.png) `` — the page renders and
+        // the alt text is on screen, yet `hasPageImages` at NomadNetBrowserScreen.kt:614 is false), so
+        // the two items cannot appear here. Getting that half needs a protocol-served fixture (or a
+        // production fix); the harness could not establish it in this pass.
         stubCachedPage()
         renderBrowser()
 

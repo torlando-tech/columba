@@ -165,6 +165,7 @@ class MigrationThreadImportTest {
                                 bundle(
                                     previewContent = "In the thread",
                                     previewTimestamp = 200L,
+                                    previewThreadId = THREAD_HEX,
                                 ),
                             ),
                         ),
@@ -214,7 +215,14 @@ class MigrationThreadImportTest {
                 ),
             )
 
-            val bundleBytes = zip(bundle(previewContent = "In the thread", previewTimestamp = 200L))
+            val bundleBytes =
+                zip(
+                    bundle(
+                        previewContent = "In the thread",
+                        previewTimestamp = 200L,
+                        version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                    ),
+                )
 
             requireSuccess(importer.importData(Uri.EMPTY, cachedZipFile = tempZipFile(bundleBytes)))
 
@@ -228,11 +236,96 @@ class MigrationThreadImportTest {
             )
         }
 
+    @Test
+    fun `pre-v10 preview text pairs the card with the thread it came from`() =
+        runTest {
+            // Bundles before v10 carry no preview thread, so the pairing comes
+            // from the preview text matching the message that produced it.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "In the thread",
+                                    previewTimestamp = 200L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            assertArrayEquals(
+                THREAD_BYTES,
+                database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)?.lastMessageThreadId,
+            )
+        }
+
+    @Test
+    fun `received preview keeps its thread when the bundle lost the arrival time`() =
+        runTest {
+            // The preview is a received thread message: the source device stored
+            // its arrival time (5555) beside the preview, but a bundle exports
+            // only send times, so no imported row sits at that instant. Matching
+            // on the instant found nothing and left the card on Main.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "In the thread",
+                                    previewTimestamp = 5555L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            val restored = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("In the thread", restored?.lastMessage)
+            assertArrayEquals(THREAD_BYTES, restored?.lastMessageThreadId)
+        }
+
+    @Test
+    fun `Main preview keeps opening Main when the bundle lost the arrival time`() =
+        runTest {
+            // Same lost arrival time, preview from Main: the text matches the
+            // Main message, so the card stays on Main instead of following the
+            // newer thread reply.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "Root message",
+                                    previewTimestamp = 5555L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            val restored = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("Root message", restored?.lastMessage)
+            assertNull(restored?.lastMessageThreadId)
+        }
+
     private fun bundle(
         previewContent: String = "Root message",
         previewTimestamp: Long = 100L,
+        previewThreadId: String? = null,
+        version: Int = MigrationBundle.CURRENT_VERSION,
     ) =
         MigrationBundle(
+            version = version,
             identities = emptyList(),
             conversations =
                 listOf(
@@ -245,6 +338,7 @@ class MigrationThreadImportTest {
                         lastMessageTimestamp = previewTimestamp,
                         unreadCount = 0,
                         lastSeenTimestamp = 0L,
+                        lastMessageThreadId = previewThreadId,
                     ),
                 ),
             messages =

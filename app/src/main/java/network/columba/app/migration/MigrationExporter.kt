@@ -213,6 +213,7 @@ class MigrationExporter
                     lastMessageTimestamp = conv.lastMessageTimestamp,
                     unreadCount = conv.unreadCount,
                     lastSeenTimestamp = conv.lastSeenTimestamp,
+                    lastMessageThreadId = conv.lastMessageThreadId?.toHexBackup(),
                 )
             }
 

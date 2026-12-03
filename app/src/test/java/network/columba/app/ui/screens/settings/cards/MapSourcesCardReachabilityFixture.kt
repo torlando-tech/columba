@@ -81,9 +81,10 @@ import org.junit.rules.RuleChain
  * measures each child against the height left in the band, a control squeezed to a sliver still lies wholly
  * inside it, which is what the floors refuse; and a row that keeps its width while its label is crushed into
  * a stack of single words is invisible to the row's box alone, which is what [assertLabelNotSqueezed]
- * exists for (issue 120's lesson, `bottom-navigation-card-chip-row-squeezes-at-large-font.md`). Every floor
- * was probed rather than guessed: set above the real measurement, read the printed `DpRect`, then set far
- * below it.
+ * exists for (issue 120's lesson, `bottom-navigation-card-chip-row-squeezes-at-large-font.md`). No floor is
+ * guessed: a measurement pass over this rig printed every control's `DpRect` in both runners, each constant
+ * quotes what it measured there, and each floor sits far below that number — high enough that a control
+ * collapsed to a sliver, or a label crushed into a stack of words, still reddens it.
  *
  * Scrolling is `performScrollToNode` plus the column's own `ScrollBy` semantics action, never injected
  * swipes (finding `robolectric-verticalscroll-scroll-execution.md`): the reveal stops short — measured on

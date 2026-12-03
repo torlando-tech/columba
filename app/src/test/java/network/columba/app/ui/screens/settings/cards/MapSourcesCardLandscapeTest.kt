@@ -10,11 +10,12 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Layer C, short-landscape variant for [MapSourcesCard] (issue 125): a phone turned sideways leaves about
- * 176 dp below the settings top bar for a card whose expanded body is a description, two section labels and
- * two two-line toggle rows, so the band shows barely one row at a time and everything but the card header
- * has to be scrolled to — and the page stacks eight cards ahead of this one, so the card is not even the
- * first thing a user scrolls past.
+ * Layer C, short-landscape variant for [MapSourcesCard] (issue 125): a phone turned sideways leaves a 208 dp
+ * band under the settings top bar for a card whose expanded body is a description, two section labels and
+ * two two-line toggle rows. Measured at rest, even the collapse chevron starts below that band
+ * (`DpRect(top=356.0, bottom=396.0)` against a band ending at `272.0`) with 388 dp of content still under
+ * the viewport, and the card is not the first thing on the page either — the rig stacks what
+ * `SettingsScreen` places ahead of it — so every control here, header included, has to be scrolled to.
  *
  * The same controls the portrait variant pins are pinned here, reached the only way they can be:
  * `performScrollToNode` on the column that hosts the card, then whole-in-band and whole-in-window

@@ -16,12 +16,12 @@ import org.robolectric.annotation.GraphicsMode
  * measure the wrapping pressure away).
  *
  * The card's body stacks a description, a section label, one toggle row (title + description), a second
- * section label and a second toggle row, and every one of those lines grows with the font: at 2x the two
- * row descriptions wrap to more lines each, the whole card is taller than the band left below the settings
- * app bar, and it does not even start at the top of the page — the rig stacks the content the Settings
- * screen puts ahead of it, so nothing below the card's header arrives on screen by itself. Each enlarged
- * control still has to reach the band whole, and the card's tail row has to be the end of the scrollable
- * content.
+ * section label and a second toggle row, and every one of those lines grows with the font. Measured at rest
+ * in this runner the header chevron (`DpRect(top=356.0, bottom=396.0)`) and the HTTP row
+ * (`top=590.0, bottom=691.5`) already lie inside the 771 dp band, while the tail row runs to
+ * `bottom=862.5` against a band that ends at `835.0` with 59.5 dp of content still under the viewport — so
+ * the enlarged tail row is what this variant has to deliver: whole inside the band, and at the end of the
+ * scrollable content, on a page that does not even start this card at the top.
  *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and measures
  * against a frame [MapSourcesCardReachabilityFixture] certifies equals the composition root. This rig

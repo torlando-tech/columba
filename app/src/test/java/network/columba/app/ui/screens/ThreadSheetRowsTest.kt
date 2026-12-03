@@ -198,18 +198,29 @@ class ThreadSheetRowsTest {
     }
 
     /**
-     * `ThreadSheet.kt:471` adds `Mark read` to the menu only while the row is unread, so a read
-     * row must not offer it and an unread row must.
+     * `ThreadSheet.kt:471` adds `Mark read` to the row's menu only while the row is unread. One
+     * test per side, because the test rule allows a single composition per test and the menu's
+     * items only exist while it is open.
      */
     @Test
-    fun overflowMenuOffersMarkReadOnlyWhileTheRowIsUnread() {
+    fun overflowMenuOmitsMarkReadForAReadRow() {
         setRow(fixtureThreadRow(unreadCount = 0))
-        composeRule.onNodeWithContentDescription(rigText(R.string.thread_more_actions)).performClick()
-        composeRule.onNodeWithText(rigText(R.string.thread_action_mark_read)).assertDoesNotExist()
 
+        composeRule.onNodeWithContentDescription(rigText(R.string.thread_more_actions)).performClick()
+        // The menu did open — otherwise this assertion would pass on a closed menu.
+        composeRule.onNodeWithText(rigText(R.string.thread_action_rename)).assertIsDisplayed()
+        composeRule.onNodeWithText(rigText(R.string.thread_action_mark_read)).assertDoesNotExist()
+    }
+
+    /** The unread side of the same condition: the item is offered, and fires only its own callback. */
+    @Test
+    fun overflowMenuOffersMarkReadForAnUnreadRow() {
         setRow(fixtureThreadRow(unreadCount = 2))
+
         composeRule.onNodeWithContentDescription(rigText(R.string.thread_more_actions)).performClick()
         composeRule.onNodeWithText(rigText(R.string.thread_action_mark_read)).performClick()
+        composeRule.waitForIdle()
+
         assertEquals(listOf("markRead"), menuFires)
     }
 

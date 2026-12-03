@@ -358,13 +358,16 @@ abstract class BatteryOptimizationCardReachabilityFixture {
     }
 
     /** The column's current offset in px, or null when it publishes no vertical scroll axis. */
-    private fun scrollOffset(): Float? =
-        composeRule
-            .onNode(hasScrollAction())
-            .fetchSemanticsNode("scroll column")
-            .config
-            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-            ?.value
+    private fun scrollOffset(): Float? {
+        val config =
+            composeRule
+                .onNode(hasScrollAction())
+                .fetchSemanticsNode("scroll column")
+                .config
+        // `SemanticsConfiguration` has `get`/`contains` but no `getOrNull`, and reading a key it does
+        // not publish throws — which would turn "this column cannot scroll" into a confusing crash.
+        return if (config.contains(AXIS_KEY)) config[AXIS_KEY].value else null
+    }
 
     /**
      * `+1` when a positive `ScrollBy` delta advances the column toward its end, `-1` when this version
@@ -373,6 +376,9 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      * strands a control", never "compose-ui-test changed a sign convention".
      */
     private var advanceSign = -1f
+
+    /** The scroll axis the column publishes once it is scrollable (`ScrollAxisRange`). */
+    private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
 
     private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
         val columns = composeRule.onAllNodes(hasScrollAction())

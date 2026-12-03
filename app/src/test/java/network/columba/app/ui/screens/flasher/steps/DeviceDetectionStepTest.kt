@@ -3,9 +3,11 @@ package network.columba.app.ui.screens.flasher.steps
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.rns.host.flasher.RNodeBoard
@@ -42,6 +44,13 @@ import org.robolectric.annotation.Config
  * board branch prints `Not Provisioned` whatever the device reported (finding
  * `device-detection-step-unknown-board-status-is-hardcoded.md`), and it drops the `Board` row
  * entirely instead of printing `Unknown` as its value.
+ *
+ * The two long hint paragraphs are asserted with `assertExists`, not `assertIsDisplayed`: this class
+ * runs on Robolectric's legacy text renderer (`@GraphicsMode(NATIVE)` is only on the layer-C
+ * classes, per plan §2.1 note 1), where a wrapped multi-line `Text` reports no displayable bounds —
+ * the harness's own report for `assertIsDisplayed` on them is "is not displayed" while layer A's
+ * golden of the same rendering contains the node. Their on-screen position is therefore pinned at
+ * layer A (whole tree) and layer C (window containment); presence and wording are pinned here.
  *
  * The class pins a phone-portrait screen qualifier: the unknown-board branch stacks a warning card,
  * a four-row details card and the manual-selection card, which under the harness host's short
@@ -151,7 +160,7 @@ class DeviceDetectionStepTest {
         composeRule.onNodeWithText("Select Board Type").assertIsDisplayed()
         composeRule
             .onNodeWithText("Since the board type couldn't be determined automatically")
-            .assertIsDisplayed()
+            .assertExists()
         // The device's own board value is `UNKNOWN`, whose displayName is "Unknown"; printing it as a
         // `Board` row would tell the user a real board was read. The branch prints no Board row at all.
         composeRule.onNodeWithText("Board", substring = false).assertDoesNotExist()
@@ -170,7 +179,11 @@ class DeviceDetectionStepTest {
     fun knownBoard_printsEveryRowTheDeviceReported() {
         render(detectedInfo = T_BEAM_SUPREME)
         composeRule.onNodeWithText("Board", substring = false).assertIsDisplayed()
-        composeRule.onNodeWithText("LilyGO T-Beam Supreme").assertIsDisplayed()
+        // The board name is printed twice by this branch — as the detected card's body line and as the
+        // `Board` row value — and the step must not add a third place or lose one of them.
+        composeRule
+            .onAllNodesWithText("LilyGO T-Beam Supreme", substring = false)
+            .assertCountEquals(2)
         composeRule.onNodeWithText("v1.8.5").assertIsDisplayed()
         composeRule.onNodeWithText("433 MHz").assertIsDisplayed()
         composeRule.onNodeWithText("#1234").assertIsDisplayed()
@@ -180,7 +193,9 @@ class DeviceDetectionStepTest {
     @Test
     fun knownBoard_omitsEveryRowTheDeviceDidNotReport() {
         render(detectedInfo = HELTEC_WITHOUT_OPTIONAL_FIELDS)
-        composeRule.onNodeWithText("Heltec LoRa32 v3").assertIsDisplayed()
+        composeRule
+            .onAllNodesWithText("Heltec LoRa32 v3", substring = false)
+            .assertCountEquals(2)
         composeRule.onNodeWithText("Firmware", substring = false).assertDoesNotExist()
         composeRule.onNodeWithText("Frequency Band", substring = false).assertDoesNotExist()
         composeRule.onNodeWithText("Serial", substring = false).assertDoesNotExist()
@@ -196,7 +211,7 @@ class DeviceDetectionStepTest {
         composeRule.onNodeWithText("Manual Selection", substring = false).assertIsDisplayed()
         composeRule
             .onNodeWithText("If your device wasn't detected automatically")
-            .assertIsDisplayed()
+            .assertExists()
         composeRule.onNodeWithText("Device Information").assertDoesNotExist()
         assertClickableCount(1)
     }

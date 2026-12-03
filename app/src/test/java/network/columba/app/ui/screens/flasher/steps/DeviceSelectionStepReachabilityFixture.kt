@@ -171,8 +171,7 @@ abstract class DeviceSelectionStepReachabilityFixture {
      * value is repeated here. If the two ever drift, the lookup fails with "Expected exactly 1 node
      * with tag …" instead of silently measuring against something else.
      */
-    private fun harnessWindowBounds(): DpRect =
-        composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
+    private fun harnessWindowBounds(): DpRect = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
 
     /**
      * The row's full measured box, at its full measured size, wholly inside the list viewport —

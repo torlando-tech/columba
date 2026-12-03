@@ -10,8 +10,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Layer C, font-scale variant for [DeviceDetectionStep] (issue 108): 2x type inflates every row of
  * the failure and unknown-board branches, whose action already sits at the foot of a stack of cards.
- * In a modern-phone window the whole step — headings, cards, and the `Continue with Manual Selection`
- * button — must stay inside the window at its real measured size.
+ * In a 411x891dp window — a Pixel-class phone's viewport, not the 640dp-wide frame the shared harness
+ * helper forces — the whole step, headings, cards and the `Continue with Manual Selection` button,
+ * must stay inside the window at its real measured size.
  *
  * Each height floor below sits between the two measurements recorded in
  * [DeviceDetectionStepReachabilityFixture] for the same node (for the action: 40dp at scale 1 and
@@ -30,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 class DeviceDetectionStepFontScaleTest : DeviceDetectionStepReachabilityFixture() {
     @Test
     fun largeFont_keepsTheFailureBranchAndItsActionWhole() {
-        renderInWindow(PHONE_WINDOW_DP, 2f) { ErrorStep() }
+        renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { ErrorStep() }
         assertWholeInWindow("Device Detection", 32f)
         assertWholeInWindow("Identifying your RNode device", 30f)
         assertWholeInWindow("Detection Failed", 40f)
@@ -40,7 +41,7 @@ class DeviceDetectionStepFontScaleTest : DeviceDetectionStepReachabilityFixture(
 
     @Test
     fun largeFont_keepsTheUnknownBoardBranchAndItsActionWhole() {
-        renderInWindow(PHONE_WINDOW_DP, 2f) { UnknownBoardStep() }
+        renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { UnknownBoardStep() }
         assertWholeInWindow("Device Detection", 32f)
         assertWholeInWindow("Identifying your RNode device", 30f)
         assertWholeInWindow("Device Detected", 40f)
@@ -50,11 +51,12 @@ class DeviceDetectionStepFontScaleTest : DeviceDetectionStepReachabilityFixture(
 
     @Test
     fun largeFont_keepsTheHandshakeLineWhole() {
-        renderInWindow(PHONE_WINDOW_DP, 2f) { DetectingStep() }
+        renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { DetectingStep() }
         assertWholeInWindow("Opening /dev/ttyACM0 at 115200 baud", 30f)
     }
 
     companion object {
+        private const val PHONE_WIDTH_DP = 411
         private const val PHONE_WINDOW_DP = 891
     }
 }

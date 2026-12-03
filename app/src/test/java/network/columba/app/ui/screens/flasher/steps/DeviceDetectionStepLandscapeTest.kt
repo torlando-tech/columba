@@ -25,7 +25,8 @@ import org.robolectric.annotation.GraphicsMode
  * expected to arrive with a scroll container so this class gains the assertion back.
  *
  * Device shape is pinned via the `@Config` qualifier per the harness helper's Robolectric caveat; the
- * frame the assertions measure against is the same size, which `renderInWindow` checks first.
+ * frame the assertions measure against is the helper's 640x320dp window, and `renderInWindow` checks
+ * both of those numbers before any content assertion runs.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -37,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 class DeviceDetectionStepLandscapeTest : DeviceDetectionStepReachabilityFixture() {
     @Test
     fun shortLandscape_keepsTheFailureHeadingsWhole() {
-        renderInWindow(SHORT_WINDOW_DP, 1f) { ErrorStep() }
+        renderInWindow(SHORT_WINDOW_WIDTH_DP, SHORT_WINDOW_DP, 1f) { ErrorStep() }
         assertWholeInWindow("Device Detection", 25f)
         assertWholeInWindow("Identifying your RNode device", 18f)
         assertWholeInWindow("Detection Failed", 22f)
@@ -46,7 +47,7 @@ class DeviceDetectionStepLandscapeTest : DeviceDetectionStepReachabilityFixture(
 
     @Test
     fun shortLandscape_keepsTheUnknownBoardWarningWhole() {
-        renderInWindow(SHORT_WINDOW_DP, 1f) { UnknownBoardStep() }
+        renderInWindow(SHORT_WINDOW_WIDTH_DP, SHORT_WINDOW_DP, 1f) { UnknownBoardStep() }
         assertWholeInWindow("Device Detection", 25f)
         assertWholeInWindow("Identifying your RNode device", 18f)
         assertWholeInWindow("Device Detected", 22f)
@@ -54,11 +55,12 @@ class DeviceDetectionStepLandscapeTest : DeviceDetectionStepReachabilityFixture(
 
     @Test
     fun shortLandscape_keepsTheHandshakeLineWholeAtLargeType() {
-        renderInWindow(SHORT_WINDOW_DP, 2f) { DetectingStep() }
+        renderInWindow(SHORT_WINDOW_WIDTH_DP, SHORT_WINDOW_DP, 2f) { DetectingStep() }
         assertWholeInWindow("Opening /dev/ttyACM0 at 115200 baud", 30f)
     }
 
     companion object {
+        private const val SHORT_WINDOW_WIDTH_DP = 640
         private const val SHORT_WINDOW_DP = 320
     }
 }

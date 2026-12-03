@@ -1,12 +1,19 @@
 package network.columba.app.ui.screens.flasher.steps
 
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import network.columba.app.rns.host.flasher.RNodeBoard
 import network.columba.app.rns.host.flasher.RNodeDeviceInfo
@@ -82,22 +89,60 @@ abstract class DeviceDetectionStepReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
+    /** Which frame node the window established for the current test; set by [renderInWindow]. */
+    private var frameTag: String = HARNESS_WINDOW_TAG
+
     protected fun renderInWindow(
+        windowWidthDp: Int,
         windowHeightDp: Int,
         scale: Float,
         step: @Composable () -> Unit,
     ) {
+        val useHarnessFrame = windowWidthDp == HARNESS_WINDOW_WIDTH_DP
+        frameTag = if (useHarnessFrame) HARNESS_WINDOW_TAG else PHONE_WINDOW_TAG
         composeRule.setContent {
             MaterialTheme {
-                withWindowHeightDp(windowHeightDp) {
-                    WithFontScale(scale) {
-                        step()
+                if (useHarnessFrame) {
+                    withWindowHeightDp(windowHeightDp) {
+                        WithFontScale(scale) { step() }
+                    }
+                } else {
+                    phoneWindow(windowWidthDp, windowHeightDp) {
+                        WithFontScale(scale) { step() }
                     }
                 }
             }
         }
         composeRule.waitForIdle()
-        assertFrameIs(windowHeightDp)
+        assertFrameIs(windowWidthDp, windowHeightDp)
+    }
+
+    /**
+     * The frame [withWindowHeightDp] builds, with an explicit width. The shared helper pins 640dp
+     * because the window the plan characterizes is "short *and* wide"; a modern phone is neither, so
+     * the font-scale runner needs its own. Same mechanism, and the same caveat documented there — this
+     * is a `requiredSize` layout frame plus a matching [LocalConfiguration], not a resized display, so
+     * the device shape still comes from the class' `@Config(qualifiers = ...)`.
+     */
+    @Composable
+    private fun phoneWindow(
+        widthDp: Int,
+        heightDp: Int,
+        content: @Composable () -> Unit,
+    ) {
+        val windowConfiguration =
+            Configuration(LocalConfiguration.current).apply {
+                screenWidthDp = widthDp
+                screenHeightDp = heightDp
+            }
+        Box(
+            modifier =
+                Modifier
+                    .requiredSize(DpSize(widthDp.dp, heightDp.dp))
+                    .testTag(PHONE_WINDOW_TAG),
+        ) {
+            CompositionLocalProvider(LocalConfiguration provides windowConfiguration, content = content)
+        }
     }
 
     /** A failed handshake: error card plus the manual-selection card with the step's only action. */
@@ -136,14 +181,22 @@ abstract class DeviceDetectionStepReachabilityFixture {
         )
     }
 
-    /** The frame [withWindowHeightDp] established really is this tall, so containment is not vacuous. */
-    private fun assertFrameIs(windowHeightDp: Int) {
+    /** The window established really is this wide and tall, so containment is not vacuous. */
+    private fun assertFrameIs(
+        windowWidthDp: Int,
+        windowHeightDp: Int,
+    ) {
         val frame = frameBounds()
+        val width = (frame.right - frame.left).value
         val height = (frame.bottom - frame.top).value
+        val widthOk =
+            width in (windowWidthDp - FRAME_TOLERANCE_DP.value)..(windowWidthDp + FRAME_TOLERANCE_DP.value)
+        val heightOk =
+            height in (windowHeightDp - FRAME_TOLERANCE_DP.value)..(windowHeightDp + FRAME_TOLERANCE_DP.value)
         assertTrue(
-            "the harness window is ${height}dp tall, not ${windowHeightDp}dp — the containment " +
-                "assertions below would be measuring some other frame",
-            height in (windowHeightDp - FRAME_TOLERANCE_DP.value)..(windowHeightDp + FRAME_TOLERANCE_DP.value),
+            "the window frame measures ${width}x${height}dp, not ${windowWidthDp}x${windowHeightDp}dp — " +
+                "the containment assertions below would be measuring some other frame",
+            widthOk && heightOk,
         )
     }
 
@@ -171,6 +224,7 @@ abstract class DeviceDetectionStepReachabilityFixture {
         assertWithinWindow(node)
         val bounds = node.getUnclippedBoundsInRoot()
         val frame = frameBounds()
+        println("MEASURE[$text] bounds=$bounds frame=$frame")
         val height = (bounds.bottom - bounds.top).value
         assertTrue(
             "'$text' measures ${height}dp tall at $bounds; this content needs at least " +
@@ -178,7 +232,7 @@ abstract class DeviceDetectionStepReachabilityFixture {
             height >= minHeightDp,
         )
         assertTrue(
-            "'$text' at $bounds is not wholly inside the ${frameHeightLabel()} $frame — it is either " +
+            "'$text' at $bounds is not wholly inside the ${frameLabel()} $frame — it is either " +
                 "scrolled out of reach (nothing on this screen scrolls) or clipped by the window edge",
             bounds.left >= frame.left - CONTAINMENT_TOLERANCE_DP &&
                 bounds.top >= frame.top - CONTAINMENT_TOLERANCE_DP &&
@@ -187,12 +241,12 @@ abstract class DeviceDetectionStepReachabilityFixture {
         )
     }
 
-    private fun frameHeightLabel(): String {
+    private fun frameLabel(): String {
         val frame = frameBounds()
-        return "${(frame.bottom - frame.top).value}dp window"
+        return "${(frame.right - frame.left).value}x${(frame.bottom - frame.top).value}dp window"
     }
 
-    private fun frameBounds() = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
+    private fun frameBounds() = composeRule.onNodeWithTag(frameTag).getUnclippedBoundsInRoot()
 
     companion object {
         private const val DETECTION_ERROR = "No RNode device responded on /dev/ttyACM0"
@@ -200,6 +254,12 @@ abstract class DeviceDetectionStepReachabilityFixture {
 
         /** Mirrors the private `HARNESS_WINDOW_TAG` in `ComposeUiHarness.kt`, which is not exported. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
+
+        /** This fixture's own frame node, for windows the shared helper cannot express. */
+        private const val PHONE_WINDOW_TAG = "columba-ui-harness-window-phone"
+
+        /** The width [withWindowHeightDp] forces, which is why [phoneWindow] exists. */
+        private const val HARNESS_WINDOW_WIDTH_DP = 640
 
         /** Slack for the px→dp rounding of two independently computed edges. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp

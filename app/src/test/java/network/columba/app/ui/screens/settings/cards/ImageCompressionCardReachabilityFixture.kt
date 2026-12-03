@@ -211,10 +211,22 @@ abstract class ImageCompressionCardReachabilityFixture {
      * All five preset chips, each whole inside the band and wide enough to be a chip. The card renders one
      * per `ImageCompressionPreset.entries` in enum order (`ImageCompressionCard.kt:70`), so an extraction
      * that drops an entry also fails here rather than silently shrinking the row.
+     *
+     * [detectedPreset] renders the state the row is in whenever `AUTO` detection has run: the `Auto` chip is
+     * then labelled `Auto (<detected>)` (`buildPresetLabel`, `ImageCompressionCard.kt:109-114`), the widest
+     * label this row can carry and the one `SettingsViewModel` puts on the chip in normal use. It is
+     * therefore the label that puts the most pressure on the row's wrapping, and a variant that measured
+     * only the plain `Auto` would keep passing while that chip was being squeezed.
      */
-    protected fun assertAllPresetChipsReachable() {
+    protected fun assertAllPresetChipsReachable(detectedPreset: ImageCompressionPreset? = null) {
         ImageCompressionPreset.entries.forEach { preset ->
-            assertChipReachable(resText(preset.displayNameRes))
+            val label =
+                if (preset == ImageCompressionPreset.AUTO && detectedPreset != null) {
+                    resText(R.string.settings_imgcomp_auto_label, resText(detectedPreset.displayNameRes))
+                } else {
+                    resText(preset.displayNameRes)
+                }
+            assertChipReachable(label)
         }
     }
 

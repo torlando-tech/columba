@@ -45,8 +45,9 @@ import java.io.File
  * and the recorded tree agree about where the card ends.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts` to rewrite
- * the files under `app/src/test/resources/semantics/` instead of asserting; compare runs must omit the
- * flag entirely (`app/build.gradle.kts` gates on the property's presence, not its value).
+ * the files under `app/src/test/resources/semantics/` instead of asserting. The build forwards the property
+ * to the test JVM as `-DrecordTexts=true|false` and the value is read (`app/build.gradle.kts:439-444`), so
+ * a compare run omits the flag or passes `-PrecordTexts=false` explicitly.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)

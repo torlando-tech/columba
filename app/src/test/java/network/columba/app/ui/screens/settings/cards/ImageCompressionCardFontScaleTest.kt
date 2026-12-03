@@ -63,6 +63,24 @@ class ImageCompressionCardFontScaleTest : ImageCompressionCardReachabilityFixtur
         assertAllPresetChipsReachable()
     }
 
+    /**
+     * The `Auto` chip is the one label here that is not a fixed resource: once detection has run it reads
+     * `Auto (Medium)` (`buildPresetLabel`, `ImageCompressionCard.kt:109-114`), which is both the state
+     * `SettingsViewModel` leaves the card in and the widest label the row can carry. Running the floors
+     * against it measures the wrapping pressure this window exists for in the shape the card ships in, not
+     * only in its shortest form.
+     */
+    @Test
+    fun largeFont_detectedAutoChipRemainsReachableAndUnsquizzed() {
+        renderExpandedCard(
+            selectedPreset = ImageCompressionPreset.AUTO,
+            detectedPreset = ImageCompressionPreset.MEDIUM,
+            wrapper = { content -> WithFontScale(2f) { content() } },
+        )
+
+        assertAllPresetChipsReachable(detectedPreset = ImageCompressionPreset.MEDIUM)
+    }
+
     @Test
     fun largeFont_limitLineRemainsTheLastRowOfTheCard() {
         renderExpandedCard(

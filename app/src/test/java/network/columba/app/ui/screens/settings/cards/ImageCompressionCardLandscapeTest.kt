@@ -65,6 +65,23 @@ class ImageCompressionCardLandscapeTest : ImageCompressionCardReachabilityFixtur
         assertAllPresetChipsReachable()
     }
 
+    /**
+     * Same contract as the plain row above, against `Auto (Medium)`: the widest chip label this card
+     * produces (`buildPresetLabel`, `ImageCompressionCard.kt:109-114`), and the label the chip really
+     * carries once detection has run. In this window the five chips share one line, so the extra label
+     * width is what decides whether the row still fits that line or wraps and takes band the tail rows
+     * need.
+     */
+    @Test
+    fun shortLandscape_detectedAutoChipRemainsReachableAndUnsquizzed() {
+        renderExpandedCard(
+            selectedPreset = ImageCompressionPreset.AUTO,
+            detectedPreset = ImageCompressionPreset.MEDIUM,
+        )
+
+        assertAllPresetChipsReachable(detectedPreset = ImageCompressionPreset.MEDIUM)
+    }
+
     @Test
     fun shortLandscape_limitLineRemainsTheLastRowOfTheCard() {
         renderExpandedCard(selectedPreset = ImageCompressionPreset.LOW)

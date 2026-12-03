@@ -273,6 +273,7 @@ class MessageDeliveryRetrievalCardSemanticsTest {
      * Render the real card at [GOLDEN_WINDOW_HEIGHT_DP]; every parameter is a plain value, so no seam needs
      * replacing and the composables under test are the production ones.
      */
+    @Suppress("LongParameterList") // The card takes eleven values; golden states name them.
     private fun renderCard(
         isExpanded: Boolean = true,
         defaultMethod: String = "direct",

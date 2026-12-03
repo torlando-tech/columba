@@ -15,10 +15,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.core.content.pm.ShortcutManagerCompat
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -210,13 +213,22 @@ class NomadNetHomeScreenTest {
     fun pinningFromTheRowMenuReportsALauncherThatCannotPin() {
         renderHome(sitesViewModel(savedSites = listOf(SITE_HOME)))
 
-        composeRule.onNodeWithContentDescription("Menu").performClick()
-        composeRule.onNodeWithText("Add to home screen").performClick()
+        // Robolectric's shortcut manager reports that pinning IS supported, so the unsupported
+        // answer is forced at that system boundary — the same seam
+        // NomadNetShortcutPinnerTest fakes. What is characterized here is the screen's own
+        // contract: tell the user instead of failing silently.
+        mockkStatic(ShortcutManagerCompat::class)
+        try {
+            every { ShortcutManagerCompat.isRequestPinShortcutSupported(any()) } returns false
 
-        // Robolectric's shortcut manager reports no pin support, which is exactly the guarded
-        // branch: the screen must say so instead of failing silently.
-        composeRule.onNodeWithText("Your launcher does not support home screen shortcuts").assertIsDisplayed()
-        composeRule.onNodeWithText("Open").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("Menu").performClick()
+            composeRule.onNodeWithText("Add to home screen").performClick()
+
+            composeRule.onNodeWithText("Your launcher does not support home screen shortcuts").assertIsDisplayed()
+            composeRule.onNodeWithText("Open").assertDoesNotExist()
+        } finally {
+            unmockkStatic(ShortcutManagerCompat::class)
+        }
     }
 
     /** Strict mock of the screen's only seam: the two reads and the two writes it makes. */

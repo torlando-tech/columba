@@ -1,12 +1,10 @@
 package network.columba.app.ui.screens
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -48,6 +46,7 @@ import org.junit.rules.RuleChain
  * `*Test.kt` filename pattern, so a shared rig living in such a file would never run there.
  */
 abstract class NomadNetHomeScreenReachabilityFixture {
+    protected val registerActivityRule = RegisterComponentActivityRule()
     protected val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule
@@ -107,7 +106,7 @@ abstract class NomadNetHomeScreenReachabilityFixture {
         )
 
         val barTop = rootBottom() - (APP_BOTTOM_BAR_HEIGHT_DP * density() + navigationInsetPx)
-        val rowBottom = composeRule.onNodeWithText(SHORT_HOME).getBoundsInRoot().bottom
+        val rowBottom = composeRule.onNodeWithText(SHORT_HOME).fetchSemanticsNode().boundsInRoot.bottom
         assertTrue(
             "the last saved row ends at y=$rowBottom, inside the app's bottom navigation bar " +
                 "band that starts at y=$barTop (root bottom ${rootBottom()}, bar " +
@@ -127,7 +126,7 @@ abstract class NomadNetHomeScreenReachabilityFixture {
 
     private fun density(): Float = composeRule.activity.resources.displayMetrics.density
 
-    private fun rootBottom(): Float = composeRule.onAllNodes(isRoot())[0].getBoundsInRoot().bottom
+    private fun rootBottom(): Float = composeRule.onAllNodes(isRoot())[0].fetchSemanticsNode().boundsInRoot.bottom
 
     companion object {
         const val NODE_CONTINUE = "a1b2c3d4e5f60718293a4b5c6d7e8f90"

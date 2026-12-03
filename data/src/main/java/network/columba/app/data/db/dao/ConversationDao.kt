@@ -151,13 +151,25 @@ interface ConversationDao {
     suspend fun updateConversation(conversation: ConversationEntity)
 
     /**
-     * Point every conversation's preview thread at its own newest message.
+     * Point restored conversations' preview at the thread of the message that
+     * preview came from.
      *
-     * `lastMessageThreadId` is written together with the preview by the message
-     * in `ConversationRepository`; a bulk import lands conversation rows and
-     * message rows separately, so the pairing only becomes knowable after the
-     * messages exist. Save order is unrecoverable here, so newest-timestamp is
-     * the proxy, and Main (NULL) stays the result when Main owns it.
+     * A bulk import lands conversation rows and message rows separately, so the
+     * pairing only becomes knowable once the messages exist. The previewing row
+     * is identified by the timestamp stored beside the preview
+     * (`receivedAt ?: timestamp`, see `ConversationRepository.saveMessage`) and,
+     * when several messages share it, by the preview text itself (falling back to
+     * the oldest row at that timestamp if no surviving message carries it); a chat
+     * whose preview is a Main message keeps NULL (Main) — exactly what
+     * newest-message ordering gets wrong.
+     *
+     * Scope is the caller's: only the conversations a bundle restored may be
+     * rewritten. Everywhere else the stored pair is the sole authority, because
+     * a preview is whichever message *saved* last — an older message can own it
+     * after a newer thread reply, and re-deriving by timestamp would send the
+     * card somewhere its preview is not.
+     *
+     * Returns the number of conversations rewritten.
      */
     @Query(
         """
@@ -165,11 +177,27 @@ interface ConversationDao {
             SELECT m.threadId FROM messages m
             WHERE m.conversationHash = conversations.peerHash
                 AND m.identityHash = conversations.identityHash
-            ORDER BY COALESCE(m.receivedAt, m.timestamp) DESC LIMIT 1
+                AND COALESCE(m.receivedAt, m.timestamp) = conversations.lastMessageTimestamp
+                AND (
+                    m.content = conversations.lastMessage
+                    OR NOT EXISTS (
+                        SELECT 1 FROM messages m2
+                        WHERE m2.conversationHash = conversations.peerHash
+                            AND m2.identityHash = conversations.identityHash
+                            AND COALESCE(m2.receivedAt, m2.timestamp) = conversations.lastMessageTimestamp
+                            AND m2.content = conversations.lastMessage
+                    )
+                )
+            ORDER BY m.id
+            LIMIT 1
         )
+        WHERE identityHash = :identityHash AND peerHash IN (:peerHashes)
         """,
     )
-    suspend fun backfillLastMessageThreadIds()
+    suspend fun repairPreviewThreadsFor(
+        identityHash: String,
+        peerHashes: List<String>,
+    ): Int
 
     @Delete
     suspend fun deleteConversation(conversation: ConversationEntity)

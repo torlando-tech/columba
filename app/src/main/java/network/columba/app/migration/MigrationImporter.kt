@@ -62,6 +62,8 @@ class MigrationImporter
             private const val TAG = "MigrationImporter"
             private const val MANIFEST_FILENAME = "manifest.json"
             private const val ATTACHMENTS_PREFIX = "attachments/"
+            /** Upper bound on the `peerHash IN (...)` list of one preview repair. */
+            private const val PREVIEW_REPAIR_CHUNK = 500
             /**
              * Staged import bundle files (local plaintext ZIPs) live here
              * while an import is in progress; [importData] removes the staged
@@ -359,10 +361,12 @@ class MigrationImporter
                         database.localIdentityDao().identityExists(it.identityHash)
                 }
             importThreads(validThreads)
-            // Bundles carry the conversation preview and the message rows apart, so
-            // which thread a preview came from is only knowable once the messages
-            // landed (and older bundles never recorded it at all).
-            database.conversationDao().backfillLastMessageThreadIds()
+            // Bundles carry the conversation preview and the message rows apart,
+            // so which thread a preview came from is only knowable once the
+            // messages landed. Only conversations this bundle restored are in
+            // scope: every other chat already pairs its preview with the thread
+            // that produced it, and timestamps cannot recover that pairing.
+            repairImportedPreviewThreads(validConversations)
             onProgress(0.7f)
 
             val validContacts =
@@ -548,6 +552,26 @@ class MigrationImporter
             entities.forEach { database.threadDao().insertThreadIgnore(it) }
             Log.d(TAG, "Imported ${entities.size} threads")
             return entities.size
+        }
+
+        /**
+         * Restore the preview/preview-thread pairing for the conversations this
+         * bundle carried (see [ConversationDao.repairPreviewThreadsFor]). Peers
+         * are chunked per identity so one statement never exceeds SQLite's
+         * variable limit on a large bundle.
+         */
+        private suspend fun repairImportedPreviewThreads(conversations: List<ConversationExport>) {
+            conversations
+                .groupBy { it.identityHash }
+                .forEach { (identityHash, rows) ->
+                    rows
+                        .map { it.peerHash.lowercase() }
+                        .distinct()
+                        .chunked(PREVIEW_REPAIR_CHUNK)
+                        .forEach { peerHashes ->
+                            database.conversationDao().repairPreviewThreadsFor(identityHash, peerHashes)
+                        }
+                }
         }
 
         /** Backup hex -> raw opaque thread bytes; null on malformed input. */

@@ -518,7 +518,7 @@ private fun FirmwareVersionCard(
                             selected = selectedFirmware == firmware,
                             onClick = { onFirmwareSelected(firmware) },
                             label = {
-                                Text("v${firmware.version}")
+                                Text(firmware.version)
                             },
                             colors =
                                 FilterChipDefaults.filterChipColors(

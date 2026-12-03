@@ -1711,20 +1711,35 @@ class _PooledCallbackList(list):
         super().append(item)
 
 
+_install_pending_callbacks_lock = threading.Lock()
+
+
 def _install_pooled_pending_callbacks(transport):
-    """Swap Transport.pending_callbacks for the pooled list (idempotent)."""
+    """Swap Transport.pending_callbacks for the pooled list (idempotent).
+
+    Handover order matters because RNS's jobloop may be draining the old list
+    concurrently (`while Transport.pending_callbacks: ...pop(0).start()`):
+    the pooled list is published *first*, so new appends never land in the
+    old list. The leftover entries are then claimed one at a time with the
+    atomic `list.pop(0)`. Each entry is taken exactly once, either by us
+    (and run on the pool) or by the jobloop (and started as a thread), so no
+    callback can run twice.
+    """
     if transport is None:
         return
     try:
-        current = getattr(transport, "pending_callbacks", None)
-        if current is None or isinstance(current, _PooledCallbackList):
-            return
-        pooled = _PooledCallbackList()
-        # Route anything already queued through the pool instead of
-        # dropping it.
-        for item in list(current):
-            pooled.append(item)
-        transport.pending_callbacks = pooled
+        with _install_pending_callbacks_lock:
+            current = getattr(transport, "pending_callbacks", None)
+            if current is None or isinstance(current, _PooledCallbackList):
+                return
+            pooled = _PooledCallbackList()
+            transport.pending_callbacks = pooled
+            while True:
+                try:
+                    item = current.pop(0)
+                except IndexError:
+                    break
+                pooled.append(item)
     except Exception as e:  # noqa: BLE001 — never block backend start on this
         RNS.log(
             f"event_bridge: couldn't install pooled RNS callback dispatch: {e}",

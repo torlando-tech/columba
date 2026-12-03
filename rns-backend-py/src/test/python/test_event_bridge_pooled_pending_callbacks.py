@@ -65,6 +65,47 @@ class PooledPendingCallbacksTests(unittest.TestCase):
         self._register()
         self.assertIs(first, self.transport.pending_callbacks)
 
+    def test_install_hands_over_queued_callbacks_exactly_once(self):
+        transport = types.SimpleNamespace(pending_callbacks=[])
+        runs = []
+        lock = threading.Lock()
+        queued = 200
+
+        def make_job(i):
+            def job(i=i):
+                with lock:
+                    runs.append(i)
+            return job
+
+        for i in range(queued):
+            transport.pending_callbacks.append(threading.Thread(target=make_job(i), daemon=True))
+
+        # A concurrent RNS jobloop draining whatever list is current.
+        stop = threading.Event()
+        started_threads = []
+
+        def jobloop():
+            while not stop.is_set():
+                try:
+                    while transport.pending_callbacks:
+                        t = transport.pending_callbacks.pop(0)
+                        t.start()
+                        started_threads.append(t)
+                except IndexError:
+                    pass
+
+        loop = threading.Thread(target=jobloop, daemon=True)
+        loop.start()
+        self.module._install_pooled_pending_callbacks(transport)
+        stop.set()
+        loop.join(5.0)
+        for t in started_threads:
+            t.join(5.0)
+        self.module._callback_queue.join()
+
+        self.assertIsInstance(transport.pending_callbacks, self.module._PooledCallbackList)
+        self.assertEqual(sorted(runs), list(range(queued)), "a callback ran twice or was lost")
+
     def test_announce_callback_burst_does_not_scale_os_threads(self):
         self._register()
         done = []
@@ -108,6 +149,9 @@ class PooledPendingCallbacksTests(unittest.TestCase):
         self.transport.pending_callbacks.append(threading.Thread(target=boom))
         self.transport.pending_callbacks.append(threading.Thread(target=ran.set))
         self.assertTrue(ran.wait(5.0))
+        # With several workers `ran.set` can finish before `boom` is logged;
+        # wait until every submitted callback has completed.
+        self.module._callback_queue.join()
         self.assertTrue(
             any("handler exploded" in str(msg) for msg, _ in self.logs),
             "callback failure was not logged",

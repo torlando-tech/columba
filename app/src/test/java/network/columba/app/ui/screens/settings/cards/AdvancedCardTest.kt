@@ -14,16 +14,14 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -412,7 +410,7 @@ class AdvancedCardTest {
             composeTestRule
                 .onNodeWithText(resText(R.string.settings_advanced_restarting), substring = false)
                 .apply { performScrollTo() }
-        restartingButton.assertIsDisabled()
+        restartingButton.assertIsNotEnabled()
         restartingButton.performSemanticsAction(SemanticsActions.OnClick)
         assertEquals("an in-flight restart must not accept another restart request", 0, callCount)
     }

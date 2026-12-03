@@ -5,7 +5,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -74,12 +76,20 @@ abstract class ThemeEditorScreenReachabilityFixture {
             beforeScroll != null && beforeScroll.second > 0f,
         )
 
-        val lastRow = composeRule.onNodeWithText(resText(R.string.theme_role_surface_variant))
+        val label = resText(R.string.theme_role_surface_variant)
+        // The row is the 32dp surface-variant swatch, not the word drawn inside it: measuring the
+        // `Text` would let the box itself hang half below the viewport and still pass. `clip()`
+        // publishes a `Shape` semantics node for that `Box`, so the container is addressable as the
+        // node whose child carries the word, and every geometric check below runs on it.
+        val lastRow = composeRule.onNode(hasAnyChild(hasText(label, substring = false)))
         lastRow.performScrollTo()
 
         lastRow.fetchSemanticsNode("last row exists after scroll")
         assertWithinWindow(lastRow)
         assertFullyInsideScrollViewport(lastRow)
+        // The word itself is asserted separately: it is what identifies the row, not what is
+        // measured for containment.
+        composeRule.onNodeWithText(label, substring = false).assertExists()
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.theme_save)))
 
         val afterScroll = scroller.fetchSemanticsNode("editor body scroller").scrollRange()

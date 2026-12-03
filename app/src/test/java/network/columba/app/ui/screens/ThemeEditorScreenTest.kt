@@ -2,6 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -54,8 +56,8 @@ import org.robolectric.annotation.Config
  * fields push their typed text to `updateThemeName` / `updateThemeDescription`; the harmonize switch
  * calls `toggleHarmonizedMode()` without flipping the hint optimistically (the label is a function of
  * the pinned state, which the mock never republishes); a palette swatch routes `selectColorRole` for
- * its own role only; and the colour dialog's confirm calls `updateSelectedColor` while its cancel
- * does not.
+ * its own role only; and the colour dialog's confirm calls `updateSelectedColor` with the color the
+ * user typed into the dialog - never the one the ViewModel handed it - while its cancel does not.
  *
  * The palette swatches expose no `testTag`, so [clickSwatch] locates a swatch as the sized clickable
  * node sitting directly above its role label and centred on it - the one geometry that separates a
@@ -188,11 +190,40 @@ class ThemeEditorScreenTest {
     @Test
     fun colorPicker_confirm_updatesSelectedColorAndCloses() {
         val viewModel = render(loadedTheme, themeId = THEME_ID)
+        val sentColorBits = mutableListOf<ULong>()
+        // mockk intercepts this call at its mangled JVM form, where the `Color` argument (a
+        // `@JvmInline value class`) arrives as the raw long it is packed into; the stub records that
+        // as the `ULong` of `Color.value`, which is also how the assertion below packs its expected
+        // color.
+        every { viewModel.updateSelectedColor(any()) } answers {
+            sentColorBits += (firstArg<Any>() as Long).toULong()
+        }
         openColorPicker()
+
+        // The picker opens on [selectedColor] and the stub of `getSelectedColor()` returns exactly
+        // that, so confirming the dialog untouched would also accept a screen that echoes the
+        // ViewModel back instead of the user's choice. Retyping the hex field with a color no
+        // fixture of this screen contains forces the argument to come out of the dialog's state.
+        composeRule
+            .onNodeWithText(resText(R.string.color_picker_hex_color), substring = false)
+            .performTextReplacement(TYPED_PICKER_HEX)
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "opening the dialog and typing into it must not send a color by itself",
+            emptyList<ULong>(),
+            sentColorBits,
+        )
 
         composeRule.onNodeWithText(resText(R.string.color_picker_confirm)).performClick()
 
-        verify(exactly = 1) { viewModel.updateSelectedColor(any()) }
+        // Exactly one color left the dialog, and it is the one typed into it. The recorded value is
+        // the long `Color` packs into, so the expectation is packed the same way.
+        assertEquals(
+            "the color handed to the ViewModel must be the one typed into the dialog",
+            listOf(PICKER_CHOSEN_COLOR.value),
+            sentColorBits,
+        )
         composeRule
             .onNodeWithText(resText(R.string.theme_pick_color, resText(R.string.theme_role_secondary)))
             .assertDoesNotExist()
@@ -306,5 +337,15 @@ class ThemeEditorScreenTest {
     private companion object {
         /** Tolerance (px) between a swatch's bottom edge and its label's top edge at the harness density. */
         const val GAP_PX = 24f
+
+        /**
+         * Hex typed into the picker before confirming, and the color the dialog has to hand back for
+         * it: the picker's HSL round trip returns this input verbatim, the pairing already pinned by
+         * `ColorPickerDialogTest`. Chosen because it is not `selectedColor` (`#2196F3`), so a screen
+         * that ignores the dialog and re-sends the ViewModel's color cannot satisfy it.
+         */
+        const val TYPED_PICKER_HEX = "#4caf50"
+
+        val PICKER_CHOSEN_COLOR: Color = Color(0xFF4CAF50)
     }
 }

@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.flasher
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
@@ -458,7 +459,7 @@ class PyxisUpdaterScreenSemanticsTest {
         /** Tall enough that the whole scrolling column composes, so a golden is not a viewport prefix. */
         private const val GOLDEN_WINDOW_HEIGHT_DP = 1600
 
-        private const val PACKAGE_URI = "content://downloads/pyxis-1.2.0.pyxis.zip"
+        private val PACKAGE_URI: Uri = Uri.parse("content://downloads/pyxis-1.2.0.pyxis.zip")
         private const val PACKAGE_NAME = "pyxis-1.2.0.pyxis.zip"
         private const val PACKAGE_VERSION = "1.2.0"
 

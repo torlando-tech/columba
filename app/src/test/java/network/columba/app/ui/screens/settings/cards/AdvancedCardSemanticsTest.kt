@@ -99,8 +99,8 @@ class AdvancedCardSemanticsTest {
         assertSnapshot(
             "AdvancedCard-expanded",
             "expanded card on a backend that supports shared-instance hosting and the announce filter: " +
-                "transport node on, share instance off, filter announces on with its Filter Options " +
-                "button, threads off, start-on-boot on, nothing pending",
+                "transport node on, share instance hosting on, filter announces on with its Filter " +
+                "Options button, threads off, start-on-boot on, nothing pending",
             tree,
         )
     }

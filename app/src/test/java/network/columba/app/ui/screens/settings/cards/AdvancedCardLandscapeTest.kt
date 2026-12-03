@@ -62,7 +62,8 @@ class AdvancedCardLandscapeTest : AdvancedCardReachabilityFixture() {
     fun shortLandscape_inlineRestartRemainsReachableWithAPendingChange() {
         renderExpandedCard(shareInstanceHostingPending = true, announceFilterPending = true)
 
-        assertInlineRestartButtonReachable()
+        assertInlineRestartButtonReachable(occurrence = 0)
+        assertInlineRestartButtonReachable(occurrence = 1)
     }
 
     @Test

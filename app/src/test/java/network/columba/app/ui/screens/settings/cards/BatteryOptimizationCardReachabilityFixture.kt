@@ -17,17 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsMatcher
-import androidx.compose.ui.semantics.SemanticsNodeInteraction
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction as ComposeSemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
@@ -277,7 +275,7 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      */
     private fun assertActionReachable(
         matcher: SemanticsMatcher,
-        node: ComposeSemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
         label: String,
     ) {
         val column = requireSingleScrollColumn()
@@ -314,8 +312,8 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      * that follow, with the position it reached in the message.
      */
     private fun scrollUntilInsideBand(
-        column: ComposeSemanticsNodeInteraction,
-        node: ComposeSemanticsNodeInteraction,
+        column: SemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
     ) {
         val stepPx = SCROLL_STEP_DP.value * density()
         var steps = 0
@@ -376,7 +374,7 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      */
     private var advanceSign = -1f
 
-    private fun requireSingleScrollColumn(): ComposeSemanticsNodeInteraction {
+    private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
         val columns = composeRule.onAllNodes(hasScrollAction())
         val found = columns.fetchSemanticsNodes().size
         assertTrue(
@@ -389,7 +387,7 @@ abstract class BatteryOptimizationCardReachabilityFixture {
 
     /** The node's full measured box, wholly inside the reachable band — operable whole. */
     private fun assertContainedInBand(
-        node: ComposeSemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
         label: String,
     ) = assertContained(node, reachableBand(), label, "reachable band")
 
@@ -398,12 +396,12 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      * [assertWithinWindow] accepts any overlap, so the strict version lives here and both run.
      */
     private fun assertContainedInWindow(
-        node: ComposeSemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
         label: String,
     ) = assertContained(node, composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot(), label, "window")
 
     private fun assertContained(
-        node: ComposeSemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
         container: DpRect,
         label: String,
         containerName: String,
@@ -434,7 +432,7 @@ abstract class BatteryOptimizationCardReachabilityFixture {
      * left to press.
      */
     private fun assertOperableHeight(
-        node: ComposeSemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
         label: String,
     ) {
         val bounds = node.getUnclippedBoundsInRoot()

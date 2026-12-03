@@ -24,7 +24,7 @@ import org.junit.rules.RuleChain
  * Shared wiring for the layer-C variants of [DeviceDetectionStep] (issue 108).
  *
  * Nothing in this step scrolls: its root is `fillMaxSize().padding(16.dp)` and every branch below it
- * is a plain `Column` (`DeviceDetectionStep.kt:56-88`), so a window shorter than the content does not
+ * is a plain `Column` (`DeviceDetectionStep.kt:53-88`), so a window shorter than the content does not
  * push the tail below a fold — it measures the tail against zero remaining height. Measured in this
  * harness, unmodified production, `withWindowHeightDp(320)` under `w640dp-h320dp-xhdpi`, unclipped
  * bounds in dp:

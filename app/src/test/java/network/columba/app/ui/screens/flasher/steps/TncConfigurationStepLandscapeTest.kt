@@ -31,8 +31,8 @@ class TncConfigurationStepLandscapeTest : TncConfigurationStepReachabilityFixtur
     fun shortLandscape_reachesBothActionsAndEndsAtTheTail() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, MIN_SHORT_HEIGHT_DP, MAX_SHORT_HEIGHT_DP, 1f) { ConfiguredStep() }
         assertScrollableContentOverflows()
-        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 40f)
-        scrollToAndAssertWholeInWindow(SECONDARY_ACTION, 30f)
+        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, ACTION_MIN_HEIGHT_DP)
+        scrollToAndAssertWholeInWindow(SECONDARY_ACTION, ACTION_MIN_HEIGHT_DP)
         assertScrolledToTheTail()
     }
 
@@ -44,16 +44,16 @@ class TncConfigurationStepLandscapeTest : TncConfigurationStepReachabilityFixtur
         for (field in OVERRIDE_FIELD_LABELS) {
             scrollToAndAssertWholeInWindow(field, 55f)
         }
-        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 40f)
+        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, ACTION_MIN_HEIGHT_DP)
     }
 
     @Test
     fun shortLandscape_reachesTheLastPresetCardAndTheRegionChoice() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, MIN_SHORT_HEIGHT_DP, MAX_SHORT_HEIGHT_DP, 1f) { ConfiguredStep() }
         assertScrollableContentOverflows()
-        scrollToAndAssertWholeInWindow("US / Americas", 30f)
-        scrollToAndAssertWholeInWindow("Long Slow", 25f)
-        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 40f)
+        scrollToAndAssertWholeInWindow("US / Americas", 25f)
+        scrollToAndAssertWholeInWindow("Long Slow", 60f)
+        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, ACTION_MIN_HEIGHT_DP)
     }
 
     @Test
@@ -62,8 +62,8 @@ class TncConfigurationStepLandscapeTest : TncConfigurationStepReachabilityFixtur
         assertWholeInWindow("Flash Successful", 35f)
         assertScrollableContentOverflows()
         scrollToAndAssertWholeInWindow("Korea", 30f)
-        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 40f)
-        scrollToAndAssertWholeInWindow(SECONDARY_ACTION, 30f)
+        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 45f)
+        scrollToAndAssertWholeInWindow(SECONDARY_ACTION, 40f)
     }
 
     companion object {
@@ -74,6 +74,9 @@ class TncConfigurationStepLandscapeTest : TncConfigurationStepReachabilityFixtur
         private const val MAX_SHORT_HEIGHT_DP = 320f
         private const val PRIMARY_ACTION = "Apply Configuration"
         private const val SECONDARY_ACTION = "Skip (configure later)"
+
+        /** Both actions measure 40dp tall here (fixture KDoc); an equality floor would red on one pixel. */
+        private const val ACTION_MIN_HEIGHT_DP = 32f
 
         /** The step's five override fields, top to bottom. */
         private val OVERRIDE_FIELD_LABELS =

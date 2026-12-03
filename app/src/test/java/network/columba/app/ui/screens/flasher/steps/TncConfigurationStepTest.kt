@@ -228,6 +228,7 @@ class TncConfigurationStepTest {
         openAdvanced()
 
         for (label in OVERRIDE_FIELDS) {
+            scrollTo(label)
             composeRule.onNodeWithText(label, substring = false).assertIsDisplayed()
             composeRule.onNode(hasText(label, substring = false) and hasSetTextAction()).assertDoesNotExist()
         }
@@ -265,6 +266,7 @@ class TncConfigurationStepTest {
         composeRule.onNodeWithText("Frequency (MHz)", substring = false).assertDoesNotExist()
         openAdvanced()
         for (label in OVERRIDE_FIELDS) {
+            scrollTo(label)
             composeRule.onNodeWithText(label, substring = false).assertIsDisplayed()
         }
 
@@ -308,6 +310,7 @@ class TncConfigurationStepTest {
         error = "TNC did not acknowledge the configuration"
         render()
 
+        scrollTo("TNC did not acknowledge the configuration")
         composeRule
             .onNodeWithText("TNC did not acknowledge the configuration", substring = false)
             .assertIsDisplayed()

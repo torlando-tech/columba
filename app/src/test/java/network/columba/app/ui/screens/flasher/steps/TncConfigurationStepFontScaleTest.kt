@@ -46,7 +46,7 @@ class TncConfigurationStepFontScaleTest : TncConfigurationStepReachabilityFixtur
         renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { ConfiguredStep() }
         assertScrollableContentOverflows()
         for (preset in PRESET_LABELS) {
-            scrollToAndAssertWholeInWindow(preset, 25f)
+            scrollToAndAssertWholeInWindow(preset, PRESET_CARD_MIN_HEIGHT_DP)
         }
     }
 
@@ -56,10 +56,12 @@ class TncConfigurationStepFontScaleTest : TncConfigurationStepReachabilityFixtur
         openAdvanced()
         assertScrollableContentOverflows()
         for (field in OVERRIDE_FIELD_LABELS) {
-            scrollToAndAssertWholeInWindow(field, 55f)
+            scrollToAndAssertWholeInWindow(field, 70f)
         }
-        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 40f)
-        assertWholeInWindow(SECONDARY_ACTION, 30f)
+        // The tail is the secondary action: scrolling to it brings both actions into view together,
+        // whereas scrolling only to Apply leaves Skip below the fold (where clipped bounds are empty).
+        scrollToAndAssertWholeInWindow(SECONDARY_ACTION, 35f)
+        assertWholeInWindow(PRIMARY_ACTION, 45f)
         assertScrolledToTheTail()
     }
 
@@ -68,7 +70,7 @@ class TncConfigurationStepFontScaleTest : TncConfigurationStepReachabilityFixtur
         renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { ConfiguredStep() }
         assertScrollableContentOverflows()
         scrollToAndAssertWholeInWindow("US / Americas", 30f)
-        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 40f)
+        scrollToAndAssertWholeInWindow(PRIMARY_ACTION, 45f)
     }
 
     companion object {
@@ -79,6 +81,9 @@ class TncConfigurationStepFontScaleTest : TncConfigurationStepReachabilityFixtur
         private const val MAX_PHONE_HEIGHT_DP = 891f
         private const val PRIMARY_ACTION = "Apply Configuration"
         private const val SECONDARY_ACTION = "Skip (configure later)"
+
+        /** Preset cards measure 133.5-196dp tall here (fixture KDoc); 120dp leaves rounding room. */
+        private const val PRESET_CARD_MIN_HEIGHT_DP = 120f
 
         /** The eight modem-preset titles, in the order the step stacks them. */
         private val PRESET_LABELS =

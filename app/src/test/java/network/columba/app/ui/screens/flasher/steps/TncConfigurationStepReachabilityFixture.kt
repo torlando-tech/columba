@@ -67,11 +67,29 @@ import org.junit.rules.RuleChain
  *
  * ```
  * phone window 411 x 835 (the visible window under w411dp-h891dp-xhdpi), scale 2
- *   (recorded by the measurement run; floors below sit under these)
+ *   "Flash Successful"            16    … 61      [45]
+ *   subtitle                      61    … 98.5    [37.5]
+ *   "Region"                     314.5  … 356.5   [42]
+ *   "Modem Preset"               731.5  … 773.5   [42]
+ *   "US / Americas" chip         370    … 407.5   [37.5]   (scrolled to)
+ *   preset cards, scrolled               … 819     [133.5 … 196 — the selected card carries the
+ *                                                   "Recommended" chip, which is why it is tallest]
+ *   override fields, scrolled    731    … 819     [88, except "TX Power (dBm)" 104: its label wraps
+ *                                                   into two rows at this width]
+ *   "Apply Configuration"        765.5  … 819     [53.5]
  *
  * short landscape window 640 x 272 (the visible window under w640dp-h320dp-xhdpi)
- *   (same)
+ *   scale 1  override fields                     [64]
+ *   scale 1  "Apply Configuration"      … 256    [40]     "Skip (configure later)" [40]
+ *   scale 1  "US / Americas" chip                [32]     "Long Slow" card         [84]
+ *   scale 2  "Flash Successful"           16 … 61  [45]   "Korea" chip             [37.5]
+ *   scale 2  "Apply Configuration" 202.5 … 256    [53.5]  "Skip (configure later)" [53.5]
  * ```
+ *
+ * Every floor a runner passes sits under the measured height of that same node in that window and well
+ * above the 0-height a row squeezed against a parent that ran out of space measures; where a measurement
+ * is an exact round number (the 40dp actions at normal type) the floor is set below it rather than at it,
+ * so one pixel of px→dp rounding cannot red an unchanged layout.
  *
  * The runners are `TncConfigurationStepFontScaleTest` / `TncConfigurationStepLandscapeTest` — one class
  * per file, because CI's shard discovery selects files whose name ends in Test.kt (plan §0.11).
@@ -233,7 +251,6 @@ abstract class TncConfigurationStepReachabilityFixture {
         val frame = frameBounds()
         val root = composeRule.onRoot().getUnclippedBoundsInRoot()
         val height = (bounds.bottom - bounds.top).value
-        println("HARNESS-MEASURE [$text] bounds=$bounds height=${height}dp frame=$frame root=$root")
         assertTrue(
             "'$text' measures ${height}dp tall at $bounds; this control needs at least " +
                 "${minHeightDp}dp to be readable and pressable at all",

@@ -189,12 +189,12 @@ class IdentityCardTest {
             tops
                 .zipWithNext()
                 .filter { (lower, higher) -> lower.second > higher.second }
-                .map { (lower, higher) -> "${lower.first} (${lower.second}) below ${higher.first} " +
-                    "(${higher.second})" }
+                .map { (lower, higher) ->
+                    "${lower.first} (${lower.second}) below ${higher.first} (${higher.second})"
+                }
         assertTrue(
-            "the card body must read view-description, view-action, manage-description, manage-action as " +
-                "`IdentityCard.kt:36-77` composes it; inversions: $inversions of " +
-                tops.map { (label, top) -> "$label=$top" },
+            "the card body must read $EXPECTED_BODY_ORDER, as `IdentityCard.kt:36-77` composes it; " +
+                "inversions: $inversions of ${tops.map { (label, top) -> "$label=$top" }}",
             inversions.isEmpty(),
         )
         assertEquals(
@@ -243,11 +243,9 @@ class IdentityCardTest {
     }
 
     /** The clickable node carrying [labelRes] — a body action, not the paragraph above it. */
-    private fun actionNode(labelRes: Int): SemanticsNodeInteraction =
-        composeRule.onNode(hasClickAction() and hasText(res(labelRes), substring = false))
+    private fun actionNode(labelRes: Int): SemanticsNodeInteraction = composeRule.onNode(hasClickAction() and hasText(res(labelRes), substring = false))
 
-    private fun bodyNode(labelRes: Int): SemanticsNodeInteraction =
-        composeRule.onNode(hasText(res(labelRes), substring = false))
+    private fun bodyNode(labelRes: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(res(labelRes), substring = false))
 
     private fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
         performScrollTo()

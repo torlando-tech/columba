@@ -110,9 +110,7 @@ abstract class IdentityCardReachabilityFixture {
     protected abstract val windowHeightDp: Dp
 
     /** Render the expanded card below the page block it follows on the Settings screen, then certify the window. */
-    protected fun renderExpandedCard(
-        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
-    ) {
+    protected fun renderExpandedCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
             ColumbaTheme {
                 Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
@@ -238,7 +236,7 @@ abstract class IdentityCardReachabilityFixture {
 
         val leftoverDp = remainingScrollDp(column)
         assertTrue(
-            "after bringing '$label' into view the column still reports ${leftoverDp} of content under " +
+            "after bringing '$label' into view the column still reports $leftoverDp of content under " +
                 "the viewport (${axisText(column)}): at most ${MAX_TAIL_BELOW_DEEPEST_ACTION_DP} of card " +
                 "and screen padding may remain below its deepest action in this " +
                 "${windowWidthDp}x$windowHeightDp window",

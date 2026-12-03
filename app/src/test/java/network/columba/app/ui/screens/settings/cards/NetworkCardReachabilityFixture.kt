@@ -51,13 +51,16 @@ import org.junit.Rule
  * them into one "reachable" verb:
  *
  *  - [assertCardBodyVisibleAtRestWithoutScrolling] — phone portrait at 2x font: the band is tall enough
- *    that the card's tail action must be operable *without scrolling anything*. That is the strongest
- *    claim available, and it is only worth making because the column publishes no scroll extent to hide
- *    behind (finding `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`): the check reads
- *    the axis and reddens on a positive range instead of treating a missing one as vacuous.
+ *    that the card's tail action must be operable *without scrolling anything*. Measured in that window the
+ *    band is `DpRect(left=0.0.dp, top=64.0.dp, right=411.0.dp, bottom=891.0.dp)` (827 dp) and the deepest
+ *    action's lower edge rests at 735.5 dp, so ~155 dp of band is left over. That is the strongest claim
+ *    available, and it is only worth making because the column publishes no scroll extent to hide behind
+ *    (finding `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`): the check reads the axis
+ *    and reddens on a positive range instead of treating a missing one as vacuous.
  *  - [assertEveryActionReachableByScrolling] + [assertDeepestActionRestsAtTheScrollEnd] — short landscape,
- *    where the same content overflows: every action must be bringable whole into the band, and the deepest
- *    one (BLE Connections) must sit at the end of the scrollable content rather than still below it.
+ *    where the same content overflows a 256 dp band (`DpRect(left=0.0.dp, top=64.0.dp, right=640.0.dp,
+ *    bottom=320.0.dp)` as measured): every action must be bringable whole into the band, and the deepest one
+ *    (BLE Connections) must sit at the end of the scrollable content rather than still below it.
  *
  * Every check is four-edge containment on `getUnclippedBoundsInRoot` against both the [reachableBand] (the
  * harness window narrowed to the scroll column's own box — a row that slips under the settings app bar is
@@ -546,7 +549,11 @@ abstract class NetworkCardReachabilityFixture {
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
-        /** Well under every control's natural 48-60 dp, well above a squeezed row's zero. */
+        /**
+         * Measured in the portrait runner at 2x font: the collapse chevron is 40.0 dp tall and each of the
+         * three actions 53.5 dp (`w=347.0`), so a floor this low cannot redden correct code, while a row the
+         * band squeezed to nothing still trends to zero — which is what the floor exists to catch.
+         */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /** `SettingsScreen`'s `TopAppBar` height: the card band starts below it, not at the window top. */

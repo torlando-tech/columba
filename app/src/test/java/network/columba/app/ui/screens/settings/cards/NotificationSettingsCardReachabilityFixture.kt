@@ -377,8 +377,7 @@ abstract class NotificationSettingsCardReachabilityFixture {
         )
     }
 
-    private fun manageAction(): SemanticsNodeInteraction =
-        composeRule.onNode(hasClickAction() and hasText(manageLabel(), substring = false))
+    private fun manageAction(): SemanticsNodeInteraction = composeRule.onNode(hasClickAction() and hasText(manageLabel(), substring = false))
 
     private fun manageLabel(): String = resText(R.string.settings_notif_card_manage)
 

@@ -290,8 +290,7 @@ class NotificationSettingsCardTest {
      * `onNodeWithText` alone — the label inside the button is a different, non-clickable node, and tapping
      * it would prove nothing about the button's own hit box.
      */
-    private fun manageButton() =
-        composeRule.onNode(hasClickAction() and hasText(resText(R.string.settings_notif_card_manage), substring = false))
+    private fun manageButton() = composeRule.onNode(hasClickAction() and hasText(resText(R.string.settings_notif_card_manage), substring = false))
 
     private fun resText(id: Int): String =
         ApplicationProvider

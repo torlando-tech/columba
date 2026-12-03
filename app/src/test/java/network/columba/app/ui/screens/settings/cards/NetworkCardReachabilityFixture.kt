@@ -307,19 +307,16 @@ abstract class NetworkCardReachabilityFixture {
         }
     }
 
-    private fun statusMatcher(): SemanticsMatcher =
-        hasClickAction() and hasText(resText(R.string.settings_network_view_status), substring = false)
+    private fun statusMatcher(): SemanticsMatcher = hasClickAction() and hasText(resText(R.string.settings_network_view_status), substring = false)
 
     /**
      * The interface-management action is found by its label, not by an enabled-state matcher: this rig
      * renders the non-shared values, so it is enabled, and a matcher that keyed on enabled/disabled would
      * silently stop matching the moment the card's guard changed shape.
      */
-    private fun manageMatcher(): SemanticsMatcher =
-        hasClickAction() and hasText(resText(R.string.settings_network_manage_interfaces), substring = false)
+    private fun manageMatcher(): SemanticsMatcher = hasClickAction() and hasText(resText(R.string.settings_network_manage_interfaces), substring = false)
 
-    private fun bleMatcher(): SemanticsMatcher =
-        hasClickAction() and hasText(resText(R.string.settings_network_ble_connections), substring = false)
+    private fun bleMatcher(): SemanticsMatcher = hasClickAction() and hasText(resText(R.string.settings_network_ble_connections), substring = false)
 
     @Composable
     private fun networkCard(wrapper: @Composable (@Composable () -> Unit) -> Unit) {

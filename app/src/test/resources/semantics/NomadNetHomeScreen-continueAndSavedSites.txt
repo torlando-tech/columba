@@ -1,0 +1,70 @@
+# Continue row for the last page (named by its short hash, nothing announced) plus two saved rows with 'label · path' and the overflow Menu action; hash-named rows prove the no-summary fallback
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'columba-ui-harness-window'
+    |-Node
+      CollectionInfo = 'CollectionInfo(rowCount=5, columnCount=1)'
+      IsTraversalGroup = 'true'
+      Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+      VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+      Actions = [GetScrollViewportLength, IndexForKey, ScrollBy, ScrollByOffset, ScrollToIndex]
+       |-Node
+       | Text = '[NomadNet]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = ''
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Go'
+       | InputText = ''
+       | IsEditable = 'true'
+       | Text = '[<hash>:/page/index.mu]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |  |-Node
+       |    ContentDescription = '[Go]'
+       |    Focused = 'false'
+       |    Role = 'Button'
+       |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+       |    Actions = [OnClick, RequestFocus]
+       |    MergeDescendants = 'true'
+       |-Node
+       | Text = '[Continue]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Focused = 'false'
+       | Text = '[a1b2c3d4, /page/forum/index.mu]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | Text = '[Saved sites]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Text = '[2]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Focused = 'false'
+       | Text = '[0fedcab9, Thread One · /page/forum/thread.mu]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnLongClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |  |-Node
+       |    ContentDescription = '[Menu]'
+       |    Focused = 'false'
+       |    Role = 'Button'
+       |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+       |    Actions = [OnClick, RequestFocus]
+       |    MergeDescendants = 'true'
+       |-Node
+         Focused = 'false'
+         Text = '[9e8d7c6b, Home Page · /page/index.mu]'
+         Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnLongClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+         MergeDescendants = 'true'
+          |-Node
+            ContentDescription = '[Menu]'
+            Focused = 'false'
+            Role = 'Button'
+            Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+            Actions = [OnClick, RequestFocus]
+            MergeDescendants = 'true'

@@ -15,19 +15,20 @@ import org.robolectric.annotation.GraphicsMode
  * phone-portrait window (411 dp wide — `ComposeUiHarness.withWindowHeightDp` renders 640 dp and would
  * measure the wrapping pressure of this card's chip row away).
  *
- * The card's stress is its five chips. `LOW`, `MEDIUM`, `HIGH`, `ORIGINAL`, `AUTO` are laid out in a
- * `FlowRow` with 8 dp gaps (`ImageCompressionCard.kt:66-88`); at 2x font in the 347 dp of card content a
- * 411 dp screen leaves, they no longer fit one line and must wrap onto several, and a wrapped chip has to
- * arrive whole in the band — while each keeps a chip's width, not a sliver's. That is the shape the width
- * floors of `ImageCompressionCardReachabilityFixture` exist for: containment alone would also accept a chip
- * crushed into a stack of one-word lines.
+ * The card's stress is its five chips. `Low`, `Medium`, `High`, `Original`, `Auto` are laid out in a
+ * `FlowRow` with 8 dp gaps (`ImageCompressionCard.kt:65-88`), and at 2x font the 347 dp of card content a
+ * 411 dp screen leaves holds only three of them on a line: measured at rest, the first line carries `Low`
+ * (`DpRect(left=32.0, top=1173.0, right=114.0, bottom=1210.5)`, 82.0 dp), `Medium`
+ * (`left=122.0 … right=251.0`, 129.0 dp) and `High` (`left=259.0 … right=346.5`, 87.5 dp), while
+ * `Original` (`left=32.0, top=1229.0 … right=156.0`) and `Auto` (`left=164.0 … right=252.5`) start a
+ * second line 56 dp below it. So the row itself grows with the font, and each wrapped chip has to arrive
+ * whole in the band while keeping a chip's width, not a sliver's — the shape the width and label floors of
+ * `ImageCompressionCardReachabilityFixture` exist for, since containment alone would also accept a chip
+ * crushed into a stack of one-word lines. Both floors were probed rather than guessed: set deliberately
+ * above the real values, the offender's `DpRect` read out of the failure message, then set far below them.
  *
- * The measured numbers behind those floors (probe: floor set above the real value, the assertion message
- * printing the offender's `DpRect`), 411 dp portrait at 2x font — chip boxes
- * `DpRect(left=32.0, top=1085.0, right=131.9, bottom=1148.0)` for `LOW` and
- * `DpRect(left=32.0, top=1085.0, right=283.9, bottom=1148.0)` for the widest of the row: the floors sit
- * far below the narrowest of them and far above zero, so a chip squeezed sideways reddens here while no
- * correct rendering approaches the floor.
+ * In this window the narrowest chip is `Low` at 82.0 dp wide with a 50.0 dp label strip; the landscape
+ * runner measures 59.0 dp and 27.0 dp for the same chip at 1x, and the floors sit between that and zero.
  *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and measures
  * against a frame `assertFrameIsWindow` proves equals the composition root, i.e. 835 dp of the 891 dp

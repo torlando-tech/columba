@@ -575,18 +575,32 @@ abstract class ImageCompressionCardReachabilityFixture {
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
-         * Narrowest chip that still counts as one of this card's preset chips. Measured by probe (the floor
-         * set above the real value, the assertion message printing the offender's `DpRect`):
-         * see `ImageCompressionCardFontScaleTest`'s KDoc for the numbers read out in this PR.
+         * Narrowest chip that still counts as one of this card's preset chips.
+         *
+         * Probed, not guessed: with the floor set above every real value the assertion message printed the
+         * offender's box, and the narrowest chip in both runners is `LOW` — **82.0 dp** wide in the 411 dp
+         * portrait runner at 2x font (`DpRect(left=32.0, top=797.5, right=114.0, bottom=835.0)`, 37.5 dp
+         * tall) and **59.0 dp** in the 640 dp landscape runner at 1x (`DpRect(left=32.0, top=240.0,
+         * right=91.0, bottom=272.0)`, 32 dp tall). The floor sits at ~40% of the narrowest measurement: far
+         * enough below it that no correct rendering of any of the five labels approaches it, far enough
+         * above zero that a chip crushed sideways by a non-wrapping layout reddens here.
          */
         private val MIN_OPERABLE_CHIP_WIDTH_DP = 24.dp
 
         /**
          * Narrowest label strip a preset chip may render at, read out of the unmerged tree because the
-         * merged chip node reports the chip's box and never its label's. See [MIN_OPERABLE_CHIP_WIDTH_DP]
-         * for how this was probed rather than guessed.
+         * merged chip node reports the chip's box and never its label's.
+         *
+         * Measured for the same `LOW` chip: **50.0 dp** at 2x font in the 411 dp portrait runner
+         * (`DpRect(left=48.0, top=797.5, right=98.0, bottom=835.0)`) and only **27.0 dp** at 1x in the
+         * 640 dp landscape runner (`DpRect(left=48.0, top=246.0, right=75.0, bottom=266.0)`) — short labels
+         * are short at small font, which is why this floor is lower than the chip floor rather than a
+         * proportion of it. 24 dp was tried and rejected: 3 dp under the 1x landscape measurement, so it
+         * would have reddened correct code on any machine whose font metrics differ slightly. 16 dp still
+         * reddens a label stacked into one-word lines (issue 120 measured 34.5 dp for such a chip, and the
+         * strip inside it about half that).
          */
-        private val MIN_READABLE_LABEL_WIDTH_DP = 24.dp
+        private val MIN_READABLE_LABEL_WIDTH_DP = 16.dp
 
         /** Flick size for [scrollUntilInsideBand], in dp of the runner's density. */
         private val SCROLL_STEP_DP = 48.dp

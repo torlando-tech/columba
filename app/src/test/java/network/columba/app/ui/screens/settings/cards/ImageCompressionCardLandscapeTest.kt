@@ -11,22 +11,27 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Layer C, short-landscape variant for [ImageCompressionCard] (issue 123): a phone turned sideways leaves
- * ~176 dp of scrolling band for a card whose header, description paragraph, chip row and description block
- * together are taller than that, so nothing below the card's header is reachable without scrolling and the
- * chip row itself may already overflow the band.
+ * Layer C, short-landscape variant for [ImageCompressionCard] (issue 123): a phone turned sideways gives
+ * the settings column 272 dp of window, of which the `TopAppBar` and the page padding leave **176 dp** of
+ * scrolling band — less than the card's own header + description + chip row + description block need, so
+ * every control measured here lies outside the window at rest and is reached by scrolling. That is decided
+ * by measurement, not assumption: the fixture reads the column's published `ScrollAxisRange` and takes the
+ * scrolled branch only because the residual is positive.
  *
- * The same surface the portrait variant pins is pinned here, reached the only way it can be:
- * `performScrollToNode` on the column that hosts the card, then whole-in-band and whole-in-window
- * containment on unclipped bounds plus measured height and width floors — a chip the band squeezed to a
- * sliver would still lie inside the window, which is exactly what the floors refuse. The tail checks (the
- * card's last content row, and nothing of the card under the viewport afterwards) matter most in a window
- * this short: with a viewport this small, "scrollable" and "reachable" are far from the same claim.
+ * The same surface the portrait variant pins is pinned here — `performScrollToNode` on the column that
+ * hosts the card, the column's own `ScrollBy` action closing the residual, then whole-in-band and
+ * whole-in-window containment on unclipped bounds plus measured height and width floors. A chip the band
+ * squeezed to a sliver would still lie wholly inside the window, which is exactly what the floors refuse;
+ * the tail checks (the card's last content row, and nothing of the card left under the viewport after it)
+ * matter most in a band this short, where "scrollable" and "reachable" are furthest apart.
  *
- * The measured numbers behind the floors (probe: floor set above the real value, the assertion message
- * printing the offender's `DpRect`), 640 dp landscape at 1x font — chip boxes
- * `DpRect(left=32.0, top=922.0, right=112.5, bottom=954.0)` for `LOW` and the widest of the row
- * `DpRect(left=32.0, top=922.0, right=228.9, bottom=954.0)`; the floors sit far below the narrowest.
+ * Measured at rest in this window, all five chips fit a single line at 1x font — `Low` 59.0 dp wide at
+ * `DpRect(left=32.0, top=1028.0, right=91.0, bottom=1060.0)`, `Medium` `left=99.0 … right=184.0`, `High`
+ * `left=192.0 … right=254.5`, `Original` `left=262.5 … right=344.5`, `Auto` ending at `right=415.5` — so
+ * this runner's pressure is vertical while the portrait runner's is sideways. The floors come from these
+ * numbers (probe: floor set above the real value, the offender's `DpRect` read out of the failure message,
+ * then set far below): 24 dp for a chip against a 59.0 dp narrowest, and 16 dp for a label strip against
+ * the 27.0 dp `Low` measures here.
  *
  * Device shape is pinned through the `@Config` qualifier per the harness helper's Robolectric caveat; the
  * frame the assertions measure against is certified against the composition root by the fixture, which is

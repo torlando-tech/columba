@@ -122,13 +122,15 @@ class ImageCompressionCardSemanticsTest {
             resText(R.string.compression_preset_auto),
             resText(R.string.compression_desc_auto),
         )
-        // `Auto` also occurs inside nothing else here, but the chip must be the plain word and not the
-        // detected variant, so absence is asserted on the exact node text rather than the blob.
-        assertTreeLacksExactText(tree, resText(R.string.settings_imgcomp_auto_label, resText(R.string.compression_preset_low)))
+        // The description block speaks for the DISPLAY preset, and here that is AUTO itself: no other
+        // preset's text may appear, and no limit line — an extraction that fell back to AUTO's placeholder
+        // fields (`ImageCompressionPreset.kt:78-84`) would print a limit the user has no way to expect.
         assertTreeLacksContent(
             tree,
             resText(R.string.compression_desc_low),
+            resText(R.string.compression_desc_medium),
             resText(R.string.compression_desc_high),
+            resText(R.string.compression_desc_original),
             "Max:",
         )
         assertSnapshot(

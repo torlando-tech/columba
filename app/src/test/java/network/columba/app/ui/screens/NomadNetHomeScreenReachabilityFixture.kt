@@ -16,11 +16,8 @@ import kotlinx.coroutines.flow.flowOf
 import network.columba.app.nomadnet.NomadNetSavedSite
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.test.publishRootWindowInsets
-import network.columba.app.test.readRootNavigationInset
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.NomadNetSitesViewModel
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -36,11 +33,19 @@ import org.junit.rules.RuleChain
  *  - the `Continue` row, the item directly under the header, is likewise visible;
  *  - the last content row (the second saved page) may start below the fold but must come
  *    inside the window once scrolled to;
- *  - and it must come inside the window *above the app's bottom navigation bar*, not merely
- *    inside it: this tab has no `Scaffold` of its own, the activity draws the bar over its
- *    content, and the screen therefore reserves `16.dp + 80dp + systemBars` as bottom content
- *    padding. `assertWithinWindow` only requires overlap with the window, so it cannot see an
- *    occlusion by the bar — which is the recurring tab-screen bug this rig closes off.
+ *  - and it must come to rest *above the app's bottom navigation bar*, not merely inside the
+ *    window: this tab has no `Scaffold` of its own, the activity draws the bar over its
+ *    content, so the screen reserves its own bottom content padding. `assertWithinWindow`
+ *    only requires overlap with the window, so it cannot see an occlusion by the bar — which
+ *    is the recurring tab-screen bug this rig closes off.
+ *
+ * Known limit of the JVM window: the band is asserted as the bar's own 80dp content height.
+ * The system navigation strip that [NomadNetHomeScreen] sums on top of it reads
+ * `WindowInsets.systemBars`, which Compose fills from the view's insets dispatch, and
+ * Robolectric's test window never sends one — `test/publishRootWindowInsets` reaches
+ * `ViewCompat` readers (what `bottomBarClearance` uses) but not Compose's, so publishing it
+ * here would measure an inset the screen cannot see. The inset term is characterized for the
+ * shared helper in `BottomBarClearanceSemanticsTest`.
  *
  * Named without a `Test` suffix on purpose (plan §0.11): CI derives shard membership from the
  * `*Test.kt` filename pattern, so a shared rig living in such a file would never run there.
@@ -60,23 +65,6 @@ abstract class NomadNetHomeScreenReachabilityFixture {
         return viewModel
     }
 
-    /**
-     * Gives the host window a navigation strip of [NAVIGATION_BAR_INSET_DP], because the
-     * clearance the screen must reserve is the bar *plus* the inset, and asserts the window
-     * really reports it — otherwise the test would measure the inset-free case under a name
-     * that claims otherwise. Returns the inset in pixels, for [assertClearOfBottomBar].
-     */
-    protected fun publishNavigationInset(): Int {
-        val insetPx = (NAVIGATION_BAR_INSET_DP * density()).toInt()
-        composeRule.activity.publishRootWindowInsets(navigationBarsPx = insetPx)
-        assertEquals(
-            "the published navigation inset must be the one the window reports",
-            insetPx,
-            composeRule.activity.readRootNavigationInset(),
-        )
-        return insetPx
-    }
-
     protected fun assertReachability() {
         assertWithinWindow(composeRule.onNodeWithContentDescription("Go"))
         assertWithinWindow(composeRule.onNodeWithText(SHORT_CONTINUE))
@@ -86,12 +74,13 @@ abstract class NomadNetHomeScreenReachabilityFixture {
     }
 
     /**
-     * The last content row and every saved row's `Menu` button must rest above the band the
-     * activity's navigation bar occupies. Requires the list to be scrolled to its end first,
-     * so what is measured is the resting position the screen's own bottom padding defines
-     * rather than wherever a partial scroll happened to stop.
+     * The last content row and every saved row's `Menu` button must come to rest above the
+     * band the activity's navigation bar occupies. Requires the list to be scrolled to its
+     * end first, so what is measured is the resting position the screen's own bottom padding
+     * defines rather than wherever a partial scroll happened to stop; the band is measured
+     * from the list's own bottom edge, which is the edge that padding is reserved against.
      */
-    protected fun assertClearOfBottomBar(navigationInsetPx: Int) {
+    protected fun assertClearOfBottomBar() {
         val tree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
         val range =
             Regex("""VerticalScrollAxisRange = 'ScrollAxisRange\(value=([0-9.]+), maxValue=([0-9.]+)""")
@@ -105,15 +94,16 @@ abstract class NomadNetHomeScreenReachabilityFixture {
             value >= maxValue - 1f,
         )
 
-        val barTop = rootBottom() - (APP_BOTTOM_BAR_HEIGHT_DP * density() + navigationInsetPx)
+        val list = composeRule.onNode(hasScrollAction()).fetchSemanticsNode()
+        val barTop = list.boundsInRoot.bottom - APP_BOTTOM_BAR_HEIGHT_DP * density()
         val rowBottom = composeRule.onNodeWithText(SHORT_HOME).fetchSemanticsNode().boundsInRoot.bottom
         assertTrue(
             "the last saved row ends at y=$rowBottom, inside the app's bottom navigation bar " +
-                "band that starts at y=$barTop (root bottom ${rootBottom()}, bar " +
-                "$APP_BOTTOM_BAR_HEIGHT_DP dp + ${navigationInsetPx}px of system inset): a tap " +
-                "there belongs to the bar, not to the page",
+                "band that starts at y=$barTop (list bottom ${list.boundsInRoot.bottom}, bar " +
+                "$APP_BOTTOM_BAR_HEIGHT_DP dp): a tap there belongs to the bar, not to the page",
             rowBottom <= barTop,
         )
+
         val menuButtons = composeRule.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes()
         assertTrue("no row menu button was rendered to check", menuButtons.isNotEmpty())
         val occluded = menuButtons.filter { it.boundsInRoot.bottom > barTop }
@@ -126,8 +116,6 @@ abstract class NomadNetHomeScreenReachabilityFixture {
 
     private fun density(): Float = composeRule.activity.resources.displayMetrics.density
 
-    private fun rootBottom(): Float = composeRule.onAllNodes(isRoot())[0].fetchSemanticsNode().boundsInRoot.bottom
-
     companion object {
         const val NODE_CONTINUE = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         const val NODE_THREAD = "0fedcab9876543210fedcab987654321"
@@ -137,11 +125,8 @@ abstract class NomadNetHomeScreenReachabilityFixture {
         const val SHORT_CONTINUE = "a1b2c3d4"
         const val SHORT_HOME = "9e8d7c6b"
 
-        /** Material 3 `NavigationBar`'s content height, as the screen's own reservation uses it. */
+        /** Material 3 `NavigationBar`'s content height — what the screen reserves for the bar. */
         const val APP_BOTTOM_BAR_HEIGHT_DP = 80f
-
-        /** A real device's navigation strip; the screen must reserve it on top of the bar. */
-        const val NAVIGATION_BAR_INSET_DP = 24f
 
         val SITE_THREAD =
             NomadNetSavedSite(

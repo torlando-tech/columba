@@ -28,7 +28,6 @@ import org.robolectric.annotation.GraphicsMode
 class NomadNetHomeScreenFontScaleTest : NomadNetHomeScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsAddressSubmitAndLastSavedRowReachable() {
-        val navigationInsetPx = publishNavigationInset()
         composeRule.setContent {
             MaterialTheme {
                 WithFontScale(2f) {
@@ -46,6 +45,6 @@ class NomadNetHomeScreenFontScaleTest : NomadNetHomeScreenReachabilityFixture() 
         composeRule.waitForIdle()
 
         assertReachability()
-        assertClearOfBottomBar(navigationInsetPx)
+        assertClearOfBottomBar()
     }
 }

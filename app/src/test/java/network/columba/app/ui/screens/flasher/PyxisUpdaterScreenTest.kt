@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens.flasher
 
+import android.app.Activity
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
@@ -38,6 +39,7 @@ import network.columba.app.viewmodel.PyxisUpdaterUiState
 import network.columba.app.viewmodel.PyxisUpdaterViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -165,6 +167,42 @@ class PyxisUpdaterScreenTest {
             Intent.ACTION_GET_CONTENT,
             started?.action,
         )
+    }
+
+    @Test
+    fun packagePickerResult_isHandedToTheViewModelAsTheChosenPackage() {
+        render()
+
+        clickScrolled(hasText(resText(R.string.pyxis_update_package_choose), substring = false))
+        val request = shadowOf(hostActivity()).nextStartedActivityForResult
+        assertNotNull("clicking the picker must leave a pending activity result request", request)
+
+        // The system's answer rather than a stubbed callback: `GetContent` reads the picked Uri out
+        // of EXTRA_STREAM, so this drives the screen's own launcher callback.
+        val picked = Intent().putExtra(Intent.EXTRA_STREAM, PACKAGE_URI)
+        shadowOf(hostActivity()).callOnActivityResult(request.requestCode, Activity.RESULT_OK, picked)
+        composeRule.waitForIdle()
+
+        val loaded = slot<Uri>()
+        verify(exactly = 1) { viewModel.loadPackage(capture(loaded)) }
+        assertEquals(PACKAGE_URI, loaded.captured)
+    }
+
+    @Test
+    fun packagePickerCancelledOnTheSystemSheet_loadsNoPackage() {
+        render()
+
+        clickScrolled(hasText(resText(R.string.pyxis_update_package_choose), substring = false))
+        val request = shadowOf(hostActivity()).nextStartedActivityForResult
+        assertNotNull("clicking the picker must leave a pending activity result request", request)
+
+        shadowOf(hostActivity()).callOnActivityResult(request.requestCode, Activity.RESULT_CANCELED, null)
+        composeRule.waitForIdle()
+
+        verify(exactly = 0) { viewModel.loadPackage(any()) }
+        composeRule
+            .onNodeWithText(resText(R.string.pyxis_update_package_choose), substring = false)
+            .assertIsEnabled()
     }
 
     @Test

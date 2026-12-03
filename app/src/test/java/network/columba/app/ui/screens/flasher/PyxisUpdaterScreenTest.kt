@@ -177,9 +177,9 @@ class PyxisUpdaterScreenTest {
         val request = shadowOf(hostActivity()).nextStartedActivityForResult
         assertNotNull("clicking the picker must leave a pending activity result request", request)
 
-        // The system's answer rather than a stubbed callback: `GetContent` reads the picked Uri out
-        // of EXTRA_STREAM, so this drives the screen's own launcher callback.
-        val picked = Intent().putExtra(Intent.EXTRA_STREAM, PACKAGE_URI)
+        // The system's answer rather than a stubbed callback: the `GetContent` contract hands back
+        // `intent.data`, so this drives the screen's own launcher callback end to end.
+        val picked = Intent().setData(PACKAGE_URI)
         shadowOf(hostActivity()).callOnActivityResult(request.requestCode, Activity.RESULT_OK, picked)
         composeRule.waitForIdle()
 
@@ -450,7 +450,11 @@ class PyxisUpdaterScreenTest {
 
     private fun clipboardText(): String? {
         val clipboard = hostActivity().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        return clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        return clipboard
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
     }
 
     private fun hostActivity(): ComponentActivity =

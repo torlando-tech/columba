@@ -3,7 +3,6 @@ package network.columba.app.ui.screens.flasher
 import android.app.Application
 import android.net.Uri
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText

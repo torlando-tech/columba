@@ -11,12 +11,13 @@ import org.robolectric.annotation.GraphicsMode
  * Layer C, font-scale variant for [FirmwareSelectionStep] (issue 110): 2x type inflates every row of
  * the longest branch in the wizard — four source chips stacked in a column, the board dropdown, the two
  * band chips, two cached-package chips, the download dropdown, the recap card and finally the
- * `Provision Only (Skip Flashing)` button. In a 411x891dp window (a Pixel-class phone's viewport, not
- * the 640dp-wide frame the shared harness helper forces) the step must keep its headings and source
- * choices whole, and everything behind the fold — the required band choice and the provision button —
+ * `Provision Only (Skip Flashing)` button. Rendered in the visible host window the
+ * `w411dp-h891dp-xhdpi` qualifier produces — 411 wide and 835 tall after system bars, never the
+ * 640dp-wide frame the shared harness helper forces — the step must keep its headings and source
+ * choices whole, and everything behind the fold, the required band choice and the provision button,
  * must be reachable by scrolling to it and land wholly in the window at its real measured size.
  *
- * Each height floor below sits under the measured height of the same node in this frame and far above
+ * Each height floor below sits under the measured height of the same node in this window and far above
  * the few dp a row clipped at the window edge measures (the measurements are recorded in
  * [FirmwareSelectionStepReachabilityFixture]), so the class also fails if
  * [network.columba.app.test.WithFontScale] ever stops applying the scale rather than only if the layout
@@ -33,7 +34,7 @@ import org.robolectric.annotation.GraphicsMode
 class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixture() {
     @Test
     fun largeFont_keepsTheHeadingsAndSourceChoicesWhole() {
-        renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { PopulatedStep() }
+        renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { PopulatedStep() }
         assertWholeInWindow("Firmware Selection", 40f)
         assertWholeInWindow("Choose the firmware to flash", 26f)
         assertWholeInWindow("Firmware Source", 35f)
@@ -42,7 +43,7 @@ class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixt
 
     @Test
     fun largeFont_reachesTheRequiredFrequencyBandChoiceByScrolling() {
-        renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { PopulatedStep() }
+        renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { PopulatedStep() }
         assertScrollableContentOverflows()
         scrollToAndAssertWholeInWindow("433 MHz", 32f)
         assertWholeInWindow("868/915 MHz", 32f)
@@ -50,7 +51,7 @@ class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixt
 
     @Test
     fun largeFont_reachesTheProvisionActionAndEndsAtTheTail() {
-        renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { PopulatedStep() }
+        renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { PopulatedStep() }
         assertScrollableContentOverflows()
         scrollToAndAssertWholeInWindow(PROVISION_LABEL, 40f)
         assertScrolledToTheTail()
@@ -58,7 +59,10 @@ class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixt
 
     companion object {
         private const val PHONE_WIDTH_DP = 411
-        private const val PHONE_WINDOW_DP = 891
+
+        /** Bounds that make "this window is a tall phone" true; the measured height is in the fixture KDoc. */
+        private const val MIN_PHONE_HEIGHT_DP = 700f
+        private const val MAX_PHONE_HEIGHT_DP = 891f
         private const val PROVISION_LABEL = "Provision Only (Skip Flashing)"
     }
 }

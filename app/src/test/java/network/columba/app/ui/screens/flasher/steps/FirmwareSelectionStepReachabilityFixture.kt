@@ -2,7 +2,7 @@ package network.columba.app.ui.screens.flasher.steps
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,8 +18,9 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import network.columba.app.rns.host.flasher.FirmwarePackage
 import network.columba.app.rns.host.flasher.FirmwareSource
@@ -29,7 +30,6 @@ import network.columba.app.rns.host.flasher.RNodePlatform
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.test.withWindowHeightDp
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -48,29 +48,43 @@ import java.io.File
  * inside the custom card (`FirmwareSelectionStep.kt:782-787`) — have to land wholly inside the window
  * once scrolled to, at their real measured size.
  *
+ * **The window is the visible host window, not a `requiredSize` frame.** The shared
+ * [network.columba.app.test.withWindowHeightDp] builds a `requiredSize` box of the requested size, which
+ * a host viewport of a different shape centres by overflowing it symmetrically (plan §2.1 note 3):
+ * measured here with an earlier version of this fixture, a 411×891dp `requiredSize` frame under
+ * `w411dp-h891dp-xhdpi` landed at `y = -28 … 863` inside a composition root that ends at `y = 835`, so
+ * 28dp of it — including the top of the step's own heading, which measured `y = -12` — was not on the
+ * display at all. Containment against such a frame certifies content the user cannot see, so
+ * [visibleWindow] tags `fillMaxSize()` instead, which is exactly the host window, and [assertFrameIs]
+ * checks three things before any content assertion runs: the width is what the runner claims, the height
+ * is inside the range that makes the runner's shape claim true (a tall phone vs a short landscape), and
+ * the tagged frame's rectangle really is the composition root's. The width of the device shape still
+ * comes from the class' `@Config(qualifiers = ...)`; [LocalConfiguration] is republished with that width
+ * so anything reading it agrees with the frame being measured.
+ *
  * Measured in this harness against unmodified production (`@GraphicsMode(NATIVE)`), unclipped bounds in
  * dp with the resulting height in brackets:
  *
  * ```
- * frame 411x891 (its top edge sits at y=-28, a tall frame centred in the host viewport), scale 2
- *   "Firmware Selection"      -12   … 33     [45]
- *   subtitle                   33   … 70.5   [37.5]
- *   "Firmware Source"          110.5 … 152.5 [42]
- *   "RNode Official" chip      170   … 207.5 [37.5]
- *   band chips, scrolled       706   … 743.5 [37.5]   (both chips share the row)
- *   provision button, scrolled 756   … 847   [91]     (label wraps at this width)
+ * phone window 411 x 835 (the visible window under w411dp-h891dp-xhdpi), scale 2
+ *   "Firmware Selection"         16    … 61     [45]
+ *   subtitle                     61    … 98.5   [37.5]
+ *   "Firmware Source"           138.5  … 180.5  [42]
+ *   "RNode Official" chip       198    … 235.5  [37.5]
+ *   band chips, scrolled        734    … 771.5  [37.5]   (both chips share the row)
+ *   provision button, scrolled  728    … 819    [91]     (label wraps at this width)
  *
- * frame 640x320 (the shared helper's window)
- *   scale 1  provision button, unscrolled  1170 … 1210 [40]   — three screens below the fold
- *   scale 1  provision button, scrolled     264 … 304  [40]
- *   scale 1  "Pick .zip file", scrolled      264 … 304  [40]
- *   scale 2  "Firmware Selection"             16 … 61   [45]
- *   scale 2  band chips, scrolled            266.5 … 304 [37.5]
+ * short landscape window 640 x 272 (the visible window under w640dp-h320dp-xhdpi)
+ *   scale 1  provision button, unscrolled  1170 … 1210 [40]   — over four screens below the fold
+ *   scale 1  provision button, scrolled    216  … 256  [40]
+ *   scale 1  "Pick .zip file", scrolled    216  … 256  [40]
+ *   scale 2  "Firmware Selection"           16   … 61   [45]
+ *   scale 2  band chips, scrolled         218.5  … 256 [37.5]
  * ```
  *
  * Every floor a runner passes sits under the measured height of that same node in that window and well
  * above the 0-height a row squeezed by a parent that ran out of space measures. The two buttons measure
- * exactly 40dp in the 320dp frame, so their floor is 32dp there — an equality floor would break on one
+ * exactly 40dp in the short window, so their floor is 32dp there — an equality floor would break on one
  * pixel of rounding rather than on a real regression.
  *
  * Non-vacuity is asserted, not assumed: [assertScrollableContentOverflows] fails if the published
@@ -79,12 +93,10 @@ import java.io.File
  * rather than float a screenful above newly appended rows. `performScrollToNode` on this plain
  * (non-lazy) column is proven by mutation, per `findings/robolectric-verticalscroll-scroll-execution.md`.
  *
- * Assertions are unclipped containment plus a height floor, not the shared `assertWithinWindow`
- * overlap test: a row clipped at the window edge passes an overlap test while being unreadable
- * (finding `assert-within-window-only-requires-overlap.md`), and `ComposeUiHarness.kt` is
- * Phase-0-owned (§0.1), so the strict version lives here. Its window reference is the frame node the
- * runner asked for — the harness helper's frame, whose private `HARNESS_WINDOW_TAG` is mirrored here
- * because it is not exported, or [phoneWindow]'s own tag.
+ * Assertions are unclipped containment (against the frame *and* the composition root) plus a height
+ * floor, not the shared `assertWithinWindow` overlap test: a row clipped at the window edge passes an
+ * overlap test while being unreadable (finding `assert-within-window-only-requires-overlap.md`), and
+ * `ComposeUiHarness.kt` is Phase-0-owned (§0.1), so the strict version lives here.
  *
  * The runners live in `FirmwareSelectionStepFontScaleTest` / `FirmwareSelectionStepLandscapeTest` —
  * one class per file so CI's filename-based test-shard discovery selects them.
@@ -96,60 +108,79 @@ abstract class FirmwareSelectionStepReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    /** Which frame node the window established for the current test; set by [renderInWindow]. */
-    private var frameTag: String = HARNESS_WINDOW_TAG
-
+    /**
+     * Renders [step] at [scale] inside the window the class' qualifier describes, then verifies that
+     * window before the test asserts anything about content: [windowWidthDp] wide, its height inside
+     * `[minVisibleHeightDp, maxVisibleHeightDp]`, and the same rectangle as the composition root, so
+     * containment below measures what a user can actually see.
+     */
     protected fun renderInWindow(
         windowWidthDp: Int,
-        windowHeightDp: Int,
+        minVisibleHeightDp: Float,
+        maxVisibleHeightDp: Float,
         scale: Float,
         step: @Composable () -> Unit,
     ) {
-        val useHarnessFrame = windowWidthDp == HARNESS_WINDOW_WIDTH_DP
-        frameTag = if (useHarnessFrame) HARNESS_WINDOW_TAG else PHONE_WINDOW_TAG
         composeRule.setContent {
             MaterialTheme {
-                if (useHarnessFrame) {
-                    withWindowHeightDp(windowHeightDp) {
-                        WithFontScale(scale) { step() }
-                    }
-                } else {
-                    phoneWindow(windowWidthDp, windowHeightDp) {
-                        WithFontScale(scale) { step() }
-                    }
+                visibleWindow(windowWidthDp) {
+                    WithFontScale(scale) { step() }
                 }
             }
         }
         composeRule.waitForIdle()
-        assertFrameIs(windowWidthDp, windowHeightDp)
+        assertFrameIs(windowWidthDp, minVisibleHeightDp, maxVisibleHeightDp)
     }
 
     /**
-     * The frame [withWindowHeightDp] builds, with an explicit width. The shared helper pins 640dp
-     * because the window the plan characterizes is "short *and* wide"; a modern phone is neither, so
-     * the font-scale runner needs its own. Same mechanism, and the same caveat documented there — this
-     * is a `requiredSize` layout frame plus a matching [LocalConfiguration], not a resized display, so
-     * the device shape still comes from the class' `@Config(qualifiers = ...)`.
+     * The window under test: `fillMaxSize()`, i.e. the whole visible host window the class' screen
+     * qualifier produced, tagged so the assertions can name it. [LocalConfiguration] is republished with
+     * [widthDp] so a component that reads the configuration agrees with the rectangle being measured;
+     * its height is already the device's, because this *is* the device window.
      */
     @Composable
-    private fun phoneWindow(
+    private fun visibleWindow(
         widthDp: Int,
-        heightDp: Int,
         content: @Composable () -> Unit,
     ) {
         val windowConfiguration =
-            Configuration(LocalConfiguration.current).apply {
-                screenWidthDp = widthDp
-                screenHeightDp = heightDp
-            }
-        Box(
-            modifier =
-                Modifier
-                    .requiredSize(DpSize(widthDp.dp, heightDp.dp))
-                    .testTag(PHONE_WINDOW_TAG),
-        ) {
+            Configuration(LocalConfiguration.current).apply { screenWidthDp = widthDp }
+        Box(modifier = Modifier.fillMaxSize().testTag(VISIBLE_WINDOW_TAG)) {
             CompositionLocalProvider(LocalConfiguration provides windowConfiguration, content = content)
         }
+    }
+
+    /**
+     * The window established really is this wide, tall enough to be the shape claimed, and equal to the
+     * composition root — so the containment assertions below cannot be measuring an off-screen frame.
+     */
+    private fun assertFrameIs(
+        windowWidthDp: Int,
+        minVisibleHeightDp: Float,
+        maxVisibleHeightDp: Float,
+    ) {
+        val frame = frameBounds()
+        val root = composeRule.onRoot().getUnclippedBoundsInRoot()
+        val width = (frame.right - frame.left).value
+        val height = (frame.bottom - frame.top).value
+        assertTrue(
+            "the window frame measures ${width}x${height}dp, not ${windowWidthDp}dp wide — the " +
+                "containment assertions below would be measuring some other frame",
+            width in (windowWidthDp - FRAME_TOLERANCE_DP.value)..(windowWidthDp + FRAME_TOLERANCE_DP.value),
+        )
+        assertTrue(
+            "the window frame measures ${width}x${height}dp; this runner characterizes a window " +
+                "between ${minVisibleHeightDp}dp and ${maxVisibleHeightDp}dp tall",
+            height in minVisibleHeightDp..maxVisibleHeightDp,
+        )
+        assertTrue(
+            "the tagged frame $frame is not the visible host window $root — content inside the frame " +
+                "but outside the root is not on the display, so containment would certify a fiction",
+            frame.left >= root.left - CONTAINMENT_TOLERANCE_DP &&
+                frame.top >= root.top - CONTAINMENT_TOLERANCE_DP &&
+                frame.right <= root.right + CONTAINMENT_TOLERANCE_DP &&
+                frame.bottom <= root.bottom + CONTAINMENT_TOLERANCE_DP,
+        )
     }
 
     /**
@@ -242,19 +273,22 @@ abstract class FirmwareSelectionStepReachabilityFixture {
     }
 
     /**
-     * The node's full measured box, at its full measured size, wholly inside the window, and at least
-     * [minHeightDp] tall.
+     * The node's full measured box, at its full measured size, wholly inside the window and inside the
+     * composition root, and at least [minHeightDp] tall.
      *
      * `getUnclippedBoundsInRoot` rather than the clipped `SemanticsNode.boundsInRoot`: clipped bounds
-     * report a row that overflows as exactly the band it is visible in, so a row half-cut at the foot
-     * of the window satisfies a containment test on clipped bounds. The height floor is the other half:
-     * it is what turns "squeezed against the edge" into a failure rather than a pass, and the floors the
+     * report a row that overflows as exactly the band it is visible in, so a row half-cut at the foot of
+     * the window satisfies a containment test on clipped bounds. The height floor is the other half: it
+     * is what turns "squeezed against the edge" into a failure rather than a pass, and the floors the
      * runners pass sit below the measured height of the same node in that window and far above what a
      * clipped or collapsed row measures.
      *
+     * Both rectangles are compared, not just the tagged frame: an off-screen frame would otherwise make
+     * "inside the window" true for content that never reaches the display.
+     *
      * The shared `assertWithinWindow` accepts any overlap, which is weaker still (finding
      * `assert-within-window-only-requires-overlap.md`), so it is only used here for the one thing it
-     * adds: that the node's own lineage really does sit in the harness window.
+     * adds: that the node's own lineage really does reach the composition root.
      */
     protected fun assertWholeInWindow(
         text: String,
@@ -264,6 +298,7 @@ abstract class FirmwareSelectionStepReachabilityFixture {
         assertWithinWindow(node)
         val bounds = node.getUnclippedBoundsInRoot()
         val frame = frameBounds()
+        val root = composeRule.onRoot().getUnclippedBoundsInRoot()
         val height = (bounds.bottom - bounds.top).value
         assertTrue(
             "'$text' measures ${height}dp tall at $bounds; this control needs at least " +
@@ -273,15 +308,16 @@ abstract class FirmwareSelectionStepReachabilityFixture {
         assertTrue(
             "'$text' at $bounds is not wholly inside the ${frameLabel()} $frame — it is either still " +
                 "scrolled out of reach or clipped by the window edge",
-            bounds.left >= frame.left - CONTAINMENT_TOLERANCE_DP &&
-                bounds.top >= frame.top - CONTAINMENT_TOLERANCE_DP &&
-                bounds.right <= frame.right + CONTAINMENT_TOLERANCE_DP &&
-                bounds.bottom <= frame.bottom + CONTAINMENT_TOLERANCE_DP,
+            contains(frame, bounds),
+        )
+        assertTrue(
+            "'$text' at $bounds is not wholly inside the visible host window $root — inside the frame " +
+                "is not enough, the part off the display is unreachable either way",
+            contains(root, bounds),
         )
     }
 
-    /**
-     * The last action ends the scrollable content: after scrolling to it the offset sits within one
+    /** The last action ends the scrollable content: after scrolling to it the offset sits within one
      * viewport of the maximum. Without this, appending a screenful of rows below the provision button —
      * or leaving it a screenful above the end — would still pass the containment assertions above while
      * the user's "last thing on the screen" is something else entirely.
@@ -300,24 +336,15 @@ abstract class FirmwareSelectionStepReachabilityFixture {
         )
     }
 
-    /** The window established really is this wide and tall, so containment is not vacuous. */
-    private fun assertFrameIs(
-        windowWidthDp: Int,
-        windowHeightDp: Int,
-    ) {
-        val frame = frameBounds()
-        val width = (frame.right - frame.left).value
-        val height = (frame.bottom - frame.top).value
-        val widthOk =
-            width in (windowWidthDp - FRAME_TOLERANCE_DP.value)..(windowWidthDp + FRAME_TOLERANCE_DP.value)
-        val heightOk =
-            height in (windowHeightDp - FRAME_TOLERANCE_DP.value)..(windowHeightDp + FRAME_TOLERANCE_DP.value)
-        assertTrue(
-            "the window frame measures ${width}x${height}dp, not ${windowWidthDp}x${windowHeightDp}dp — " +
-                "the containment assertions below would be measuring some other frame",
-            widthOk && heightOk,
-        )
-    }
+    /** True when [outer] wholly encloses [inner], allowing [CONTAINMENT_TOLERANCE_DP] per edge. */
+    private fun contains(
+        outer: DpRect,
+        inner: DpRect,
+    ): Boolean =
+        inner.left >= outer.left - CONTAINMENT_TOLERANCE_DP &&
+            inner.top >= outer.top - CONTAINMENT_TOLERANCE_DP &&
+            inner.right <= outer.right + CONTAINMENT_TOLERANCE_DP &&
+            inner.bottom <= outer.bottom + CONTAINMENT_TOLERANCE_DP
 
     private fun scrollRange() =
         composeRule
@@ -331,22 +358,16 @@ abstract class FirmwareSelectionStepReachabilityFixture {
         return "${(frame.right - frame.left).value}x${(frame.bottom - frame.top).value}dp window"
     }
 
-    private fun frameBounds() = composeRule.onNodeWithTag(frameTag).getUnclippedBoundsInRoot()
+    private fun frameBounds() = composeRule.onNodeWithTag(VISIBLE_WINDOW_TAG).getUnclippedBoundsInRoot()
 
     companion object {
-        /** Mirrors the private `HARNESS_WINDOW_TAG` in `ComposeUiHarness.kt`, which is not exported. */
-        private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
-
-        /** This fixture's own frame node, for windows the shared helper cannot express. */
-        private const val PHONE_WINDOW_TAG = "columba-ui-harness-window-phone"
-
-        /** The width [withWindowHeightDp] forces, which is why [phoneWindow] exists. */
-        private const val HARNESS_WINDOW_WIDTH_DP = 640
+        /** The tagged visible host window; no test content may reuse it. */
+        private const val VISIBLE_WINDOW_TAG = "columba-ui-harness-window-visible"
 
         /** Slack for the px→dp rounding of two independently computed edges. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
-        /** Slack for the frame helper's own rounding when checking the window size. */
+        /** Slack for the window helper's own rounding when checking the window size. */
         private val FRAME_TOLERANCE_DP = 1.dp
 
         /** A cached package on disk; the step only reads `board`, `version`, `frequencyBand` and `platform`. */

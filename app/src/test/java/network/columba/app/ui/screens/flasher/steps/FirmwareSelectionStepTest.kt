@@ -32,10 +32,11 @@ import java.io.File
 
 /**
  * Layer B for [FirmwareSelectionStep] (`.scratch/ui-extraction-harness/plan-harness.md` §5): all
- * eight callbacks with their arguments, each asserted against the others staying silent, plus the
- * gates the step renders around them — manual board selection off, a band that was defaulted rather
- * than confirmed, a download in flight, no board picked, and an empty cache — which are this screen's
- * real contract with [network.columba.app.ui.screens.flasher.RNodeFlasherScreen].
+ * eight callbacks with their arguments, each action followed by [assertOnlyCallbacksFired] — which
+ * checks every one of the eight recorders, not the subset a test author happened to think about — plus
+ * the gates the step renders around them: manual board selection off, a band that was defaulted rather
+ * than confirmed, a download in flight, no board picked, and an empty cache. Those gates are this
+ * screen's real contract with [network.columba.app.ui.screens.flasher.RNodeFlasherScreen].
  *
  * No prior test rendered this step. Every click is preceded by `performScrollTo`, because the step is
  * one long `verticalScroll` column and a click injected outside the host window is dropped silently
@@ -73,9 +74,7 @@ class FirmwareSelectionStepTest {
         render()
         clickOn("microReticulum")
         assertEquals(listOf(FirmwareSource.MicroReticulum), sourceSelections)
-        assertEquals(emptyList<FrequencyBand>(), bandSelections)
-        assertEquals(emptyList<FirmwarePackage>(), firmwareSelections)
-        assertEquals(0, provisionOnlyCalls)
+        assertOnlyCallbacksFired(Callback.SOURCE)
     }
 
     @Test
@@ -86,6 +85,7 @@ class FirmwareSelectionStepTest {
         composeRule.onNodeWithText("Pick .zip file").performScrollTo().assertIsDisplayed()
         clickOn("Custom")
         assertEquals(listOf(FirmwareSource.Custom), sourceSelections)
+        assertOnlyCallbacksFired(Callback.SOURCE)
     }
 
     @Test
@@ -102,8 +102,7 @@ class FirmwareSelectionStepTest {
         render(selectedFirmwareSource = FirmwareSource.Custom)
         composeRule.onNodeWithText("Firmware .zip URL").performScrollTo().performTextInput(URL)
         assertEquals(URL, urlChanges.last())
-        assertEquals(0, pickFileCalls)
-        assertEquals(0, provisionOnlyCalls)
+        assertOnlyCallbacksFired(Callback.CUSTOM_URL)
     }
 
     @Test
@@ -111,8 +110,7 @@ class FirmwareSelectionStepTest {
         render(selectedFirmwareSource = FirmwareSource.Custom)
         clickOn("Pick .zip file")
         assertEquals(1, pickFileCalls)
-        assertEquals(emptyList<String>(), urlChanges)
-        assertEquals(emptyList<FirmwareSource>(), sourceSelections)
+        assertOnlyCallbacksFired(Callback.PICK_FILE)
     }
 
     @Test
@@ -122,7 +120,7 @@ class FirmwareSelectionStepTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Heltec T114", substring = false).performClick()
         assertEquals(listOf(RNodeBoard.HELTEC_T114), boardSelections)
-        assertEquals(emptyList<FrequencyBand>(), bandSelections)
+        assertOnlyCallbacksFired(Callback.BOARD)
     }
 
     @Test
@@ -134,11 +132,14 @@ class FirmwareSelectionStepTest {
     }
 
     @Test
-    fun bandChipClick_reportsTheTappedBand() {
-        render()
+    fun bandChipClick_reportsTheTappedBandRatherThanTheCurrentOne() {
+        render() // BAND_433 selected and explicitly confirmed
+        clickOn("868/915 MHz")
+        assertEquals(listOf(FrequencyBand.BAND_868_915), bandSelections)
+        assertOnlyCallbacksFired(Callback.BAND)
         clickOn("433 MHz")
-        assertEquals(listOf(FrequencyBand.BAND_433), bandSelections)
-        assertEquals(emptyList<FirmwarePackage>(), firmwareSelections)
+        assertEquals(listOf(FrequencyBand.BAND_868_915, FrequencyBand.BAND_433), bandSelections)
+        assertOnlyCallbacksFired(Callback.BAND)
     }
 
     @Test
@@ -162,7 +163,7 @@ class FirmwareSelectionStepTest {
         render()
         clickOn("v1.7.0")
         assertEquals(listOf(CACHED_170), firmwareSelections)
-        assertEquals(emptyList<String>(), downloadRequests)
+        assertOnlyCallbacksFired(Callback.FIRMWARE)
     }
 
     @Test
@@ -171,7 +172,7 @@ class FirmwareSelectionStepTest {
         openVersionDropdown()
         composeRule.onNodeWithText("v1.9.0", substring = false).performClick()
         assertEquals(listOf("1.9.0"), downloadRequests)
-        assertEquals(emptyList<FirmwarePackage>(), firmwareSelections)
+        assertOnlyCallbacksFired(Callback.DOWNLOAD)
     }
 
     @Test
@@ -186,7 +187,7 @@ class FirmwareSelectionStepTest {
         composeRule.onNodeWithText("Downloading firmware...").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("45%").assertIsDisplayed()
         composeRule.onNodeWithText("Select version", substring = false).performScrollTo().assertIsNotEnabled()
-        assertEquals(emptyList<String>(), downloadRequests)
+        assertOnlyCallbacksFired()
     }
 
     @Test
@@ -194,8 +195,7 @@ class FirmwareSelectionStepTest {
         render()
         clickOn(PROVISION_LABEL)
         assertEquals(1, provisionOnlyCalls)
-        assertEquals(emptyList<FirmwareSource>(), sourceSelections)
-        assertEquals(emptyList<FrequencyBand>(), bandSelections)
+        assertOnlyCallbacksFired(Callback.PROVISION)
     }
 
     @Test
@@ -222,6 +222,35 @@ class FirmwareSelectionStepTest {
         composeRule.onNodeWithText("Cached firmware:").assertDoesNotExist()
         composeRule.onNodeWithText("Select version").assertDoesNotExist()
     }
+
+    /**
+     * The action under test must drive exactly [fired] and leave the other recorders empty. Checking all
+     * eight every time is the point: a control that quietly grew a second callback — a board pick that
+     * also provisions, a band tap that also downloads — is exactly what a UI extraction would introduce,
+     * and it slips through whatever subset an individual test remembered to assert.
+     */
+    private fun assertOnlyCallbacksFired(vararg fired: Callback) {
+        assertEquals(
+            "the action must drive ${fired.toList().ifEmpty { "no callback" }} and leave the rest silent",
+            setOf(*fired),
+            firedCallbacks(),
+        )
+    }
+
+    private fun firedCallbacks(): Set<Callback> =
+        buildSet {
+            if (sourceSelections.isNotEmpty()) add(Callback.SOURCE)
+            if (urlChanges.isNotEmpty()) add(Callback.CUSTOM_URL)
+            if (pickFileCalls > 0) add(Callback.PICK_FILE)
+            if (boardSelections.isNotEmpty()) add(Callback.BOARD)
+            if (bandSelections.isNotEmpty()) add(Callback.BAND)
+            if (firmwareSelections.isNotEmpty()) add(Callback.FIRMWARE)
+            if (downloadRequests.isNotEmpty()) add(Callback.DOWNLOAD)
+            if (provisionOnlyCalls > 0) add(Callback.PROVISION)
+        }
+
+    /** The step's eight callbacks, named once so silence checks cover all of them. */
+    private enum class Callback { SOURCE, CUSTOM_URL, PICK_FILE, BOARD, BAND, FIRMWARE, DOWNLOAD, PROVISION }
 
     /** Opens the download-version dropdown with room for its popup: the anchor must not sit at the window's foot. */
     private fun openVersionDropdown() {

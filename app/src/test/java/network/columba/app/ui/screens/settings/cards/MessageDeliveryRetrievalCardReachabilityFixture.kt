@@ -250,14 +250,18 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
     /**
      * The card's deepest control must still be operable once the content is fully scrolled: the band is
      * flicked to the end of its scroll range and there the sort switch must lie whole inside the reachable
-     * band, whole inside the window, and no shorter than the height floor. A control added below the sort row
-     * — or a tail that grew past the viewport — leaves the switch above the band at the end of the scroll,
-     * which none of the per-control checks above can see: those only ask that a control fit once it is where
-     * the viewport is.
+     * band, whole inside the window, and no shorter than the height floor.
+     *
+     * Inside the viewport is not the whole claim — a switch that fits there says nothing about whether it is
+     * still the last thing in the content, so the check also measures what lies **under** it at the end of
+     * the scroll: the distance from the switch's bottom edge to the bottom of the reachable band. Only
+     * padding may fill that distance, so a row added below the sort row reddens this whether or not it is
+     * tall enough to push the switch out of the viewport (mutation M4, a 900 dp block, is the coarse case;
+     * the bound below is what catches a short one).
      *
      * The axis must also be at its maximum, because "inside the viewport at the end" is only a claim if the
-     * scroll really finished. Both numbers are the `ScrollAxisRange` the `verticalScroll` modifier publishes,
-     * in pixels, so they are compared in px.
+     * scroll really finished. The axis is published in pixels and the edges in dp, so each is compared in
+     * its own unit and the leftover is computed in dp.
      */
     protected fun assertSortToggleRestsAtTheScrollEnd() {
         val band = requireBand()
@@ -275,7 +279,28 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
                 "${windowWidthDp.value}x${windowHeightDp.value}dp window: a tail claim needs the end",
             maxValue - value <= AT_SCROLL_END_TOLERANCE_PX,
         )
+
+        val bandBottom = reachableBand().bottom
+        val switchBottom = switch.getUnclippedBoundsInRoot().bottom
+        val leftoverDp = (bandBottom - switchBottom).value
+        assertTrue(
+            "at the end of the scroll the sort switch's bottom edge sits at $switchBottom inside a band " +
+                "that ends at $bandBottom, leaving ${leftoverDp}dp of content under the viewport: at most " +
+                "$MAX_TAIL_BELOW_DEEPEST_ACTION_DP of card and band padding may remain below the card's " +
+                "deepest control in this ${windowWidthDp.value}x${windowHeightDp.value}dp window, so a row " +
+                "added below the sort row cannot pass for padding",
+            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
+        )
     }
+
+    /**
+     * What may lie under the card's deepest control at the end of the scroll: the card body's own bottom
+     * inset, this band's bottom pad ([SCREEN_PADDING_DP], which the host composes as well), and rounding
+     * from the axis' pixel units. A real control is at least a 32 dp switch plus the 8 dp the card puts
+     * between rows, so a bound this tight still reddens an addition rather than absorbing it. Mirrors the
+     * bound the BatteryOptimizationCard fixture uses for the same band construction.
+     */
+    private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
 
     private fun assertTextActionReachable(label: String) {
         val matcher = hasText(label, substring = false)

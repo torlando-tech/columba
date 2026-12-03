@@ -22,6 +22,11 @@ import org.robolectric.annotation.GraphicsMode
  * inside it: a level row that lands half behind the app bar, or a switch squeezed to a sliver by the
  * rows above it, fails here.
  *
+ * That the font really is enlarged is measured, not assumed: the same fullest render at 1f leaves the
+ * 411x891dp band with nothing below the viewport (scroll residual 0dp — the card fits), while at 2f it
+ * leaves 713dp under it. So `assertCardOverflowsTheBand` here is not a free pass: it fails the moment a
+ * `WithFontScale` regression makes this variant render at 1x again.
+ *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and measures
  * against a frame `PrivacyCardReachabilityFixture.assertFrameIsWindow` certifies equals the composition
  * root — the whole 411x891 dp screen. This rig launches its activity through `createAndroidComposeRule`,

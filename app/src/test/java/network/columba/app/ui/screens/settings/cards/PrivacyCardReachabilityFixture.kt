@@ -508,10 +508,11 @@ abstract class PrivacyCardReachabilityFixture {
      * band, the host `Column` measures the next child against the height left, and a control squeezed that
      * way still sits wholly inside the window with nothing of it left to press. The sideways case is the
      * one no containment of any kind can see (issue 120's last child of a non-wrapping `Row` landed at
-     * 34.5dp), so the floor is the only instrument for it. Measured here, 411x891dp at 2x: collapse
-     * chevron 48.0x48.0dp, title row 343.5x31.0dp, both switches 52.0dp tall, both row labels full width
-     * at 339.5dp, the three privacy-level rows 379.0dp wide, the Blocked Users row 379.0dp — every one
-     * above both floors, and 8dp mutants (see the PR's layer-C proof) below them.
+     * 34.5dp), so the floor is the only instrument for it. Measured here (the probe pass, 411x891dp at
+     * 2x, height x width): collapse chevron 40.0x40.0dp, title row 42.0x299.0dp, both row labels
+     * 75.0x283.0dp — the 2x hint text wraps — both `Switch`es 32.0x52.0dp, the three privacy-level rows
+     * 141.0/141.0/109.0dp tall at 347.0dp wide, and the deepest action (the Blocked Users row)
+     * 53.5x347.0dp. Every control clears both floors, and the chevron sits exactly on the width one.
      */
     private fun assertOperableExtent(
         node: SemanticsNodeInteraction,
@@ -559,14 +560,14 @@ abstract class PrivacyCardReachabilityFixture {
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
-        /** Well under every control's natural 24-52 dp, well above a squeezed row's zero. */
+        /** Well under every control's measured 32-141 dp of height, well above a squeezed row's zero. */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
          * Material's own minimum interactive width, which is also the narrowest control this card composes
-         * — the collapse chevron, measured 48.0dp in the 411dp 2x runner against 339-379dp for every row.
-         * It therefore sits above the 34.5dp squeezed chip issue 120 shipped with, without floating
-         * arbitrarily below what correct layout produces.
+         * — the collapse chevron, measured exactly 40.0dp in the 411dp 2x runner against 283-347dp for
+         * every row. It therefore sits above the 34.5dp squeezed chip issue 120 shipped with, without
+         * floating arbitrarily below what correct layout produces.
          */
         private val MIN_OPERABLE_WIDTH_DP = 40.dp
 

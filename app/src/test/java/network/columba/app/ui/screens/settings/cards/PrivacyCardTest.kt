@@ -324,7 +324,8 @@ class PrivacyCardTest {
         composeRule.onNodeWithText("No name or message").performScrollTo().performClick()
 
         assertEquals(listOf(NotificationPrivacyLevel.NONE), recorder.privacyLevelChanges)
-        recorder.assertNoSettingChanged()
+        assertEquals("choosing a level must not move either switch", emptyList<Boolean>(), recorder.messageSettingChanges)
+        assertEquals(emptyList<Boolean>(), recorder.callSettingChanges)
         assertEquals("choosing a level must not collapse the card", emptyList<Boolean>(), recorder.expansionRequests)
     }
 

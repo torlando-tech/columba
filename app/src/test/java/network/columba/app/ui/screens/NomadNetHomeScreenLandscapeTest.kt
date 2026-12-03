@@ -27,6 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 class NomadNetHomeScreenLandscapeTest : NomadNetHomeScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsAddressSubmitAndLastSavedRowReachable() {
+        val navigationInsetPx = publishNavigationInset()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(SHORT_WINDOW_DP) {
@@ -44,6 +45,7 @@ class NomadNetHomeScreenLandscapeTest : NomadNetHomeScreenReachabilityFixture() 
         composeRule.waitForIdle()
 
         assertReachability()
+        assertClearOfBottomBar(navigationInsetPx)
     }
 
     private companion object {

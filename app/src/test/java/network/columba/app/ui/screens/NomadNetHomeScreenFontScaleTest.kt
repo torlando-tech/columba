@@ -19,7 +19,8 @@ import org.robolectric.annotation.GraphicsMode
  * required for that to be observable at all: the legacy Robolectric renderer stubs glyph
  * widths, so text would stay the size it is at 1x.
  *
- * The window here is the composition root — the frame a phone gives the tab content.
+ * The window here is the composition root — the frame a phone gives the tab content — and the
+ * last saved row must additionally come to rest above the app's bottom navigation bar.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -27,6 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 class NomadNetHomeScreenFontScaleTest : NomadNetHomeScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsAddressSubmitAndLastSavedRowReachable() {
+        val navigationInsetPx = publishNavigationInset()
         composeRule.setContent {
             MaterialTheme {
                 WithFontScale(2f) {
@@ -44,5 +46,6 @@ class NomadNetHomeScreenFontScaleTest : NomadNetHomeScreenReachabilityFixture() 
         composeRule.waitForIdle()
 
         assertReachability()
+        assertClearOfBottomBar(navigationInsetPx)
     }
 }

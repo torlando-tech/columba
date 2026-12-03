@@ -38,11 +38,12 @@ import java.io.File
  * The native USB/serial machinery (`RNodeFlasher`, `KotlinUSBBridge`) lives behind that seam and
  * never enters the composition, which is why this screen is harnessable on the JVM at all.
  *
- * Nine goldens, one per branch the screen can render: the three mutually exclusive
+ * Ten goldens, one per branch the screen can render: the three mutually exclusive
  * `PackageSection` branches (prompt / verifying spinner / validated package), the package
  * rejection line layered on top of them, the empty-vs-populated `DeviceSection` with its
- * permission-denied line, the in-flight flash card, the installed card, and the two dialogs
- * (install confirmation, which only the screen's own click opens, and the flash-failure dialog).
+ * permission-pending and permission-denied lines, the in-flight flash card, the installed card,
+ * and the two dialogs (install confirmation, which only the screen's own click opens, and the
+ * flash-failure dialog).
  *
  * The screen's meaning is almost entirely text a screen reader walks — the progress line carries
  * the percentage, the picker button relabels itself between "Choose package" and "Choose another
@@ -218,6 +219,31 @@ class PyxisUpdaterScreenSemanticsTest {
             "PyxisUpdaterScreen-permissionDenied",
             "one device selected after USB permission was refused: the denial line under the row, " +
                 "no waiting label",
+            tree,
+        )
+    }
+
+    @Test
+    fun permissionWaiting_matchesSemanticsSnapshot() {
+        renderScreen(
+            PyxisUpdaterUiState(
+                connectedDevices = listOf(TDECK),
+                selectedDevice = TDECK,
+                permissionPending = true,
+            ),
+        )
+
+        val tree = composeRule.snapshotAllWindows()
+        assertTreeHasContent(
+            tree,
+            TDECK.productName!!,
+            resText(R.string.pyxis_update_usb_permission_waiting),
+        )
+        assertTreeLacksContent(tree, resText(R.string.pyxis_update_usb_permission_denied))
+        assertSnapshot(
+            "PyxisUpdaterScreen-permissionWaiting",
+            "device selected with the USB permission prompt still outstanding: the waiting label " +
+                "under the row, no denial line",
             tree,
         )
     }

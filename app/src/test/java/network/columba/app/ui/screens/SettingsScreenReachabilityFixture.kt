@@ -97,9 +97,14 @@ abstract class SettingsScreenReachabilityFixture {
     }
 
     private fun density(): Float =
-        ApplicationProvider.getApplicationContext<Application>().resources.displayMetrics.density
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources.displayMetrics.density
 
-    private data class ScrollAxis(val value: Float, val maxValue: Float)
+    private data class ScrollAxis(
+        val value: Float,
+        val maxValue: Float,
+    )
 
     private companion object {
         /** The `Spacer` height `SettingsScreen` reserves for the app's bottom navigation strip. */

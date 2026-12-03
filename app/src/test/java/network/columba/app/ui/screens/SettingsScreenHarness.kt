@@ -20,9 +20,9 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.rns.api.BackendCapabilities
-import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.test.RecordingActivityResultRegistry
 import network.columba.app.test.RecordingActivityResultRegistryOwner
+import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.util.CrashReportManager
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.DebugViewModel
@@ -91,9 +91,10 @@ class SettingsScreenHarness(
             val card: SettingsCardId = firstArg()
             val expanded: Boolean = secondArg()
             expansionCalls += "${card.name}=$expanded"
-            state.value = state.value.copy(
-                cardExpansionStates = state.value.cardExpansionStates + (card.name to expanded),
-            )
+            state.value =
+                state.value.copy(
+                    cardExpansionStates = state.value.cardExpansionStates + (card.name to expanded),
+                )
         }
         every { viewModel.setNotificationsEnabled(any()) } answers { notificationPersistence += firstArg<Boolean>() }
         every { viewModel.switchToSharedInstance() } answers { sharedInstanceActions += "switch" }

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -104,6 +105,11 @@ abstract class AdvancedCardReachabilityFixture {
      *
      * [wrapper] lets a runner add the variant's condition (`WithFontScale`) around the card only, so
      * the window box stays the rule's own.
+     *
+     * The column carries the host's 16 dp padding in the host's modifier order, so the card is measured at
+     * the width a user actually gets (379 dp in a 411 dp portrait, not the full 411) while the window box
+     * the assertions measure against stays the rule's own. Without it the text wraps later than it does in
+     * `SettingsScreen`, and a section that only overflows at the real width would read as reachable.
      */
     protected fun renderExpandedCard(
         shareInstanceHostingPending: Boolean = false,
@@ -114,7 +120,7 @@ abstract class AdvancedCardReachabilityFixture {
             ColumbaTheme {
                 CompositionLocalProvider(LocalCapabilities provides CAPABLE_BACKEND) {
                     Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
-                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                             wrapper {
                                 AdvancedCard(
                                     isExpanded = true,
@@ -522,7 +528,7 @@ abstract class AdvancedCardReachabilityFixture {
         /** Well under every control's natural 32-48 dp, well above a squeezed row's zero. */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
-        /** Only the card's inner bottom padding (`CollapsibleSettingsCard` 16 dp) may trail the last row. */
+        /** The card's inner bottom padding (`CollapsibleSettingsCard` 16 dp) plus the host column's 16 dp. */
         private val MAX_TAIL_BELOW_LAST_ROW_DP = 32.dp
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */

@@ -2,6 +2,7 @@ package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -368,6 +369,30 @@ class AdvancedCardTest {
     }
 
     @Test
+    fun restartButton_callsCallbackOnce_whenTappedOnTheAnnounceFilterRow() {
+        // The card wires a Restart button per pending row — `AdvancedCard.kt:181` for the Share Instance
+        // row and `:262` for the announce-filter row — so each wiring is proved on its own button. With
+        // only the filter change pending this is the only button the user can press, so a disconnected
+        // `:262` cannot hide behind the Share Instance row's test.
+        var callCount = 0
+        composeTestRule.setContent {
+            InSettingsBand {
+                AdvancedCard(
+                    isExpanded = true,
+                    onExpandedChange = {},
+                    announceFilterPending = true,
+                    onRestartReticulum = { callCount++ },
+                )
+            }
+        }
+        composeTestRule
+            .onNode(hasRestartLabel())
+            .performScrollTo()
+            .performClick()
+        assertEquals("the filter row's Restart should invoke the service restart once", 1, callCount)
+    }
+
+    @Test
     fun restartButton_absent_whenNothingPending() {
         composeTestRule.setContent {
             InSettingsBand {
@@ -459,7 +484,9 @@ class AdvancedCardTest {
     private fun InSettingsBand(content: @Composable () -> Unit) {
         ColumbaTheme {
             CompositionLocalProvider(LocalCapabilities provides CAPABLE_BACKEND) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                // `SettingsScreen.kt:329-331`: the scrolling column is the outer modifier and the 16 dp
+                // padding sits inside it, so the card is given the width the user gets.
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                     content()
                 }
             }

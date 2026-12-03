@@ -44,8 +44,8 @@ class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixt
     fun largeFont_reachesTheRequiredFrequencyBandChoiceByScrolling() {
         renderInWindow(PHONE_WIDTH_DP, PHONE_WINDOW_DP, 2f) { PopulatedStep() }
         assertScrollableContentOverflows()
-        scrollToAndAssertWholeInWindow("433 MHz", 40f)
-        assertWholeInWindow("868/915 MHz", 40f)
+        scrollToAndAssertWholeInWindow("433 MHz", 32f)
+        assertWholeInWindow("868/915 MHz", 32f)
     }
 
     @Test

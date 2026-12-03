@@ -83,7 +83,7 @@ class FirmwareSelectionStepTest {
         render(selectedFirmwareSource = FirmwareSource.Custom)
         composeRule.onNodeWithText("Firmware Version").assertDoesNotExist()
         composeRule.onNodeWithText("Custom Firmware").assertIsDisplayed()
-        composeRule.onNodeWithText("Pick .zip file").assertIsDisplayed()
+        composeRule.onNodeWithText("Pick .zip file").performScrollTo().assertIsDisplayed()
         clickOn("Custom")
         assertEquals(listOf(FirmwareSource.Custom), sourceSelections)
     }

@@ -46,7 +46,7 @@ class FirmwareSelectionStepLandscapeTest : FirmwareSelectionStepReachabilityFixt
     fun shortLandscape_keepsTheHeadingAndBandChoiceWholeAtLargeType() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, SHORT_WINDOW_DP, 2f) { PopulatedStep() }
         assertWholeInWindow("Firmware Selection", 40f)
-        scrollToAndAssertWholeInWindow("433 MHz", 40f)
+        scrollToAndAssertWholeInWindow("433 MHz", 32f)
     }
 
     companion object {

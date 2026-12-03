@@ -57,13 +57,16 @@ import network.columba.app.rns.api.R as RnsApiR
  * The card's other three actions are side effects on the OS, not callbacks: `Request Exemption` calls
  * `BatteryOptimizationManager.recordPromptShown` + `requestBatteryOptimizationExemption`, while
  * `Open Battery Settings Manually` and the exempted branch's `View Battery Settings` go straight to
- * `context.startActivity(createBatterySettingsIntent())`. Nothing here mocks `BatteryOptimizationManager`
- * — the exemption state comes from Robolectric's `PowerManager` shadow and the consequences are read back
- * as the intents the host activity was asked to start plus the prompt timestamp written to
- * `columba_prefs`, so the manager's OEM fallback (try the direct request, fall back to the settings page
- * when nothing resolves it) is exercised as production code. `recordPromptShown` is asserted on the
- * request path and asserted *not* to happen on the manual path, which is the only thing that tells the
- * two otherwise identical settings intents apart.
+ * `context.startActivity(createBatterySettingsIntent())`. The exemption state comes from Robolectric's
+ * `PowerManager` shadow, and the consequences are read back as the intents the host activity was asked to
+ * start plus the prompt timestamp written to `columba_prefs`: `BatteryOptimizationManager` and its OEM
+ * fallback (try the direct request, fall back to the settings page when nothing resolves it) run as
+ * production code in every test but
+ * `requestExemptionClick_delegatesBothManagerEntryPointsWithTheHostContext`, the one place the argument
+ * itself is the claim, where the object is swapped with explicit stubs for the three entry points the card
+ * reaches (no relaxed mock) and both calls are verified against the host context. `recordPromptShown` is
+ * asserted on the request path and asserted *not* to happen on the manual path, which is the only thing
+ * that tells the two otherwise identical settings intents apart.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)

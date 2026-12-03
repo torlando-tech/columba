@@ -56,7 +56,7 @@ import org.junit.rules.RuleChain
  * prefix every "reachable" claim below would be made about a control that never had to be scrolled to.
  *
  * So the contract is the band's. The card's entire interactive surface is its five preset chips and the
- * collapse chevron (`ImageCompressionCard.kt:72-83`, `CollapsibleSettingsCard.kt:115`); the layer-A goldens
+ * collapse chevron (`ImageCompressionCard.kt:70-86`, `CollapsibleSettingsCard.kt:115`); the layer-A goldens
  * keep all six as text but keep nothing about their geometry, so geometry is pinned here and only here.
  * The card's last content row — its limit line, or the slow-interface warning when that row is present —
  * must additionally be the tail of the scrollable content, so a row that grew beneath it reddens the rig.
@@ -77,7 +77,7 @@ import org.junit.rules.RuleChain
  * containment checks.
  *
  * The width floors and [assertLabelNotSqueezed] are the sideways-squeeze guard of issue 120's lesson, and
- * this card has the shape it applies to: its chips live in a `FlowRow` (`ImageCompressionCard.kt:66-70`),
+ * this card has the shape it applies to: its chips live in a `FlowRow` (`ImageCompressionCard.kt:65-68`),
  * which hands each chip the full row width as its ceiling and therefore cannot crush one. Swap that
  * `FlowRow` for a plain `Row` — the easy "simplification" of an experimental layout — and five labels at 2x
  * font in a 411 dp card have to share one line: containment still sees boxes inside the band, only the
@@ -209,7 +209,7 @@ abstract class ImageCompressionCardReachabilityFixture {
 
     /**
      * All five preset chips, each whole inside the band and wide enough to be a chip. The card renders one
-     * per `ImageCompressionPreset.entries` in enum order (`ImageCompressionCard.kt:71`), so an extraction
+     * per `ImageCompressionPreset.entries` in enum order (`ImageCompressionCard.kt:70`), so an extraction
      * that drops an entry also fails here rather than silently shrinking the row.
      */
     protected fun assertAllPresetChipsReachable() {
@@ -230,7 +230,7 @@ abstract class ImageCompressionCardReachabilityFixture {
     }
 
     /**
-     * The limit line — the card's last row when no warning is showing (`ImageCompressionCard.kt:148-156`).
+     * The limit line — the card's last row when no warning is showing (`ImageCompressionCard.kt:150-159`).
      * It is the row a `:ui` extraction is most likely to lose (it is the one built by concatenation, in the
      * branch that only exists for a non-AUTO display preset), so it gets the same tail contract as the
      * warning.
@@ -545,7 +545,7 @@ abstract class ImageCompressionCardReachabilityFixture {
          * `NotificationSettingsCard`, `VoiceCallPermissionsCard`, `AutoAnnounceCard`, `LocationSharingCard`,
          * `MapSourcesCard`, `MessageDeliveryRetrievalCard` (`SettingsScreen.kt:336-601`). A collapsed
          * `CollapsibleSettingsCard` is ~80 dp (32 dp of body inset over a 48 dp header row,
-         * `CollapsibleSettingsCard.kt:70-129`) and the page spaces cards by 16 dp, so nine of them exceed
+         * `CollapsibleSettingsCard.kt:71-129`) and the page spaces cards by 16 dp, so nine of them exceed
          * this even when every one is collapsed. It exists so the card is not handed the whole band.
          */
         private const val PAGE_ABOVE_CARD_DP = 800
@@ -610,7 +610,7 @@ abstract class ImageCompressionCardReachabilityFixture {
 
         /**
          * With the card's last content row in view, only padding may still lie under the viewport: the
-         * `Surface`'s own 12 dp inset around that row (`ImageCompressionCard.kt:138` /
+         * `Surface`'s own 12 dp inset around that row (`ImageCompressionCard.kt:141` /
          * `ImageCompressionCard.kt:177`), the card body's 16 dp inset
          * (`CollapsibleSettingsCard.kt:75`), this band's bottom pad (`SCREEN_PADDING_DP`, which the host
          * composes too), and rounding from the axis' pixel units to dp. A row that appeared below the

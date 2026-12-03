@@ -460,9 +460,9 @@ class ImageCompressionCardTest {
     /**
      * The card owns no expansion state: `SettingsScreen` keeps it in `state.cardExpansionStates` and hands
      * the card a setter (`SettingsScreen.kt:603-604`). Both of the header's hit targets — the chevron
-     * `IconButton` and the icon+title row (`CollapsibleSettingsCard.kt:88-129`) — must report the INVERTED
-     * state, so a card that started reporting its own state, or stopped reporting at all, would leave the
-     * Settings page's persisted expansion out of sync instead of visibly broken.
+     * `IconButton` (`CollapsibleSettingsCard.kt:115-129`) and the icon+title row (`:82-101`) — must report
+     * the INVERTED state, so a card that started reporting its own state, or stopped reporting at all, would
+     * leave the Settings page's persisted expansion out of sync instead of visibly broken.
      */
     @Test
     fun `tapping the collapse chevron reports the collapsed state`() {
@@ -509,7 +509,7 @@ class ImageCompressionCardTest {
 
     /**
      * A `FilterChip`'s `selected` argument is what the user reads as "this is my setting"; the card derives
-     * it from `selectedPreset == preset` (`ImageCompressionCard.kt:73`), so exactly one chip may carry it
+     * it from `selectedPreset == preset` (`ImageCompressionCard.kt:71`), so exactly one chip may carry it
      * and it must be the chip of the preset that was passed in. Rendering the right labels proves the label
      * list, not the selection.
      */
@@ -560,10 +560,10 @@ class ImageCompressionCardTest {
     // ========== Guarded branches ==========
 
     /**
-     * The limit line exists only for a concrete display preset (`ImageCompressionCard.kt:147-156`): with
+     * The limit line exists only for a concrete display preset (`ImageCompressionCard.kt:150-159`): with
      * AUTO selected and nothing detected yet, `displayPreset` stays AUTO and the card must show no `Max:`
      * row at all — AUTO has no dimension to promise, and inventing one from AUTO's placeholder fields
-     * (`ImageCompressionPreset.kt:78-84`) would be a lie the user acts on.
+     * (`ImageCompressionPreset.kt:68-75`) would be a lie the user acts on.
      */
     @Test
     fun `AUTO preset without detection renders no max dimension line`() {
@@ -583,7 +583,7 @@ class ImageCompressionCardTest {
     }
 
     /**
-     * The warning's `Icon` carries an accessibility label (`ImageCompressionCard.kt:181`) so the error
+     * The warning's `Icon` carries an accessibility label (`ImageCompressionCard.kt:183`) so the error
      * surface is announced as a warning rather than as decoration; the existing warning tests read the text
      * beside it, which would still pass if the label were dropped.
      */

@@ -16,7 +16,7 @@ import org.robolectric.annotation.GraphicsMode
  * measure the wrapping pressure of this card's chip row away).
  *
  * The card's stress is its five chips. `Low`, `Medium`, `High`, `Original`, `Auto` are laid out in a
- * `FlowRow` with 8 dp gaps (`ImageCompressionCard.kt:65-88`), and at 2x font the 347 dp of card content a
+ * `FlowRow` with 8 dp gaps (`ImageCompressionCard.kt:65-86`), and at 2x font the 347 dp of card content a
  * 411 dp screen leaves holds only three of them on a line: measured at rest, the first line carries `Low`
  * (`DpRect(left=32.0, top=1173.0, right=114.0, bottom=1210.5)`, 82.0 dp), `Medium`
  * (`left=122.0 … right=251.0`, 129.0 dp) and `High` (`left=259.0 … right=346.5`, 87.5 dp), while

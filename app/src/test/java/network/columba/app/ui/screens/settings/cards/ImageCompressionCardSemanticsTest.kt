@@ -33,7 +33,7 @@ import java.io.File
  * when a preset has been detected (`ImageCompressionCard.kt:104-115`), the description block that swaps
  * to the DETECTED preset's text while AUTO stays selected (`ImageCompressionCard.kt:121-135`), and the
  * `Max: <px>, <size>` line that only exists for a non-AUTO display preset
- * (`ImageCompressionCard.kt:148-156`). Those three are formatting decisions an extraction could silently
+ * (`ImageCompressionCard.kt:150-159`). Those three are formatting decisions an extraction could silently
  * change, and none of them is visible in an "is the chip there" assertion.
  *
  * The trees are single-window (`onAllNodes(isRoot())[0]`), not
@@ -124,7 +124,7 @@ class ImageCompressionCardSemanticsTest {
         )
         // The description block speaks for the DISPLAY preset, and here that is AUTO itself: no other
         // preset's text may appear, and no limit line — an extraction that fell back to AUTO's placeholder
-        // fields (`ImageCompressionPreset.kt:78-84`) would print a limit the user has no way to expect.
+        // fields (`ImageCompressionPreset.kt:68-75`) would print a limit the user has no way to expect.
         assertTreeLacksContent(
             tree,
             resText(R.string.compression_desc_low),

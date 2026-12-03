@@ -1,8 +1,8 @@
 package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -299,9 +299,11 @@ abstract class BottomNavigationCardReachabilityFixture {
      */
     protected fun assertDeepestChipRestsAtTheScrollEnd(tabs: List<NavTab>) {
         val available = NavTab.CONFIGURABLE.filterNot { it in tabs }
-        val label = requireNotNull(available.lastOrNull()) {
-            "this state has no add-chip, so there is no tail to check"
-        }.let { tabLabel(it) }
+        val lastFreeTab =
+            requireNotNull(available.lastOrNull()) {
+                "this state has no add-chip, so there is no tail to check"
+            }
+        val label = tabLabel(lastFreeTab)
         val column = requireSingleScrollColumn()
         val chip = composeRule.onNode(hasClickAction() and hasText(label, substring = false))
         column.performScrollToNode(hasText(label, substring = false))

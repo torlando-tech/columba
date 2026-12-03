@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -78,8 +77,7 @@ class BottomNavigationCardTest {
         val recorder = Recorder()
         renderCard(tabs = NavTab.DEFAULT, recorder = recorder)
 
-        composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_collapse))
-            .performClick()
+        composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_collapse)).performClick()
 
         assertEquals(listOf(false), recorder.expansionRequests)
     }
@@ -89,8 +87,7 @@ class BottomNavigationCardTest {
         val recorder = Recorder()
         renderCard(tabs = NavTab.DEFAULT, isExpanded = false, recorder = recorder)
 
-        composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_expand))
-            .performClick()
+        composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_expand)).performClick()
 
         assertEquals(listOf(true), recorder.expansionRequests)
     }
@@ -211,9 +208,7 @@ class BottomNavigationCardTest {
         val recorder = Recorder()
         renderCard(tabs = NavTab.DEFAULT, recorder = recorder)
 
-        composeRule.onNodeWithContentDescription(resText(R.string.settings_bnav_pinned))
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(resText(R.string.settings_bnav_pinned)).performScrollTo().assertIsDisplayed()
         moveUp(NavTab.SETTINGS).assertIsNotEnabled()
         moveDown(NavTab.SETTINGS).assertIsNotEnabled()
         composeRule
@@ -252,9 +247,7 @@ class BottomNavigationCardTest {
             recorder = recorder,
         )
 
-        composeRule.onNodeWithText(resText(R.string.settings_bnav_remove_to_add), substring = false)
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_bnav_remove_to_add), substring = false).performScrollTo().assertIsDisplayed()
         composeRule
             .onNodeWithText(resText(R.string.settings_bnav_add_shortcut), substring = false)
             .assertDoesNotExist()
@@ -314,14 +307,12 @@ class BottomNavigationCardTest {
         composeRule.waitForIdle()
     }
 
-    private fun moveUp(tab: NavTab): SemanticsNodeInteraction =
-        composeRule.onNodeWithContentDescription(resText(R.string.settings_bnav_move_up, tabLabel(tab)))
+    private fun moveUp(tab: NavTab): SemanticsNodeInteraction = composeRule.onNodeWithContentDescription(resText(R.string.settings_bnav_move_up, tabLabel(tab)))
 
     private fun moveDown(tab: NavTab): SemanticsNodeInteraction =
         composeRule.onNodeWithContentDescription(resText(R.string.settings_bnav_move_down, tabLabel(tab)))
 
-    private fun remove(tab: NavTab): SemanticsNodeInteraction =
-        composeRule.onNodeWithContentDescription(removeLabel(tab))
+    private fun remove(tab: NavTab): SemanticsNodeInteraction = composeRule.onNodeWithContentDescription(removeLabel(tab))
 
     private fun removeLabel(tab: NavTab): String = resText(R.string.settings_bnav_remove, tabLabel(tab))
 
@@ -330,8 +321,7 @@ class BottomNavigationCardTest {
      * `onNodeWithText(label)` alone — that also matches the plain label of a row when the shortcut is
      * already in the bar, and that node has no click action to drive.
      */
-    private fun chip(tab: NavTab): SemanticsNodeInteraction =
-        composeRule.onNode(hasClickAction() and hasText(tabLabel(tab), substring = false))
+    private fun chip(tab: NavTab): SemanticsNodeInteraction = composeRule.onNode(hasClickAction() and hasText(tabLabel(tab), substring = false))
 
     /**
      * The row labels [tabs] in vertical order. Read from the merged tree by exact text, so a row that

@@ -348,7 +348,7 @@ abstract class LocationSharingCardReachabilityFixture {
         )
         val degenerate =
             rects.mapIndexedNotNull { index, rect ->
-                if (rect.width <= 0f || rect.height <= 0f) {
+                if (rect.right - rect.left <= 0.dp || rect.bottom - rect.top <= 0.dp) {
                     "#$index at $rect"
                 } else {
                     null

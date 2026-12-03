@@ -9,9 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -493,7 +493,8 @@ class ThreadSheetRowsTest {
 
     private fun checkboxState(): ToggleableState? {
         val config = composeRule.onNode(hasRole(Role.Checkbox)).fetchSemanticsNode("row checkbox").config
-        return config.getOrElse(SemanticsProperties.ToggleableState) { null }
+        if (!config.contains(SemanticsProperties.ToggleableState)) return null
+        return config[SemanticsProperties.ToggleableState]
     }
 
     /** The merged text the node labelled [label] publishes, as plain strings. */

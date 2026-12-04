@@ -212,10 +212,12 @@ class ThemeSelectionCardTest {
 
     /**
      * `onNavigateToCustomThemes` carries a default (`ThemeSelectionCard.kt:49`), and the Settings screen
-     * always passes one, so the default arm is only reachable through this card's other callers. Rendering
-     * the button with the default in place and tapping it must be inert on every *other* sink: the route
-     * itself cannot be observed through a default no-op, but a card that routed the button to
-     * `onThemeModeChange` or `onExpandedChange` when no callback was supplied fails here.
+     * always passes one, so the default arm is only reachable through this card's other callers. The rig
+     * renders this case by leaving the argument out entirely — the default is what runs, so removing it or
+     * making it throw breaks this rig rather than passing quietly. Tapping the button with the default in
+     * place must be inert on every *other* sink: the route itself cannot be observed through a no-op, but a
+     * card that routed the button to `onThemeModeChange` or `onExpandedChange` when no callback was supplied
+     * fails here.
      */
     @Test
     fun expandedCard_omittedRouteCallbackStillRendersTheButtonAndTappingItChangesNothingElse() {
@@ -543,36 +545,37 @@ class ThemeSelectionCardTest {
         composeRule.setContent {
             ColumbaTheme {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    ThemeSelectionCard(
-                        isExpanded = isExpanded(),
-                        onExpandedChange = { recorder.expansionRequests += it },
-                        selectedTheme = selectedTheme(),
-                        customThemes = customThemes(),
-                        themeMode = themeMode(),
-                        onThemeChange = { recorder.themeChanges += it },
-                        onThemeModeChange = { recorder.themeModeChanges += it },
-                        onNavigateToCustomThemes = routeSink(recorder, withRouteCallback),
-                    )
+                    if (withRouteCallback) {
+                        ThemeSelectionCard(
+                            isExpanded = isExpanded(),
+                            onExpandedChange = { recorder.expansionRequests += it },
+                            selectedTheme = selectedTheme(),
+                            customThemes = customThemes(),
+                            themeMode = themeMode(),
+                            onThemeChange = { recorder.themeChanges += it },
+                            onThemeModeChange = { recorder.themeModeChanges += it },
+                            onNavigateToCustomThemes = { recorder.customThemesRouteCalls++ },
+                        )
+                    } else {
+                        // No route argument at all, so the production default
+                        // (`onNavigateToCustomThemes: () -> Unit = {}`, `ThemeSelectionCard.kt:49`) is the code
+                        // under test: a rig that stood in for it with a harness no-op would keep passing if
+                        // that default were removed or made to throw.
+                        ThemeSelectionCard(
+                            isExpanded = isExpanded(),
+                            onExpandedChange = { recorder.expansionRequests += it },
+                            selectedTheme = selectedTheme(),
+                            customThemes = customThemes(),
+                            themeMode = themeMode(),
+                            onThemeChange = { recorder.themeChanges += it },
+                            onThemeModeChange = { recorder.themeModeChanges += it },
+                        )
+                    }
                 }
             }
         }
         composeRule.waitForIdle()
     }
-
-    /**
-     * The route seam: the recorder when the caller supplies a callback, and the harness's own no-op
-     * standing in for the parameter's default (`ThemeSelectionCard.kt:49`) when the test omits it. Named
-     * rather than inlined so the omitted-callback test drives the default arm through the same call site.
-     */
-    private fun routeSink(
-        recorder: Recorder,
-        withRouteCallback: Boolean,
-    ): () -> Unit =
-        if (withRouteCallback) {
-            { recorder.customThemesRouteCalls++ }
-        } else {
-            NOOP_ROUTE
-        }
 
     /**
      * A chip: `FilterChip` puts its `selectable` state on the same node its `onClick` drives, so matching
@@ -647,8 +650,5 @@ class ThemeSelectionCardTest {
                 lightColorScheme = lightColorScheme(),
                 darkColorScheme = darkColorScheme(),
             )
-
-        /** Stands in for `onNavigateToCustomThemes`'s own default no-op; see [routeSink]. */
-        private val NOOP_ROUTE: () -> Unit = {}
     }
 }

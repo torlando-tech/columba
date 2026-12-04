@@ -95,11 +95,13 @@ abstract class OfflineMapsScreenReachabilityFixture {
     /**
      * How far this variant's window may separate the deepest control of the last region card from the
      * foot of the list's band at the end of the scroll: what [assertLastRegionRestsAtTheScrollEnd]
-     * measures there on unmutated code, plus 8dp of slack. That measurement is not zero on this host
-     * and cannot be — the list's own tail furniture (12dp of `spacedBy` gap, the 80dp `Spacer` that
-     * keeps the last card clear of the download FAB at `OfflineMapsScreen.kt:224-227`, and 16dp of
-     * `contentPadding`) sits under the card and scrolls with it — so the bound is that furniture plus
-     * slack rather than the one-step distance the hosts of this batch without tail furniture reach.
+     * measures there on unmutated code — 126.0dp at 2x type in the phone window, 124.0dp in the short
+     * landscape one — plus 8dp of slack. That measurement is not zero on this host and cannot be: the
+     * list's own tail furniture sits under the last card and scrolls with it — the 80dp `Spacer` that
+     * keeps the card clear of the download FAB (`OfflineMapsScreen.kt:225-228`), the 12dp `spacedBy`
+     * gap above it, 16dp of `contentPadding`, and the 16-18dp from the deepest control's bottom edge to
+     * the card's own edge, which together are the measured numbers — so the bound is that furniture plus
+     * slack rather than the one-step distance the two hosts of this batch without tail furniture reach.
      * Each variant declares its own number, the way the merged settings-card fixtures do, so a change
      * in one window stays that variant's measurement.
      */

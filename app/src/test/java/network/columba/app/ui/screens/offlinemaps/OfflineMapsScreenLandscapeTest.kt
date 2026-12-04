@@ -28,8 +28,8 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OfflineMapsScreenLandscapeTest : OfflineMapsScreenReachabilityFixture() {
-    /** Sized from the probe run of this class, plus 8dp of slack; see the fixture's `maxTailBelowLastCardDp`. */
-    override val maxTailBelowLastCardDp = 0.dp
+    /** The 124.0dp the probe measured here (the list's tail furniture), plus 8dp; see the fixture. */
+    override val maxTailBelowLastCardDp = 132.dp
 
     @Test
     fun shortLandscape_keepsTopBarActionsAndFabWholeInWindow() {

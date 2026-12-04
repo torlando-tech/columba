@@ -88,10 +88,11 @@ abstract class DeviceSelectionStepReachabilityFixture {
     /**
      * How far this variant's window may separate the last candidate row's bottom edge from the foot of
      * the list viewport at the end of the scroll: what
-     * [assertLastCandidateRestsAtTheScrollEnd] measures there on unmutated code, plus 8dp of slack.
-     * The device list carries no bottom padding and no tail spacer, so the row is the content's last
-     * pixel and the measurement is the viewport's own px→dp rounding — which is why this bound is far
-     * below the 48dp one-step ceiling rather than at it. Each variant declares its own number, the way
+     * [assertLastCandidateRestsAtTheScrollEnd] measures there on unmutated code, plus 8dp of slack. The
+     * measurement is at or below zero, so this bound is slack and nothing else: the device list
+     * publishes no `contentPadding` and carries no tail spacer, so the deepest candidate's own bottom
+     * edge is the content's last pixel and lands on the foot, ± the px→dp rounding of two independently
+     * computed edges — far below the 48dp one-step ceiling. Each variant declares its own number, the way
      * the merged settings-card fixtures do, so a change in one window stays that variant's measurement.
      */
     protected abstract val maxTailBelowLastRowDp: Dp

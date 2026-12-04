@@ -22,8 +22,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FlashCompleteStepFontScaleTest : FlashCompleteStepReachabilityFixture() {
-    /** Sized from the probe run of this class, plus 8dp of slack; see the fixture's `maxTailBelowActionsDp`. */
-    override val maxTailBelowActionsDp = 0.dp
+    /** The 16.0dp the probe measured here (the body's bottom padding), plus 8dp; see the fixture. */
+    override val maxTailBelowActionsDp = 24.dp
 
     @Test
     fun largeFont_keepsFailureActionsReachable() {

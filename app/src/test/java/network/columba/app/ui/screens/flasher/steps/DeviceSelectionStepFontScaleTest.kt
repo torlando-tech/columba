@@ -27,8 +27,8 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeviceSelectionStepFontScaleTest : DeviceSelectionStepReachabilityFixture() {
-    /** Sized from the probe run of this class, plus 8dp of slack; see the fixture's `maxTailBelowLastRowDp`. */
-    override val maxTailBelowLastRowDp = 0.dp
+    /** 8dp of slack on a measurement the probe run put at or below the viewport foot; see the fixture. */
+    override val maxTailBelowLastRowDp = 8.dp
 
     @Test
     fun largeFont_keepsRefreshAndEveryDeviceRowReachable() {

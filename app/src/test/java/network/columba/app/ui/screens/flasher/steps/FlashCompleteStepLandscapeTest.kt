@@ -23,8 +23,8 @@ import org.robolectric.annotation.Config
     qualifiers = "w640dp-h320dp-xhdpi",
 )
 class FlashCompleteStepLandscapeTest : FlashCompleteStepReachabilityFixture() {
-    /** Sized from the probe run of this class, plus 8dp of slack; see the fixture's `maxTailBelowActionsDp`. */
-    override val maxTailBelowActionsDp = 0.dp
+    /** The 20.0dp the probe measured here (padding plus the legacy renderer's taller row), plus 8dp. */
+    override val maxTailBelowActionsDp = 28.dp
 
     @Test
     fun shortLandscape_keepsFailureActionsReachable() {

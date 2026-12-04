@@ -56,10 +56,11 @@ abstract class FlashCompleteStepReachabilityFixture {
     /**
      * How far this variant's window may separate the tail action's bottom edge from the foot of the
      * scrolled body at the end of the scroll: what [assertActionsRestAtTheEndOfTheFailureText]
-     * measures there on unmutated code — the body's own `padding(bottom = 16.dp)` under the actions,
-     * which the reveal cannot scroll past — plus 8dp of slack. Each variant declares its own number,
-     * the way the merged settings-card fixtures do, so a change in one window stays that variant's
-     * measurement.
+     * measures there on unmutated code — 16.0dp at 2x type in the phone window, 20.0dp in the short
+     * landscape one: the body's own `padding(bottom = 16.dp)` under the actions, which the reveal cannot
+     * scroll past, plus the rounding of the two edges — plus 8dp of slack. Each variant declares its own
+     * number, the way the merged settings-card fixtures do, so a change in one window stays that
+     * variant's measurement.
      */
     protected abstract val maxTailBelowActionsDp: Dp
 

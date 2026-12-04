@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import network.columba.app.R
 import network.columba.app.test.snapshotTree
 import network.columba.app.ui.theme.ColumbaTheme
@@ -53,9 +53,23 @@ import org.robolectric.annotation.Config
  * (`:72`, `:207-208`). The poll loop after that first read is unbounded (`:88-96`), so every test here runs
  * with `mainClock.autoAdvance = false` and advances exactly the initial delay — the hanging-`waitForIdle`
  * shape recorded in plan §2.1 item 5.
+ *
+ * The window is a real phone portrait (`w411dp-h891dp` below) rather than the rule's default viewport, and
+ * nothing here scrolls. `performScrollTo` performs its scroll on the composition's scope, so against the
+ * frozen clock this rig needs for the card's unbounded poll it never lands: the target below the fold is
+ * re-walked forever (`"SDK 34 Main Thread" RUNNABLE` in `SemanticsNode.getPositionInWindow` /
+ * `getUnclippedBoundsInRoot`, 200 s+ of CPU with no test event, until the 20 min CI shard timeout cancels
+ * the job — measured on `fullScreenRowAction_startsThePermissionHelpersFullScreenIntent`, whose action was
+ * the first one resting below the default viewport). Pinning the real window makes every action rest
+ * on-screen, and the action getters below assert that instead of scrolling, so a card that ever outgrows
+ * the window reddens here instead of hanging the shard.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(
+    sdk = [34],
+    application = Application::class,
+    qualifiers = "w411dp-h891dp-xhdpi",
+)
 class VoiceCallPermissionsCardTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -218,7 +232,7 @@ class VoiceCallPermissionsCardTest {
             1,
             remaining.size,
         )
-        remaining[0].performScrollTo().performClick()
+        remaining[0].assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         assertEquals(
@@ -366,9 +380,9 @@ class VoiceCallPermissionsCardTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             ColumbaTheme {
-                // The band `SettingsScreen` really gives the card: expanded with all three rows missing the
-                // card is taller than the test viewport, and a click aimed at a button below the fold lands
-                // on nothing at all without this scrolling column (cf. BatteryOptimizationCardTest).
+                // The band `SettingsScreen` really gives the card, scrolling column included. At the phone
+                // portrait pinned by `@Config` the expanded card fits the window, so no test here needs to
+                // scroll — see the class KDoc for why scrolling against this frozen clock hangs.
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     recorder.Card(
                         isExpanded = isExpanded,
@@ -383,10 +397,14 @@ class VoiceCallPermissionsCardTest {
         composeRule.waitForIdle()
     }
 
-    /** The row's `Open Settings` button, scrolled into view: rows go mic, overlay, full-screen. */
+    /**
+     * The row's `Open Settings` button, asserted to rest inside the window: rows go mic, overlay,
+     * full-screen. The assertion replaces a `performScrollTo`, which under the frozen clock retries forever
+     * (class KDoc), so this cannot silently start depending on a scroll again.
+     */
     private fun actionButtonInRow(row: Int) =
         voiceCallPermActionButtonsByPosition(composeRule)[row]
-            .performScrollTo()
+            .assertIsDisplayed()
 
     private fun clickChevron(labelRes: Int) {
         composeRule
@@ -403,7 +421,7 @@ class VoiceCallPermissionsCardTest {
     private fun tree(): String = composeRule.onAllNodes(isRoot())[0].snapshotTree()
 
     companion object {
-        /** `VoiceCallPermissionsCard.kt:79` — the first poll's delay. */
+        /** `VoiceCallPermissionsCard.kt:79` delays 500 ms before the first read; this advances past it. */
         private const val INITIAL_POLL_DELAY_MS = 600L
     }
 }

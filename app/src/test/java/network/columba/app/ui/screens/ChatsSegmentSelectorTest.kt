@@ -1,15 +1,16 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
-import androidx.compose.ui.test.assertLeftOf
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.ChatsSegment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -80,7 +81,14 @@ class ChatsSegmentSelectorTest {
             ChatsSegmentSelector(selected = ChatsSegment.TEXT, onSelected = {})
         }
 
-        composeRule.onNodeWithText("Text").assertLeftOf(composeRule.onNodeWithText("Voice"))
+        val textLeft = composeRule.onNodeWithText("Text").getBoundsInRoot().left
+        val voiceLeft = composeRule.onNodeWithText("Voice").getBoundsInRoot().left
+
+        assertTrue(
+            "TEXT segment must be laid out first: its left edge ($textLeft) should be left of VOICE " +
+                "($voiceLeft), matching ChatsSegment.entries order",
+            textLeft < voiceLeft,
+        )
     }
 
     /**

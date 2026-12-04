@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -65,6 +66,12 @@ import org.junit.Rule
  * measurement above: [assertPrimaryActionVisibleWithoutScrolling] and
  * [assertSecondaryActionVisibleWithoutScrolling] demand first-paint containment; only the landscape runner
  * lets the tail button be revealed.
+ *
+ * The one residual claim — nothing may hide below the card's deepest action — is measured from that
+ * control's own bottom edge, never from the viewport, per
+ * `.scratch/ui-extraction-harness/findings/tail-check-must-measure-from-control-edge-not-viewport.md`;
+ * [assertDeepestActionRestsAtTheScrollEnd] prints its two terms apart so a rig shortfall and a grown
+ * card body cannot be confused for each other.
  *
  * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped
  * in a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment checks measure
@@ -226,27 +233,68 @@ abstract class RNodeFlasherCardReachabilityFixture {
 
     /**
      * The tail of the card is the tail of the scrollable content: once the band has revealed the deepest
-     * action it lies whole inside band and window, and the published axis leaves at most
-     * card-plus-screen-padding under the viewport. Catches the shape issue 115 recorded for the
-     * offline-map cards — a card taller than the band, whose tail row can never be shown whole at any
-     * scroll position — and any content added beneath the button, which would leave the axis with real
-     * extent even after the reveal.
+     * action it lies whole inside band and window, and the content below that action's own bottom edge is
+     * at most [MAX_TAIL_BELOW_DEEPEST_ACTION_DP] — the card's inset plus this band's page padding plus
+     * rounding from the axis' pixel units. Catches the shape issue 115 recorded for the offline-map cards
+     * — a card taller than the band, whose tail row can never be shown whole at any scroll position — and
+     * any content added beneath the button, which would leave the axis with real extent even after the
+     * reveal.
+     *
+     * The bound is measured from the CONTROL's edge, never from the viewport
+     * (`findings/tail-check-must-measure-from-control-edge-not-viewport.md`): `maxValue - value` answers
+     * "how much content sits under the fold", not "how much sits under the action", and the two agree only
+     * when the reveal happens to set the action's bottom on the foot of the band — so a reveal that stops
+     * `g` short of the foot hides any row shorter than `g + bound` from the viewport form while every
+     * containment check still passes. The distance from the action's edge to the end of the content is
+     * scroll-position independent, so it is taken as two separately printed terms: the part still visible
+     * between the action's bottom and the band foot, plus the part the axis reports under the viewport.
+     * They are not interchangeable — a large first term means the reveal stopped short (a rig problem), a
+     * large second term means content grew beneath the tail (a product problem).
+     *
+     * The band-foot term is meaningful only while the content reaches the foot. A `verticalScroll` column
+     * whose content fits the band still publishes an axis, it just reports zero extent (measured in the
+     * 411x891dp runner: `axis at 0.0 of 0.0px`), and there the band's foot is not the end of the content —
+     * what lies under a short card is empty band. So that regime takes the same distance to the card's own
+     * bottom edge against [MAX_TAIL_INSIDE_CARD_DP]; a bound measured to the foot would characterize the
+     * window instead of the card, and would fail correct code in a band three times the card's height.
      */
     protected fun assertDeepestActionRestsAtTheScrollEnd() {
         val label = pyxisLabel()
         val node = pyxisAction()
         revealIntoBand(node, label)
         assertReachable(node, label, widthFloor = true)
+        val bounds = node.getUnclippedBoundsInRoot()
 
-        val extent = scrollExtent() ?: ScrollExtent(0f, 0f)
-        val leftoverDp = (extent.maxValue - extent.value) / density()
+        val extent = scrollExtent()
+        if (extent == null || extent.maxValue == 0f) {
+            val cardBottom = cardContainer().getUnclippedBoundsInRoot().bottom
+            val belowActionDp = (cardBottom - bounds.bottom).coerceAtLeast(0.dp)
+            assertTrue(
+                "'$label' bottoms out at ${bounds.bottom} but the card's own box runs to $cardBottom, so " +
+                    "$belowActionDp of the card lies below its deepest action in this " +
+                    "${windowWidthDp.value}x${windowHeightDp.value}dp window: at most " +
+                    "$MAX_TAIL_INSIDE_CARD_DP of card inset may do that. The band reports no scroll extent " +
+                    "here, so nothing is waiting under the fold — the row is on screen and the card has " +
+                    "simply grown taller beneath its tail action than its own padding explains",
+                belowActionDp <= MAX_TAIL_INSIDE_CARD_DP,
+            )
+            return
+        }
+
+        val band = reachableBand()
+        val visibleBelowDp = (band.bottom - bounds.bottom).coerceAtLeast(0.dp)
+        val hiddenBelowDp = ((extent.maxValue - extent.value) / density()).dp
+        val belowActionDp = visibleBelowDp + hiddenBelowDp
         assertTrue(
-            "after revealing the card's deepest action '$label' (now at ${node.getUnclippedBoundsInRoot()}) " +
-                "the axis still reports ${leftoverDp}dp of content under the viewport (axis at " +
-                "${extent.value} of ${extent.maxValue}px): at most $MAX_TAIL_BELOW_DEEPEST_ACTION_DP of " +
-                "card and screen padding may remain below it in this ${windowWidthDp.value}x" +
-                "${windowHeightDp.value}dp window",
-            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
+            "after revealing the card's deepest action '$label' there is $belowActionDp of content " +
+                "below it: $visibleBelowDp visible between its bottom edge at ${bounds.bottom} and the foot " +
+                "of the band at ${band.bottom}, $hiddenBelowDp more reported by the axis as under the " +
+                "viewport (axis at ${extent.value} of ${extent.maxValue}px). At most " +
+                "$MAX_TAIL_BELOW_DEEPEST_ACTION_DP of card and screen padding may separate the card's tail " +
+                "from the end of the content in this ${windowWidthDp.value}x${windowHeightDp.value}dp " +
+                "window — a large visible term means the reveal stopped short of the band foot, a large " +
+                "hidden term means content grew beneath the action",
+            belowActionDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP,
         )
     }
 
@@ -357,6 +405,24 @@ abstract class RNodeFlasherCardReachabilityFixture {
             found == 1,
         )
         return columns[0]
+    }
+
+    /**
+     * The card's own box, for the tail bound when the band outgrows the card.
+     * `CollapsibleSettingsCard`'s rounded surface publishes a `Shape` semantics node — the `IsContainer`
+     * node with the 12 dp `RoundedCornerShape` that both goldens record — and it is the only node whose
+     * direct children include the title, so `hasAnyChild` pins the card and not one of its ancestors
+     * (the idiom that makes a semantics-less container measurable at all).
+     */
+    private fun cardContainer(): SemanticsNodeInteraction {
+        val cards = composeRule.onAllNodes(hasAnyChild(hasText(resText(R.string.firmware_flashers_title), substring = false)))
+        val found = cards.fetchSemanticsNodes().size
+        assertTrue(
+            "expected exactly one node whose direct children carry the card title (the card's own box), " +
+                "found $found: the tail bound would not know which edge ends the card",
+            found == 1,
+        )
+        return cards[0]
     }
 
     /** The node's full measured box, wholly inside the reachable band — operable whole. */
@@ -492,12 +558,20 @@ abstract class RNodeFlasherCardReachabilityFixture {
         private val CARD_PADDING_DP = 16.dp
 
         /**
-         * With the card's deepest action at the band foot, only padding may remain under the viewport: the
-         * card body's own 16 dp inset (`CollapsibleSettingsCard.kt:75`) plus this band's bottom pad
-         * (`SCREEN_PADDING_DP`), and rounding from the axis' pixel units. A stranded control is a whole row
-         * tall, so a bound this tight still reddens one.
+         * From the card's deepest action's own bottom edge to the end of the scrolled content, only
+         * padding may count: the card body's own 16 dp inset (`CollapsibleSettingsCard.kt:75`) plus this
+         * band's bottom pad (`SCREEN_PADDING_DP`), and rounding from the axis' pixel units. A row inserted
+         * under the action grows the measured distance by its full height, so a bound this tight still
+         * reddens one.
          */
         private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = CARD_PADDING_DP + SCREEN_PADDING_DP + 8.dp
+
+        /**
+         * Where the band reports no scroll extent the card is the whole content, so its tail action may
+         * have only the card's own 16 dp inner inset beneath it. A row inserted under the button grows
+         * this by its full height, which is the failure that branch exists to see.
+         */
+        private val MAX_TAIL_INSIDE_CARD_DP = CARD_PADDING_DP + 8.dp
 
         /** The scroll axis the band publishes once it is scrollable (`VerticalScrollAxisRange`). */
         private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange

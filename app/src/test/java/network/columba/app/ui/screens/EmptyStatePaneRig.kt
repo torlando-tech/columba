@@ -19,9 +19,9 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 
 /**
  * Tag of the Box the panes under test are mounted into; its bounds are the rectangle the centring
@@ -49,8 +49,7 @@ internal class EmptyStatePaneRig(
     fun paneBounds(): Rect = composeRule.onNodeWithTag(PANE_TAG).fetchSemanticsNode("the mounted pane").boundsInRoot
 
     /** The bounds of the single node rendering [text]. */
-    fun boundsOf(text: String): Rect =
-        composeRule.onNodeWithText(text, substring = false).fetchSemanticsNode("bounds of `$text`").boundsInRoot
+    fun boundsOf(text: String): Rect = composeRule.onNodeWithText(text, substring = false).fetchSemanticsNode("bounds of `$text`").boundsInRoot
 
     /** Rendered height of [text] — the observable consequence of its typography style. */
     fun heightOf(text: String): Float = boundsOf(text).height
@@ -68,8 +67,13 @@ internal class EmptyStatePaneRig(
             composeRule.onNodeWithText(text, substring = false).assertIsDisplayed()
             composeRule.onAllNodesWithText(text, substring = false).assertCountEquals(1)
         }
-        val found = textNodes().joinToString(" | ") { node -> node.textOf() }
-        assertEquals("the pane says nothing beyond its ${texts.size} text line(s), found: $found", texts.size, textNodes().size)
+        val census = textNodes()
+        assertEquals(
+            "the pane says nothing beyond its ${texts.size} text line(s), found: " +
+                census.joinToString(" | ") { node -> node.textOf() },
+            texts.size,
+            census.size,
+        )
     }
 
     /** [text] renders nowhere — this pane is not the sibling state that shows it. */
@@ -104,12 +108,14 @@ internal class EmptyStatePaneRig(
     }
 
     /**
-     * The rendered block — from [blockTop] (top edge of the topmost element, i.e. the icon region)
-     * to [blockBottom] — sits in the middle of [reference] instead of hugging one edge, and each of
-     * [centeredTexts] shares [reference]'s horizontal centre.
+     * The rendered block — from [blockTop] to [blockBottom] — sits in the middle of [reference]
+     * instead of hugging one edge, and each of [centeredTexts] shares [reference]'s horizontal centre.
      *
-     * Switching the pane's `Arrangement.Center` to `Top`, or the caller stop handing it a filled
-     * rectangle, strands the copy against an edge and fails this.
+     * [blockTop] is the top of the topmost element a test can observe, i.e. the headline: these panes
+     * put a decoration-only `Icon` (no semantics, so no bounds) above it, whose 64/96 dp plus its
+     * spacer therefore counts toward the top gap. That is what makes the check sensitive in both
+     * directions — switching the pane's `Arrangement.Center` to `Top`, or a caller that stops handing
+     * it a filled rectangle, strands the copy against an edge and fails this.
      */
     fun assertCopyIsCentredIn(
         reference: Rect,

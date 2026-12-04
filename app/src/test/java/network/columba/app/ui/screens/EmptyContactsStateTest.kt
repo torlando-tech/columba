@@ -59,7 +59,7 @@ class EmptyContactsStateTest {
     }
 
     @Test
-    fun theHeadlineIsTheSingleLineAndTheBodyIsTheExplainerBelowIt() {
+    fun theHeadlineIsSetLargerPerLineThanTheExplainerAndSitsAboveIt() {
         mount()
 
         val headlineBounds = pane.boundsOf(headline)
@@ -68,11 +68,20 @@ class EmptyContactsStateTest {
             "the body must start below the headline, got headline=$headlineBounds body=$bodyBounds",
             bodyBounds.top >= headlineBounds.bottom,
         )
+        // `contacts_empty_body` carries an explicit newline (measured: 2 rows, 40 px), so comparing the two
+        // blocks' total heights would let a headline demoted from titleLarge to bodyMedium slip through — a
+        // two-line bodyMedium explainer is still taller than a one-line bodyMedium headline. Compare one row
+        // of each instead: 28 px vs 20 px with the styles in place.
+        val headlineRows = headline.count { ch -> ch == '\n' } + 1
+        val bodyRows = body.count { ch -> ch == '\n' } + 1
+        val headlineRowHeight = headlineBounds.height / headlineRows
+        val bodyRowHeight = bodyBounds.height / bodyRows
         assertTrue(
-            "`$headline` renders ${headlineBounds.height} px and `$body` ${bodyBounds.height} px: the headline is " +
-                "one titleLarge line and the body the multi-line bodyMedium explainer, so the relation inverting " +
-                "means a style — or one of the two string ids — changed slots",
-            bodyBounds.height > headlineBounds.height,
+            "a row of `$headline` is $headlineRowHeight px (${headlineBounds.height} px over $headlineRows row) and a " +
+                "row of `$body` is $bodyRowHeight px (${bodyBounds.height} px over $bodyRows rows): the headline is " +
+                "the titleLarge line and the explainer the smaller bodyMedium line, so a tie or inversion means a " +
+                "style — or one of the two string ids — changed slots",
+            headlineRowHeight > bodyRowHeight,
         )
     }
 

@@ -112,14 +112,13 @@ class TelemetryCollectorManagerTest {
         if (::manager.isInitialized) {
             manager.stop()
         }
-        // createManager hands production `testScope` itself. stop() does request cancellation of the
-        // three jobs it tracks, but a job suspended in a platform callback stays suspended: the location
-        // one-shot in TelemetryLocationTracker resumes from a FusedLocation/LocationManager thread, not
-        // from the test scheduler, and runTest's leave() never completes the TestScope's job - it only
-        // unregisters the exception collector. So the scope production holds stays live for the rest of
-        // the worker JVM, and a callback that lands after the test body resumes work against stubs
-        // teardown has already removed; that failure then goes to the fork-global collector and is
-        // charged to the next runTest. Retire the scope the manager still holds.
+        // createManager hands production `testScope` itself, and nothing else retires it: runTest's leave()
+        // unregisters the exception collector but never completes the TestScope's job, so the manager is
+        // left holding a live scope with the periodic send/request coroutines still suspended inside it. A
+        // failure raised under such a scope goes through TestScopeImpl.reportException into the fork-global
+        // collector, and the next runTest in that worker JVM is blamed for it. stop() above requests
+        // cancellation of the three jobs the manager tracked; cancelling the scope retires the whole thing,
+        // including children stop() never saw.
         testScope.cancel()
     }
 

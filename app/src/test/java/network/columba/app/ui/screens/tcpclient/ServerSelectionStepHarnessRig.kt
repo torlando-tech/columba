@@ -104,9 +104,7 @@ abstract class ServerSelectionStepHarnessRig {
      * Render the production step in this variant's frame. [wrapper] lets a runner re-wrap it (the
      * font-scale variant wraps the whole chrome, because a device font scale applies to the bars too).
      */
-    protected fun renderStep(
-        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
-    ) {
+    protected fun renderStep(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
             HarnessWindow {
                 if (renderHostChrome) {

@@ -66,9 +66,7 @@ import org.junit.Assert.assertTrue
  */
 abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarnessRig() {
     /** Render this variant's window with the wizard chrome, certify the frame, leave the list at rest. */
-    protected fun renderForReachability(
-        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
-    ) {
+    protected fun renderForReachability(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         stubStepSeams(COMMUNITY_SERVERS)
         renderStep(wrapper)
         assertFrameIsWindow()
@@ -243,17 +241,22 @@ abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarne
     private fun pressablesInside(band: DpRect): List<String> {
         val all = composeRule.onAllNodes(hasClickAction())
         val found = all.fetchSemanticsNodes().size
-        return (0 until found).filter { index ->
-            val bounds = all[index].getUnclippedBoundsInRoot()
-            bounds.top < band.bottom && bounds.bottom > band.top
-        }.map { index ->
-            val config = all[index].fetchSemanticsNode("a pressable control in the band").config
-            val label =
-                config.getOrNull(SemanticsProperties.Text)?.joinToString(" ")
-                    ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
-                    ?: "<no label>"
-            "'$label'"
-        }
+        val inBand =
+            (0 until found)
+                .filter { index ->
+                    val bounds = all[index].getUnclippedBoundsInRoot()
+                    bounds.top < band.bottom && bounds.bottom > band.top
+                }
+        return inBand
+            .map { index ->
+                val node = all[index].fetchSemanticsNode("a pressable control in the band")
+                val config = node.config
+                val label =
+                    config.getOrNull(SemanticsProperties.Text)?.joinToString(" ")
+                        ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
+                        ?: "<no label>"
+                "'$label'"
+            }
     }
 
     /**

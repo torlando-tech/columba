@@ -39,6 +39,9 @@ class AboutCardFontScaleTest : AboutCardReachabilityFixture() {
     override val windowWidthDp = 411.dp
     override val windowHeightDp = 835.dp
 
+    /** Measured in this window by the tail-bound probe (issue 146): 32.0dp below `Report Bug`. */
+    override val maxTailBelowDeepestActionDp = 32.dp + 8.dp
+
     @Test
     fun largeFont_expandedCardKeepsItsHeaderAndUpdatesSectionReachable() {
         renderExpandedCard { content -> WithFontScale(2f) { content() } }

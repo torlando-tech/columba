@@ -100,6 +100,17 @@ abstract class AdvancedCardReachabilityFixture {
     protected abstract val windowHeightDp: Dp
 
     /**
+     * How far this variant's window may separate the card's last content row (the autostart
+     * description) from the end of the scrollable content. Each runner states its own, measured by
+     * [assertRestsAtTheEndOfTheContent] on unmutated code in that variant plus 8 dp of slack: what
+     * legitimately lies under that row is the card's bottom inset and the host column's bottom
+     * padding plus the px→dp rounding of that window's scroll axis, and one shared number would
+     * have to cover the larger window and would then be loose enough in the smaller to hide a row
+     * the smaller window can see.
+     */
+    protected abstract val maxTailBelowLastRowDp: Dp
+
+    /**
      * Renders the expanded card inside the scrolling column the Settings screen hosts it in, with both
      * capability gates open, then certifies the window before any reachability claim runs.
      *
@@ -232,14 +243,16 @@ abstract class AdvancedCardReachabilityFixture {
     }
 
     /**
-     * The last content row is the end of the scrollable content: with the autostart description brought
-     * into view, only the card's own bottom padding may still lie under the viewport. A card that grew a
-     * row below it — or whose scroll could not be finished — fails here even though every single
-     * containment check above passed, because those only ask that a control fit once it is where the
-     * viewport is.
+     * The last content row is the end of the scrollable content: with it brought into view, the
+     * distance from its own bottom edge to the end of the content is the card's bottom inset and
+     * the host column's bottom padding and nothing else. A card that grew a row below it — or whose
+     * scroll could not be finished — fails here even though every single containment check above
+     * passed, because those only ask that a control fit once it is where the viewport is.
      *
-     * The published `ScrollAxisRange` is in pixels, so the axis is divided by the display density before
-     * it is compared with a dp bound.
+     * The bound lives on the runner ([maxTailBelowLastRowDp]) because each window measures a
+     * different legitimate slack. [assertRestsAtTheEndOfTheContent] is the two-term form and why
+     * it is scroll-position-independent; the published `ScrollAxisRange` is in pixels, so the axis
+     * is divided by the display density before it is compared with a dp bound.
      */
     protected fun assertLastContentRowRestsAtTheScrollEnd() {
         val column = requireSingleScrollColumn()
@@ -250,19 +263,65 @@ abstract class AdvancedCardReachabilityFixture {
         assertContainedInViewport(row, "autostart description")
         assertContainedInWindow(row, "autostart description")
 
+        assertRestsAtTheEndOfTheContent(
+            column,
+            row,
+            "the card's last content row ('$label')",
+            maxTailBelowLastRowDp,
+        )
+    }
+
+    /**
+     * How far [node]'s own bottom edge sits from the end of the scrollable content, which the
+     * viewport form cannot see: the part of the reachable band still under it, plus the part the
+     * published axis reports as under the viewport. The sum is the same wherever the reveal stopped
+     * (finding `tail-check-must-measure-from-control-edge-not-viewport.md`) — the leftover axis
+     * alone answers "what is below the fold", not "what is below this control", so anything shorter
+     * than the gap between the two reads `0` and hides in the difference, and once the last flick
+     * clamps at the end of the range the axis term is identically `0` whatever still lies under the
+     * control.
+     *
+     * Both terms print separately, because they fail for different reasons: a non-zero axis term
+     * means the reveal never reached the end of the range, so the control was measured mid-content;
+     * an in-band term over the bound with the axis clamped at `value == maxValue` — which is where
+     * this check measures — means content really does lie between the control's bottom edge and the
+     * end of the scrollable content.
+     *
+     * The in-band term is deliberately not clamped at zero (137 datum (c), `review-configure-step`):
+     * a control taller than the band overhangs the foot on its own account, and collapsing that
+     * overhang to `0` would push the whole complaint onto the axis term and redden correct code
+     * instead of degrading the measurement the way the layout does.
+     *
+     * Extent is required by the caller: [assertControlReachable]'s `extent != null && extent > 0f`
+     * runs earlier in this same test on the controls it reaches for, which is the branch this
+     * makes — on the extent, never on the axis's mere presence, because a column that fits its band
+     * publishes an axis with zero extent and then measures a foot that is all empty band (finding
+     * `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`, 130 datum).
+     */
+    private fun assertRestsAtTheEndOfTheContent(
+        column: SemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
+        label: String,
+        maxBelowDp: Dp,
+    ) {
+        val bandBottom = reachableBand().bottom
+        val controlBottom = node.getUnclippedBoundsInRoot().bottom
+        val inBandBelow = bandBottom - controlBottom
         val axis =
             requireNotNull(SCROLL_AXIS.find(column.snapshotTree())) {
-                "the column hosting the card published no VerticalScrollAxisRange"
+                "$label: the column hosting the card published no VerticalScrollAxisRange, so there " +
+                    "is no scroll end to measure this tail claim at"
             }
         val value = axis.groupValues[1].toFloat()
         val maxValue = axis.groupValues[2].toFloat()
-        val leftoverDp = (maxValue - value) / density()
+        val hiddenBelow = ((maxValue - value) / density()).dp
         assertTrue(
-            "after scrolling to the card's last content row the column still reports ${leftoverDp}dp of " +
-                "content under the viewport (axis at $value of $maxValue px): at most " +
-                "$MAX_TAIL_BELOW_LAST_ROW_DP of card padding may remain below it in this " +
+            "$label ends at $controlBottom inside a band that stops at $bandBottom at the end of " +
+                "the scroll: ${inBandBelow.value}dp of the band and ${hiddenBelow.value}dp of " +
+                "still-unscrolled content lie below it (axis $value of $maxValue px), where at most " +
+                "$maxBelowDp may separate it from the end of the scrollable content in this " +
                 "${windowWidthDp.value}x${windowHeightDp.value}dp window",
-            leftoverDp <= MAX_TAIL_BELOW_LAST_ROW_DP.value,
+            inBandBelow + hiddenBelow <= maxBelowDp,
         )
     }
 
@@ -527,9 +586,6 @@ abstract class AdvancedCardReachabilityFixture {
 
         /** Well under every control's natural 32-48 dp, well above a squeezed row's zero. */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
-
-        /** The card's inner bottom padding (`CollapsibleSettingsCard` 16 dp) plus the host column's 16 dp. */
-        private val MAX_TAIL_BELOW_LAST_ROW_DP = 32.dp
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

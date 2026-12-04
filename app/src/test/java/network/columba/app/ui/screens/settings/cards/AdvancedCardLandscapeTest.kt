@@ -41,6 +41,9 @@ class AdvancedCardLandscapeTest : AdvancedCardReachabilityFixture() {
     override val windowWidthDp: Dp = 640.dp
     override val windowHeightDp: Dp = 272.dp
 
+    /** Measured in this window by the tail-bound probe (issue 146): 32.0dp below the last row. */
+    override val maxTailBelowLastRowDp = 32.dp + 8.dp
+
     @Test
     fun shortLandscape_expandedCardKeepsItsChevronAndEverySwitchReachable() {
         renderExpandedCard()

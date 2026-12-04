@@ -6,7 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,12 +61,13 @@ class InterfaceCardContextMenuTest {
     private val shareLabel = context.getString(R.string.share_interface_config)
     private val deleteLabel = context.getString(R.string.delete_interface)
 
-    /** Every row this menu can render: a fifth row, or a missing one, fails the count. */
-    private val anyItem: SemanticsMatcher =
-        hasText(editLabel)
-            .or(hasText(copyLabel))
-            .or(hasText(shareLabel))
-            .or(hasText(deleteLabel))
+    /**
+     * Every click target the expanded menu publishes, counted rather than matched by label: a fifth row
+     * wearing a label this file has never heard of still fails the counts, which the label-matched matcher
+     * could not see. The per-row `onNodeWithText` assertions in each test keep naming which rows are
+     * expected, so this widens the check without loosening what it means.
+     */
+    private val anyItem: SemanticsMatcher = hasClickAction()
 
     private class Recorder {
         var dismiss = 0

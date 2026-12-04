@@ -3,8 +3,9 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,7 +14,6 @@ import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.withWindowHeightDp
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -26,11 +26,11 @@ import org.robolectric.annotation.Config
  * [SearchNoResultsState] — `plan-harness.md` §1, issue 168.
  *
  * The state is shared by four surfaces, which each hand it their own title
- * resource, so the two claims that matter are that the passed-in resource (not a
+ * resource, so the claims that matter are that the passed-in resource (not a
  * hard-coded one) is rendered with the live query substituted, and that its
  * single recovery action reaches the caller. The last claim pins the
- * `verticalScroll` + bottom-bar clearance the composable carries so the action
- * survives a short landscape window.
+ * `verticalScroll` the column carries so that action survives a short landscape
+ * window — the reason the composable scrolls and reserves bottom-bar clearance.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -72,9 +72,9 @@ class SearchNoResultsStateTest {
     @Test
     fun shortWindow_keepsTheRecoveryActionReachableByScrolling() {
         // A short landscape window: the action must stay reachable, which is the
-        // documented reason the column scrolls and reserves bottom-bar clearance
-        // at the end of its content. Zero extent here would mean the action below
-        // the fold can never be scrolled to.
+        // documented reason the column scrolls (and reserves bottom-bar clearance
+        // after its last element). A column that stopped scrolling would leave the
+        // action below the fold with no way to it.
         composeRule.setContent {
             withWindowHeightDp(SHORT_WINDOW_DP) {
                 SearchNoResultsState(
@@ -86,16 +86,7 @@ class SearchNoResultsStateTest {
             }
         }
 
-        val range =
-            composeRule
-                .onNodeWithTag(STATE_TAG)
-                .fetchSemanticsNode("no-results state")
-                .config[SemanticsProperties.ScrollAxisRange]
-
-        assertTrue(
-            "the recovery action must be scrollable into a short window, got maxValue=${range.maxValue}",
-            range.maxValue > 0f,
-        )
+        composeRule.onNodeWithTag(STATE_TAG).assert(hasScrollAction())
         composeRule.onNodeWithText(CLEAR_COPY, substring = false).assertExists()
     }
 

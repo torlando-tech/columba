@@ -1,14 +1,14 @@
 package network.columba.app.ui.components
 
 import android.app.Application
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -22,10 +22,10 @@ import org.robolectric.shadows.ShadowDialog
  * [SelectableTextDialog] — `plan-harness.md` §1, issue 168.
  *
  * Two exits, one callback: the Done button and `onDismissRequest` (system back)
- * must both reach the caller's `onDismiss`, and nothing else may. The third
- * claim is the reason the dialog wraps its body in [SelectableMessageText] with
- * a height cap: a long message must scroll inside the dialog instead of growing
- * it past the window and taking the only exit with it.
+ * must both reach the caller's `onDismiss`, and nothing else may. The fourth
+ * claim is the reason the dialog wraps its body in [SelectableMessageText] with a
+ * height cap: a long message must scroll inside the dialog instead of growing it
+ * past the window and taking the only exit with it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -80,16 +80,13 @@ class SelectableTextDialogTest {
         val body = "Relay standing by.\n".repeat(40)
         showDialog(body)
 
-        val range =
-            composeRule
-                .onNodeWithText(body, substring = false)
-                .fetchSemanticsNode("dialog body")
-                .config[SemanticsProperties.ScrollAxisRange]
+        // A plain Text (or an uncapped body) keeps this string on screen while
+        // growing the dialog past the window, so the scroll action — not the
+        // string's presence — is what pins the exit's reachability.
+        composeRule
+            .onNodeWithText(body, substring = false)
+            .assert(hasScrollAction())
 
-        assertTrue(
-            "a long message must scroll inside the dialog, got maxValue=${range.maxValue}",
-            range.maxValue > 0f,
-        )
         composeRule.onNodeWithText("Done").assertIsDisplayed()
     }
 

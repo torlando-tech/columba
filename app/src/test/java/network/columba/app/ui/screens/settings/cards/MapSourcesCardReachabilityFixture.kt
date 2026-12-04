@@ -460,17 +460,6 @@ abstract class MapSourcesCardReachabilityFixture {
         )
     }
 
-    /**
-     * How much of the column's content still lies below the viewport, in dp: `maxValue - value` from the
-     * published axis, converted through the display density. A column whose content fits its viewport
-     * publishes no `VerticalScrollAxisRange`, which measures as none remaining — which is exactly why no tail
-     * claim here may read this as the distance below a control; see [assertRestsAtTheEndOfTheContent].
-     */
-    private fun remainingScrollDp(column: SemanticsNodeInteraction): Dp {
-        val axis = SCROLL_AXIS.find(column.snapshotTree()) ?: return 0.dp
-        return (axis.groupValues[2].toFloat() - axis.groupValues[1].toFloat()).dp / density()
-    }
-
     /** The axis as the column published it, for failure messages; says so when there is no axis. */
     private fun axisText(column: SemanticsNodeInteraction): String =
         SCROLL_AXIS.find(column.snapshotTree())?.let { "axis at ${it.groupValues[1]} of ${it.groupValues[2]} px" }

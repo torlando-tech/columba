@@ -242,7 +242,7 @@ class PathInfoSectionTest {
         composeRule
             .onAllNodes(TEXT_NODE)
             .fetchSemanticsNodes()
-            .flatMap { node -> node.config[SemanticsProperties.Text] }
+            .flatMap { node -> node.config[SemanticsProperties.Text].map { value -> value.text } }
 
     private fun assertNothingRendered() {
         assertEquals("the section must not render any text", emptyList<String>(), renderedTexts())

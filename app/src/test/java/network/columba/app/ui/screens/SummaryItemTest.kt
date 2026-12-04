@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -101,7 +100,7 @@ class SummaryItemTest {
     fun theIconAddsNoAccessibilityAnnouncement() {
         renderItem(value = "12", label = "Central")
 
-        composeRule.onAllNodes(hasContentDescription()).assertCountEquals(0)
+        composeRule.onAllNodes(ANY_CONTENT_DESCRIPTION).assertCountEquals(0)
     }
 
     /**
@@ -157,5 +156,8 @@ class SummaryItemTest {
         private const val BOX_TAG = "summary-item-test-frame"
 
         private val TEXT_NODE = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+
+        /** Any node that announces itself, whatever the text is. */
+        private val ANY_CONTENT_DESCRIPTION = SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
     }
 }

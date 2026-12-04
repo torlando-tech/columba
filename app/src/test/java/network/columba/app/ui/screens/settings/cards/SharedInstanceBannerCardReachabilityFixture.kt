@@ -354,16 +354,22 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
      * way a user's next flick does: there is no `performScroll(DpOffset)` in compose-ui-test 1.11.2, and
      * gesture injection does not move a `verticalScroll` column under Robolectric (finding
      * `robolectric-verticalscroll-scroll-execution.md`). Each step measures rather than assumes: the
-     * direction is taken from where the node sits relative to the band, and the sign convention of the
-     * action itself is calibrated on the first flick that moves the axis (finding
+     * direction comes from where the node sits relative to the band, and the action's sign convention comes
+     * from [calibrateAdvanceSign], which moves the axis and reads it back (finding
      * `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`). Bounded by
-     * [MAX_SCROLL_STEPS] and stopped once the axis stops moving, so a control that no scroll position can
-     * bring inside still fails, on the containment assertions that follow, with the position it reached.
+     * [MAX_SCROLL_STEPS] and stopped once two flicks in a row leave the axis where it was, so a control that
+     * no scroll position can bring inside still fails, on the containment assertions that follow, with the
+     * position it reached.
      */
     private fun scrollUntilInsideBand(
         column: SemanticsNodeInteraction,
         node: SemanticsNodeInteraction,
     ) {
+        val sign =
+            requireNotNull(advanceSign ?: calibrateAdvanceSign(column)) {
+                "neither a forward nor a backward `ScrollBy` flick moved the column's axis, so this rig " +
+                    "cannot drive the scroll and no reachability claim below would be measured"
+            }
         val stepPx = SCROLL_STEP_DP.value * density()
         var steps = 0
         var stalled = 0
@@ -375,17 +381,16 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
             val before = scrollOffset() ?: 0f
-            column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx) }
+            column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * sign * stepPx) }
             composeRule.waitForIdle()
             steps++
-            val moved = (scrollOffset() ?: 0f) - before
-            when {
-                moved == 0f -> stalled++
-                (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
-                else -> stalled = 0
-            }
-            if (stalled >= 2) {
-                return
+            if ((scrollOffset() ?: 0f) == before) {
+                stalled++
+                if (stalled >= 2) {
+                    return
+                }
+            } else {
+                stalled = 0
             }
         }
     }
@@ -423,12 +428,34 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
     private fun scrollOffset(): Float? = scrollExtent()?.value
 
     /**
-     * `+1` when a positive `ScrollBy` delta advances the column toward its end, `-1` when this version reads
-     * the delta as the gesture instead (whose positive direction moves content back). Calibrated on the first
-     * flick that moves the axis rather than assumed: a layer-C failure must mean "this layout strands a
-     * control", never "compose-ui-test changed a sign convention".
+     * Measure the `ScrollBy` delta convention instead of assuming it: flick one step one way, read the axis
+     * back, and record the direction that advanced it. The other direction is tried before giving up,
+     * because a rewind flick at offset 0 is clamped to zero and therefore indistinguishable from "the action
+     * does nothing" — the trap a naive "flip the sign when the movement looks backwards" rule falls into at
+     * the top of a list, where every control below the fold is then declared unreachable. The column is
+     * returned to the offset it had before the probe, so each control is still measured from the rest
+     * position the user meets the card at.
      */
-    private var advanceSign = -1f
+    private fun calibrateAdvanceSign(column: SemanticsNodeInteraction): Float? {
+        val start = scrollOffset() ?: 0f
+        val stepPx = SCROLL_STEP_DP.value * density()
+        for (candidate in listOf(1f, -1f)) {
+            column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, candidate * stepPx) }
+            composeRule.waitForIdle()
+            val after = scrollOffset() ?: 0f
+            if (after != start) {
+                val sign = if (after > start) candidate else -candidate
+                advanceSign = sign
+                column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, start - after) }
+                composeRule.waitForIdle()
+                return sign
+            }
+        }
+        return null
+    }
+
+    /** The measured `ScrollBy` convention (see [calibrateAdvanceSign]); null until the axis has been moved. */
+    private var advanceSign: Float? = null
 
     private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
         val columns = composeRule.onAllNodes(hasScrollAction())
@@ -528,9 +555,11 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
         /**
-         * Measured in the portrait runner at 2x font, and deliberately far below every real control of this
-         * card: a row the band squeezed to nothing trends toward zero, which is what the floor exists to
-         * catch, while a 48 dp floor would redden correct code on a wrapped row.
+         * Measured in this rig at 1x in the 640x320 window: the collapse chevron is 24.0 dp tall
+         * (`DpRect(left=584.0.dp, top=96.0.dp, right=608.0.dp, bottom=120.0.dp)`), the own-instance switch
+         * 32.0 dp (`…top=268.0.dp…bottom=300.0.dp`), the Save button 40.0 dp and the RPC key field 56.0 dp.
+         * A floor this low cannot redden correct code — every one of them grows at 2x — while a control the
+         * band squeezed to nothing trends toward zero, which is what the floor exists to catch.
          */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 

@@ -646,11 +646,14 @@ abstract class IdentityCardReachabilityFixture {
          * How far the card's deepest control may sit from the end of the scrollable content, measured from
          * the control's own bottom edge: the card body's own 16 dp inset
          * (`CollapsibleSettingsCard.kt:75`), this band's bottom pad (`SCREEN_PADDING_DP`, which the host
-         * composes too), and rounding from the axis' pixel units to dp. A row that grew below the control is
-         * a whole row tall, so a bound this tight still reddens one — and unlike the viewport-only number it
-         * reddens one however far the reveal stopped short of the content end.
+         * composes too), and rounding from the axis' pixel units to dp. Measured on correct code, both terms
+         * printed by a probe run with this bound at `0.dp`: **32.0 dp** in the 411x835 dp runner at 2x font
+         * (`inBand 0.0 + axis 32.0`) and **36.0 dp** in the 640x272 dp runner (`inBand 0.0 + axis 36.0`), so
+         * the bound is the larger measurement plus 8 dp. A row that grew below the control is a whole row
+         * tall — the 32 dp row of this PR's mutation proofs puts it at 80.0 dp / 84.0 dp — and unlike the
+         * viewport-only number it reddens one however far the reveal stopped short of the content end.
          */
-        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
+        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 36.dp + 8.dp
 
         /**
          * The same claim in the state where the column reports no extent, measured to the card's own bottom

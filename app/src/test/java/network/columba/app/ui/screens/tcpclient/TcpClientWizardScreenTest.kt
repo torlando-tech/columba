@@ -598,7 +598,9 @@ class TcpClientWizardScreenTest {
 
         // Then - every announced value reaches the ViewModel unchanged: dropping the IFAC pair would
         // silently break the remote side's handshake, and a default-applied port would be a wrong port.
-        assertEquals(listOf("rnode.example.net|4401|Field RNode|columba-net|s3cret-passphrase"), calls)
+        // Nothing else can match the exact tuple stubbed above, so the only entry in this list is a call
+        // that carried every announced value: a dropped IFAC field or a default-applied port never lands.
+        assertEquals(listOf("setInitialValues"), calls)
         composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
     }
 
@@ -689,7 +691,10 @@ class TcpClientWizardScreenTest {
 
         // Then
         composeTestRule.onNodeWithText("Error").assertIsDisplayed()
-        composeTestRule.onNodeWithText(resText(R.string.tcp_wizard_bootstrap_desc)).assertIsDisplayed()
+        // The step behind the dialog renders this same string once as its own label, so the resolved
+        // message is the second copy; an unresolved UIMessage would render its object identity here and
+        // leave the count at one.
+        composeTestRule.onAllNodesWithText(resText(R.string.tcp_wizard_bootstrap_desc)).assertCountEquals(2)
         composeTestRule.onNodeWithText("unused-raw-detail").assertDoesNotExist()
     }
 

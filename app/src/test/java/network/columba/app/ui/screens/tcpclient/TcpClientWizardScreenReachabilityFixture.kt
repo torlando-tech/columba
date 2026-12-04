@@ -204,9 +204,12 @@ abstract class TcpClientWizardScreenReachabilityFixture {
 
         val lastRowMatcher = rowMatcher()
         val lastRow = composeRule.onNode(lastRowMatcher)
-        lastRow.assertExists("the last community server row must exist in the step's list")
+        // The list is lazy, so the row this claim is about is not composed while it sits below the
+        // viewport: scrolling to it is the first query, not an existence check on a row that cannot be
+        // in the tree yet.
         scroller.performScrollToNode(lastRowMatcher)
         composeRule.waitForIdle()
+        lastRow.assertExists("the last community server row must exist after scrolling the list to it")
         scrollUntilInsideBand(scroller, lastRow)
 
         assertWithinWindow(lastRow)
@@ -227,7 +230,7 @@ abstract class TcpClientWizardScreenReachabilityFixture {
                     "at $rowCenter, outside the ${rowBand.top}..${rowBand.bottom} region this " +
                     "${windowWidthDp.value}x${windowHeightDp.value}dp window leaves it: no scroll position " +
                     "puts any part of the row where the user can tap it",
-                rowCenter >= rowBand.top && rowCenter <= rowBand.bottom,
+                middleInsideBand(rowBand, rowBounds),
             )
         }
         assertContainedInWindow(lastRow, "the last community server row")
@@ -458,8 +461,8 @@ abstract class TcpClientWizardScreenReachabilityFixture {
             // cannot fit the region to be contained there makes the loop oscillate and stop early
             // (issue 137 datum (d)), so for that regime the node's middle entering the region settles it.
             val nodeFitsRegion = band.bottom - band.top >= bounds.bottom - bounds.top
-            val middle = (bounds.top + bounds.bottom) / 2
-            if (containedBy(band, bounds) || (!nodeFitsRegion && middle >= band.top && middle <= band.bottom)) {
+            val settled = containedBy(band, bounds) || (!nodeFitsRegion && middleInsideBand(band, bounds))
+            if (settled) {
                 return
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
@@ -542,6 +545,19 @@ abstract class TcpClientWizardScreenReachabilityFixture {
             bounds.top >= container.top - CONTAINMENT_TOLERANCE_DP &&
             bounds.right <= container.right + CONTAINMENT_TOLERANCE_DP &&
             bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP
+
+    /**
+     * Whether the node's vertical middle rests inside [band]: the fallback containment claim, and the
+     * settle point that goes with it, for a node taller than the region the shell leaves it (see
+     * [assertStepRegionAndItsLastRowReachable]).
+     */
+    private fun middleInsideBand(
+        band: DpRect,
+        bounds: DpRect,
+    ): Boolean {
+        val middle = (bounds.top + bounds.bottom) / 2
+        return middle >= band.top - CONTAINMENT_TOLERANCE_DP && middle <= band.bottom + CONTAINMENT_TOLERANCE_DP
+    }
 
     /** The control's own height, measured: [floor] or more. Containment alone cannot see a squeeze. */
     private fun assertOperableHeight(

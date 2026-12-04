@@ -129,12 +129,12 @@ abstract class NomadNetHomeScreenReachabilityFixture {
 
         val listBottom = scroller.getUnclippedBoundsInRoot().bottom
         val foot = listBottom - APP_BOTTOM_BAR_HEIGHT_DP.dp
-        val rowBottom = composeRule.onNodeWithText(SHORT_HOME).getUnclippedBoundsInRoot().bottom
-        val inBandBelow = foot - rowBottom
+        val lastRowBottom = composeRule.onNodeWithText(SHORT_HOME).getUnclippedBoundsInRoot().bottom
+        val inBandBelow = foot - lastRowBottom
         val hiddenBelow = ((axis.maxValue() - axis.value()) / density()).dp
         assertTrue(
-            "at the end of the scroll the last saved row ends at $rowBottom, with ${inBandBelow.value}dp of " +
-                "the list between it and the bar's top edge at $foot and ${hiddenBelow.value}dp of the list " +
+            "at the end of the scroll the last saved row ends at $lastRowBottom, with ${inBandBelow.value}dp " +
+                "of the list between it and the bar's top edge at $foot and ${hiddenBelow.value}dp of list " +
                 "still under the viewport (axis ${axis.value()} of ${axis.maxValue()}px): at most " +
                 "$MAX_TAIL_BELOW_LAST_ROW_DP of the screen's own bottom content padding may separate the " +
                 "last saved row from the end of the content, so anything added below the saved list shows " +
@@ -206,6 +206,10 @@ abstract class NomadNetHomeScreenReachabilityFixture {
 
         /** How far above its own offset the loop still treats the list as able to advance. */
         private const val SCROLL_END_TOLERANCE_PX = 1f
+
+        /** Cap on the flick loop: several times more than either runner needs, so the loop ends once the
+         * axis stalls rather than on the cap. */
+        private const val MAX_SCROLL_STEPS = 120
 
         /**
          * Measured on this rig by a probe run that printed both terms of the tail claim with the bound at

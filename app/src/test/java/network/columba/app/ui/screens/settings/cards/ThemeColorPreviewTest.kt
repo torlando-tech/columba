@@ -120,6 +120,14 @@ class ThemeColorPreviewTest {
                 abs(widthDp - SWATCH_DP) <= SWATCH_SIZE_TOLERANCE_DP &&
                     abs(heightDp - SWATCH_DP) <= SWATCH_SIZE_TOLERANCE_DP,
             )
+            assertTrue(
+                "swatch ${index + 1} fills ${swatch.fillRatio} of its bounding box, its center is " +
+                    "${if (swatch.centerPainted) "painted" else "bare"} and its corners are " +
+                    "${if (swatch.cornersClear) "clear" else "painted"}: a disc inscribed in that box " +
+                    "covers π/4 ≈ 0.79 and leaves its four corners white, while a square covers 1.0 " +
+                    "with painted corners",
+                swatch.fillRatio <= CIRCLE_MAX_FILL && swatch.cornersClear && swatch.centerPainted,
+            )
         }
         swatches.drop(1).forEachIndexed { previous, swatch ->
             val gapDp = (swatch.left - swatches[previous].right - 1) / density
@@ -181,8 +189,10 @@ class ThemeColorPreviewTest {
 
     /**
      * The opaque blobs the preview paints, left to right. Pixels are grouped by exact color; a group
-     * counts as a swatch only when its bounding box is circle-sized and mostly filled, which is what
-     * keeps the caption's ink — one color spread over a wide, short box — out of the result.
+     * becomes a swatch when its bounding box is circle-sized, and it carries its own shape
+     * measurements (fill ratio, painted center, clear corners) so the roundness claim is measured
+     * rather than assumed. The caption's ink is one color spread over a wide, short box, so it never
+     * becomes a candidate.
      */
     private fun paintedSwatches(): List<Swatch> {
         val frame = captureWindow()
@@ -199,23 +209,43 @@ class ThemeColorPreviewTest {
                 box[4] += 1
             }
         }
-        return boxes.entries.mapNotNull { (color, box) -> swatchOrNull(color, box) }.sortedBy { it.left }
+        return boxes.entries.mapNotNull { (color, box) -> swatchOrNull(color, box, frame) }.sortedBy { it.left }
     }
 
     private fun swatchOrNull(
         color: Int,
         box: IntArray,
+        frame: Frame,
     ): Swatch? {
         val widthDp = (box[2] - box[0] + 1) / density
         val heightDp = (box[3] - box[1] + 1) / density
         val circleSized = widthDp in SWATCH_MIN_DP..SWATCH_MAX_DP && heightDp in SWATCH_MIN_DP..SWATCH_MAX_DP
         val fillRatio = box[4].toFloat() / ((box[2] - box[0] + 1) * (box[3] - box[1] + 1))
-        val solidCircle = box[4] >= MIN_SWATCH_PIXELS && fillRatio >= SWATCH_FILL_RATIO
-        return if (circleSized && solidCircle) {
-            Swatch(color = color, left = box[0], top = box[1], right = box[2], bottom = box[3], pixels = box[4])
+        val solid = box[4] >= MIN_SWATCH_PIXELS && fillRatio >= MIN_BLOB_FILL
+        return if (circleSized && solid) {
+            Swatch(
+                color = color,
+                left = box[0],
+                top = box[1],
+                right = box[2],
+                bottom = box[3],
+                pixels = box[4],
+                fillRatio = fillRatio,
+                centerPainted = !isBackground(pixel(frame, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2)),
+                cornersClear = corners(box).all { (x, y) -> isBackground(pixel(frame, x, y)) },
+            )
         } else {
             null
         }
+    }
+
+    /** The four bounding-box corners, inset past the antialiasing band. */
+    private fun corners(box: IntArray): List<Pair<Int, Int>> {
+        val left = box[0] + CORNER_INSET_PX
+        val right = box[2] - CORNER_INSET_PX
+        val top = box[1] + CORNER_INSET_PX
+        val bottom = box[3] - CORNER_INSET_PX
+        return listOf(left to top, right to top, left to bottom, right to bottom)
     }
 
     /** Draws the activity's Compose host view into a frame of ARGB pixels. */
@@ -239,6 +269,9 @@ class ThemeColorPreviewTest {
         val right: Int,
         val bottom: Int,
         val pixels: Int,
+        val fillRatio: Float,
+        val centerPainted: Boolean,
+        val cornersClear: Boolean,
     ) {
         val widthPx: Int get() = right - left + 1
         val heightPx: Int get() = bottom - top + 1
@@ -298,7 +331,15 @@ class ThemeColorPreviewTest {
 
         /** A 32dp circle is ~800dp² of ink; no caption glyph run is boxy enough to pass for one. */
         const val MIN_SWATCH_PIXELS = 200
-        const val SWATCH_FILL_RATIO = 0.6f
+
+        /** Noise floor for a candidate blob; roundness itself is asserted in the test. */
+        const val MIN_BLOB_FILL = 0.5f
+
+        /** A disc inscribed in its box covers π/4 ≈ 0.79 of it; a square covers 1.0. */
+        const val CIRCLE_MAX_FILL = 0.88f
+
+        /** How far inside the bounding box to sample a corner, past the antialiasing band. */
+        const val CORNER_INSET_PX = 2
 
         const val COLOR_TOLERANCE = 12
         const val WHITE_CHANNEL = 250

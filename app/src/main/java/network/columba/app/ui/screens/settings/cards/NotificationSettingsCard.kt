@@ -1,6 +1,8 @@
 package network.columba.app.ui.screens.settings.cards
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Button
@@ -11,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.ui.components.CollapsibleSettingsCard
 
@@ -57,5 +60,9 @@ fun NotificationSettingsCard(
         ) {
             Text(stringResource(R.string.settings_notif_card_manage))
         }
+
+        // PROOF MUTANT (issue 144 discriminator — do not merge): a row beneath the card's tail action,
+        // sized to keep the content inside the band the layer-C fixtures hand it.
+        Box(modifier = Modifier.fillMaxWidth().height(120.dp))
     }
 }

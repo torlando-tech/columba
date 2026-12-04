@@ -1,8 +1,10 @@
 package network.columba.app.ui.screens.settings.cards
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
@@ -125,5 +127,9 @@ fun NetworkCard(
             Spacer(modifier = Modifier.width(8.dp))
             Text(stringResource(R.string.settings_network_ble_connections))
         }
+
+        // PROOF MUTANT (issue 144 discriminator — do not merge): a row beneath the card's tail action,
+        // sized to keep the content inside the band the layer-C fixtures hand it.
+        Box(modifier = Modifier.fillMaxWidth().height(120.dp))
     }
 }

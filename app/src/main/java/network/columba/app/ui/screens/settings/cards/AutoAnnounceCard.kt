@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.settings.cards
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -329,6 +330,10 @@ private fun ManualAnnounceSection(
                 )
             }
         }
+
+        // PROOF MUTANT (issue 144 discriminator — do not merge): a row beneath the card's tail action,
+        // sized to keep the content inside the band the layer-C fixtures hand it.
+        Box(modifier = Modifier.fillMaxWidth().height(120.dp))
     }
 }
 

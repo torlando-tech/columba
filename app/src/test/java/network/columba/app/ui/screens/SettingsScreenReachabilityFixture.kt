@@ -2,11 +2,11 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -231,7 +231,7 @@ abstract class SettingsScreenReachabilityFixture {
          * added under the About card — the 40 dp row of branch `harness/settings-fixture-bound-mutA`,
          * which reddens both runners — cannot hide inside it.
          */
-        val MAX_TAIL_SLACK_DP = 16.dp + 16.dp + 16.dp + 24.dp + 8.dp
+        val MAX_TAIL_SLACK_DP = 0.dp
 
         val SCROLL_AXIS =
             Regex("""VerticalScrollAxisRange = 'ScrollAxisRange\(value=([0-9.Ee+-]+), maxValue=([0-9.Ee+-]+)""")

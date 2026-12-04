@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -91,8 +92,8 @@ class LoadingNetworkStateTest {
         val box = state.getUnclippedBoundsInRoot()
 
         assertTrue(
-            "the state must keep the box its caller sized: asked for 240.dp, got height=${box.height}",
-            kotlin.math.abs(box.height - BOX_HEIGHT_DP) < 1.dp,
+            "the state must keep the box its caller sized: asked for ${BOX_HEIGHT_DP.value}, got ${(box.bottom - box.top).value}",
+            kotlin.math.abs((box.bottom - box.top - BOX_HEIGHT_DP).value) < 1f,
         )
 
         val indicator = composeRule.onNode(indeterminateProgress()).getUnclippedBoundsInRoot()
@@ -141,14 +142,14 @@ class LoadingNetworkStateTest {
         val gapBelow = box.bottom - maxOf(indicator.bottom, copy.bottom)
         assertTrue(
             "the spinner/copy block must be vertically centred in its box (above=$gapAbove, below=$gapBelow)",
-            gapAbove > 8.dp && kotlin.math.abs(gapAbove - gapBelow) < 4.dp,
+            gapAbove > 8.dp && kotlin.math.abs((gapAbove - gapBelow).value) < 4f,
         )
 
         val copyCentre = (copy.left + copy.right) / 2f
         val boxCentre = (box.left + box.right) / 2f
         assertTrue(
             "the loading copy must be horizontally centred in its box (copy=$copyCentre, box=$boxCentre)",
-            kotlin.math.abs(copyCentre - boxCentre) < 4.dp,
+            kotlin.math.abs((copyCentre - boxCentre).value) < 4f,
         )
     }
 

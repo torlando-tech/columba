@@ -19,7 +19,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
@@ -273,19 +272,7 @@ fun withWindowHeightDp(
     dp: Int,
     content: @Composable () -> Unit,
 ) {
-    val configuration = LocalConfiguration.current
-    val windowSize = DpSize(HARNESS_WINDOW_WIDTH_DP.dp, dp.dp)
-    val windowConfiguration =
-        Configuration(configuration).apply {
-            screenWidthDp = HARNESS_WINDOW_WIDTH_DP
-            screenHeightDp = dp
-        }
-    Box(modifier = Modifier.requiredSize(windowSize).testTag(HARNESS_WINDOW_TAG)) {
-        CompositionLocalProvider(
-            LocalConfiguration provides windowConfiguration,
-            content = content,
-        )
-    }
+    withPhoneWindow(HARNESS_WINDOW_WIDTH_DP, dp, content = content)
 }
 
 /**

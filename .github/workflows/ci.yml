@@ -205,6 +205,20 @@ jobs:
           fi
           echo "✓ NoHardcodedUiString suppression ratchet OK"
 
+      - name: Check Layer-B coverage ratchet
+        run: |
+          # Layer-B coverage ratchet for the UI extraction harness: every public composable
+          # under app/src/main/java/network/columba/app/ui/ needs a Layer-B
+          # interaction-contract test named `<Name>Test.kt`. The script compares the
+          # checked-out tree against scripts/layerb-coverage-baseline.txt — the
+          # composables that still lack one, frozen — so that set may only SHRINK, and a
+          # name whose test has landed must be pruned. Adding a name to the baseline is
+          # not a fix: write the test, then run
+          #   python3 scripts/check_layerb_coverage.py --write
+          # and commit the shrunk baseline. Offline + deterministic: reads files only
+          # (no git, no network, no Gradle), so it costs a second here.
+          python3 scripts/check_layerb_coverage.py
+
       - name: Upload lint reports
         if: always()
         uses: actions/upload-artifact@v7

@@ -98,6 +98,29 @@ class DownloadingStepTest {
     }
 
     @Test
+    fun aCompletedDownloadKeepsItsHeadlineEvenBesideAnErrorAndAStatus() {
+        render(
+            DownloadProgress(
+                progress = 1f,
+                completedResources = 5,
+                requiredResources = 5,
+                isComplete = true,
+                errorMessage = UiMessage.Raw("Tile server unreachable"),
+                statusMessage = UiMessage.Raw("Caching map style"),
+            ),
+        )
+
+        composeRule
+            .onNodeWithText(resText(R.string.offline_map_download_status_complete))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText(resText(R.string.offline_map_download_status_error))
+            .assertDoesNotExist()
+        composeRule.onNodeWithText("Caching map style").assertDoesNotExist()
+        composeRule.onNodeWithText("Tile server unreachable").assertIsDisplayed()
+    }
+
+    @Test
     fun anInFlightDownloadOffersCancelAsItsOnlyAction() {
         render(
             DownloadProgress(

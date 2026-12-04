@@ -105,7 +105,17 @@ class QrCodeImageTest {
         }
         waitForQrImage()
         val host = requireNotNull(hostContext).hostActivity()
+        // A host window that already carries a custom brightness of its own: handing the window back
+        // means restoring *that*, not quietly falling back to the system default.
+        host.window.attributes =
+            host.window.attributes.also { it.screenBrightness = CUSTOM_BRIGHTNESS }
         val originalBrightness = host.window.attributes.screenBrightness
+        assertEquals(
+            "The rig has to start from the custom brightness for the restore to mean anything",
+            CUSTOM_BRIGHTNESS,
+            originalBrightness,
+            0f,
+        )
         assertFalse(
             "The host window must not already be pinned before the code is expanded",
             keepsScreenOn(host),
@@ -166,5 +176,6 @@ class QrCodeImageTest {
         const val MAX_BRIGHTNESS = 1f
         const val WAIT_MILLIS = 10_000L
         const val TOLERANCE_PX = 1f
+        const val CUSTOM_BRIGHTNESS = 0.35f
     }
 }

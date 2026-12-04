@@ -115,6 +115,13 @@ class ScrollableOptionsContainerTest {
             "The last option must land inside the frame after scrolling; it was $last against $container",
             last.top >= container.top - TOLERANCE_PX && last.bottom <= container.bottom + TOLERANCE_PX,
         )
+        assertEquals(
+            "`boundsInRoot` is clipped to the viewport, so a row cut off at the frame edge would " +
+                "measure shorter than a whole one: the last option has to be reached entire; it was $last",
+            ROW_HEIGHT.value * density,
+            last.height,
+            TOLERANCE_PX,
+        )
         assertTrue(
             "Reaching the last option must carry the first one out of the frame; it was $first against $container",
             first.bottom <= container.top + TOLERANCE_PX,
@@ -155,24 +162,22 @@ class ScrollableOptionsContainerTest {
 
     /** Content height minus the frame, in px: the scroll extent while no chrome has joined the layout. */
     private fun expectedOverflowPx(): Float {
-        val density =
-            ApplicationProvider
-                .getApplicationContext<Application>()
-                .resources.displayMetrics.density
         val contentHeightDp = ROWS * ROW_HEIGHT.value + (ROWS - 1) * ROW_GAP.value
         return (contentHeightDp - FRAME) * density
     }
+
+    private val density: Float
+        get() =
+            ApplicationProvider
+                .getApplicationContext<Application>()
+                .resources.displayMetrics.density
 
     private fun bounds(node: SemanticsNodeInteraction): Rect = node.fetchSemanticsNode().boundsInRoot
 
     private fun rowLabel(index: Int) = "Option ${index + 1}"
 
     private val maxRulePx: Float
-        get() =
-            MAX_RULE_DP *
-                ApplicationProvider
-                    .getApplicationContext<Application>()
-                    .resources.displayMetrics.density
+        get() = MAX_RULE_DP * density
 
     private fun render(
         rows: Int,

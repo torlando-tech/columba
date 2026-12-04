@@ -1,13 +1,17 @@
 package network.columba.app.ui.screens.tcpclient
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -652,7 +656,12 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_enablingTor_routesThroughViewModelAndRevealsSocksFields() {
         // Given - the SOCKS block only exists in the tree once the state says so
-        val state = MutableStateFlow(TcpClientWizardTestFixtures.reviewConfigureState())
+        val state =
+            MutableStateFlow(
+                TcpClientWizardTestFixtures
+                    .reviewConfigureState()
+                    .copy(socksProxyHost = "10.0.0.9", socksProxyPort = "9150"),
+            )
         val mockViewModel = mockk<TcpClientWizardViewModel>()
         every { mockViewModel.state } returns state
         every { mockViewModel.toggleSocksProxy(any()) } answers {
@@ -672,9 +681,11 @@ class ReviewConfigureStepTest {
                 .isNotEmpty()
         }
 
-        // Then - with the fields visible come their saved defaults
-        composeTestRule.onNodeWithText("127.0.0.1").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("9050").performScrollTo().assertIsDisplayed()
+        // Then - the revealed fields carry the saved proxy, measured as the field's value: the placeholders
+        // are themselves addresses (`ReviewConfigureStep.kt:281`, `:292`), so matching "127.0.0.1"/"9050" as
+        // text would pass on two blank fields too.
+        assertFieldValue("SOCKS5 Proxy Host", "10.0.0.9")
+        assertFieldValue("SOCKS5 Proxy Port", "9150")
     }
 
     @Test
@@ -848,4 +859,21 @@ class ReviewConfigureStepTest {
         ApplicationProvider
             .getApplicationContext<Application>()
             .getString(id)
+
+    /**
+     * What a field holds, as opposed to what it shows when empty: the SOCKS fields' placeholders are real
+     * addresses, so only `EditableText` separates a saved proxy from a blank form.
+     */
+    private fun assertFieldValue(
+        label: String,
+        value: String,
+    ) {
+        composeTestRule
+            .onNode(hasText(label, substring = false))
+            .performScrollTo()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.EditableText, value),
+                "'$label' must hold '$value' as its value rather than showing it as placeholder text",
+            )
+    }
 }

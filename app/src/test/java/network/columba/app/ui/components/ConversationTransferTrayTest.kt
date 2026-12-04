@@ -87,7 +87,7 @@ class ConversationTransferTrayTest {
         renderTray(incomingTransfers = emptyList(), syncProgress = SyncProgress.InProgress("receiving", 0.41f))
 
         composeRule.onNodeWithText("Receiving messages via relay").assertIsDisplayed()
-        composeRule.onAllNodesWithText("direct transfer also active", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("also active", substring = true).assertCountEquals(0)
     }
 
     /**

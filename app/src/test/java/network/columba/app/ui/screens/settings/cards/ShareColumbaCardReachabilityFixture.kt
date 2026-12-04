@@ -201,7 +201,7 @@ abstract class ShareColumbaCardReachabilityFixture {
         val bounds = composeRule.onNode(apkMatcher()).getUnclippedBoundsInRoot()
         val band = reachableBand()
         assertTrue(
-            "'$apkLabel' starts at ${bounds.top} inside a band ending at ${band.bottom}, so this variant's " +
+            "'${apkLabel()}' starts at ${bounds.top} inside a band ending at ${band.bottom}, so this variant's " +
                 "scroll-to checks below would be re-asserting a first-paint claim about a card that never " +
                 "left the screen rather than reaching one the user has to scroll to",
             bounds.top > band.bottom,
@@ -223,7 +223,7 @@ abstract class ShareColumbaCardReachabilityFixture {
      * check above passed, because those only ask that a control fit once it is where the viewport rests.
      */
     protected fun assertApkActionIsTheCardTail() {
-        val label = "'$apkLabel' action"
+        val label = "'${apkLabel()}' action"
         val control = Control(label, apkMatcher(), composeRule.onNode(apkMatcher()))
         val column = requireSingleScrollColumn()
         column.performScrollToNode(control.matcher)
@@ -300,7 +300,7 @@ abstract class ShareColumbaCardReachabilityFixture {
                 composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_collapse)),
             ),
             Control(
-                "'$apkLabel' action",
+                "'${apkLabel()}' action",
                 apkMatcher(),
                 composeRule.onNode(apkMatcher()),
             ),

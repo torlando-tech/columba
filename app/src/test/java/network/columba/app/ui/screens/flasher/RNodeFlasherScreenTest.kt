@@ -453,7 +453,7 @@ private fun resText(id: Int): String = ApplicationProvider.getApplicationContext
 private fun ComposeTestRule.countText(value: String): Int =
     onAllNodes(
         SemanticsMatcher("Text == \"$value\"") { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == value }
+            node.config.contains(SemanticsProperties.Text) && node.config[SemanticsProperties.Text].any { it.text == value }
         },
     ).fetchSemanticsNodes().size
 

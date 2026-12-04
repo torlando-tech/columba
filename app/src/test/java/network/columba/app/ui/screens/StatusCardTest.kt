@@ -187,7 +187,8 @@ class StatusCardTest {
         composeRule
             .onAllNodes(
                 SemanticsMatcher("Text starts with \"$prefix\"") { node ->
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith(prefix) }
+                    node.config.contains(SemanticsProperties.Text) &&
+                        node.config[SemanticsProperties.Text].any { it.text.startsWith(prefix) }
                 },
             ).fetchSemanticsNodes().size
 

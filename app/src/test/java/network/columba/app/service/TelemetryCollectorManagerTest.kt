@@ -20,6 +20,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -111,6 +112,14 @@ class TelemetryCollectorManagerTest {
         if (::manager.isInitialized) {
             manager.stop()
         }
+        // createManager hands production `testScope` itself, and nothing else retires it: runTest's leave()
+        // unregisters the exception collector but never completes the TestScope's job, so the manager is
+        // left holding a live scope with the periodic send/request coroutines still suspended inside it. A
+        // failure raised under such a scope goes through TestScopeImpl.reportException into the fork-global
+        // collector, and the next runTest in that worker JVM is blamed for it. stop() above requests
+        // cancellation of the three jobs the manager tracked; cancelling the scope retires the whole thing,
+        // including children stop() never saw.
+        testScope.cancel()
     }
 
     private fun createManager(): TelemetryCollectorManager =

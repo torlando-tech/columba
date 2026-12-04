@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -333,12 +334,18 @@ abstract class LocationSharingCardReachabilityFixture {
      * its strongest form, and it is what a plain "can it be scrolled to" check cannot see: content
      * added below pushes an already-scrollable control back above the band's top edge at full scroll.
      *
+     * "Inside the band at the column's stop" is not a bound, though: containment holds however much content
+     * grew below the action, because the stop moves down with it. [assertRestsAtTheEndOfTheContent] supplies
+     * the number — the distance from the action's own bottom edge to the end of the scrollable content,
+     * which is the card's bottom inset and the screen's padding here and nothing else.
+     *
      * The emptiness pass below is the companion claim. A node that publishes a click action with no
      * extent — collapsed to zero by a layout mistake — is tappable nowhere, and containment alone would
      * wave it through wherever it sat. Unclipped bounds are what make that pass honest: a control merely
      * scrolled out of the viewport reports an empty *clipped* rect, which is not a defect.
      */
     protected fun assertDeepestActionInsideBandAtTheEndOfTheScroll() {
+        assertCardOverflowsTheBand()
         val column = requireSingleScrollColumn()
         scrollColumnToEnd(column)
         val actions = composeRule.onAllNodes(hasClickAction())
@@ -369,6 +376,60 @@ abstract class LocationSharingCardReachabilityFixture {
             actions[deepest],
             "deepest action in the card (#$deepest at ${rects[deepest]}, residual ${residualDp(column)}dp)",
             atRest = true,
+        )
+        assertRestsAtTheEndOfTheContent(
+            column,
+            actions[deepest],
+            "the deepest action in the card (#$deepest)",
+            MAX_TAIL_BELOW_DEEPEST_ACTION_DP,
+        )
+    }
+
+    /**
+     * How far [node]'s own bottom edge sits from the end of the scrollable content, which containment at
+     * wherever the scroll happened to stop cannot see: the part of the reachable band still under it, plus
+     * the part the published axis reports as under the viewport. The sum is the same wherever the reveal
+     * stopped (finding `tail-check-must-measure-from-control-edge-not-viewport.md`) — the leftover axis
+     * alone answers "what is below the fold", not "what is below this control", so anything shorter than
+     * the gap between the two reads `0` and hides in the difference, and once the last flick clamps at the
+     * end of the range the axis term is identically `0` whatever still lies under the control.
+     *
+     * Both terms print separately, because they mean different things: a large in-band term says this rig
+     * stopped the reveal short, a large axis term says content grew under the card's tail.
+     *
+     * The in-band term is deliberately not clamped at zero (137 datum (c), `review-configure-step`): a
+     * control taller than the band overhangs the foot on its own account, and collapsing that overhang to
+     * `0` would push the whole complaint onto the axis term and redden correct code instead of degrading
+     * the measurement the way the layout does.
+     *
+     * Extent is required, not asked for: [assertCardOverflowsTheBand] runs first in this same test and
+     * demands `maxValue - value > 0`, which is the branch this makes — on the extent, never on the axis's
+     * mere presence, because a column that fits its band publishes an axis with zero extent and then
+     * measures a foot that is all empty band (finding
+     * `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`, 130 datum).
+     */
+    private fun assertRestsAtTheEndOfTheContent(
+        column: SemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
+        label: String,
+        maxBelowDp: Dp,
+    ) {
+        val bandBottom = reachableBand().bottom
+        val controlBottom = node.getUnclippedBoundsInRoot().bottom
+        val inBandBelow = bandBottom - controlBottom
+        val axis =
+            requireNotNull(column.fetchSemanticsNode("scroll column").config.getOrNull(AXIS_KEY)) {
+                "$label: the hosting column publishes no vertical scroll axis, so there is no scroll end " +
+                    "to measure this tail claim at"
+            }
+        val hiddenBelow = ((axis.maxValue() - axis.value()) / density()).dp
+        assertTrue(
+            "$label ends at $controlBottom inside a band that stops at $bandBottom at the end of the " +
+                "scroll: ${inBandBelow.value}dp of the band and ${hiddenBelow.value}dp of still-unscrolled " +
+                "content lie below it (axis ${axis.value()} of ${axis.maxValue()}px), where at most " +
+                "$maxBelowDp of card inset and screen padding may separate the card's last row from the end " +
+                "of the scrollable content in this ${windowWidthDp.value}x${windowHeightDp.value}dp window",
+            inBandBelow + hiddenBelow <= maxBelowDp,
         )
     }
 
@@ -648,6 +709,12 @@ abstract class LocationSharingCardReachabilityFixture {
 
         /** `SettingsScreen`'s `Arrangement.spacedBy(16.dp)` between cards. */
         private val CARD_SPACING_DP = 16.dp
+
+        /**
+         * Measured on this rig by a probe run that printed both terms of [assertRestsAtTheEndOfTheContent]
+         * with the bound at `0.dp`: PROBE_PLACEHOLDER_DEEPEST.
+         */
+        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 0.dp
 
         /** Flick size for the scroll loops, in dp of the runner's density. */
         private val SCROLL_STEP_DP = 48.dp

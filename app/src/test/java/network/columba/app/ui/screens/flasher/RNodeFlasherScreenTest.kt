@@ -49,9 +49,11 @@ import org.robolectric.annotation.Config
  *
  * [FlasherViewModel] is the only seam: a strict MockK double with every member the screen touches stubbed
  * explicitly — no `relaxed`, so a call this contract does not know about fails the test rather than returning
- * a default. Each stub records into [calls] instead of being verified, so every test ends on an assertion over
- * that log plus the rendering. The double never stands in for the thing under test: the real
- * `RNodeFlasherScreen` mounts the real step composables in every case.
+ * a default. Each stub records into [calls] (the actions the screen fires) or [queries] (the gate reads), so
+ * every test ends on an assertion over that log plus the rendering rather than on a `verify`. The gates are
+ * kept apart because the bottom bar reads them during composition, before any user gesture exists — mixing
+ * them would make every action assertion order-dependent. The double never stands in for the thing under
+ * test: the real `RNodeFlasherScreen` mounts the real step composables in every case.
  *
  * The state-driven cases retarget `stateFlow` on the mounted screen rather than re-mounting, so a step
  * transition is exercised as the recomposition a user sees. Every rendered state keeps
@@ -70,6 +72,9 @@ class RNodeFlasherScreenTest {
     private val stateFlow = MutableStateFlow(FlasherUiState())
     private val viewModel = mockk<FlasherViewModel>()
     private val calls = mutableListOf<String>()
+    private val queries = mutableListOf<String>()
+    private var goBackAllows = true
+    private var firmwareGateAllows = false
 
     @Test
     fun topBarTitle_namesTheCurrentStepAndNoOtherStep() {
@@ -79,7 +84,8 @@ class RNodeFlasherScreenTest {
             stateFlow.value = stateAt(step)
             composeRule.waitForIdle()
 
-            assertEquals("the top bar must name the current step ($step)", 1, composeRule.countText(resText(titleResOf(step))))
+            val expected = resText(titleResOf(step))
+            assertEquals("the top bar must name the current step ($step)", 1, composeRule.countText(expected))
             val leaked =
                 FlasherStep.entries
                     .filter { it != step }
@@ -97,7 +103,8 @@ class RNodeFlasherScreenTest {
         composeRule.onNodeWithContentDescription(resText(R.string.flasher_cd_back)).performClick()
 
         assertTrue("the top-bar back arrow never reached onNavigateBack", navigated)
-        assertEquals("leaving from the first step consults no view-model guard", emptyList<String>(), calls)
+        assertEquals("leaving from the first step fires no view-model action", emptyList<String>(), calls)
+        assertFalse("the first step must leave directly, without asking canGoBack", queries.contains("canGoBack"))
     }
 
     @Test
@@ -107,23 +114,22 @@ class RNodeFlasherScreenTest {
 
         composeRule.onNodeWithContentDescription(resText(R.string.flasher_cd_back)).performClick()
 
-        assertEquals(listOf("canGoBack", "goToPreviousStep"), calls)
+        assertEquals(listOf("goToPreviousStep"), calls)
+        assertEquals("the screen must ask before stepping back", 1, queries.count { it == "canGoBack" })
         assertFalse("stepping back inside the wizard must not also leave the screen", navigated)
     }
 
     @Test
     fun backArrowOnALaterStep_leavesTheFlasherWhenTheViewModelBlocksSteppingBack() {
         var navigated = false
+        goBackAllows = false
         render(state = stateAt(FlasherStep.DEVICE_DETECTION), onNavigateBack = { navigated = true })
-        every { viewModel.canGoBack() } answers {
-            calls += "canGoBack"
-            false
-        }
 
         composeRule.onNodeWithContentDescription(resText(R.string.flasher_cd_back)).performClick()
 
-        assertEquals(listOf("canGoBack"), calls)
         assertTrue("a step that cannot go back must leave the wizard instead", navigated)
+        assertEquals("a blocked step-back must fire no action", emptyList<String>(), calls)
+        assertEquals("canGoBack must be consulted exactly once per press", 1, queries.count { it == "canGoBack" })
     }
 
     @Test
@@ -166,14 +172,19 @@ class RNodeFlasherScreenTest {
 
     @Test
     fun theBottomBarIsOfferedOnlyOnTheStepsWithANextAction() {
-        val labels = listOf(R.string.flasher_btn_continue, R.string.flasher_btn_next, R.string.flasher_btn_start_flashing)
+        val labels =
+            listOf(
+                resText(R.string.flasher_btn_continue),
+                resText(R.string.flasher_btn_next),
+                resText(R.string.flasher_btn_start_flashing),
+            )
         render()
 
         FlasherStep.entries.forEach { step ->
             stateFlow.value = stateAt(step)
             composeRule.waitForIdle()
 
-            val onScreen = labels.map(::resText).filter { composeRule.countText(it) > 0 }
+            val onScreen = labels.filter { composeRule.countText(it) > 0 }
             if (step in BOTTOM_BAR_STEPS) {
                 assertEquals("$step must offer exactly one next-style action", 1, onScreen.size)
             } else {
@@ -189,21 +200,22 @@ class RNodeFlasherScreenTest {
 
     @Test
     fun theStepIndicatorCoversOnlyTheStepsThatLeadToAFlash() {
+        // Only the first four labels: flasher_step_indicator_done is the word "Done", which the completion
+        // step also renders as its Done button, so it cannot prove the stepper's absence.
         val indicatorLabels =
             listOf(
-                R.string.flasher_step_indicator_device,
-                R.string.flasher_step_indicator_detect,
-                R.string.flasher_step_indicator_firmware,
-                R.string.flasher_step_indicator_flash,
-                R.string.flasher_step_indicator_done,
-            ).map(::resText)
+                resText(R.string.flasher_step_indicator_device),
+                resText(R.string.flasher_step_indicator_detect),
+                resText(R.string.flasher_step_indicator_firmware),
+                resText(R.string.flasher_step_indicator_flash),
+            )
         render()
 
         stateFlow.value = stateAt(FlasherStep.DEVICE_SELECTION)
         composeRule.waitForIdle()
         assertEquals(
-            "the stepper describes the whole route, so all five labels are on screen while it is shown",
-            5,
+            "the stepper describes the whole route, so every label is on screen while it is shown",
+            4,
             indicatorLabels.count { composeRule.countText(it) > 0 },
         )
 
@@ -231,17 +243,13 @@ class RNodeFlasherScreenTest {
             ),
         )
         composeRule.onNodeWithText(resText(R.string.flasher_btn_continue)).assertIsNotEnabled()
-        assertEquals(emptyList<String>(), calls.filter { it == "goToNextStep" })
+        assertEquals("the gate is read from the view model", 1, queries.count { it == "canProceedFromDeviceSelection" })
     }
 
     @Test
     fun anEnabledNextButtonHandsTheStepToTheViewModelUnderTheStepsOwnLabel() {
+        firmwareGateAllows = true
         render(state = stateAt(FlasherStep.FIRMWARE_SELECTION))
-        every { viewModel.canProceedFromFirmwareSelection() } answers {
-            calls += "canProceedFromFirmwareSelection"
-            true
-        }
-        composeRule.waitForIdle()
 
         assertEquals(
             "on the firmware step the action is the flash itself",
@@ -255,7 +263,7 @@ class RNodeFlasherScreenTest {
         start.assertIsEnabled()
         start.performClick()
 
-        assertEquals(listOf("goToNextStep"), calls.filter { it == "goToNextStep" })
+        assertEquals(listOf("goToNextStep"), calls)
     }
 
     @Test
@@ -313,7 +321,7 @@ class RNodeFlasherScreenTest {
 
         assertTrue("Configure RNode must open the RNode wizard, not finish the flow", wizard)
         assertTrue("Done must finish the flow", completed)
-        assertEquals("neither completion button may consult a view-model guard", emptyList<String>(), calls)
+        assertEquals("neither completion button may fire a view-model action", emptyList<String>(), calls)
     }
 
     @Test
@@ -366,19 +374,23 @@ class RNodeFlasherScreenTest {
      */
     private fun stubViewModel() {
         calls.clear()
+        queries.clear()
         every { viewModel.state } returns stateFlow
         every { viewModel.canGoBack() } answers {
-            calls += "canGoBack"
-            true
+            queries += "canGoBack"
+            goBackAllows
         }
         every { viewModel.canProceedFromDeviceSelection() } answers {
-            calls += "canProceedFromDeviceSelection"
+            queries += "canProceedFromDeviceSelection"
             false
         }
-        every { viewModel.canProceedFromDetection() } answers { calls += "canProceedFromDetection"; false }
-        every { viewModel.canProceedFromFirmwareSelection() } answers {
-            calls += "canProceedFromFirmwareSelection"
+        every { viewModel.canProceedFromDetection() } answers {
+            queries += "canProceedFromDetection"
             false
+        }
+        every { viewModel.canProceedFromFirmwareSelection() } answers {
+            queries += "canProceedFromFirmwareSelection"
+            firmwareGateAllows
         }
         every { viewModel.goToNextStep() } answers { calls += "goToNextStep" }
         every { viewModel.goToPreviousStep() } answers { calls += "goToPreviousStep" }

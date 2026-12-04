@@ -242,12 +242,11 @@ class IdentityDetailsDialogTest {
 
     /** The system clipboard the dialog's `LocalClipboardManager` writes through. */
     private fun clipboardText(): String? {
-        val hostActivity =
-            ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED)
-                .first() as Activity
-        val clipboard = hostActivity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        return clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        val resumedActivities = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+        val hostActivity = resumedActivities.first() as Activity
+        val clipboardManager = hostActivity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = clipboardManager.primaryClip ?: return null
+        return clip.getItemAt(0).text?.toString()
     }
 
     companion object {

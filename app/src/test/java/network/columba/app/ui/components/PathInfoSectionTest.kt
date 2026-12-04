@@ -250,8 +250,7 @@ class PathInfoSectionTest {
     }
 
     /** The line a [MEASURED_LINK] must produce, spelled the way the user reads it. */
-    private fun renderedMetricLine(): String =
-        "3 hops • 12.5 kbps • " + context.getString(R.string.quality_path_mtu, 400)
+    private fun renderedMetricLine(): String = "3 hops • 12.5 kbps • " + context.getString(R.string.quality_path_mtu, 400)
 
     companion object {
         private val MEASURED_LINK =

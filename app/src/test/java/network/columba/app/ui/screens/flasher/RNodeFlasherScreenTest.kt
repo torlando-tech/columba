@@ -308,37 +308,46 @@ class RNodeFlasherScreenTest {
 
     @Test
     fun theCompletionScreenRoutesConfigureRNodeAndDoneToTheirOwners() {
-        var completed = false
-        var wizard = false
+        val routes = mutableListOf<String>()
         render(
             state = stateAt(FlasherStep.COMPLETE).copy(flashResult = FlashResult.Success(deviceInfo = null)),
-            onComplete = { completed = true },
-            onNavigateToRNodeWizard = { wizard = true },
+            onComplete = { routes += "complete" },
+            onNavigateToRNodeWizard = { routes += "rnodeWizard" },
         )
 
         composeRule.onNodeWithText(resText(R.string.flasher_btn_configure_rnode)).performClick()
-        composeRule.onNodeWithText(resText(R.string.flasher_btn_done)).performClick()
+        assertEquals(
+            "Configure RNode must open the RNode wizard, only the wizard, and exactly once",
+            listOf("rnodeWizard"),
+            routes,
+        )
 
-        assertTrue("Configure RNode must open the RNode wizard, not finish the flow", wizard)
-        assertTrue("Done must finish the flow", completed)
+        composeRule.onNodeWithText(resText(R.string.flasher_btn_done)).performClick()
+        assertEquals(
+            "Done must finish the flow, and the two completion buttons must not share an owner",
+            listOf("rnodeWizard", "complete"),
+            routes,
+        )
         assertEquals("neither completion button may fire a view-model action", emptyList<String>(), calls)
     }
 
     @Test
     fun flashAnotherGoesThroughTheViewModelRatherThanNavigating() {
-        var completed = false
-        var navigated = false
+        val routes = mutableListOf<String>()
         render(
             state = stateAt(FlasherStep.COMPLETE).copy(flashResult = FlashResult.Success(deviceInfo = null)),
-            onComplete = { completed = true },
-            onNavigateBack = { navigated = true },
+            onComplete = { routes += "complete" },
+            onNavigateBack = { routes += "back" },
         )
 
         composeRule.onNodeWithText(resText(R.string.flasher_btn_flash_another)).performClick()
 
         assertEquals(listOf("flashAnother"), calls)
-        assertFalse("Flash Another restarts the wizard; it must not exit it", completed)
-        assertFalse("Flash Another restarts the wizard; it must not navigate back", navigated)
+        assertEquals(
+            "Flash Another restarts the wizard; it must neither finish the flow nor navigate back",
+            emptyList<String>(),
+            routes,
+        )
     }
 
     private fun render(

@@ -96,6 +96,10 @@ class SwipeableMessageBubbleTest {
                 replies,
             )
             up()
+            //  Not a vacuous negative: this check, six lines later in the same block, proves that a
+            //  statement here observes what an injected event's handler has already written. Without it
+            //  the empty list above could just mean the block had dispatched nothing yet.
+            assertEquals("onReply did not fire on the release injected in this block", listOf(REPLIED), replies)
         }
         composeRule.waitForIdle()
 

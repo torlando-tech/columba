@@ -361,8 +361,10 @@ abstract class ThemeSelectionCardReachabilityFixture {
      * the gap between the two reads `0` and hides in the difference, and once the last flick clamps at the
      * end of the range the axis term is identically `0` whatever still lies under the control.
      *
-     * Both terms print separately, because they mean different things: a large in-band term says this rig
-     * stopped the reveal short, a large axis term says content grew under the card's tail.
+     * Both terms print separately, because they fail for different reasons: a non-zero axis term means the
+     * flick loop never reached the end of the range, so the control was measured mid-content; an in-band
+     * term over the bound with the axis clamped at `value == maxValue` — which is where these checks
+     * measure — means content really does lie between the control's bottom edge and the end of the card.
      *
      * The in-band term is deliberately not clamped at zero (137 datum (c), `review-configure-step`): a
      * control taller than the band overhangs the foot on its own account, and collapsing that overhang to

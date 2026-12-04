@@ -108,8 +108,8 @@ class ReviewConfigureStepSemanticsTest {
                 "every conditional block open at once on a community server: passphrase revealed " +
                     "('hunter2' rendered verbatim, the action now reading 'Hide passphrase'), Wi-Fi-only " +
                     "restriction and gateway mode selected, the bootstrap switch on, the Tor switch on with " +
-                    "its SOCKS host and port fields showing their defaults, and KISS framing on with the " +
-                    "fixed-MTU field holding a valid 500 and its optional-hint supporting text",
+                    "its empty SOCKS host and port fields, recorded as the placeholder addresses they show, " +
+                    "and KISS framing on with the fixed-MTU field holding a valid 500 and its hint text",
             content =
                 listOf(
                     "hunter2",

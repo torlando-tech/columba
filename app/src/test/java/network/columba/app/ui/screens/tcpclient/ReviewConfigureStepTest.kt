@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
@@ -872,8 +873,8 @@ class ReviewConfigureStepTest {
             .onNode(hasText(label, substring = false))
             .performScrollTo()
             .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.EditableText, value),
-                "'$label' must hold '$value' as its value rather than showing it as placeholder text",
+                SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(value)),
+                { "'$label' must hold '$value' as its value rather than showing it as placeholder text" },
             )
     }
 }

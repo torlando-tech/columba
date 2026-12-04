@@ -223,7 +223,7 @@ private fun <T> ThemeChipRow(
                         {
                             Icon(
                                 imageVector = Icons.Default.Check,
-                                contentDescription = stringResource(R.string.selected),
+                                contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
                         }

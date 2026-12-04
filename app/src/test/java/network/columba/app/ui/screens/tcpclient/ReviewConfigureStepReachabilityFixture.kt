@@ -500,15 +500,8 @@ abstract class ReviewConfigureStepReachabilityFixture {
         val boxes = (0 until total).map { toggles[it].getUnclippedBoundsInRoot() }
         val hits =
             boxes.mapIndexedNotNull { index, bounds ->
-                if (
-                    bounds.bottom > top &&
-                        bounds.top < bottom &&
-                        bounds.right >= textRight - SWITCH_ROW_TOLERANCE_DP
-                ) {
-                    index
-                } else {
-                    null
-                }
+                val onRow = bounds.bottom > top && bounds.top < bottom && bounds.right >= textRight - SWITCH_ROW_TOLERANCE_DP
+                if (onRow) index else null
             }
         assertTrue(
             "expected exactly one toggle on the '$title' row among $total toggleable nodes " +
@@ -602,16 +595,14 @@ abstract class ReviewConfigureStepReachabilityFixture {
     }
 
     /** How much content the column reports in total, in dp; zero for a column whose content fits. */
-    private fun axisExtentDp(column: SemanticsNodeInteraction): Dp =
-        column.axis()?.let { it.maxValue().dp / density() } ?: 0.dp
+    private fun axisExtentDp(column: SemanticsNodeInteraction): Dp = column.axis()?.let { it.maxValue().dp / density() } ?: 0.dp
 
     /** The axis as the column published it, for failure messages; says so when there is no axis. */
     private fun axisText(column: SemanticsNodeInteraction): String =
         column.axis()?.let { "axis at ${it.value()} of ${it.maxValue()} px" }
             ?: "no VerticalScrollAxisRange published"
 
-    private fun SemanticsNodeInteraction.axis() =
-        fetchSemanticsNode("scroll column").config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+    private fun SemanticsNodeInteraction.axis() = fetchSemanticsNode("scroll column").config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
 
     /** The column's current offset in dp, or null when it publishes no vertical scroll axis. */
     private fun scrollOffsetDp(): Float? = requireSingleScrollColumn().axis()?.let { it.value() / density() }

@@ -221,34 +221,36 @@ class ReviewConfigureStepSemanticsTest {
     private fun stateFor(name: String): TcpClientWizardState =
         when (name) {
             "ReviewConfigureStep-communityServerDefaults" -> TcpClientWizardTestFixtures.reviewConfigureState()
-            "ReviewConfigureStep-everythingExpanded" ->
-                TcpClientWizardTestFixtures
-                    .reviewConfigureState(
+            "ReviewConfigureStep-everythingExpanded" -> {
+                val opened =
+                    TcpClientWizardTestFixtures.reviewConfigureState(
                         kissFraming = true,
                         fixedMtu = "500",
                     )
-                    .copy(
-                        networkName = "demo-net",
-                        passphrase = "hunter2",
-                        passphraseVisible = true,
-                        bootstrapOnly = true,
-                        interfaceMode = "gateway",
-                        socksProxyEnabled = true,
-                        networkRestriction = "wifi_only",
-                    )
-            "ReviewConfigureStep-customServerWithInvalidMtu" ->
-                TcpClientWizardTestFixtures
-                    .customModeReviewState(
+                opened.copy(
+                    networkName = "demo-net",
+                    passphrase = "hunter2",
+                    passphraseVisible = true,
+                    bootstrapOnly = true,
+                    interfaceMode = "gateway",
+                    socksProxyEnabled = true,
+                    networkRestriction = "wifi_only",
+                )
+            }
+            "ReviewConfigureStep-customServerWithInvalidMtu" -> {
+                val typed =
+                    TcpClientWizardTestFixtures.customModeReviewState(
                         interfaceName = "My TCP Link",
                         targetHost = "10.0.0.5",
                         targetPort = "4243",
                     )
-                    .copy(
-                        networkName = "lab net",
-                        passphrase = "hunter2",
-                        kissFraming = true,
-                        fixedMtu = "100",
-                    )
+                typed.copy(
+                    networkName = "lab net",
+                    passphrase = "hunter2",
+                    kissFraming = true,
+                    fixedMtu = "100",
+                )
+            }
             else -> error("no fixture mapped for golden '$name'")
         }
 

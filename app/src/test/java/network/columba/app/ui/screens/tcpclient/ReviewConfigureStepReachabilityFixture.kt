@@ -501,7 +501,7 @@ abstract class ReviewConfigureStepReachabilityFixture {
             }
         assertTrue(
             "expected exactly one toggle on the '$title' row among ${found.size} toggleable nodes " +
-                "(text block right=${textRight.value}, y $top..$bottom in px), got indices $hits " +
+                "(text block right=$textRight, y $top..$bottom in px), got indices $hits " +
                 "${found.map { it.boundsInRoot }}: the step stacks its switch cards in a fixed order, so a " +
                 "second or missing match means the rig is measuring a different row",
             hits.size == 1,
@@ -737,7 +737,8 @@ abstract class ReviewConfigureStepReachabilityFixture {
                 "'${control.label}' x ${box.left}..${box.right} y ${box.top}..${box.bottom} " +
                     "[${(box.right - box.left).value}x${(box.bottom - box.top).value}]"
             }
-        return "band=${reachableBand()} axis=${axisText(column)}\n" + rows.joinToString("\n")
+        return "window=${composeRule.onNodeWithTag(WINDOW_TAG).getUnclippedBoundsInRoot()} " +
+            "band=${reachableBand()} axis=${axisText(column)}\n" + rows.joinToString("\n")
     }
 
     /** The wizard chrome around the step, as the host composes it.

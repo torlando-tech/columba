@@ -112,21 +112,25 @@ abstract class AutoAnnounceCardReachabilityFixture {
             ColumbaTheme {
                 Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        // The box the tail claim measures against: `AutoAnnounceCard` takes no `modifier`, so
+                        // the tag has to live on a wrapper the rig owns (no production change).
                         wrapper {
-                            AutoAnnounceCard(
-                                isExpanded = true,
-                                onExpandedChange = {},
-                                enabled = true,
-                                intervalHours = intervalHours,
-                                lastAnnounceTime = System.currentTimeMillis() - TWO_HOURS_MS,
-                                nextAnnounceTime = System.currentTimeMillis() + TWO_HOURS_MS,
-                                isManualAnnouncing = false,
-                                showManualAnnounceSuccess = false,
-                                manualAnnounceError = null,
-                                onToggle = {},
-                                onIntervalChange = {},
-                                onManualAnnounce = {},
-                            )
+                            Box(modifier = Modifier.testTag(CARD_CONTAINER_TAG)) {
+                                AutoAnnounceCard(
+                                    isExpanded = true,
+                                    onExpandedChange = {},
+                                    enabled = true,
+                                    intervalHours = intervalHours,
+                                    lastAnnounceTime = System.currentTimeMillis() - TWO_HOURS_MS,
+                                    nextAnnounceTime = System.currentTimeMillis() + TWO_HOURS_MS,
+                                    isManualAnnouncing = false,
+                                    showManualAnnounceSuccess = false,
+                                    manualAnnounceError = null,
+                                    onToggle = {},
+                                    onIntervalChange = {},
+                                    onManualAnnounce = {},
+                                )
+                            }
                         }
                     }
                 }
@@ -213,17 +217,28 @@ abstract class AutoAnnounceCardReachabilityFixture {
     }
 
     /**
-     * The last content row is the end of the scrollable content: with `Announce Now` brought into view,
-     * only padding may still lie under the viewport. A card that grew a row below its action — or whose
-     * scroll could not be finished — fails here even though every single containment check above passed,
-     * because those only ask that a control fit once it is where the viewport is.
+     * The last content row is the end of the scrollable content: measured from the button's own bottom edge,
+     * only padding may separate it from the end of the content. A card that grew a row below its action — or
+     * whose scroll could not be finished — fails here even though every single containment check above
+     * passed, because those only ask that a control fit once it is where the viewport is.
      *
-     * In a band tall enough for the whole card the published axis is `maxValue = 0`, which is the same
-     * claim in its strongest form — nothing lies under the fold at all — so the leftover bound is checked
-     * unchanged in that case and the scroll that would move nothing is skipped.
+     * `maxValue = 0` is **not** this claim in its strongest form, which is what an earlier revision of this
+     * KDoc asserted and what the 130 datum refutes (finding `tail-bound-audit-results.md`): a column that
+     * fits its band publishes an axis whose leftover term is identically `0` no matter what lies under the
+     * action, so the viewport form passed 252 dp of hidden content on a sibling card and would pass any row
+     * short of the free band here. The two shapes are therefore asserted separately:
      *
-     * The published `ScrollAxisRange` is in pixels, so the axis is divided by the display density before it
-     * is compared with a dp bound.
+     *  - extent > 0 (this runner's short-landscape variant, and the portrait one the moment the card grows):
+     *    the distance from the button to the end of the content is what is still visible inside the band
+     *    **plus** what the axis reports under the viewport. The terms telescope, so their sum reads the same
+     *    wherever [scrollUntilInsideBand] stopped, and neither is clamped — a tail row taller than the band
+     *    pays with its own overhang instead of with a false failure (137 datum (c)).
+     *  - extent == 0 (the portrait variant as measured): the visible term goes to the **card's own container
+     *    bottom**, so a row grown beneath `Announce Now` must pay against a card-padding-sized bound.
+     *    Measured to the raw band foot it would count the ~250 dp of empty band and redden correct code.
+     *
+     * Both terms are printed separately, so a failure attributes itself. The published `ScrollAxisRange` is
+     * in pixels, so the axis term is divided by the display density before it meets a dp bound.
      */
     protected fun assertManualAnnounceRestsAtTheScrollEnd() {
         val column = requireSingleScrollColumn()
@@ -244,14 +259,32 @@ abstract class AutoAnnounceCardReachabilityFixture {
             }
         val value = axis.groupValues[1].toFloat()
         val maxValue = axis.groupValues[2].toFloat()
-        val leftoverDp = (maxValue - value) / density()
-        assertTrue(
-            "after bringing the card's last content row into view the column still reports " +
-                "${leftoverDp}dp of content under the viewport (axis at $value of $maxValue px): at most " +
-                "$MAX_TAIL_BELOW_LAST_ROW_DP of card padding may remain below it in this " +
-                "${windowWidthDp.value}x${windowHeightDp.value}dp window",
-            leftoverDp <= MAX_TAIL_BELOW_LAST_ROW_DP.value,
-        )
+        val bounds = button.getUnclippedBoundsInRoot()
+        if (maxValue > 0f) {
+            val visibleBelowDp = reachableBand().bottom - bounds.bottom
+            val hiddenBelowDp = ((maxValue - value) / density()).dp
+            val belowActionDp = visibleBelowDp + hiddenBelowDp
+            assertTrue(
+                "after bringing the card's last content row into view, $belowActionDp of content still lies " +
+                    "below it — $visibleBelowDp between the 'Announce Now' bottom edge at ${bounds.bottom} " +
+                    "and the foot of the band, plus $hiddenBelowDp under the viewport (axis at $value of " +
+                    "$maxValue px) — in this ${windowWidthDp.value}x${windowHeightDp.value}dp window: at most " +
+                    "$MAX_TAIL_BELOW_LAST_ROW_DP of card and column padding may separate the card's last row " +
+                    "from the end of the scrollable content",
+                belowActionDp <= MAX_TAIL_BELOW_LAST_ROW_DP,
+            )
+        } else {
+            val cardBottom = composeRule.onNodeWithTag(CARD_CONTAINER_TAG).getUnclippedBoundsInRoot().bottom
+            val belowActionDp = cardBottom - bounds.bottom
+            assertTrue(
+                "the card still holds $belowActionDp beneath its tail action ('Announce Now', bottom edge " +
+                    "${bounds.bottom}) inside its own container, which ends at $cardBottom, in this " +
+                    "${windowWidthDp.value}x${windowHeightDp.value}dp window (axis at $value of $maxValue px, " +
+                    "so the viewport term is identically zero here and every dp under the action belongs to " +
+                    "the card): at most $MAX_TAIL_INSIDE_CARD_DP of card inset may sit below it",
+                belowActionDp <= MAX_TAIL_INSIDE_CARD_DP,
+            )
+        }
     }
 
     /**
@@ -504,8 +537,22 @@ abstract class AutoAnnounceCardReachabilityFixture {
         /** Well under every control's natural 32-48 dp, well above a squeezed row's zero. */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
-        /** The card's inner bottom padding (`CollapsibleSettingsCard.kt:75`) plus the host column's 16 dp. */
-        private val MAX_TAIL_BELOW_LAST_ROW_DP = 32.dp
+        /**
+         * The two-term bound: the card's own 16 dp bottom inset (`CollapsibleSettingsCard.kt:66-74`) plus the
+         * host column's 16 dp bottom padding — which is exactly what the sum of the two terms measures for an
+         * unmutated card, since the card is the column's only child — plus 8 dp of slack for the pixel/dp
+         * rounding the axis terms carry. The `+ 8` is what the sibling settings-card fixtures allow and what
+         * keeps this from sitting on a knife edge at exactly 32 dp.
+         */
+        private val MAX_TAIL_BELOW_LAST_ROW_DP = 16.dp + 16.dp + 8.dp
+
+        /**
+         * The zero-extent branch's bound: with the axis at rest nothing hides under the viewport, so
+         * everything between the tail action and the card's own lower edge has to be the card body's bottom
+         * padding (`CollapsibleSettingsCard.kt:66-74`, `Column(…padding(16.dp))`) plus slack for dp/px
+         * rounding.
+         */
+        private val MAX_TAIL_INSIDE_CARD_DP = 16.dp + 8.dp
 
         /** The interval the runners put the card in, so the chip's value label and the render agree. */
         protected const val CUSTOM_INTERVAL_HOURS = 5
@@ -515,6 +562,9 @@ abstract class AutoAnnounceCardReachabilityFixture {
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
+
+        /** The rig's own box around the card, for the zero-extent tail measurement (no production tag). */
+        private const val CARD_CONTAINER_TAG = "auto-announce-card-container"
 
         /**
          * One flick's distance: 48 dp of the density the layer-C runners pin (xhdpi), comfortably larger

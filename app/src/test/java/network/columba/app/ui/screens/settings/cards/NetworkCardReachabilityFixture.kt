@@ -53,10 +53,13 @@ import org.junit.Rule
  *  - [assertCardBodyVisibleAtRestWithoutScrolling] — phone portrait at 2x font: the band is tall enough
  *    that the card's tail action must be operable *without scrolling anything*. Measured in that window the
  *    band is `DpRect(left=0.0.dp, top=64.0.dp, right=411.0.dp, bottom=891.0.dp)` (827 dp) and the deepest
- *    action's lower edge rests at 735.5 dp, so ~155 dp of band is left over. That is the strongest claim
- *    available, and it is only worth making because the column publishes no scroll extent to hide behind
- *    (finding `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`): the check reads the axis
- *    and reddens on a positive range instead of treating a missing one as vacuous.
+ *    action's lower edge rests at 735.5 dp, so ~155 dp of band is left over. The check reads the axis and
+ *    reddens on a positive range instead of treating a missing one as vacuous, but it does not stop there:
+ *    a column that fits its band publishes an axis with `maxValue = 0`, and a bound on `maxValue - value`
+ *    is then identically zero whatever lies under the action (the 130 datum in finding
+ *    `tail-bound-audit-results.md`), so the portrait tail claim is measured to the card's own container
+ *    bottom — a `testTag`-ed box the rig wraps the card in, since `NetworkCard` exposes no `modifier` and
+ *    this PR changes no production code.
  *  - [assertEveryActionReachableByScrolling] + [assertDeepestActionRestsAtTheScrollEnd] — short landscape,
  *    where the same content overflows a 256 dp band (`DpRect(left=0.0.dp, top=64.0.dp, right=640.0.dp,
  *    bottom=320.0.dp)` as measured): every action must be bringable whole into the band, and the deepest one
@@ -318,16 +321,22 @@ abstract class NetworkCardReachabilityFixture {
 
     private fun bleMatcher(): SemanticsMatcher = hasClickAction() and hasText(resText(R.string.settings_network_ble_connections), substring = false)
 
+    /**
+     * The card inside the box the portrait tail claim measures against. `NetworkCard` takes no `modifier`, so
+     * the tag has to live on a wrapper the rig owns.
+     */
     @Composable
     private fun networkCard(wrapper: @Composable (@Composable () -> Unit) -> Unit) {
         wrapper {
-            NetworkCard(
-                isExpanded = true,
-                onExpandedChange = {},
-                onViewStatus = {},
-                onManageInterfaces = {},
-                onBleConnections = {},
-            )
+            Box(modifier = Modifier.testTag(CARD_CONTAINER_TAG)) {
+                NetworkCard(
+                    isExpanded = true,
+                    onExpandedChange = {},
+                    onViewStatus = {},
+                    onManageInterfaces = {},
+                    onBleConnections = {},
+                )
+            }
         }
     }
 
@@ -352,21 +361,60 @@ abstract class NetworkCardReachabilityFixture {
     }
 
     /**
-     * The band publishes no positive scroll extent: everything the card holds is above the fold at rest.
+     * The band publishes no positive scroll extent, and the card keeps nothing below its deepest action:
+     * everything the card holds is above the fold at rest.
+     *
      * Read from the axis rather than from `assertIsDisplayed` on each label, because a `verticalScroll`
-     * column drops the axis entirely when its content fits, and "no axis" is the measurement that says so
-     * (finding `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`).
+     * column either drops the axis or publishes it with zero extent when its content fits, and either way
+     * "nothing under the viewport" is the measurement that says so (finding
+     * `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`). Precisely because that is what
+     * the reading reports, the axis cannot also be the tail bound: `maxValue - value` is identically `0` for
+     * every layout that keeps the card inside the band, so a row grown beneath the BLE action is invisible
+     * to it up to the ~155 dp of free band plus the bound — the 130 datum in finding
+     * `tail-bound-audit-results.md`, where the same form passed 252 dp of hidden content on a sibling card.
+     *
+     * So the two shapes are asserted separately. With a positive extent the card has outgrown the band and
+     * the claim is the two-term one: the distance from the action's own bottom edge to the end of the
+     * content, i.e. what is still visible inside the band **plus** what the axis reports under the viewport
+     * (terms unclamped, per 137 datum (c): a tail row taller than the band pays with its own overhang, not
+     * with a false failure). With the extent at zero — measured in this runner — the visible term goes to the
+     * **card's own container bottom**, where anything the card grows under its tail action must show up in
+     * full; measured to the raw band foot instead it would count ~155 dp of empty band and redden correct
+     * code. Both terms are printed, so a failure attributes itself.
      */
     private fun assertNothingIsHiddenBelowTheFold() {
+        val bounds = composeRule.onNode(bleMatcher()).getUnclippedBoundsInRoot()
         val extent = scrollExtent()
-        val leftoverDp = if (extent == null) 0f else (extent.maxValue - extent.value) / density()
-        assertTrue(
-            "the column hosting the card still has ${leftoverDp}dp of content under the viewport " +
-                "(axis ${extent?.value ?: 0f} of ${extent?.maxValue ?: 0f}px) in this " +
-                "${windowWidthDp.value}x${windowHeightDp.value}dp window, so this variant can no longer " +
-                "claim the card's tail action is reachable without scrolling",
-            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
-        )
+        val value = extent?.value ?: 0f
+        val maxValue = extent?.maxValue ?: 0f
+        if (maxValue > 0f) {
+            val visibleBelowDp = reachableBand().bottom - bounds.bottom
+            val hiddenBelowDp = ((maxValue - value) / density()).dp
+            val belowActionDp = visibleBelowDp + hiddenBelowDp
+            assertTrue(
+                "the column hosting the card has $belowActionDp below its deepest action " +
+                    "'${resText(R.string.settings_network_ble_connections)}' — $visibleBelowDp between its " +
+                    "bottom edge at ${bounds.bottom} and the foot of the band, plus $hiddenBelowDp under the " +
+                    "viewport (axis at $value of $maxValue px) — in this " +
+                    "${windowWidthDp.value}x${windowHeightDp.value}dp window, so this variant can no longer " +
+                    "claim the card's tail action is reachable without scrolling: at most " +
+                    "$MAX_TAIL_BELOW_DEEPEST_ACTION_DP of card and screen padding may separate it from the " +
+                    "end of the content",
+                belowActionDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP,
+            )
+        } else {
+            val cardBottom = composeRule.onNodeWithTag(CARD_CONTAINER_TAG).getUnclippedBoundsInRoot().bottom
+            val belowActionDp = cardBottom - bounds.bottom
+            assertTrue(
+                "the card still holds $belowActionDp beneath its deepest action " +
+                    "'${resText(R.string.settings_network_ble_connections)}' (bottom edge ${bounds.bottom}) " +
+                    "inside its own container, which ends at $cardBottom, in this " +
+                    "${windowWidthDp.value}x${windowHeightDp.value}dp window (axis at $value of $maxValue px, " +
+                    "so nothing hides under the viewport and every dp below the action belongs to the card): " +
+                    "at most $MAX_TAIL_INSIDE_CARD_DP of card inset may sit below it",
+                belowActionDp <= MAX_TAIL_INSIDE_CARD_DP,
+            )
+        }
     }
 
     /**
@@ -576,10 +624,21 @@ abstract class NetworkCardReachabilityFixture {
          */
         private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
 
+        /**
+         * The portrait check's zero-extent bound: with the axis at rest nothing hides under the viewport, so
+         * everything between the deepest action and the card's own lower edge has to be the card body's
+         * bottom padding (`CollapsibleSettingsCard.kt:66-74`, `Column(…padding(16.dp))`) plus slack for
+         * dp/px rounding.
+         */
+        private val MAX_TAIL_INSIDE_CARD_DP = 16.dp + 8.dp
+
         /** The scroll axis the band publishes once it is scrollable (`ScrollAxisRange`). */
         private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
+
+        /** The rig's own box around the card, for the zero-extent tail measurement (no production tag). */
+        private const val CARD_CONTAINER_TAG = "network-card-container"
     }
 }

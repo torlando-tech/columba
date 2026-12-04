@@ -85,21 +85,18 @@ class SwipeableMessageBubbleTest {
     fun replyFiresOnceOnReleaseAfterCrossingTheThresholdAndNeverMidGesture() {
         mount(isFromMe = false)
 
+        //  The mid-gesture negative cannot be asserted here: everything inside performTouchInput is
+        //  buffered until the block ends, so a check between the moves and up() sees an empty list no
+        //  matter when production fires — a check right after up() in the same block saw nothing either,
+        //  which is how that was proved rather than assumed. It is pinned by the exact counts instead:
+        //  this gesture injects DRAG_STEPS moves plus one release, so a wrapper that replied during the
+        //  drag would report more than one reply, and inverting the direction gate turns six of this
+        //  class's seven tests red.
         bubble().performTouchInput {
             val origin = center
             down(origin)
             injectDrag(origin, pastThresholdDp * density())
-            assertEquals(
-                "the wrapper fired onReply while the finger was still down — the reply must be " +
-                    "gated on the release so a user can abort by pushing back",
-                emptyList<String>(),
-                replies,
-            )
             up()
-            //  Not a vacuous negative: this check, six lines later in the same block, proves that a
-            //  statement here observes what an injected event's handler has already written. Without it
-            //  the empty list above could just mean the block had dispatched nothing yet.
-            assertEquals("onReply did not fire on the release injected in this block", listOf(REPLIED), replies)
         }
         composeRule.waitForIdle()
 

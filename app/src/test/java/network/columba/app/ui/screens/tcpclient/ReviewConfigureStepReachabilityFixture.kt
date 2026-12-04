@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,8 +37,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -459,23 +459,24 @@ abstract class ReviewConfigureStepReachabilityFixture {
     /** How much of the column's content still lies below the viewport, in dp. */
     private fun remainingScrollDp(column: SemanticsNodeInteraction): Dp {
         val axis = column.axis() ?: return 0.dp
-        return (axis.maxValue - axis.value).dp / density()
+        return (axis.maxValue() - axis.value()).dp / density()
     }
 
     /** How much content the column reports in total, in dp; zero for a column whose content fits. */
     private fun axisExtentDp(column: SemanticsNodeInteraction): Dp =
-        column.axis()?.let { it.maxValue.dp / density() } ?: 0.dp
+        column.axis()?.let { it.maxValue().dp / density() } ?: 0.dp
 
     /** The axis as the column published it, for failure messages; says so when there is no axis. */
     private fun axisText(column: SemanticsNodeInteraction): String =
-        column.axis()?.let { "axis at ${it.value} of ${it.maxValue} px" } ?: "no VerticalScrollAxisRange published"
+        column.axis()?.let { "axis at ${it.value()} of ${it.maxValue()} px" }
+            ?: "no VerticalScrollAxisRange published"
 
     private fun SemanticsNodeInteraction.axis() =
         fetchSemanticsNode("scroll column").config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
 
     /** The column's current offset in dp, or null when it publishes no vertical scroll axis. */
     private fun scrollOffsetDp(): Float? =
-        requireSingleScrollColumn().axis()?.let { it.value / density() }
+        requireSingleScrollColumn().axis()?.let { it.value() / density() }
 
     /**
      * `+1` when a positive `ScrollBy` delta advances the column toward its end, `-1` when this version

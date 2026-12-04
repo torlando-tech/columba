@@ -9,8 +9,13 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.db.dao.MessageDao
@@ -50,6 +55,11 @@ class MessageCollectorTest {
 
     private lateinit var messageFlow: MutableSharedFlow<ReceivedMessage>
 
+    // MessageCollector owns an unhandled CoroutineScope(SupervisorJob() + Dispatchers.IO) and
+    // hands out no job handles, so its subscription passes are the only observable signal that
+    // its background work has stopped.
+    private val activeCollectorPasses = MutableStateFlow(0)
+
     private val testSourceHash = ByteArray(16) { it.toByte() }
     private val testDestHash = ByteArray(16) { (it + 16).toByte() }
     private val testSourceHashHex = testSourceHash.joinToString("") { "%02x".format(it) }
@@ -71,8 +81,8 @@ class MessageCollectorTest {
         coEvery { peerIconDao.upsertIcon(any()) } just Runs
 
         messageFlow = MutableSharedFlow(extraBufferCapacity = 10)
-        every { rnsLxmf.observeMessages() } returns messageFlow
-        every { rnsCore.observeAnnounces() } returns flowOf()
+        every { rnsLxmf.observeMessages() } returns trackedPass(messageFlow)
+        every { rnsCore.observeAnnounces() } returns trackedPass(flowOf())
 
         coEvery { conversationRepository.getPeerPublicKey(any()) } returns null
         coEvery { conversationRepository.updatePeerPublicKey(any(), any()) } just Runs
@@ -88,7 +98,7 @@ class MessageCollectorTest {
                 every { identityHash } returns "local-identity"
                 every { destinationHash } returns testDestHash.joinToString("") { "%02x".format(it) }
             }
-        every { identityRepository.activeIdentity } returns flowOf(null)
+        every { identityRepository.activeIdentity } returns trackedPass(flowOf(null))
 
         every { messageDao.observePendingNotificationCount(any()) } returns flowOf(0)
         coEvery { messageDao.getPendingNotificationMessages(any(), any()) } returns emptyList()
@@ -100,21 +110,32 @@ class MessageCollectorTest {
     @After
     fun tearDown() {
         messageCollector.stopCollecting()
-        // stopCollecting() only *requests* cancellation, and the collector runs on
-        // Dispatchers.IO, so it can still be inside a stubbed call when it returns. The
-        // collector exposes no job handle, but the flow it subscribes to does: wait for the
-        // subscription to close before the stubs go away. A failure raised after that point
-        // lands in the collector's own scope, which has no CoroutineExceptionHandler, and
-        // coroutines-test reports it against whichever runTest starts next in the fork.
-        runBlocking {
-            withTimeoutOrNull(2_000) {
-                while (messageFlow.subscriptionCount.value > 0) {
-                    delay(10)
-                }
+        // stopCollecting() only *requests* cancellation, and the collector's own scope has no
+        // CoroutineExceptionHandler, so anything thrown once the stubs are gone is parked by
+        // coroutines-test, against whichever runTest starts next in the fork.
+        // Wait for every collection pass to unwind while the stubs are still valid, and fail
+        // instead of clearing a stub a collector coroutine could still be calling.
+        val drained =
+            runBlocking {
+                withTimeoutOrNull(5_000) {
+                    while (activeCollectorPasses.value > 0) {
+                        delay(10)
+                    }
+                } != null
             }
-        }
+        assertTrue("collector passes must end before their stubs are cleared", drained)
         clearAllMocks()
     }
+
+    private fun <T> trackedPass(source: Flow<T>): Flow<T> =
+        flow {
+            activeCollectorPasses.update { it + 1 }
+            try {
+                emitAll(source)
+            } finally {
+                activeCollectorPasses.update { it - 1 }
+            }
+        }
 
     private fun buildCollector() =
         MessageCollector(

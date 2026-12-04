@@ -224,7 +224,7 @@ private fun <T> ThemeChipRow(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = stringResource(R.string.selected),
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(900.dp),
                             )
                         }
                     } else {

@@ -20,10 +20,11 @@ import org.robolectric.annotation.GraphicsMode
  * has revealed it. Measured on unmodified production, at first paint that tail button sits at
  * `DpRect(left=32.0, top=296.0, right=608.0, bottom=336.0)` against the band
  * `DpRect(left=0.0, top=64.0, right=640.0, bottom=320.0)`: 16 dp of a 40 dp button below the fold. So this
- * variant pins the recovery — one reveal brings it whole inside, and after that reveal the band leaves at
- * most card-plus-page padding under the viewport, which the second assertion measures — rather than
- * pretending the card fits. With a viewport this short, "scrollable" and "reachable" are far from the same
- * claim, and each is
+ * variant pins the recovery — one reveal brings it whole inside, and after that reveal at most
+ * card-plus-page padding separates the action's own bottom edge from the end of the content (the visible
+ * part down to the band foot plus what the axis reports under the viewport), which the second assertion
+ * measures — rather than pretending the card fits.
+ * With a viewport this short, "scrollable" and "reachable" are far from the same claim, and each is
  * pinned separately: containment per control, then the deepest control at the revealed end.
  * (See `.scratch/ui-extraction-harness/findings/rnode-flasher-card-secondary-action-below-short-landscape-fold.md`.)
  *

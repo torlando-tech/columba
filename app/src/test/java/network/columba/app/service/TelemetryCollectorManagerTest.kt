@@ -20,6 +20,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -111,6 +112,12 @@ class TelemetryCollectorManagerTest {
         if (::manager.isInitialized) {
             manager.stop()
         }
+        // createManager hands production `testScope` itself, and stop() only cancels the three
+        // jobs the manager tracked - the fire-and-forget scope.launch calls (send/request paths)
+        // stay behind in a TestScope that has already left runTest, where a later failure is
+        // parked in the fork-global exception collector and charged to an unrelated runTest
+        // neighbour in the same fork. Cancel the scope the manager still holds.
+        testScope.cancel()
     }
 
     private fun createManager(): TelemetryCollectorManager =

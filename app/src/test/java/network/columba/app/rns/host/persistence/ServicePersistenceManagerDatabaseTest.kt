@@ -34,6 +34,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -41,6 +43,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -91,6 +94,24 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
 
     @After
     fun teardownManager() {
+        // setupManager hands production `testScope` for its fire-and-forget persistence launches.
+        // Cancel that scope and wait for those launches to unwind while everything they touch is
+        // still alive: JUnit runs this @After before DatabaseTest.closeDb(), so the Room database,
+        // the ServiceDatabaseProvider object mock and the settings stubs are all in place here. One
+        // that outlives the test resumes against a closed database and the unmocked provider - which
+        // then builds a real Room database mid-teardown - and its calls get answered by whichever
+        // test re-stubs that singleton next. Production catches the exceptions these launches throw,
+        // so the #1498 fork-collector blame is the secondary risk in this class and the stub race is
+        // the primary one. Wait rather than sleep: an undrained launch fails teardown, not a neighbour.
+        val handedToManager = testScope.coroutineContext.job
+        handedToManager.cancel()
+        val drained =
+            runBlocking {
+                withTimeoutOrNull(5_000) {
+                    handedToManager.join()
+                } != null
+            }
+        assertTrue("persistence launches must finish before the database and stubs go away", drained)
         unmockkObject(ServiceDatabaseProvider)
         clearAllMocks()
     }

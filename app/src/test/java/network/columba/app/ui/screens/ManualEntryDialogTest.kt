@@ -3,9 +3,10 @@ package network.columba.app.ui.screens
 import android.app.Application
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
@@ -33,15 +34,19 @@ import org.robolectric.annotation.Config
  * nickname field enforces `MAX_NICKNAME_LENGTH` by rejecting the edit outright instead of truncating
  * it, which the user only sees in the counter.
  *
- * The clock is parked and every wait is a manual drain: the dialog focuses its first text field,
- * whose cursor blink reschedules frames forever, so `waitForIdle` would burn espresso's 60s cap
- * (`findings/outlined-textfield-in-alertdialog-never-idle.md`). Hence `assertExists` rather than
- * `assertIsDisplayed` throughout.
+ * The clock is parked and every wait is a manual drain: with text in a field, `waitForIdle` can burn
+ * espresso's 60s cap (`findings/outlined-textfield-in-alertdialog-never-idle.md`). Hence
+ * `assertExists` rather than `assertIsDisplayed` throughout.
+ *
+ * No `qualifiers`, deliberately: pinned to `w411dp-h891dp` this class spun to
+ * `AppNotIdleException: Compose did not get idle after … attempts in 60 SECONDS` inside `setContent`
+ * itself, before any interaction — the pinned-viewport member of that never-idles family, whose
+ * remedy this copies (`findings/thread-rename-dialog-never-idles-under-pinned-phone-viewport.md`).
+ * The taller window only existed so a gesture tap on Add landed on-window (#1505);
+ * `performSemanticsAction(SemanticsActions.OnClick)` drives the same real `onClick` without a gesture.
  */
 @RunWith(RobolectricTestRunner::class)
-// Two stacked fields plus supporting text exceed the default 320dp window, which puts the Add
-// button below the fold where a tap silently no-ops.
-@Config(sdk = [34], qualifiers = "w411dp-h891dp", application = Application::class)
+@Config(sdk = [34], application = Application::class)
 class ManualEntryDialogTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
@@ -123,7 +128,7 @@ class ManualEntryDialogTest {
         mountDialog()
         typeIntoIdentity(TestFactories.TEST_DEST_HASH)
 
-        composeRule.onNodeWithText(resText(R.string.cancel)).performClick()
+        composeRule.onNodeWithText(resText(R.string.cancel)).performSemanticsAction(SemanticsActions.OnClick)
         settleParkedClock()
 
         assertEquals(1, dismissals)
@@ -182,7 +187,7 @@ class ManualEntryDialogTest {
     }
 
     private fun clickAdd() {
-        composeRule.onNodeWithText(resText(R.string.contacts_add)).performClick()
+        composeRule.onNodeWithText(resText(R.string.contacts_add)).performSemanticsAction(SemanticsActions.OnClick)
         settleParkedClock()
     }
 

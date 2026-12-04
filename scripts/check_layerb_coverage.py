@@ -99,6 +99,30 @@ BASELINE_HEADER = """\
 # moving or splitting the source file never re-opens a closed gap).
 """
 
+def strip_line_comment(line):
+    """`line` with a trailing `//` comment removed, honoring string and char literals.
+
+    `@Composable // wired from ViewModel.onSave` is still an annotation line; parsing the
+    comment away first keeps such a line from being mistaken for a declaration (which
+    would drop the annotation and let an untested composable escape the check).
+    """
+    quote = None
+    pos = 0
+    while pos < len(line):
+        char = line[pos]
+        if quote:
+            if char == "\\":
+                pos += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char == "/" and line[pos + 1 : pos + 2] == "/":
+            return line[:pos].rstrip()
+        pos += 1
+    return line
+
 
 def is_stateless_line(line):
     """Lines that never end an annotation block: blanks, comments, continuations.
@@ -156,13 +180,17 @@ def composables_in(source):
     indented), carries `@Composable` in its annotation block, is named like a composable
     (uppercase first letter), and is not `private`/`internal`/`protected` or restricted by
     `@RestrictTo`/`@VisibleForTesting`/`@InternalApi`. `@Preview` wrappers are skipped:
-    they preview another composable, they are not a surface of their own.
+    they preview another composable, they are not a surface of their own. Trailing `//`
+    comments are stripped before parsing, so they hide neither an annotation nor a `fun`.
     """
     found = []
     pending = []
-    for line in source.splitlines():
-        if is_stateless_line(line):
+    for raw_line in source.splitlines():
+        if is_stateless_line(raw_line):
             continue
+        line = strip_line_comment(raw_line)
+        if not line:
+            continue  # comment-only line: keeps the collected annotations
         names, remainder = leading_annotations(line)
         if not remainder:
             # Annotations only (or the head of a wrapped annotation): keep collecting.

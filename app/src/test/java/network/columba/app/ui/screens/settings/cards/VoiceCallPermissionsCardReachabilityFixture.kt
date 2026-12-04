@@ -70,13 +70,15 @@ import kotlin.math.abs
  * inside it, which is what the floors refuse; the switch is floored on width as well, since containment is
  * blind to a sideways squeeze.
  *
- * Scrolling is `performScrollTo` on the individual action node plus the column's own `ScrollBy` semantics
- * action to close whatever distance that reveal leaves — never injected swipes (finding
- * `robolectric-verticalscroll-scroll-execution.md`), and not `performScrollToNode`, which takes a matcher
- * and so cannot address the second and third of this card's identically-labelled actions. The reveal stops
- * short, so [scrollUntilInsideBand] closes the remaining distance in bounded steps, in the direction the
- * measurement says is short, with the sign convention calibrated rather than assumed (finding
- * `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`).
+ * Scrolling is the column's own `ScrollBy` semantics action, in bounded steps, never injected swipes
+ * (finding `robolectric-verticalscroll-scroll-execution.md`). Neither `performScrollToNode` nor a per-node
+ * `performScrollTo` is used: this card's three actions share one label, so a matcher cannot address the
+ * second and third, and revealing a node with `performScrollTo` measured out at minutes per control under
+ * Robolectric — enough to make one landscape test a five-minute run. [scrollUntilInsideBand] drives the
+ * axis directly, in the direction the measurement says is short, calibrating the delta's sign from the
+ * first flick that moves it and probing the opposite direction once when a delta clamps at the range's end
+ * and so looks exactly like a refusal
+ * (finding `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`).
  *
  * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped
  * in a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment checks measure
@@ -349,19 +351,18 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     private fun actionButtons(): List<SemanticsNodeInteraction> = voiceCallPermActionButtonsByPosition(composeRule)
 
     /**
-     * Close whatever distance the caller's `performScrollTo` reveal left open, with the column's own
-     * `ScrollBy` semantics action: in bounded steps, in the direction the measurement says is short, never
-     * with injected swipes.
+     * Close the distance the measurement says is open, with the column's own `ScrollBy` semantics action, in
+     * bounded steps — never injected swipes.
      *
      * The sign convention of a `ScrollBy` delta (offset versus gesture) is calibrated rather than assumed: a
      * layer-C failure must mean "this layout strands a control", never "compose-ui-test changed a
-     * convention". Two stalls in a row end the loop, leaving the containment assertions to fail with the
-     * position the control reached in the message. (Open problem on this card, landscape: at scroll offset 0
-     * both probe directions land clamped, so the sign never calibrates — measured `axis at 0.0 of 392.0px`
-     * with the deepest action's bottom 160 dp under the band — and the first action reads back
-     * `Rect.fromLTRB(0.0, 0.0, 0.0, 0.0)`. Revealing each node with a per-node `performScrollTo` first does
-     * make both assertions pass, but costs minutes per control under Robolectric, so that combination is
-     * not shipped here.)
+     * convention". A flick that moves the axis nothing is ambiguous, because that is also what a delta
+     * clamped at the start or the end of the range looks like — measured here on the landscape variant at
+     * scroll offset 0, where the wrong sign produced exactly zero movement twice and the loop gave up with
+     * `axis at 0.0 of 392.0px` — so the opposite direction is probed exactly once per control, and the sign
+     * is taken from that probe if it moved. A flick that moves the control away from the band is undone
+     * immediately and counts as a stall, so the loop cannot wander to the far end and oscillate there: two
+     * stalls end it, and the containment assertions then fail fast with the position reached in the message.
      */
     private fun scrollUntilInsideBand(
         column: SemanticsNodeInteraction,
@@ -370,6 +371,7 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
         val stepPx = SCROLL_STEP_DP.value * density()
         var steps = 0
         var stalled = 0
+        var probed = false
         while (steps < MAX_SCROLL_STEPS) {
             val band = reachableBand()
             val bounds = node.getUnclippedBoundsInRoot()
@@ -377,11 +379,25 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                 return
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
-            val moved = flick(column, wanted * advanceSign, stepPx)
+            val before = scrollOffset() ?: 0f
+            var moved = flick(column, wanted * advanceSign, stepPx)
             steps++
+            if (moved == 0f && !probed) {
+                probed = true
+                moved = flick(column, -wanted * advanceSign, stepPx)
+                steps++
+                if (moved != 0f && (moved > 0f) == (wanted > 0f)) {
+                    advanceSign = -advanceSign
+                }
+            }
             when {
                 moved == 0f -> stalled++
-                (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
+                (moved > 0f) != (wanted > 0f) -> {
+                    advanceSign = -advanceSign
+                    val landed = scrollOffset() ?: before
+                    flick(column, (before - landed) / stepPx, stepPx)
+                    stalled++
+                }
                 else -> stalled = 0
             }
             if (stalled >= 2) {

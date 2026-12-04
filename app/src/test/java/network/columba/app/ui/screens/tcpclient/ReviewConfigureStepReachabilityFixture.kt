@@ -285,19 +285,20 @@ abstract class ReviewConfigureStepReachabilityFixture {
      * that block's own bottom edge, only the block's 16 dp bottom inset may separate it from the end.
      *
      * The measurement is scroll-position independent, which is what makes it a claim about the layout rather
-     * than about the reveal: [scrollUntilInsideBand] stops at the first position where the block is
-     * contained, and its 48 dp flicks can leave a gap between the block's bottom and the foot of the band, so
-     * the distance to the end of the content is the part still visible inside the band **plus** the part the
-     * axis reports under the viewport. Reading only the second term would let a row shorter than the
-     * leftover gap hide beneath the tail (the flaw measured in
-     * `findings/tail-check-must-measure-from-control-edge-not-viewport.md`, where a viewport-form check
-     * demonstrably passed 252 dp of content hidden below a card's tail action).
+     * than about the reveal. The distance from the row's bottom edge to the end of the content is taken in
+     * two pieces: what still lies between that edge and the foot of the band, plus what the axis reports
+     * under the viewport. The two are one telescoping sum — the first term goes negative when the row runs
+     * past the foot of the band, which it must, because the row's own overhang is not content below it.
+     * Clamping that term at zero (the shape this check had on `ShareColumbaCardReachabilityFixture.kt`,
+     * harmless there because that step's tail control is shorter than the band) would double-count the
+     * overhang: measured here, the landscape fixed-MTU block sits 32 dp below the band's foot and the clamp
+     * turned a 16 dp inset into a 48 dp failure.
      *
-     * This is the one place where the band is not asked to *contain* the row: the fixed-MTU block measures
-     * 100 dp at 1x and 188 dp at 2x (measured, landscape), and no scroll position puts a row that is taller
-     * than the whole 96 dp landscape band wholly inside it. Its bottom edge at the foot of the band is the
-     * meaningful claim, and that is exactly what the two terms below add up to; window containment keeps the
-     * row on the display, and the sweep keeps every pressable control wholly inside the band.
+     * What keeps the subtraction honest is [assertContainedInBand] below: it demands the row's middle inside
+     * the band, so a row stranded a screen away cannot pay for its distance with a negative first term.
+     * Reading only the second term — the viewport form — is the flaw this fixture was written to avoid
+     * (`findings/tail-check-must-measure-from-control-edge-not-viewport.md`, where a viewport-form check
+     * demonstrably passed 252 dp of content hidden below a card's tail action).
      */
     protected fun assertNothingLiesBelowTheLastContentRow() {
         val label = "fixed-MTU block"
@@ -308,18 +309,18 @@ abstract class ReviewConfigureStepReachabilityFixture {
         scrollUntilInsideBand(column, node)
 
         assertWithinWindow(node)
-        assertContainedInWindow(node, label)
+        assertContainedInBand(node, label)
 
         val bounds = node.getUnclippedBoundsInRoot()
-        val visibleBelowDp = (reachableBand().bottom - bounds.bottom).coerceAtLeast(0.dp)
+        val bandBelowDp = reachableBand().bottom - bounds.bottom
         val hiddenBelowDp = remainingScrollDp(column)
-        val belowRowDp = visibleBelowDp + hiddenBelowDp
+        val belowRowDp = bandBelowDp + hiddenBelowDp
         assertTrue(
-            "after bringing $label into view, $belowRowDp of content lies below it ($visibleBelowDp " +
-                "between its bottom edge at ${bounds.bottom} and the foot of the band, $hiddenBelowDp still " +
-                "under the viewport, ${axisText(column)}): at most $MAX_TAIL_BELOW_LAST_ROW of card inset " +
-                "may separate the step's last content row from the end of the scrollable content in this " +
-                "${windowWidthDp}dp-wide window",
+            "after bringing $label into view, ${belowRowDp.value}dp of content lies below it " +
+                "($bandBelowDp from its bottom edge at ${bounds.bottom} to the foot of the band, plus " +
+                "$hiddenBelowDp still under the viewport, ${axisText(column)}): at most " +
+                "$MAX_TAIL_BELOW_LAST_ROW of card inset may separate the step's last content row from the " +
+                "end of the scrollable content in this ${windowWidthDp}dp-wide window",
             belowRowDp <= MAX_TAIL_BELOW_LAST_ROW,
         )
     }
@@ -329,7 +330,7 @@ abstract class ReviewConfigureStepReachabilityFixture {
      *
      * [reveal] brings it to the band — usually by scrolling the step's column to the control's own
      * semantics, but a switch is scrolled by its row title and located by geometry, because no matcher can
-     * identify a switch without comparing it against its neighbours (see [toggleableOnRow]).
+     * identify a switch without comparing it against its neighbours (see [toggleOnLabeledRow]).
      */
     private data class Control(
         val label: String,
@@ -356,16 +357,17 @@ abstract class ReviewConfigureStepReachabilityFixture {
     )
 
     /**
-     * A switch control: revealed by scrolling to its row title, then found by geometry — [toggleableOnRow]
-     * for why no matcher can identify a switch on its own.
+     * A switch control: revealed by scrolling to its row title, then found by geometry inside the text block
+     * of its own card — [toggleOnLabeledRow] for why no matcher can identify a switch on its own.
      */
     private fun switchControl(
         label: String,
         title: String,
+        description: String,
     ) = Control(
         label,
         reveal = { composeRule.onNode(hasText(title, substring = false)).performScrollTo() },
-        node = { toggleableOnRow(title) },
+        node = { toggleOnLabeledRow(title, description) },
     )
 
     /**
@@ -393,8 +395,8 @@ abstract class ReviewConfigureStepReachabilityFixture {
                 hasClickAction() and hasText("Cellular only", substring = false),
             ),
             labelledControl("Interface Mode dropdown", hasText("Interface Mode", substring = false)),
-            switchControl("bootstrap switch", "Bootstrap Interface"),
-            switchControl("Tor switch", "Connect via Tor (Orbot)"),
+            switchControl("bootstrap switch", "Bootstrap Interface", bootstrapDescription()),
+            switchControl("Tor switch", "Connect via Tor (Orbot)", torDescription()),
             labelledControl(
                 "KISS framing row",
                 hasClickAction() and hasText(KISS_TITLE, substring = false),
@@ -418,6 +420,10 @@ abstract class ReviewConfigureStepReachabilityFixture {
 
     private fun forEveryControl(block: (Control) -> Unit) {
         controls().forEach { control ->
+            // Reveal first: a node far off-screen reports an empty `Rect(0,0,0,0)` for its bounds (measured),
+            // so anything that resolves or measures the node has to do it after the row has been scrolled in.
+            control.reveal()
+            composeRule.waitForIdle()
             control.node().assertExists("${control.label} must be present in the step")
             block(control)
         }
@@ -452,35 +458,52 @@ abstract class ReviewConfigureStepReachabilityFixture {
     }
 
     /**
-     * The switch sitting on the row titled [title], located by geometry measured in one pass.
+     * The toggle of the card whose texts are [title] and [description], located by geometry measured in one
+     * pass.
      *
-     * The step's three switch cards carry no test tag (`ReviewConfigureStep.kt:205-344`), and the KISS
-     * card's switch is deliberately inert (`onCheckedChange = null`), so "the Nth toggleable node" is not a
-     * stable address. Neither can a `SemanticsMatcher` decide this by itself: picking a switch means
-     * comparing two nodes, and a matcher only ever sees one — and querying the tree from inside a matcher
-     * (the obvious way to get the row title's box) is answered with "no node found", measured on the first
-     * run of this fixture. So the title and every toggleable node are measured together here, after the row
-     * has been scrolled into view by [Control.reveal], and exactly one must match.
+     * The step's switch cards carry no test tag, so "the Nth toggleable node" is not a stable address. Nor
+     * can a `SemanticsMatcher` decide this by itself: picking a switch means comparing two nodes, and a
+     * matcher only ever sees one — and querying the tree from inside a matcher (the obvious way to get the
+     * row title's box) is answered with "no node found", measured on the first run of this fixture. So the
+     * card's texts and every toggleable node are measured together here, after the row has been scrolled
+     * into view by [Control.reveal], and exactly one must match.
+     *
+     * The window is the card's whole text block, not the title line: the `Row` centres its switch
+     * (`ReviewConfigureStep.kt:213-236`), and at `fontScale 2f` the wrapped description pushes the centred
+     * switch clear of the title's own box — measured, the first version of this helper found the bootstrap
+     * switch at 1x and nothing at 2x. The horizontal half is loose (`right >=` rather than "strictly right
+     * of the text") because the KISS row's toggle wraps the whole row and reports the same box as its own
+     * merged text; the vertical window is what separates one card from the next.
      */
-    private fun toggleableOnRow(title: String): SemanticsNodeInteraction {
+    private fun toggleOnLabeledRow(
+        title: String,
+        description: String,
+    ): SemanticsNodeInteraction {
         val titleBounds =
             composeRule
                 .onNode(hasText(title, substring = false))
                 .fetchSemanticsNode("row titled '$title'")
                 .boundsInRoot
+        val descriptionBounds =
+            composeRule
+                .onNode(hasText(description, substring = false))
+                .fetchSemanticsNode("description of the row titled '$title'")
+                .boundsInRoot
+        val top = minOf(titleBounds.top, descriptionBounds.top) - SWITCH_ROW_TOLERANCE_PX
+        val bottom = maxOf(titleBounds.bottom, descriptionBounds.bottom) + SWITCH_ROW_TOLERANCE_PX
+        val textRight = maxOf(titleBounds.right, descriptionBounds.right)
         val toggles = composeRule.onAllNodes(isToggleable())
         val found = toggles.fetchSemanticsNodes()
         val hits =
             found.indices.filter { index ->
                 val bounds = found[index].boundsInRoot
-                bounds.left > titleBounds.left &&
-                    bounds.top < titleBounds.bottom + SWITCH_ROW_TOLERANCE_PX &&
-                    bounds.bottom > titleBounds.top - SWITCH_ROW_TOLERANCE_PX
+                bounds.bottom > top && bounds.top < bottom && bounds.right >= textRight - SWITCH_ROW_TOLERANCE_PX
             }
         assertTrue(
-            "expected exactly one switch right of the '$title' title among ${found.size} toggleable nodes " +
-                "(title at $titleBounds), got indices $hits: the step stacks its switch cards in a fixed " +
-                "order, so a second or missing match means the rig is measuring a different row",
+            "expected exactly one toggle on the '$title' row among ${found.size} toggleable nodes " +
+                "(text block right=${textRight.value}, y $top..$bottom in px), got indices $hits " +
+                "${found.map { it.boundsInRoot }}: the step stacks its switch cards in a fixed order, so a " +
+                "second or missing match means the rig is measuring a different row",
             hits.size == 1,
         )
         return toggles[hits.single()]
@@ -506,7 +529,7 @@ abstract class ReviewConfigureStepReachabilityFixture {
         while (steps < MAX_SCROLL_STEPS) {
             val band = reachableBand()
             val bounds = node.getUnclippedBoundsInRoot()
-            if (containedBy(band, bounds)) {
+            if (atRestIn(band, bounds)) {
                 return
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
@@ -525,6 +548,24 @@ abstract class ReviewConfigureStepReachabilityFixture {
             }
         }
     }
+
+    /**
+     * The position [scrollUntilInsideBand] settles in: the node wholly inside [band], or — when the node is
+     * taller than the band, which the fixed-MTU block really is (100 dp at 1x, 188 dp at 2x, against a
+     * 96 dp short-landscape band) — its middle inside. Asking a scroll position for what no scroll position
+     * can give makes the loop oscillate between the two directions without ever settling, and the measured
+     * result was a stop 48 dp short of the end of the content.
+     */
+    private fun atRestIn(
+        band: DpRect,
+        bounds: DpRect,
+    ): Boolean =
+        if (bounds.bottom - bounds.top > band.bottom - band.top) {
+            val middle = (bounds.top + bounds.bottom) / 2f
+            middle > band.top && middle < band.bottom
+        } else {
+            containedBy(band, bounds)
+        }
 
     /**
      * The band scrolled content can rest in: the tagged window narrowed to the step's own scroll column. A
@@ -806,14 +847,19 @@ abstract class ReviewConfigureStepReachabilityFixture {
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
-        /** Slack for a row's vertical centring when matching a title to its switch, in px. */
-        private const val SWITCH_ROW_TOLERANCE_PX = 8f
+        /** Slack for a row's vertical centring when matching a card's texts to its toggle, in px. */
+        private const val SWITCH_ROW_TOLERANCE_PX = 16f
 
         /**
          * Half the smallest pressable this rig measures, so the floor cannot redden correct code while a row
          * the band squeezed toward zero still reddens it — which is what the floor exists to catch.
+         *
+         * Not 48 dp, and that is deliberate: the material 48 dp is a *touch target*, and the nodes this step
+         * publishes carry their visual size, not that target (measured: 40x40 for the passphrase reveal
+         * `IconButton`, 52x32 for a `Switch`). The floor therefore catches a control collapsed by a squeezed
+         * column, which is the failure this layer can produce; the touch-target claim belongs to Espresso.
          */
-        private val MIN_OPERABLE_HEIGHT_DP = 18.dp
+        private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
          * Narrowest strip a description paragraph may render at: well under the narrowest measurement this

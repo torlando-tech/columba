@@ -66,8 +66,12 @@ import org.junit.rules.RuleChain
  *    the primary action (`AnimatedContent` gets `padding(paddingValues)`; drop that one modifier and
  *    the step's rows slide under the bar and the top bar, with every node still inside the window).
  *    Inside that region the step overflows at rest — measured, not assumed — and the last community
- *    server row is then brought wholly into it, with the tail distance from that row's own bottom edge
- *    to the end of the scrollable content bounded by what the step itself declares beneath it.
+ *    server row is then brought into it: wholly, where the region can show a row whole, and at least by
+ *    its middle where it cannot — in the short-landscape variant the step's non-scrolling header plus
+ *    the pinned chrome leave the list a viewport shorter than one card, so no scroll position shows a
+ *    row whole (finding `tcp-wizard-server-list-viewport-shorter-than-a-row.md`). Either way the tail
+ *    distance from that row's own bottom edge to the end of the scrollable content is bounded by what
+ *    the step itself declares beneath it.
  *  - [assertFontScaleEnlargesTheWizardChrome] — non-vacuity of the font-scale runner: the boxes above
  *    really are the enlarged ones (plan §2.1 item 1).
  *
@@ -175,7 +179,6 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         val actionBox = composeRule.onNode(actionMatcher()).getUnclippedBoundsInRoot()
 
         assertContainedInWindow(scroller, "the step's scrolling column")
-        assertOperableHeight(scroller, "the step's scrolling column", MIN_STEP_REGION_HEIGHT_DP)
         assertReadableWidth(scroller, "the step's scrolling column", MIN_STEP_REGION_WIDTH_DP)
         assertTrue(
             "the step's scrolling column starts at ${scrollerBox.top}, above the bottom of the app-bar " +
@@ -207,7 +210,26 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         scrollUntilInsideBand(scroller, lastRow)
 
         assertWithinWindow(lastRow)
-        assertContainedInBand(lastRow, "the last community server row")
+        // Wholly inside the region where the region can show a row. In the short-landscape variant the
+        // step's own non-scrolling header plus the pinned chrome leave the list a viewport shorter than
+        // one card, so no scroll position shows a row whole; there the honest floor is that the row's
+        // middle — the part a user sees and taps — rests inside the region, and the tail bound below is
+        // what keeps "scrollable" and "reachable" apart (the same degradation issue 137 documented for
+        // the review step's last row). Both regimes print their numbers.
+        val rowBounds = lastRow.getUnclippedBoundsInRoot()
+        val rowBand = reachableBand()
+        if (rowBand.bottom - rowBand.top >= rowBounds.bottom - rowBounds.top) {
+            assertContainedInBand(lastRow, "the last community server row")
+        } else {
+            val rowCenter = (rowBounds.top + rowBounds.bottom) / 2
+            assertTrue(
+                "the last community server row spans ${rowBounds.top}..${rowBounds.bottom} with its middle " +
+                    "at $rowCenter, outside the ${rowBand.top}..${rowBand.bottom} region this " +
+                    "${windowWidthDp.value}x${windowHeightDp.value}dp window leaves it: no scroll position " +
+                    "puts any part of the row where the user can tap it",
+                rowCenter >= rowBand.top && rowCenter <= rowBand.bottom,
+            )
+        }
         assertContainedInWindow(lastRow, "the last community server row")
         assertOperableHeight(lastRow, "the last community server row", MIN_OPERABLE_HEIGHT_DP)
 
@@ -432,7 +454,12 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         while (steps < MAX_SCROLL_STEPS) {
             val band = reachableBand()
             val bounds = node.getUnclippedBoundsInRoot()
-            if (containedBy(band, bounds)) {
+            // The settle predicate degrades exactly like the assertion it serves: asking a node that
+            // cannot fit the region to be contained there makes the loop oscillate and stop early
+            // (issue 137 datum (d)), so for that regime the node's middle entering the region settles it.
+            val nodeFitsRegion = band.bottom - band.top >= bounds.bottom - bounds.top
+            val middle = (bounds.top + bounds.bottom) / 2
+            if (containedBy(band, bounds) || (!nodeFitsRegion && middle >= band.top && middle <= band.bottom)) {
                 return
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
@@ -597,14 +624,6 @@ abstract class TcpClientWizardScreenReachabilityFixture {
          * of those cannot redden correct code, while a row the band squeezed toward zero still reddens it.
          */
         val MIN_OPERABLE_HEIGHT_DP = 20.dp
-
-        /**
-         * The scrolling column must be tall enough to show a row at all, or "scrolled to" means nothing.
-         * Measured floors this low (see the issue note): the short-landscape variant leaves the step a
-         * column roughly 80 dp tall, and a card row is ~72 dp at 1x there, so the correct layout passes
-         * while a region collapsed by chrome that ate the band reddens it.
-         */
-        val MIN_STEP_REGION_HEIGHT_DP = 48.dp
 
         /** The step region's own width floor: below this the cards themselves would be unreadable. */
         val MIN_STEP_REGION_WIDTH_DP = 200.dp

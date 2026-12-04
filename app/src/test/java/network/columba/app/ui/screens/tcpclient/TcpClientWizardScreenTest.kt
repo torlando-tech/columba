@@ -22,6 +22,7 @@ import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -524,7 +525,8 @@ class TcpClientWizardScreenTest {
     @Test
     fun discoveredHostWithoutPortOrName_seedsTheDocumentedDefaults() {
         // Given
-        val seeded = mutableListOf<String>()
+        val portSlot = slot<Int>()
+        val nameSlot = slot<String>()
         val mockViewModel = mockk<TcpClientWizardViewModel>()
         every { mockViewModel.state } returns
             MutableStateFlow(
@@ -532,12 +534,11 @@ class TcpClientWizardScreenTest {
             )
         every { mockViewModel.canProceed() } returns true
         every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        // Literal `null`s here: an IFAC pair the screen never received must stay absent, and a call
+        // that carries one simply does not match this stub.
         every {
-            mockViewModel.setInitialValues(any(), any(), any(), anyOrNull(), anyOrNull())
-        } answers {
-            seeded +=
-                "${firstArg<String>()}|${secondArg<Int>()}|${thirdArg<String>()}|${arg<String?>(3)}|${arg<String?>(4)}"
-        }
+            mockViewModel.setInitialValues("192.0.2.7", capture(portSlot), capture(nameSlot), null, null)
+        } just Runs
 
         // When - launched from a discovery row that published a host and nothing else
         composeTestRule.setContent {
@@ -552,16 +553,9 @@ class TcpClientWizardScreenTest {
 
         // Then - the documented fallbacks: the default RNS TCP port and the default interface name,
         // not a zero port or an empty name the user would only notice after saving.
-        assertEquals(listOf("192.0.2.7|4242|${resText(R.string.tcp_wizard_default_name)}|null|null"), seeded)
-        verify(exactly = 1) {
-            mockViewModel.setInitialValues(
-                "192.0.2.7",
-                4242,
-                resText(R.string.tcp_wizard_default_name),
-                null,
-                null,
-            )
-        }
+        assertEquals(4242, portSlot.captured)
+        assertEquals(resText(R.string.tcp_wizard_default_name), nameSlot.captured)
+        composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
     }
 
     @Test
@@ -575,11 +569,17 @@ class TcpClientWizardScreenTest {
             )
         every { mockViewModel.canProceed() } returns true
         every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        // The full announced tuple, literal: if the shell dropped the IFAC pair or applied a default
+        // port, nothing matches this stub and MockK fails the test with the call it actually saw.
         every {
-            mockViewModel.setInitialValues(any(), any(), any(), anyOrNull(), anyOrNull())
-        } answers {
-            calls += "${firstArg<String>()}|${secondArg<Int>()}|${thirdArg<String>()}|${arg<String?>(3)}|${arg<String?>(4)}"
-        }
+            mockViewModel.setInitialValues(
+                "rnode.example.net",
+                4401,
+                "Field RNode",
+                "columba-net",
+                "s3cret-passphrase",
+            )
+        } answers { calls += "setInitialValues" }
 
         // When
         composeTestRule.setContent {
@@ -616,7 +616,7 @@ class TcpClientWizardScreenTest {
         every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
         every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg<Long>() }
         every {
-            mockViewModel.setInitialValues(any(), any(), any(), anyOrNull(), anyOrNull())
+            mockViewModel.setInitialValues(any(), any(), any(), null, null)
         } answers { seededHosts += firstArg<String>() }
 
         // When

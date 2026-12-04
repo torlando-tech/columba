@@ -236,14 +236,12 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         assertContainedInWindow(lastRow, "the last community server row")
         assertOperableHeight(lastRow, "the last community server row", MIN_OPERABLE_HEIGHT_DP)
 
-        val rowBox = lastRow.getUnclippedBoundsInRoot()
-        val band = reachableBand()
-        val visibleBelowDp = (band.bottom - rowBox.bottom).coerceAtLeast(0.dp)
+        val visibleBelowDp = (rowBand.bottom - rowBounds.bottom).coerceAtLeast(0.dp)
         val hiddenBelowDp = remainingScrollDp(scroller)
         assertTrue(
             "after bringing the last community server row into the region the shell reserves, " +
                 "${visibleBelowDp + hiddenBelowDp} of content lies below it ($visibleBelowDp between its " +
-                "bottom edge at ${rowBox.bottom} and the foot of that region at ${band.bottom}, " +
+                "bottom edge at ${rowBounds.bottom} and the foot of that region at ${rowBand.bottom}, " +
                 "$hiddenBelowDp still under the viewport, ${axisText(scroller)}): at most " +
                 "${MAX_TAIL_BELOW_LAST_ROW.value}dp may separate it — the step's own " +
                 "${SERVER_NAV_CLEARANCE_DP.value}dp navigation clearance plus ${LIST_SPACING_DP.value}dp " +

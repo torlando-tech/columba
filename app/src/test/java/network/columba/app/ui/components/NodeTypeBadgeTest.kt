@@ -2,13 +2,14 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -21,16 +22,15 @@ import org.robolectric.annotation.Config
  * `PeerCard` / `AnnounceCard` chrome it usually sits in (issue 165, `plan-harness.md` §1).
  *
  * `PeerTextGoldenTest` prints the badge as part of a whole-card text golden, so it only proves the
- * label appears somewhere in a card whose other text changes over time. What was never pinned is
+ * label appears somewhere inside a card whose other text changes over time. What was never pinned is
  * the mapping itself: that the four protocol values stored in `announce.nodeType` each reach their
- * own word, that a value the app has never seen (a newer NomadNet build, a hand-edited row, a
- * lower-cased legacy value) falls back to the generic "Node" rather than to "Site", and that no two
+ * own word, that a value this build has never seen (a newer NomadNet node, a hand-edited row, a
+ * lower-cased legacy value) falls back to generic "Node" rather than to "Site", and that no two
  * stored types collapse onto the same word — the last of those is what keeps a mis-typed row
  * distinguishable from a correctly typed one.
  *
  * The badge's per-type tint is color-only and reaches no semantics node, so it is out of reach for
- * this layer (plan §1 Phase 3, gated). It is the `when` arm selection, not the color, that carries
- * the user-visible meaning here.
+ * this layer (plan §1 Phase 3, gated); it is the `when` arm selection that carries the meaning here.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -41,22 +41,33 @@ class NodeTypeBadgeTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
+    private val nodeTypeState = mutableStateOf("PEER")
+
     /** The stored `announce.nodeType` values the production `when` names explicitly. */
-    private val mappedTypes: Map<String, Int>
-        get() =
-            mapOf(
-                "NODE" to R.string.peer_card_node_type_site,
-                "PEER" to R.string.peer_card_node_type_peer,
-                "PROPAGATION_NODE" to R.string.peer_card_node_type_relay,
-                "PHONE" to R.string.peer_card_node_type_phone,
-            )
+    private val mappedTypes: Map<String, Int> =
+        mapOf(
+            "NODE" to R.string.peer_card_node_type_site,
+            "PEER" to R.string.peer_card_node_type_peer,
+            "PROPAGATION_NODE" to R.string.peer_card_node_type_relay,
+            "PHONE" to R.string.peer_card_node_type_phone,
+        )
 
     private val fallbackRes = R.string.peer_card_node_type_node
+
+    @Before
+    fun mountBadge() {
+        composeRule.setContent {
+            MaterialTheme {
+                NodeTypeBadge(nodeType = nodeTypeState.value)
+            }
+        }
+        composeRule.waitForIdle()
+    }
 
     @Test
     fun everyNamedNodeType_rendersItsOwnWordAndNothingElse() {
         mappedTypes.forEach { (stored, expectedRes) ->
-            mountNodeBadge(stored)
+            showNodeType(stored)
 
             assertEquals(
                 "\"$stored\" must render exactly the badge named for it",
@@ -71,13 +82,13 @@ class NodeTypeBadgeTest {
         val unmapped =
             listOf(
                 "", // a row written before the column existed
-                "node", // lower-cased: the protocol value is upper-case, the match is exact
+                "node", // lower-cased: the protocol value is upper-case and the match is exact
                 "PROPAGATION", // an abbreviated legacy value
                 "GATEWAY", // a type this build has never seen
                 "PHONE_NODE",
             )
         unmapped.forEach { stored ->
-            mountNodeBadge(stored)
+            showNodeType(stored)
 
             assertEquals(
                 "\"$stored\" is not a type this build names, so it must read as a generic node",
@@ -91,21 +102,17 @@ class NodeTypeBadgeTest {
     fun distinctStoredTypes_neverCollapseOntoTheSameWord() {
         val words =
             (mappedTypes.keys.toList() + "GATEWAY").map { stored ->
-                mountNodeBadge(stored)
+                showNodeType(stored)
                 val shown = renderedBadgeWords()
-                assertEquals(
-                    "\"$stored\" rendered more than one badge word",
-                    1,
-                    shown.size,
-                )
-                shown.single() to stored
+                assertEquals("\"$stored\" rendered more than one badge word", 1, shown.size)
+                stored to shown.single()
             }
 
         val collisions =
             words
-                .groupBy { (word, _) -> word }
+                .groupBy { (_, word) -> word }
                 .filterValues { it.size > 1 }
-                .map { (word, pairs) -> "$word <- ${pairs.joinToString { it.second }}" }
+                .map { (word, pairs) -> "$word <- ${pairs.joinToString { it.first }}" }
 
         assertEquals(
             "two stored node types share one word, so a mis-typed row is indistinguishable from a " +
@@ -115,23 +122,16 @@ class NodeTypeBadgeTest {
         )
     }
 
-    /**
-     * Every word the badge can produce, resolved from the app's own strings so a rename in
-     * `strings.xml` cannot quietly make an assertion vacuous.
-     */
-    private fun badgeWords(): List<String> = mappedTypes.values.map { resText(it) } + resText(fallbackRes)
-
+    /** Every word the badge can produce, read from the app's own strings, that is on screen now. */
     private fun renderedBadgeWords(): List<String> =
-        badgeWords().filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
-
-    private fun mountNodeBadge(nodeType: String) {
-        composeRule.setContent {
-            MaterialTheme {
-                NodeTypeBadge(nodeType = nodeType)
-            }
-        }
-        composeRule.waitForIdle()
-    }
+        (mappedTypes.values.toList() + fallbackRes)
+            .map(::resText)
+            .filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+
+    private companion object {
+        /** The mounted badge's input; written instead of re-setting content, which the rule allows once. */
+        val nodeTypeState = mutableStateOf("PEER")
+    }
 }

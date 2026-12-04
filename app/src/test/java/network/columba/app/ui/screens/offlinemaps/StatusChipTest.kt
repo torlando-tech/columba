@@ -56,7 +56,7 @@ class StatusChipTest {
 
     private val statusState = mutableStateOf(OfflineMapRegion.Status.PENDING)
 
-    /** Widely separated roles: the sampled ink can only match one of them. */
+    /** Widely separated roles, so the sampled ink can only belong to one of them. */
     private val scheme =
         lightColorScheme(
             primary = Color(0xFFFF0000),
@@ -73,7 +73,7 @@ class StatusChipTest {
             OfflineMapRegion.Status.ERROR to R.string.iface_error,
         )
 
-    /** The role each status is supposed to take, named in words so a rename of a role shows up. */
+    /** The role each status is supposed to take, named so a role rename shows up as a failure. */
     private val statusRoles: Map<OfflineMapRegion.Status, String> =
         mapOf(
             OfflineMapRegion.Status.PENDING to "tertiary",
@@ -126,8 +126,8 @@ class StatusChipTest {
             val want = roleColors.getValue(role).toArgb()
             val ink = inkOfChip(resText(statusWords.getValue(status)))
             assertTrue(
-                "$status must be painted in the scheme's $role role (${want.hex()}), but the glyph " +
-                    "cores sampled ${ink.hex()}, off by ${channelDrift(ink, want)} per channel",
+                "$status must paint the scheme's $role role (${want.hex()}), but its deepest glyph " +
+                    "pixel is ${ink.hex()}, off by ${channelDrift(ink, want)} per channel",
                 channelDrift(ink, want) <= INK_TOLERANCE,
             )
             sampled[status] = ink
@@ -158,8 +158,10 @@ class StatusChipTest {
     }
 
     /**
-     * The dominant non-white pixel inside the chip's own text bounds: glyph cores carry the text
-     * color exactly, while the antialiased fringe is a long tail of one-pixel counts.
+     * The pixel farthest from the white host inside the chip's own text bounds. Every pixel there is
+     * the text color composited over white, so the least white pixel is the deepest glyph coverage
+     * and therefore the text color itself; the modal color, by contrast, is whichever antialiasing
+     * level happens to have the most pixels, which differs between words.
      */
     private fun inkOfChip(word: String): Int {
         val bounds = composeRule.onNodeWithText(word).fetchSemanticsNode().boundsInRoot
@@ -169,19 +171,24 @@ class StatusChipTest {
         val top = (bounds.top - SEARCH_MARGIN_PX).toInt().coerceAtLeast(0)
         val bottom = (bounds.bottom + SEARCH_MARGIN_PX).toInt().coerceAtMost(frame.height - 1)
 
-        val counts = LinkedHashMap<Int, Int>()
+        var deepest = Color.White.toArgb()
+        var deepestSum = Int.MAX_VALUE
         for (y in top..bottom) {
             for (x in left..right) {
                 val argb = frame.pixels[y * frame.width + x]
-                if (!isWhite(argb)) counts[argb] = (counts[argb] ?: 0) + 1
+                val channels = ((argb shr 16) and 0xFF) + ((argb shr 8) and 0xFF) + (argb and 0xFF)
+                if (channels < deepestSum) {
+                    deepestSum = channels
+                    deepest = argb
+                }
             }
         }
         assertTrue(
             "Nothing was painted inside the '$word' chip's bounds: the frame capture is blank or the " +
                 "chip rendered no text at all",
-            counts.isNotEmpty(),
+            deepestSum < WHITE_CHANNELS,
         )
-        return counts.maxBy { it.value }.key
+        return deepest
     }
 
     /** Draws the activity's Compose host view into a frame of ARGB pixels. */
@@ -211,15 +218,8 @@ class StatusChipTest {
         /** Anti-aliased rendering leaves a few levels per channel off the solid text color. */
         const val INK_TOLERANCE = 24
 
-        fun isWhite(argb: Int): Boolean {
-            if ((argb ushr 24) == 0) return true
-            val red = (argb shr 16) and 0xFF
-            val green = (argb shr 8) and 0xFF
-            val blue = argb and 0xFF
-            return red >= WHITE_CHANNEL && green >= WHITE_CHANNEL && blue >= WHITE_CHANNEL
-        }
-
-        const val WHITE_CHANNEL = 250
+        /** A pixel as white as the host sums to this; anything below it is ink. */
+        const val WHITE_CHANNELS = 3 * 250
 
         fun channelDrift(
             a: Int,

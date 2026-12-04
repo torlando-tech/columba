@@ -22,6 +22,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -70,12 +71,13 @@ import kotlin.math.abs
  * inside it, which is what the floors refuse; the switch is floored on width as well, since containment is
  * blind to a sideways squeeze.
  *
- * Scrolling is the column's own `ScrollBy` semantics action, never injected swipes (finding
- * `robolectric-verticalscroll-scroll-execution.md`), and never `performScrollToNode`: this card's three
- * actions share one label, so a matcher cannot address the second and third individually. The reveal stops
- * short, so [scrollUntilInsideBand] closes the remaining distance in bounded steps in the direction the
- * measurement says is short, with the sign convention calibrated by the first flick that moves the axis
- * rather than assumed (finding `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`).
+ * Scrolling is `performScrollTo` on the individual action node plus the column's own `ScrollBy` semantics
+ * action to close whatever distance that reveal leaves — never injected swipes (finding
+ * `robolectric-verticalscroll-scroll-execution.md`), and not `performScrollToNode`, which takes a matcher
+ * and so cannot address the second and third of this card's identically-labelled actions. The reveal stops
+ * short, so [scrollUntilInsideBand] closes the remaining distance in bounded steps, in the direction the
+ * measurement says is short, with the sign convention calibrated rather than assumed (finding
+ * `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`).
  *
  * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped
  * in a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment checks measure
@@ -257,6 +259,8 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
         )
         val column = requireSingleScrollColumn()
         actionButtons().forEachIndexed { index, button ->
+            button.performScrollTo()
+            composeRule.waitForIdle()
             scrollUntilInsideBand(column, button)
             assertControlReachable(button, "action #$index")
         }
@@ -284,6 +288,8 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     protected fun assertDeepestActionRestsAtTheScrollEnd() {
         val column = requireSingleScrollColumn()
         val deepest = actionButtons().last()
+        deepest.performScrollTo()
+        composeRule.waitForIdle()
         scrollUntilInsideBand(column, deepest)
         val bounds = deepest.getUnclippedBoundsInRoot()
         val inBandBelow = (reachableBand().bottom - bounds.bottom).coerceAtLeast(0.dp)
@@ -348,15 +354,17 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     private fun actionButtons(): List<SemanticsNodeInteraction> = voiceCallPermActionButtonsByPosition(composeRule)
 
     /**
-     * The three actions share one label, so `performScrollToNode` cannot address the second and third
-     * individually; the column's own `ScrollBy` action drives the distance instead, in bounded steps, in the
-     * direction the measurement says is short.
+     * Close whatever distance the caller's `performScrollTo` reveal left open, with the column's own
+     * `ScrollBy` semantics action: in bounded steps, in the direction the measurement says is short, never
+     * with injected swipes.
      *
-     * The sign convention of a `ScrollBy` delta (offset versus gesture) is calibrated by the first flick
-     * that moves the axis rather than assumed: a layer-C failure must mean "this layout strands a control",
-     * never "compose-ui-test changed a convention". Bounded by [MAX_SCROLL_STEPS] and stopped once the axis
-     * stops moving, so a control that no scroll position can bring inside still fails, on the containment
-     * assertions that follow, with the position it reached in the message.
+     * The sign convention of a `ScrollBy` delta (offset versus gesture) is calibrated rather than assumed: a
+     * layer-C failure must mean "this layout strands a control", never "compose-ui-test changed a
+     * convention". A flick that moves the axis nothing is ambiguous, because that is also what a delta
+     * clamped at the start or the end of the range looks like — measured here at scroll offset 0, where the
+     * wrong sign produced exactly zero movement and the loop gave up — so the opposite direction is tried
+     * once before the step counts as stalled, and two genuine stalls end the loop, leaving the containment
+     * assertions to fail with the position the control reached in the message.
      */
     private fun scrollUntilInsideBand(
         column: SemanticsNodeInteraction,
@@ -372,11 +380,15 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                 return
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
-            val before = scrollOffset() ?: 0f
-            column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx) }
-            composeRule.waitForIdle()
+            var moved = flick(column, wanted * advanceSign, stepPx)
             steps++
-            val moved = (scrollOffset() ?: 0f) - before
+            if (moved == 0f) {
+                moved = flick(column, -wanted * advanceSign, stepPx)
+                steps++
+                if (moved != 0f && (moved > 0f) == (wanted > 0f)) {
+                    advanceSign = -advanceSign
+                }
+            }
             when {
                 moved == 0f -> stalled++
                 (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
@@ -386,6 +398,18 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                 return
             }
         }
+    }
+
+    /** One `ScrollBy` flick of [stepPx] in [direction]; returns the axis movement it produced, in px. */
+    private fun flick(
+        column: SemanticsNodeInteraction,
+        direction: Float,
+        stepPx: Float,
+    ): Float {
+        val before = scrollOffset() ?: 0f
+        column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, direction * stepPx) }
+        composeRule.waitForIdle()
+        return (scrollOffset() ?: 0f) - before
     }
 
     /**
@@ -529,11 +553,14 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
 
         /**
          * Measured on this rig by raising the floor above the real value once, so the assertion message
-         * printed the offender's box: see [assertHeaderControlsReachableAtRest]'s failure text. Floored well
-         * below the measured width so a switch a layout change really did collapse still reddens while
-         * correct code never brushes the bound.
+         * printed the offender's box: `DpRect(left=271.0.dp, top=122.0.dp, right=323.0.dp,
+         * bottom=154.0.dp)` in the 411x891 window at 2x font and `DpRect(left=500.0.dp, top=104.0.dp,
+         * right=552.0.dp, bottom=136.0.dp)` in the 640x320 landscape band — 52 dp wide and 32 dp tall in
+         * both, because the header's title half carries `weight(1f)` (`VoiceCallPermissionsCard.kt:136-152`)
+         * and absorbs the squeeze. Floored at a quarter of the measured width, so a switch a layout change
+         * really did collapse still reddens while correct code never brushes the bound.
          */
-        private val MIN_OPERABLE_SWITCH_WIDTH_DP = 100.dp
+        private val MIN_OPERABLE_SWITCH_WIDTH_DP = 13.dp
 
         /** `SettingsScreen`'s `TopAppBar` height: the card band starts below it, not at the window top. */
         private val TOP_BAR_HEIGHT_DP = 64.dp

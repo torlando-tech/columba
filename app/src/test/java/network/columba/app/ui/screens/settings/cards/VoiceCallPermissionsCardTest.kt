@@ -9,12 +9,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.R
+import network.columba.app.test.snapshotTree
 import network.columba.app.ui.theme.ColumbaTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -199,9 +201,10 @@ class VoiceCallPermissionsCardTest {
     }
 
     /**
-     * The guarded branch of the row itself: a granted permission keeps its status row but loses its
-     * description and its action (`VoiceCallPermissionsCard.kt:311-322`), so the user is not offered a
-     * settings page for something they already granted.
+     * The guarded branch of the row itself: a granted permission keeps its status row and its description
+     * (`PermissionRow` gates only its `Button`, `VoiceCallPermissionsCard.kt:311-322`) but loses its action,
+     * so the user is not offered a settings page for something they already granted — and the one action
+     * that survives is the still-missing row's, not just any button.
      */
     @Test
     fun partiallyGrantedCard_offersAnActionOnlyForTheMissingPermission() {
@@ -209,17 +212,20 @@ class VoiceCallPermissionsCardTest {
         permissions.overlayGranted = true
         renderCard()
 
+        val remaining = voiceCallPermActionButtonsByPosition(composeRule)
         assertEquals(
             "two granted rows means one remaining action",
             1,
-            voiceCallPermActionButtonsByPosition(composeRule).size,
+            remaining.size,
         )
-        composeRule
-            .onNode(hasText(harnessResText(R.string.settings_voice_desc_fullscreen), substring = false))
-            .assertExists("the surviving action must belong to the permission still missing")
-        composeRule
-            .onNode(hasText(harnessResText(R.string.settings_voice_desc_microphone), substring = false))
-            .assertDoesNotExist()
+        remaining[0].performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "the surviving action must belong to the permission that is still missing",
+            listOf(VoiceCallPermissionsCardState.FULL_SCREEN_SETTINGS_INTENT),
+            drainStartedIntents(),
+        )
     }
 
     /**
@@ -238,12 +244,12 @@ class VoiceCallPermissionsCardTest {
             2,
             voiceCallPermActionButtonsByPosition(composeRule).size,
         )
-        composeRule
-            .onNode(hasText(harnessResText(R.string.settings_voice_desc_microphone), substring = false))
-            .assertDoesNotExist()
-        composeRule
-            .onNode(hasText(harnessResText(R.string.settings_voice_desc_overlay), substring = false))
-            .assertExists()
+        assertEquals(
+            "exactly one row is marked granted — the one the permission shadow flipped, which no seam " +
+                "stub is answering for",
+            1,
+            tree().split(harnessResText(R.string.settings_voice_granted)).size - 1,
+        )
     }
 
     /**
@@ -347,11 +353,12 @@ class VoiceCallPermissionsCardTest {
         composeRule.waitForIdle()
     }
 
-    private fun startedIntentActions(): List<String?> = drainStartedIntents().map { it.action }
-
     /** Consume the started-activity queue so a second, unexpected intent cannot hide. */
     private fun drainStartedIntents(): List<Intent> =
         generateSequence { shadowOf(composeRule.activity).nextStartedActivity }.toList()
+
+    /** The whole composition's semantics tree, for counting markers a merged container reports. */
+    private fun tree(): String = composeRule.onAllNodes(isRoot())[0].snapshotTree()
 
     companion object {
         /** `VoiceCallPermissionsCard.kt:79` — the first poll's delay. */

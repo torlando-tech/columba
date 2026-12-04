@@ -154,9 +154,10 @@ class VoiceCallPermissionsCardSemanticsTest {
     }
 
     /**
-     * The guarded shape: two permissions granted, one missing. The card must keep saying "missing" while
-     * showing the two granted rows without their descriptions or actions and only the remaining row with a
-     * button — the pair-wise rule an extraction is most likely to flatten.
+     * The guarded shape: two permissions granted, one missing. The card keeps saying "missing", keeps every
+     * row's description (`PermissionRow` gates only its `Button`, `VoiceCallPermissionsCard.kt:311-322`),
+     * and marks the two granted rows granted — so the only structural difference from all-denied is which
+     * rows carry an action. That pair-wise rule is exactly what an extraction is likely to flatten.
      */
     @Test
     fun expandedCardWithFullScreenStillMissing_matchesSemanticsSnapshot() {
@@ -177,8 +178,11 @@ class VoiceCallPermissionsCardSemanticsTest {
         assertTreeLacksContent(
             tree,
             harnessResText(R.string.settings_voice_all_granted),
-            harnessResText(R.string.settings_voice_desc_microphone),
-            harnessResText(R.string.settings_voice_desc_overlay),
+        )
+        assertEquals(
+            "the two granted rows carry a granted icon and the remaining one a not-granted icon",
+            2,
+            tree.split(harnessResText(R.string.settings_voice_granted)).size - 1,
         )
         assertEquals(
             "only the one still-missing permission may carry a settings action",
@@ -188,8 +192,8 @@ class VoiceCallPermissionsCardSemanticsTest {
         assertSemanticsSnapshot(
             "VoiceCallPermissionsCard-expandedFullScreenMissing",
             "expanded card with microphone and overlay granted and only full-screen denied: still the " +
-                "missing-permissions line, the two granted rows without description or action, the " +
-                "full-screen row with both",
+                "missing-permissions line and all three descriptions, two rows marked granted, and the " +
+                "settings action only on the permission still missing",
             tree,
         )
     }

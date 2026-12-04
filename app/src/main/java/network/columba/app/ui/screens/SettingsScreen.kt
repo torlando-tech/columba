@@ -712,6 +712,9 @@ fun SettingsScreen(
                     },
                 )
 
+                // MUTANT-A (throwaway, never merge): a 60 dp row added under the last settings card
+                Spacer(modifier = Modifier.height(60.dp))
+
                 // Bottom spacing for navigation bar
                 Spacer(modifier = Modifier.height(100.dp))
             }

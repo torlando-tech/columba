@@ -3,11 +3,11 @@ package network.columba.app.ui.screens.settings.dialogs
 import android.app.Application
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
-import androidx.compose.ui.test.onNode
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
@@ -30,9 +30,14 @@ class CrashReportDialogProbe3Test {
     @get:Rule
     val chain: RuleChain = RuleChain.outerRule(RegisterComponentActivityRule()).around(composeRule)
 
+    private val file = File("/tmp/probe135p3.txt")
+
+    private fun line(s: String) = file.appendText("$s\n")
+
     @Test
     fun probe() {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        file.writeText("")
         val res = ApplicationProvider.getApplicationContext<Application>().resources
         val report =
             CrashReport(
@@ -48,46 +53,46 @@ class CrashReportDialogProbe3Test {
             }
         }
         composeRule.waitForIdle()
-        val file = File("/tmp/probe135p3.txt")
-        file.writeText("")
         val apology = res.getString(R.string.settings_crash_message)
-        fun dump(
-            label: String,
-            unmerged: Boolean,
-        ) {
+        listOf(false, true).forEach { unmerged ->
             val roots = composeRule.onAllNodes(isRoot(), useUnmergedTree = unmerged)
             roots.fetchSemanticsNodes().forEachIndexed { ri, root ->
-                file.appendText("=== $label root#$ri selfPx=${root.boundsInRoot}\n")
-                walk(root, 0, label, unmerged)
+                line("=== ${if (unmerged) "unmerged" else "merged"} root#$ri selfPx=${root.boundsInRoot}")
+                walk(root, 0)
             }
         }
-        dump("merged", false)
-        dump("unmerged", true)
-        val matches = composeRule.onAllNodes(hasText(apology, substring = false)).fetchSemanticsNodes().size
-        val partial = composeRule.onAllNodes(hasText(apology.take(24), substring = true)).fetchSemanticsNodes().size
-        file.appendText("MATCH exact=$matches partial=$partial apology=${apology.replace("\n", "\\n")}\n")
+        val matcher = hasText(apology, substring = false)
+        val matches = composeRule.onAllNodes(matcher).fetchSemanticsNodes().size
+        line("MATCH exact=$matches apology=${apology.replace("\n", "\\n")}")
         runCatching {
-            val node = composeRule.onNode(hasText(apology, substring = false))
-            file.appendText("MATCH clipped=${node.getSemanticsNode().boundsInRoot} unclipped=${node.getUnclippedBoundsInRoot()}\n")
-        }.onFailure { file.appendText("MATCH err=${it.message}\n") }
+            val node = composeRule.onNode(matcher)
+            line("MATCH clippedDp=${node.getBoundsInRoot()} unclippedDp=${node.getUnclippedBoundsInRoot()}")
+            line("MATCH semPx=${node.fetchSemanticsNode().boundsInRoot}")
+        }.onFailure { line("MATCH err=${it.message}") }
+        val partial = composeRule.onAllNodes(hasText(apology.take(20), substring = true))
+        line("MATCH partialCount=${partial.fetchSemanticsNodes().size}")
+        (0 until partial.fetchSemanticsNodes().size).forEach { i ->
+            val n = composeRule.onAllNodes(hasText(apology.take(20), substring = true))
+            runCatching { line("PARTIAL#$i clippedDp=${n[i].getBoundsInRoot()} unclippedDp=${n[i].getUnclippedBoundsInRoot()}") }
+        }
     }
 
     private fun walk(
         node: SemanticsNode,
         depth: Int,
-        label: String,
-        unmerged: Boolean,
     ) {
-        val texts = if (node.config.contains(SemanticsProperties.Text)) node.config[SemanticsProperties.Text].map { it.toString() } else emptyList()
+        val texts =
+            if (node.config.contains(SemanticsProperties.Text)) {
+                node.config[SemanticsProperties.Text].map { it.toString() }
+            } else {
+                emptyList()
+            }
         val role = if (node.config.contains(SemanticsProperties.Role)) node.config[SemanticsProperties.Role].toString() else ""
-        val clickable = node.config.contains(SemanticsProperties.OnClick) || node.config.contains(SemanticsPropertiesOnClick)
-        fileLine("  ".repeat(depth) + "b=${node.boundsInRoot} role=$role click=$clickable text=${texts.joinToString("|").take(70)}")
-        node.children.forEach { walk(it, depth + 1, label, unmerged) }
-    }
-
-    private fun fileLine(line: String) {
-        File("/tmp/probe135p3.txt").appendText(line + "\n")
+        val keys = node.config.keys.map { it.name }.sorted()
+        line(
+            "  ".repeat(depth) + "b=${node.boundsInRoot} role=$role keys=${keys.filter { it in setOf("OnClick", "Role", "Text", "ToggleableState") }} " +
+                "text=${texts.joinToString("|").take(60)}",
+        )
+        node.children.forEach { walk(it, depth + 1) }
     }
 }
-
-private val SemanticsPropertiesOnClick get() = SemanticsProperties.OnClick

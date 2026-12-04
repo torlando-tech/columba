@@ -406,14 +406,24 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
         }
     }
 
-    /** One `ScrollBy` flick of [stepPx] in [direction]; returns the axis movement it produced, in px. */
+    /**
+     * One `ScrollBy` flick of [stepPx] in [direction]; returns the axis movement it produced, in px.
+     *
+     * `ScrollBy` performs its scroll in a coroutine launched on the composition's scope, so the movement
+     * materialises only once the frame clock runs. With [renderBand]'s `autoAdvance = false` busy-state
+     * recipe a bare `waitForIdle` therefore reads the axis back exactly where it started, in BOTH
+     * directions, which is indistinguishable from a refused delta: measured here as `axis at 0.0 of
+     * 392.0px` after flicks of ±96 px. Advance the clock past the launched scroll before measuring.
+     */
     private fun flick(
         column: SemanticsNodeInteraction,
         direction: Float,
         stepPx: Float,
     ): Float {
+        val settleMs = 120L
         val before = scrollOffset() ?: 0f
         column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, direction * stepPx) }
+        composeRule.mainClock.advanceTimeBy(settleMs)
         composeRule.waitForIdle()
         return (scrollOffset() ?: 0f) - before
     }

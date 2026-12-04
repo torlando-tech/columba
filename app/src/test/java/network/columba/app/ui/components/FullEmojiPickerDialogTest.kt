@@ -113,8 +113,8 @@ class FullEmojiPickerDialogTest {
 
     private companion object {
         /** Two cells of the first row: distinct emojis, both composed without scrolling. */
-        val FIRST = 0
-        val SECOND = 3
+        const val FIRST = 0
+        const val SECOND = 3
 
         /** The final entry: the far end of the lazy grid, and unique within it. */
         val LAST = EXTENDED_EMOJIS.lastIndex

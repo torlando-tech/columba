@@ -1,0 +1,45 @@
+package network.columba.app.ui.screens
+
+import android.app.Application
+import androidx.compose.material3.MaterialTheme
+import network.columba.app.test.WithFontScale
+import network.columba.app.test.withWindowHeightDp
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Row-level reachability, large-font variant, for the rows of `InterfaceManagementScreen.kt`
+ * (issue 079): each card carries a name, a type label, a target line and an optional
+ * network-restriction chip, so 2x font roughly doubles card height and pushes the enable switch —
+ * the row's only primary action — toward the fold of an 800dp frame.
+ *
+ * `@GraphicsMode(NATIVE)` gives real text measurement; Robolectric's legacy renderer stubs glyph
+ * widths, so font scale would have no observable effect (plan §2.1 note 1).
+ *
+ * This is NOT the screen-level layer-C class: [InterfaceManagementScreen] cannot be composed in a
+ * Robolectric test because it calls `hiltViewModel()` for its import view model in the body. See
+ * [InterfaceManagementCardReachabilityFixture] and the linked finding for what that leaves
+ * uncovered.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class InterfaceManagementCardFontScaleTest : InterfaceManagementCardReachabilityFixture() {
+    @Test
+    fun largeFont_keepsInterfaceCardSwitchReachable() {
+        composeRule.setContent {
+            MaterialTheme {
+                withWindowHeightDp(800) {
+                    WithFontScale(2f) {
+                        InterfaceCardList()
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertRowsReachable()
+    }
+}

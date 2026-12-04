@@ -128,10 +128,10 @@ class NodeTypeBadgeTest {
             .map(::resText)
             .filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
 
-    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
-
-    private companion object {
-        /** The mounted badge's input; written instead of re-setting content, which the rule allows once. */
-        val nodeTypeState = mutableStateOf("PEER")
+    private fun showNodeType(nodeType: String) {
+        composeRule.runOnIdle { nodeTypeState.value = nodeType }
+        composeRule.waitForIdle()
     }
+
+    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 }

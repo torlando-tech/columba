@@ -110,13 +110,14 @@ class ConversationCardTest {
             isExpanded = true,
             recorder = recorder,
         )
-
         composeRule.onNodeWithText("preview of the second").intoView().performClick()
 
         assertEquals(listOf("00000000000000000000000000000002"), recorder.threadClicks)
         assertEquals(0, recorder.cardClicks)
         assertEquals(0, recorder.toggles)
         assertEquals(0, recorder.viewAll)
+        assertEquals(0, recorder.starClicks)
+        assertEquals(0, recorder.longPresses)
     }
 
     /**

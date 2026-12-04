@@ -93,6 +93,7 @@ class ConversationContextMenuTest {
         assertEquals(0, recorder.marksUnread)
         assertEquals(0, recorder.views)
         assertEquals(0, recorder.locates)
+        assertEquals(0, recorder.dismisses)
     }
 
     /**
@@ -112,6 +113,7 @@ class ConversationContextMenuTest {
         assertEquals(0, recorder.saves)
         assertEquals(0, recorder.removes)
         assertEquals(0, recorder.views)
+        assertEquals(0, recorder.dismisses)
     }
 
     /** The default is no location (`:1044`), and for that caller the map row must not exist. */

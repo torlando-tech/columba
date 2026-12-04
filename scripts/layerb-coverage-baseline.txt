@@ -13,12 +13,10 @@
 # One name per line (the composable, not the file: the test name derives from it, so
 # moving or splitting the source file never re-opens a closed gap).
 AddContactBottomSheet
-AndroidBLEFields
 AnnounceCard
 AnnounceStreamContent
 ApplyChangesDialog
 ApplyErrorDialog
-AutoInterfaceFields
 BleConnectionsCard
 BlockUserDialog
 ChatsSegmentSelector
@@ -38,7 +36,6 @@ DeleteAnnounceDialog
 DeleteConfirmationDialog
 DeleteConversationDialog
 DiscoveredInterfacesSummaryCard
-DiscoveryScopeSelector
 DownloadingStep
 EditNicknameDialog
 EmptyAnnounceState
@@ -78,7 +75,6 @@ MessageInputBar
 MessagePrivacyCard
 MessageTransferProgress
 MicronPageContent
-NetworkRestrictionSelector
 NoContactsMatchFilterState
 NodeTypeBadge
 NotificationTypeItem
@@ -90,7 +86,6 @@ PeerContextMenu
 PendingContactBottomSheet
 QrCodeImage
 QualityOptionRow
-RNodeFields
 RNodeFlasherCard
 RNodeFlasherScreen
 RadiusSelectionStep
@@ -116,8 +111,6 @@ SummaryCard
 SummaryItem
 SummaryRow
 SwipeableMessageBubble
-TCPClientFields
-TCPServerFields
 TestActionsCard
 ThemeColorPreview
 UserIdentityCard

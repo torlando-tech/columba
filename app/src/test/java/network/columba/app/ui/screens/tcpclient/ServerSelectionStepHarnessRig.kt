@@ -108,7 +108,7 @@ abstract class ServerSelectionStepHarnessRig {
         composeRule.setContent {
             HarnessWindow {
                 if (renderHostChrome) {
-                    WizardChrome { wrapper { ServerSelectionStep(viewModel = viewModel) } }
+                    wrapper { WizardChrome { ServerSelectionStep(viewModel = viewModel) } }
                 } else {
                     wrapper { ServerSelectionStep(viewModel = viewModel) }
                 }

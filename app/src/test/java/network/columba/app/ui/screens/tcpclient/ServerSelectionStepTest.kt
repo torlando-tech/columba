@@ -339,7 +339,10 @@ class ServerSelectionStepTest {
         composeTestRule.waitForIdle()
 
         // Then
-        composeTestRule.onAllNodesWithContentDescription("Selected").assertCountEquals(1)
+        composeRule.onAllNodesWithContentDescription("Selected").assertCountEquals(1)
+        composeRule
+            .onAllNodesWithContentDescription("Selected")[0]
+            .assert(hasText(TcpClientWizardTestFixtures.anotherTestServer.name))
     }
 
     /**

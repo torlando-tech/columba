@@ -104,7 +104,6 @@ abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarne
      */
     protected fun assertEveryPrimaryActionFitsWholeInBand() {
         forEveryControl { control ->
-            reveal(control)
             assertWithinWindow(control.node)
             assertContainedInWindow(control)
             if (control.rowIndex != null) {
@@ -124,7 +123,6 @@ abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarne
     protected fun assertEveryPrimaryActionKeepsAnOperableTapTarget() {
         val band = reachableBand()
         forEveryControl { control ->
-            reveal(control)
             assertWithinWindow(control.node)
             assertEdgesWholeInWindow(control)
             if (control.rowIndex != null) {
@@ -306,42 +304,43 @@ abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarne
     private fun forEveryControl(block: (Control) -> Unit) {
         val descriptionMatcher = hasText(resText(R.string.tcp_wizard_choose_server_desc), substring = false)
         val customMatcher = cardMatcher(resText(R.string.tcp_wizard_custom))
-        val firstMatcher = cardMatcher(firstServerName())
-        val lastMatcher = cardMatcher(lastServerName())
-        listOf(
-            Control(
-                "description paragraph",
-                rowIndex = null,
-                matcher = descriptionMatcher,
-                node = composeRule.onNode(descriptionMatcher),
-                heightFloor = null,
-                widthFloor = MIN_READABLE_WIDTH_DP,
-            ),
-            Control(
-                "'${resText(R.string.tcp_wizard_custom)}' card",
-                rowIndex = CUSTOM_ROW_INDEX,
-                matcher = customMatcher,
-                node = composeRule.onNode(customMatcher),
-                heightFloor = MIN_OPERABLE_HEIGHT_DP,
-                widthFloor = MIN_ROW_WIDTH_DP,
-            ),
-            Control(
-                "'${firstServerName()}' card",
-                rowIndex = FIRST_SERVER_ROW_INDEX,
-                matcher = firstMatcher,
-                node = composeRule.onNode(firstMatcher),
-                heightFloor = MIN_OPERABLE_HEIGHT_DP,
-                widthFloor = MIN_ROW_WIDTH_DP,
-            ),
-            Control(
-                "'${lastServerName()}' card",
-                rowIndex = LAST_SERVER_ROW_INDEX,
-                matcher = lastMatcher,
-                node = composeRule.onNode(lastMatcher),
-                heightFloor = MIN_OPERABLE_HEIGHT_DP,
-                widthFloor = MIN_ROW_WIDTH_DP,
-            ),
-        ).forEach { control ->
+        val controls =
+            buildList {
+                add(
+                    Control(
+                        "description paragraph",
+                        rowIndex = null,
+                        matcher = descriptionMatcher,
+                        node = composeRule.onNode(descriptionMatcher),
+                        heightFloor = null,
+                        widthFloor = MIN_READABLE_WIDTH_DP,
+                    ),
+                )
+                add(
+                    Control(
+                        "'${resText(R.string.tcp_wizard_custom)}' card",
+                        rowIndex = CUSTOM_ROW_INDEX,
+                        matcher = customMatcher,
+                        node = composeRule.onNode(customMatcher),
+                        heightFloor = MIN_OPERABLE_HEIGHT_DP,
+                        widthFloor = MIN_ROW_WIDTH_DP,
+                    ),
+                )
+                COMMUNITY_SERVERS.forEachIndexed { position, server ->
+                    add(
+                        Control(
+                            "'${server.name}' card",
+                            rowIndex = FIRST_SERVER_ROW_INDEX + position,
+                            matcher = cardMatcher(server.name),
+                            node = composeRule.onNode(cardMatcher(server.name)),
+                            heightFloor = MIN_OPERABLE_HEIGHT_DP,
+                            widthFloor = MIN_ROW_WIDTH_DP,
+                        ),
+                    )
+                }
+            }
+        controls.forEach { control ->
+            reveal(control)
             block(control)
         }
     }

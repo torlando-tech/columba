@@ -12,11 +12,11 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Layer C, short-landscape variant for [TcpClientWizardScreen] (issue 139): a phone turned sideways
  * gives a `w640dp-h320dp` qualifier, and this rig's certified window measures 640 x 272 dp inside it
- * (48 dp of status/navigation band the theme does not draw under). The 64 dp `TopAppBar` and the pinned
- * `WizardBottomBar` leave the step a region whose foot measures 176.0 dp, and the step spends some of it
- * on its own header and description before the list even starts: that region is shorter than one
- * community-server card, which is why this runner takes the rig's middle-of-region branch for the step's
- * last row — recorded as finding `tcp-wizard-server-list-region-shorter-than-a-row-in-landscape.md`.
+ * (48 dp of status/navigation band the theme does not draw under). The 64 dp `TopAppBar` at its head and
+ * the pinned `WizardBottomBar` at its foot leave the step's scrolling column a region measured at
+ * 156.0..176.0 dp — a **20 dp** sliver, shorter than one community-server card, which is why this runner
+ * takes the rig's middle-of-region branch for the step's last row. Recorded as finding
+ * `tcp-wizard-server-list-region-shorter-than-a-row-in-landscape.md`.
  *
  * That is where "scrollable" and "reachable" are furthest apart for this shell, which is what the
  * rig's checks are for: the step region must still lie between the two pieces of pinned chrome, the

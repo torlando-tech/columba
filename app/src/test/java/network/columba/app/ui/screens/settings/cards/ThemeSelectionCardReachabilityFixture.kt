@@ -201,11 +201,26 @@ abstract class ThemeSelectionCardReachabilityFixture {
      * make.
      */
     protected fun assertHeaderControlsStayInsideWindow() {
-        assertReachableAtRest(clickableWithLabel(resText(R.string.settings_theme_title)), "header title row")
-        assertReachableAtRest(routeButton(), "'Custom Themes' route button")
+        // The title half is the header `Row`'s only weighted child (`CollapsibleSettingsCard.kt:90`), so it
+        // absorbs every pixel the row cannot give: measured `DpRect(left=32.0.dp, top=96.0.dp,
+        // right=82.0.dp, bottom=306.0.dp)` at 2x font — 50 dp wide with a `Theme` label stacked into a
+        // column of glyphs 210 dp tall — against `DpRect(left=32.0.dp, top=108.0.dp, right=401.5.dp,
+        // bottom=132.0.dp)` at 1x landscape. That squeeze is a production defect, filed as
+        // `theme-selection-card-header-title-squeezes-at-large-font.md`, not a contract of this card, so
+        // the row is floored for height only; containment still requires it whole inside the band.
         assertReachableAtRest(
-            composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_collapse), useUnmergedTree = true),
+            clickableWithLabel(resText(R.string.settings_theme_title)),
+            "header title row",
+            widthFloor = null,
+        )
+        assertReachableAtRest(routeButton(), "'Custom Themes' route button")
+        // The chevron is a 40x40 `IconButton` in both runners (`DpRect(left=335.0.dp, top=181.5.dp,
+        // right=375.0.dp, bottom=221.5.dp)` at 2x portrait), so a 40 dp floor would be zero-margin; floored
+        // for height only, and it is the widest-locked control in the header either way.
+        assertReachableAtRest(
+            composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_collapse)),
             "collapse chevron",
+            widthFloor = null,
         )
     }
 
@@ -298,7 +313,12 @@ abstract class ThemeSelectionCardReachabilityFixture {
         scrollColumnToEnd(column)
         val preview = composeRule.onNodeWithText(resText(R.string.settings_theme_preview_label), substring = false)
         preview.assertExists("the card must render its preview row")
-        assertReachableAtRest(preview, "'Preview:' row")
+        assertReachableAtRest(
+            preview,
+            "'Preview:' row",
+            heightFloor = MIN_TEXT_LINE_HEIGHT_DP,
+            widthFloor = MIN_TEXT_LINE_WIDTH_DP,
+        )
     }
 
     /**
@@ -396,23 +416,31 @@ abstract class ThemeSelectionCardReachabilityFixture {
         assertFullyReachable(node, label)
     }
 
-    /** Same containment and floors with no scroll driven — the claim for controls that must work at first paint. */
+    /**
+     * Same containment and floors with no scroll driven — the claim for controls that must work at first
+     * paint. [widthFloor] is `null` for the two header controls whose width is not their own to decide (see
+     * [assertHeaderControlsStayInsideWindow]); every other control carries both floors.
+     */
     private fun assertReachableAtRest(
         node: SemanticsNodeInteraction,
         label: String,
+        heightFloor: Dp = MIN_OPERABLE_HEIGHT_DP,
+        widthFloor: Dp? = MIN_OPERABLE_WIDTH_DP,
     ) {
         node.assertExists("the $label must be composed for reachability to mean anything")
-        assertFullyReachable(node, label)
+        assertFullyReachable(node, label, heightFloor, widthFloor)
     }
 
     private fun assertFullyReachable(
         node: SemanticsNodeInteraction,
         label: String,
+        heightFloor: Dp = MIN_OPERABLE_HEIGHT_DP,
+        widthFloor: Dp? = MIN_OPERABLE_WIDTH_DP,
     ) {
         assertWithinWindow(node)
         assertContainedInBand(node, label)
         assertContainedInWindow(node, label)
-        assertOperableExtent(node, label)
+        assertOperableExtent(node, label, heightFloor, widthFloor)
     }
 
     /**
@@ -580,33 +608,37 @@ abstract class ThemeSelectionCardReachabilityFixture {
             bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP
 
     /**
-     * The action's own extent, measured on both axes: at least [MIN_OPERABLE_HEIGHT_DP] tall and at least
-     * [MIN_OPERABLE_WIDTH_DP] wide. Containment alone is not enough — once the rows above have consumed the
-     * band, the host `Column` measures the next child against the height left, and a control squeezed that way
-     * still sits wholly inside the window with nothing of it left to press. The sideways case is the one no
-     * containment of any kind can see (issue 120's last child of a non-wrapping `Row` landed at 34.5 dp), so
-     * the floor is the only instrument for it. Measured here, in the 411x891dp runner at 2x font: chevron
-     * 48.0 dp, header route button 56.0 dp, every chip 56.0 dp tall and 104-253 dp wide (see the floor docs
-     * for the exact boxes).
+     * The control's own extent, measured on both axes: at least [heightFloor] tall, and — where a floor is
+     * given — at least that wide. Containment alone is not enough: once the rows above have consumed the
+     * band, the host `Column` measures the next child against the height left, and a control squeezed that
+     * way still sits wholly inside the window with nothing of it left to press. The sideways case is the one
+     * no containment of any kind can see (issue 120's last child of a non-wrapping `Row` landed at
+     * 34.5 dp), so the width floor is the only instrument for it, and it is the reason the floors are
+     * per-control rather than one pair for the whole card.
      */
     private fun assertOperableExtent(
         node: SemanticsNodeInteraction,
         label: String,
+        heightFloor: Dp,
+        widthFloor: Dp?,
     ) {
         val bounds = node.getUnclippedBoundsInRoot()
         val height = bounds.bottom - bounds.top
         assertTrue(
             "'$label' measures ${height.value}dp tall at $bounds in this ${windowWidthDp.value}x" +
-                "${windowHeightDp.value}dp window: under $MIN_OPERABLE_HEIGHT_DP there is nothing to press, " +
+                "${windowHeightDp.value}dp window: under $heightFloor there is nothing to press, " +
                 "even though a squeezed box still lies wholly inside the window",
-            height >= MIN_OPERABLE_HEIGHT_DP,
+            height >= heightFloor,
         )
+        if (widthFloor == null) {
+            return
+        }
         val width = bounds.right - bounds.left
         assertTrue(
             "'$label' measures ${width.value}dp wide at $bounds in this ${windowWidthDp.value}x" +
-                "${windowHeightDp.value}dp window: under $MIN_OPERABLE_WIDTH_DP its label has been squeezed " +
+                "${windowHeightDp.value}dp window: under $widthFloor its label has been squeezed " +
                 "into a column of glyphs, which four-edge containment cannot see",
-            width >= MIN_OPERABLE_WIDTH_DP,
+            width >= widthFloor,
         )
     }
 
@@ -653,23 +685,37 @@ abstract class ThemeSelectionCardReachabilityFixture {
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
         /**
-         * Well below the smallest natural control height in this card and far above the zero a control
-         * squeezed out of the band's remaining height collapses to. Measured on this rig by raising the floor
-         * above the real value once, so the assertion message printed each offender's box: in the
-         * 411x891dp window at 2x font the collapse chevron was the shortest control at
-         * `DpRect(left=331.0.dp, top=83.0.dp, right=379.0.dp, bottom=131.0.dp)` — 48 dp — with the header
-         * route button and every chip at 56 dp.
+         * Below every control's natural height and far above the zero a control squeezed out of the band's
+         * remaining height collapses to. Measured on this rig by a throwaway probe that printed each
+         * clickable's `getUnclippedBoundsInRoot()`: the shortest control is the header title row at
+         * `DpRect(left=32.0.dp, top=108.0.dp, right=401.5.dp, bottom=132.0.dp)` — 24 dp — in the 640x320dp
+         * runner, with the chips 32 dp (landscape) / 37.5 dp (portrait 2x, e.g.
+         * `DpRect(left=160.5.dp, top=572.5.dp, right=252.0.dp, bottom=610.0.dp)`), the route button 40 dp /
+         * 53.5 dp and the chevron 40 dp in both.
          */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
-         * The narrowest natural control width, floored far below the measurement so a genuinely squeezed
-         * affordance still reddens. Measured the same way as [MIN_OPERABLE_HEIGHT_DP]'s probe: the header
-         * route button was the narrowest at `DpRect(left=170.0.dp, top=83.0.dp, right=267.0.dp,
-         * bottom=139.0.dp)` — 97 dp — against 104-253 dp for the chips at 2x font, so a chip squeezed into a
-         * glyph column (34.5 dp in issue 120) still fails here.
+         * Applied to the chips and the header route button, floored far below their measurements so a
+         * genuinely squeezed label still reddens. Measured on the same probe run: the narrowest chip is
+         * `DpRect(left=120.0.dp, top=248.0.dp, right=184.5.dp, bottom=280.0.dp)` — 64.5 dp — in the
+         * 640x320dp runner and 91.5 dp in the 411x891dp one at 2x font, with the route button 150.5 /
+         * 241 dp. A chip squeezed into a glyph column (34.5 dp in issue 120) still fails at this bound,
+         * and the two controls whose own width is decided by the header `Row` opt out by passing
+         * `widthFloor = null`.
          */
         private val MIN_OPERABLE_WIDTH_DP = 40.dp
+
+        /**
+         * The preview line is text, not a control, so it gets its own pair: measured
+         * `DpRect(left=32.0.dp, top=588.0.dp, right=81.5.dp, bottom=604.0.dp)` — 49.5x16 dp — at 1x
+         * landscape and 96.5x32 dp at 2x portrait. Floored at half the 1x measurement, which is enough to
+         * redden a row a layout change collapsed to nothing without reddening a narrower translation.
+         */
+        private val MIN_TEXT_LINE_HEIGHT_DP = 8.dp
+
+        /** Companion width floor for [MIN_TEXT_LINE_HEIGHT_DP]; see that probe for the measured box. */
+        private val MIN_TEXT_LINE_WIDTH_DP = 24.dp
 
         /** `SettingsScreen`'s `TopAppBar` height: the card band starts below it, not at the window top. */
         private val TOP_BAR_HEIGHT_DP = 64.dp

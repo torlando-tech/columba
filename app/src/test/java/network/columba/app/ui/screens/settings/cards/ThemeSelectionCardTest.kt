@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
@@ -75,7 +76,8 @@ import org.robolectric.annotation.Config
  * "Preview:" label and the appearance word `isDark` selects (`:196`) — is pinned with both flags rendered
  * side by side, so the coupling is measured rather than recorded twice against one constant.
  *
- * Every tap is a real `performClick()` on a node first asserted displayed, so an affordance that had drifted
+ * Every tap is a real `performClick()`, on a node first brought into the rig's phone-sized viewport with
+ * `performScrollTo()` where it starts below the fold, so an affordance that had drifted
  * out of frame fails here instead of no-oping the way an injected tap on an off-window node does (finding
  * `robolectric-verticalscroll-scroll-execution.md`).
  */
@@ -146,7 +148,7 @@ class ThemeSelectionCardTest {
         val recorder = Recorder()
         renderCard(isExpanded = true, selectedTheme = PresetTheme.VIBRANT, customThemes = listOf(AURORA, SLATE), recorder = recorder)
 
-        chipWithLabel(AURORA.displayName).assertIsDisplayed().performClick()
+        chipWithLabel(AURORA.displayName).intoView().performClick()
 
         val handed = recorder.themeChanges.single()
         assertSame(AURORA, handed)
@@ -342,7 +344,7 @@ class ThemeSelectionCardTest {
             .onAllNodesWithText(resText(R.string.settings_theme_custom_themes_button), substring = false)
             .assertCountEquals(1)
         chipWithLabel(AURORA.displayName).assertDoesNotExist()
-        presetChip(PresetTheme.EXPRESSIVE).assertIsDisplayed()
+        presetChip(PresetTheme.EXPRESSIVE).intoView()
     }
 
     // ========== Guarded path: collapsed ==========
@@ -395,14 +397,14 @@ class ThemeSelectionCardTest {
         presetChip(PresetTheme.FOREST).assertIsSelected()
         composeRule
             .onNodeWithText(resText(PresetTheme.FOREST.descriptionRes), substring = false)
-            .assertIsDisplayed()
+            .intoView()
 
         composeRule.runOnIdle { selection.value = AURORA }
         composeRule.waitForIdle()
 
         chipWithLabel(AURORA.displayName).assertIsSelected()
         presetChip(PresetTheme.FOREST).assertIsNotSelected()
-        composeRule.onNodeWithText(AURORA.description, substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText(AURORA.description, substring = false).intoView()
         composeRule
             .onNodeWithText(resText(PresetTheme.FOREST.descriptionRes), substring = false)
             .assertDoesNotExist()
@@ -425,13 +427,13 @@ class ThemeSelectionCardTest {
         val mode = mutableStateOf(ThemeMode.LIGHT)
         renderCardReadingState(themeMode = { mode.value }, recorder = recorder)
 
-        composeRule.onNodeWithText(resText(R.string.settings_theme_light_mode), substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_theme_light_mode), substring = false).intoView()
         composeRule.onNodeWithText(resText(R.string.settings_theme_dark_mode), substring = false).assertDoesNotExist()
 
         composeRule.runOnIdle { mode.value = ThemeMode.DARK }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText(resText(R.string.settings_theme_dark_mode), substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_theme_dark_mode), substring = false).intoView()
         composeRule.onNodeWithText(resText(R.string.settings_theme_light_mode), substring = false).assertDoesNotExist()
         modeChip(ThemeMode.DARK).assertIsSelected()
 
@@ -602,6 +604,19 @@ class ThemeSelectionCardTest {
 
     /** Every chip currently reporting `Selected = true`, across both theme rows and the mode row. */
     private fun selectedChips() = composeRule.onAllNodes(SELECTED_TRUE)
+
+    /**
+     * Scroll this node into the rig's viewport and require it painted. `SettingsScreen` hosts the card in a
+     * scrolling column and the harness viewport is a phone screen, so the custom-theme row and the
+     * description and preview lines below the eight built-in chips start out below the fold — an injected tap
+     * there is a no-op (finding `robolectric-verticalscroll-scroll-execution.md`), so lower rows are scrolled
+     * in first exactly as the Settings screen's user scrolls them (the idiom issue 124's layer-B tests use).
+     */
+    private fun SemanticsNodeInteraction.intoView(): SemanticsNodeInteraction {
+        performScrollTo()
+        composeRule.waitForIdle()
+        return assertIsDisplayed()
+    }
 
     private fun resText(id: Int): String =
         ApplicationProvider

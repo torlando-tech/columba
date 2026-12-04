@@ -41,6 +41,9 @@ class LocationSharingCardLandscapeTest : LocationSharingCardReachabilityFixture(
     override val windowWidthDp: Dp = 640.dp
     override val windowHeightDp: Dp = 320.dp
 
+    /** Measured in this window by the tail-bound probe: 76.0dp below the deepest clickable. */
+    override val maxTailBelowDeepestActionDp: Dp = 76.dp + 8.dp
+
     @Test
     fun shortLandscape_headerAndPermissionRowStayReachable() {
         renderFullestCard()

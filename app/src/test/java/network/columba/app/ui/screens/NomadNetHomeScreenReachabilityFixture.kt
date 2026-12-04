@@ -207,15 +207,20 @@ abstract class NomadNetHomeScreenReachabilityFixture {
         /** How far above its own offset the loop still treats the list as able to advance. */
         private const val SCROLL_END_TOLERANCE_PX = 1f
 
-        /** Cap on the flick loop: several times more than either runner needs, so the loop ends once the
-         * axis stalls rather than on the cap. */
+        /**
+         * Cap on the flick loop: several times more than either runner needs, so the loop ends once the axis
+         * stalls rather than on the cap.
+         */
         private const val MAX_SCROLL_STEPS = 120
 
         /**
          * Measured on this rig by a probe run that printed both terms of the tail claim with the bound at
-         * `0.dp`: PROBE_PLACEHOLDER_LAST_ROW.
+         * `0.dp`: exactly 16.0dp below the last saved row in both runners — the screen's own
+         * `PaddingValues(bottom = 16.dp + bottomBarHeight)` (`NomadNetHomeScreen.kt:138-140`), whose bar
+         * term the band's foot already carries — with the axis clamped at `value == maxValue`. Bound: that
+         * padding plus 8dp, so a page saved below the ones this rig seeds cannot pass for content padding.
          */
-        private val MAX_TAIL_BELOW_LAST_ROW_DP = 0.dp
+        private val MAX_TAIL_BELOW_LAST_ROW_DP = 16.dp + 8.dp
 
         val SITE_THREAD =
             NomadNetSavedSite(

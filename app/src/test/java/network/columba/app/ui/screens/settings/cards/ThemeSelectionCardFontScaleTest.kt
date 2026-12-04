@@ -46,6 +46,12 @@ class ThemeSelectionCardFontScaleTest : ThemeSelectionCardReachabilityFixture() 
     override val windowWidthDp = 411.dp
     override val windowHeightDp = 891.dp
 
+    /** Measured in this window by the tail-bound probe: 189.0dp below the deepest clickable. */
+    override val maxTailBelowDeepestActionDp = 189.dp + 8.dp
+
+    /** Same probe, the card's `Preview:` row: 48.0dp below it. */
+    override val maxTailBelowLastContentRowDp = 48.dp + 8.dp
+
     @Test
     fun largeFont_headerTitleRouteAndChevronStayReachableWithoutScrolling() {
         renderFullestCard { content -> WithFontScale(2f) { content() } }

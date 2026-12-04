@@ -247,9 +247,13 @@ abstract class ThreadSheetRowsReachabilityFixture {
 
         /**
          * Measured on this rig by a probe run that printed both terms of the tail claim with the bound at
-         * `0.dp`: PROBE_PLACEHOLDER_LAST_ROW.
+         * `0.dp`: the last row's bottom already rests on the list's own foot — the rig gives the list no
+         * bottom content padding and the lazy list clamps `value == maxValue` — so the sum comes out `0` in
+         * both runners and the bound at `0.dp` held. It is 4dp rather than nothing: a pixel of rounding at
+         * either runner's density, plus slack for a lazy list whose end is extrapolated rather than
+         * measured. A row grown under the tail adds tens of dp, not four.
          */
-        private val MAX_TAIL_BELOW_LAST_ROW_DP = 0.dp
+        private val MAX_TAIL_BELOW_LAST_ROW_DP = 4.dp
 
         val menuLabel: String get() = rigText(R.string.thread_more_actions)
 

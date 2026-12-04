@@ -104,6 +104,17 @@ abstract class LocationSharingCardReachabilityFixture {
     protected abstract val windowHeightDp: Dp
 
     /**
+     * How far this variant's window may separate the card's deepest clickable from the end of the
+     * scrollable content. It is the distance [assertRestsAtTheEndOfTheContent] measures on unmutated code
+     * in that variant plus 8dp of slack — 140.0dp in the 411x891dp 2x runner, 76.0dp in the 640x320dp one,
+     * because what legitimately lies under that control is the group tracker's trailing text and how much
+     * of it wraps is a function of the window. One shared number would have to cover the larger window and
+     * would then be loose enough in the smaller one to hide a row the smaller window can see, so each
+     * runner states its own.
+     */
+    protected abstract val maxTailBelowDeepestActionDp: Dp
+
+    /**
      * Render the expanded card at its fullest — master on, background permission granted, two open
      * sessions, group tracker sending to a host with receive on, host mode on with two allowed
      * requesters — inside the band the app gives it, then certify the window.
@@ -381,7 +392,7 @@ abstract class LocationSharingCardReachabilityFixture {
             column,
             actions[deepest],
             "the deepest action in the card (#$deepest)",
-            MAX_TAIL_BELOW_DEEPEST_ACTION_DP,
+            maxTailBelowDeepestActionDp,
         )
     }
 
@@ -709,12 +720,6 @@ abstract class LocationSharingCardReachabilityFixture {
 
         /** `SettingsScreen`'s `Arrangement.spacedBy(16.dp)` between cards. */
         private val CARD_SPACING_DP = 16.dp
-
-        /**
-         * Measured on this rig by a probe run that printed both terms of [assertRestsAtTheEndOfTheContent]
-         * with the bound at `0.dp`: PROBE_PLACEHOLDER_DEEPEST.
-         */
-        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 0.dp
 
         /** Flick size for the scroll loops, in dp of the runner's density. */
         private val SCROLL_STEP_DP = 48.dp

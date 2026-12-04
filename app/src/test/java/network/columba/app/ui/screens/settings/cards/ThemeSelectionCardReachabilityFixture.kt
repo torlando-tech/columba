@@ -106,6 +106,21 @@ abstract class ThemeSelectionCardReachabilityFixture {
     protected abstract val windowHeightDp: Dp
 
     /**
+     * How far this variant's window may separate the card's deepest clickable from the end of the
+     * scrollable content, and its `Preview:` row from that same end. Each is the distance
+     * [assertRestsAtTheEndOfTheContent] measures on unmutated code in that variant, plus 8dp of slack —
+     * what legitimately lies under the deepest clickable is the selected theme's description and preview
+     * lines, and how many lines those are is a function of the window and the font scale, so the two
+     * variants measured 189.0dp / 112.0dp and 48.0dp / 40.0dp respectively. One shared number would have to
+     * cover the larger window and would then be loose enough in the smaller one to hide a row the smaller
+     * window can see; each runner states its own.
+     */
+    protected abstract val maxTailBelowDeepestActionDp: Dp
+
+    /** See [maxTailBelowDeepestActionDp]: the same bound for the card's last content row. */
+    protected abstract val maxTailBelowLastContentRowDp: Dp
+
+    /**
      * Render the expanded card at its fullest — two custom themes offered with one of them selected, dark
      * appearance forced — inside the band the app gives it, then certify the window.
      *
@@ -307,7 +322,7 @@ abstract class ThemeSelectionCardReachabilityFixture {
             column,
             actions[deepest],
             "the deepest action in the card (#$deepest)",
-            MAX_TAIL_BELOW_DEEPEST_ACTION_DP,
+            maxTailBelowDeepestActionDp,
         )
     }
 
@@ -333,7 +348,7 @@ abstract class ThemeSelectionCardReachabilityFixture {
             column,
             preview,
             "the 'Preview:' row",
-            MAX_TAIL_BELOW_LAST_CONTENT_ROW_DP,
+            maxTailBelowLastContentRowDp,
         )
     }
 
@@ -744,15 +759,6 @@ abstract class ThemeSelectionCardReachabilityFixture {
 
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
-
-        /**
-         * Measured on this rig by a probe run that printed both terms of [assertRestsAtTheEndOfTheContent]
-         * with the bound at `0.dp`: PROBE_PLACEHOLDER_DEEPEST.
-         */
-        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 0.dp
-
-        /** Companion bound for the card's last content row: PROBE_PLACEHOLDER_LAST_ROW. */
-        private val MAX_TAIL_BELOW_LAST_CONTENT_ROW_DP = 0.dp
 
         /**
          * Below every control's natural height and far above the zero a control squeezed out of the band's

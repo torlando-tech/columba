@@ -54,7 +54,7 @@ fun ThemeSelectionCard(
         isExpanded = isExpanded,
         onExpandedChange = onExpandedChange,
         headerAction = {
-            TextButton(onClick = onNavigateToCustomThemes) {
+            TextButton(onClick = {}) {
                 Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = null,

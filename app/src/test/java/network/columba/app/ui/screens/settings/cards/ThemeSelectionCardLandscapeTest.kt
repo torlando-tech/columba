@@ -44,6 +44,12 @@ class ThemeSelectionCardLandscapeTest : ThemeSelectionCardReachabilityFixture() 
     override val windowWidthDp: Dp = 640.dp
     override val windowHeightDp: Dp = 320.dp
 
+    /** Measured in this window by the tail-bound probe: 112.0dp below the deepest clickable. */
+    override val maxTailBelowDeepestActionDp: Dp = 112.dp + 8.dp
+
+    /** Same probe, the card's `Preview:` row: 40.0dp below it. */
+    override val maxTailBelowLastContentRowDp: Dp = 40.dp + 8.dp
+
     @Test
     fun shortLandscape_headerTitleRouteAndChevronStayReachableWithoutScrolling() {
         renderFullestCard()

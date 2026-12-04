@@ -1,14 +1,21 @@
 package network.columba.app.ui.screens
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +23,6 @@ import kotlinx.coroutines.flow.flowOf
 import network.columba.app.nomadnet.NomadNetSavedSite
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.NomadNetSitesViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,24 +80,31 @@ abstract class NomadNetHomeScreenReachabilityFixture {
     }
 
     /**
-     * The last content row and every saved row's `Menu` button must come to rest above the
-     * band the activity's navigation bar occupies. Requires the list to be scrolled to its
-     * end first, so what is measured is the resting position the screen's own bottom padding
-     * defines rather than wherever a partial scroll happened to stop; the band is measured
-     * from the list's own bottom edge, which is the edge that padding is reserved against.
+     * The last content row and every saved row's `Menu` button must come to rest above the band the
+     * activity's navigation bar occupies, and the last row must rest there at the end of the list's
+     * content — the band is measured from the list's own bottom edge, which is the edge that padding is
+     * reserved against.
+     *
+     * The scroll is driven here rather than inherited from [assertReachability]: `performScrollToNode`
+     * stops as soon as its target is visible, so content added below the row it scrolls to would leave
+     * this method measuring a mid-list position and calling it the end. Driving the scroll here is also
+     * what makes the numeric bound below independent of the order the claims run in.
      */
     protected fun assertClearOfBottomBar() {
-        val tree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
-        val range =
-            Regex("""VerticalScrollAxisRange = 'ScrollAxisRange\(value=([0-9.]+), maxValue=([0-9.]+)""")
-                .find(tree)
-                ?: throw AssertionError("the saved-sites list publishes no scroll range:\n$tree")
-        val value = range.groupValues[1].toFloat()
-        val maxValue = range.groupValues[2].toFloat()
+        val scroller = composeRule.onNode(hasScrollAction())
+        val axis = scrollListToEnd(scroller)
         assertTrue(
-            "the list must be scrolled to its end to measure where the last row rests " +
-                "(ScrollAxisRange value=$value maxValue=$maxValue)",
-            value >= maxValue - 1f,
+            "the saved-sites list publishes no scroll extent in this window (ScrollAxisRange " +
+                "value=${axis.value()} maxValue=${axis.maxValue()}): the rig composes a Continue row and " +
+                "two saved pages so that the list overflows the frame, and with nothing to scroll the " +
+                "measurements below would read wherever first paint left the last row, not where the " +
+                "screen's content padding puts it",
+            axis.maxValue() > SCROLL_END_TOLERANCE_PX,
+        )
+        assertTrue(
+            "the saved-sites list stopped at ${axis.value()} of ${axis.maxValue()} px, so the last row was " +
+                "measured somewhere inside the content rather than at its end",
+            axis.value() >= axis.maxValue() - SCROLL_END_TOLERANCE_PX,
         )
 
         val list = composeRule.onNode(hasScrollAction()).fetchSemanticsNode()
@@ -113,7 +126,66 @@ abstract class NomadNetHomeScreenReachabilityFixture {
                 "behind the app's bottom navigation bar",
             occluded.isEmpty(),
         )
+
+        val listBottom = scroller.getUnclippedBoundsInRoot().bottom
+        val foot = listBottom - APP_BOTTOM_BAR_HEIGHT_DP.dp
+        val lastRowBottom = composeRule.onNodeWithText(SHORT_HOME).getUnclippedBoundsInRoot().bottom
+        val inBandBelow = foot - lastRowBottom
+        val hiddenBelow = ((axis.maxValue() - axis.value()) / density()).dp
+        assertTrue(
+            "at the end of the scroll the last saved row ends at $lastRowBottom, with ${inBandBelow.value}dp " +
+                "of the list between it and the bar's top edge at $foot and ${hiddenBelow.value}dp of list " +
+                "still under the viewport (axis ${axis.value()} of ${axis.maxValue()}px): at most " +
+                "$MAX_TAIL_BELOW_LAST_ROW_DP of the screen's own bottom content padding may separate the " +
+                "last saved row from the end of the content, so anything added below the saved list shows " +
+                "here instead of hiding behind the containment above",
+            inBandBelow + hiddenBelow <= MAX_TAIL_BELOW_LAST_ROW_DP,
+        )
     }
+
+    /**
+     * Flick [list] to the end of its range and return the axis measured there. Progress is judged by the
+     * axis and never by movement: at the start of a scroll a step pointed the wrong way moves nothing at
+     * all, which looks exactly like the end (finding
+     * `scrollby-delta-sign-at-scroll-start-looks-like-the-end.md`), so the delta's sign is calibrated on
+     * the first flick that moves the axis. Two steps that move nothing end the loop, and the caller's
+     * axis assertion then reports where the list really stopped.
+     */
+    private fun scrollListToEnd(list: SemanticsNodeInteraction): ScrollAxisRange {
+        val stepPx = SCROLL_STEP_DP * density()
+        var steps = 0
+        var stalled = 0
+        var advanceSign = -1f
+        var axis = requireScrollAxis(list)
+        while (steps < MAX_SCROLL_STEPS && stalled < 2 && axis.maxValue() - axis.value() > SCROLL_END_TOLERANCE_PX) {
+            val before = axis.value()
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * stepPx) }
+            composeRule.waitForIdle()
+            steps++
+            axis = requireScrollAxis(list)
+            if (axis.value() - before > 0f) {
+                stalled = 0
+            } else {
+                if (axis.maxValue() - axis.value() > SCROLL_END_TOLERANCE_PX) {
+                    advanceSign = -advanceSign
+                }
+                stalled++
+            }
+        }
+        return axis
+    }
+
+    /** The list's published vertical scroll axis, or a failure naming the list. */
+    private fun requireScrollAxis(list: SemanticsNodeInteraction): ScrollAxisRange =
+        requireNotNull(
+            list
+                .fetchSemanticsNode("saved-sites list")
+                .config
+                .getOrNull(SemanticsProperties.VerticalScrollAxisRange),
+        ) {
+            "the saved-sites list publishes no VerticalScrollAxisRange, so there is no scroll end to " +
+                "measure the bottom-bar clearance at"
+        }
 
     private fun density(): Float = composeRule.activity.resources.displayMetrics.density
 
@@ -128,6 +200,27 @@ abstract class NomadNetHomeScreenReachabilityFixture {
 
         /** Material 3 `NavigationBar`'s content height — what the screen reserves for the bar. */
         const val APP_BOTTOM_BAR_HEIGHT_DP = 80f
+
+        /** One flick's distance, in dp of the runner's density. */
+        private const val SCROLL_STEP_DP = 48f
+
+        /** How far above its own offset the loop still treats the list as able to advance. */
+        private const val SCROLL_END_TOLERANCE_PX = 1f
+
+        /**
+         * Cap on the flick loop: several times more than either runner needs, so the loop ends once the axis
+         * stalls rather than on the cap.
+         */
+        private const val MAX_SCROLL_STEPS = 120
+
+        /**
+         * Measured on this rig by a probe run that printed both terms of the tail claim with the bound at
+         * `0.dp`: exactly 16.0dp below the last saved row in both runners — the screen's own
+         * `PaddingValues(bottom = 16.dp + bottomBarHeight)` (`NomadNetHomeScreen.kt:138-140`), whose bar
+         * term the band's foot already carries — with the axis clamped at `value == maxValue`. Bound: that
+         * padding plus 8dp, so a page saved below the ones this rig seeds cannot pass for content padding.
+         */
+        private val MAX_TAIL_BELOW_LAST_ROW_DP = 16.dp + 8.dp
 
         val SITE_THREAD =
             NomadNetSavedSite(

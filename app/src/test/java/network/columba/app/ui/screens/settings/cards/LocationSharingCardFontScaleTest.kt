@@ -43,6 +43,9 @@ class LocationSharingCardFontScaleTest : LocationSharingCardReachabilityFixture(
     override val windowWidthDp = 411.dp
     override val windowHeightDp = 891.dp
 
+    /** Measured in this window by the tail-bound probe: 140.0dp below the deepest clickable. */
+    override val maxTailBelowDeepestActionDp = 140.dp + 8.dp
+
     private fun renderAtLargeFont() =
         renderFullestCard { content ->
             WithFontScale(2f) { content() }

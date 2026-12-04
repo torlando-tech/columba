@@ -267,6 +267,48 @@ class VoiceCallPermissionsCardTest {
         )
     }
 
+    /**
+     * The 3 s tick is behaviour, not decoration: a user who grants something in Android Settings and comes
+     * back to an open page must see the card follow them (`VoiceCallPermissionsCard.kt:88-96`). Deleting
+     * the loop would leave every other test here green while the row kept offering a settings page for a
+     * permission the user already granted, so this flips the permission underneath a rendered card — the
+     * microphone through the runtime shadow, overlay through the seam's answer — advances past one poll,
+     * and requires the rows to move.
+     */
+    @Test
+    fun permissionGrantedWhileOpen_isPickedUpByTheNextPoll() {
+        renderCard()
+        assertEquals(
+            "every permission is missing before the grant",
+            3,
+            voiceCallPermActionButtonsByPosition(composeRule).size,
+        )
+
+        val pollIntervalMs = 3000L
+        permissions.micGranted = true
+        permissions.overlayGranted = true
+        permissions.applyPermissionShadow(composeRule.activity)
+        composeRule.mainClock.advanceTimeBy(pollIntervalMs)
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "only the permission still missing keeps a settings action after the refresh",
+            1,
+            voiceCallPermActionButtonsByPosition(composeRule).size,
+        )
+        assertEquals(
+            "the two rows whose permission arrived are now marked granted",
+            2,
+            tree().split(harnessResText(R.string.settings_voice_granted)).size - 1,
+        )
+        actionButtonInRow(0).performClick()
+        assertEquals(
+            "the surviving action must belong to the permission that is still missing",
+            listOf(VoiceCallPermissionsCardState.FULL_SCREEN_SETTINGS_INTENT),
+            drainStartedIntents(),
+        )
+    }
+
     @Test
     fun callsDisabled_expandedBodyStillOffersTheMissingPermissionActions() {
         renderCard(allowVoiceCalls = false)

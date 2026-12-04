@@ -225,17 +225,25 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     /**
      * The portrait claim: nothing to scroll, and every action whole inside the band at rest. The axis is
      * read first, so a body that grew past the band fails on the extent rather than silently turning this
-     * into a scroll test.
+     * into a scroll test. The bound is a rounding tolerance, not the tail-padding allowance
+     * ([MAX_TAIL_BELOW_DEEPEST_ACTION_DP]): that constant bounds content lying below the last control once
+     * the viewport rests, which is a different question from whether a scroll is needed at all. Reusing it
+     * here would let ~40 dp of body hide under the fold while the variant still claimed no scrolling was
+     * required, and the per-action containment checks could not see it because those only ask that a
+     * control be whole once it is in view.
      */
     protected fun assertCardBodyFullyVisibleAtRest() {
         val extent = scrollExtent()
         val leftoverDp = if (extent == null) 0f else (extent.maxValue - extent.value) / density()
+        val noScrollToleranceDp = 1f
         assertTrue(
             "the column hosting the card has ${leftoverDp}dp of content under the viewport " +
                 "(axis ${extent?.value ?: 0f} of ${extent?.maxValue ?: 0f}px) in this " +
-                "${windowWidthDp.value}x$windowHeightDp window, so this variant can no longer claim the " +
-                "card's actions are reachable without scrolling",
-            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
+                "${windowWidthDp.value}x$windowHeightDp window: this variant claims the card is reachable " +
+                "without scrolling, so its whole scroll range must stay within ${noScrollToleranceDp}dp of " +
+                "zero — either the body grew, or the band this rig hands the card is not the one the " +
+                "portrait layout gives it",
+            leftoverDp <= noScrollToleranceDp,
         )
         actionButtons().forEachIndexed { index, button -> assertControlReachable(button, "action #$index") }
     }

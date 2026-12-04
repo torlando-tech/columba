@@ -61,7 +61,7 @@ fun RNodeFlasherCard(
 
         // Action button
         Button(
-            onClick = onOpenFlasher,
+            onClick = onOpenPyxisUpdater,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(

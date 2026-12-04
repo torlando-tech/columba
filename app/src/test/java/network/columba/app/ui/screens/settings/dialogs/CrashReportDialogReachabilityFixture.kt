@@ -178,6 +178,13 @@ abstract class CrashReportDialogReachabilityFixture {
      * otherwise walk straight into.
      */
     protected fun assertDialogWindowFitsTheDisplay() {
+        val rootCount = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes().size
+        assertTrue(
+            "expected the host activity's window plus the dialog's own — 2 compose roots — found $rootCount: the " +
+                "screen below is anchored on the display and the content on the dialog's root, so it has to know " +
+                "which window is which",
+            rootCount == 2,
+        )
         val window = dialogWindowBox()
         val dialogWidth = window.right - window.left
         val dialogHeight = window.bottom - window.top

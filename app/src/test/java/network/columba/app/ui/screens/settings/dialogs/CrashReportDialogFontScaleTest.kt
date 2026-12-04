@@ -5,6 +5,8 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.test.WithFontScale
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
@@ -31,6 +33,7 @@ import org.robolectric.annotation.Config
  * not "it can be scrolled to"). The landscape sibling — where this window shape genuinely cannot fit the body —
  * is `CrashReportDialogLandscapeTest`.
  */
+@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
 class CrashReportDialogFontScaleTest : CrashReportDialogReachabilityFixture() {
     override val windowWidthDp = 411.dp

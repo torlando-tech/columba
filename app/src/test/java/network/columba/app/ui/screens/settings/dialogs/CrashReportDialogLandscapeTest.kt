@@ -3,6 +3,8 @@ package network.columba.app.ui.screens.settings.dialogs
 import android.app.Application
 import androidx.compose.ui.unit.dp
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
@@ -36,6 +38,7 @@ import org.robolectric.annotation.Config
  * body and no `LocalCapabilities` read. The enlarged-font sibling is `CrashReportDialogFontScaleTest`, whose
  * window fits the whole body at font scale 2, so the two runners together cover the shape range.
  */
+@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp-xhdpi")
 class CrashReportDialogLandscapeTest : CrashReportDialogReachabilityFixture() {
     override val windowWidthDp = 640.dp

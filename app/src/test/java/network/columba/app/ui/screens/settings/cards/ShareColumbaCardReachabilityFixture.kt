@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -131,7 +132,11 @@ abstract class ShareColumbaCardReachabilityFixture {
     private fun renderBand(cards: List<@Composable (@Composable () -> Unit) -> Unit>) {
         composeRule.setContent {
             ColumbaTheme {
-                Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
+                // The window the containment checks measure against: a `requiredSize` frame carrying the
+                // reserved harness tag — never a `fillMaxSize` box, which reports whatever the host handed
+                // out — certified by [assertFrameIsWindow] against the size the runner states and against
+                // the composition root.
+                Box(modifier = Modifier.requiredSize(windowWidthDp, windowHeightDp).testTag(HARNESS_WINDOW_TAG)) {
                     // The host's band, modifier for modifier: `SettingsScreen` lays its cards out in
                     // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
                     // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between them

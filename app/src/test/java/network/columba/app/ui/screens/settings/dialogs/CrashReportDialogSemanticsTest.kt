@@ -100,8 +100,8 @@ class CrashReportDialogSemanticsTest {
         assertSnapshotHasContent(
             tree,
             TITLE,
-            "Exception: NullPointerException",
-            "Time: 2024-01-18 15:32:15",
+            EXCEPTION_LINE,
+            TIME_LINE,
             REDACTION_NOTE,
             REPORT_LABEL,
             DISMISS_LABEL,
@@ -196,18 +196,18 @@ class CrashReportDialogSemanticsTest {
     }
 
     /**
-     * The dialog's skeleton, counted rather than read off the golden: exactly one row matching each of
-     * `^Exception: .*$` and `^Time: .*$`, exactly one pressable per decision, and [messageRowsRendered]
-     * row(s) carrying [messageText]. A body that had dropped a row would still satisfy every `contains`
-     * above only because this file names the row it kept, and a dialog that composed the message row twice
-     * (or after the guard that is supposed to skip it) would otherwise pass as "the message is there".
+     * The dialog's skeleton, counted rather than read off the golden: exactly one exception row and one
+     * crash-time row, exactly one pressable per decision, and [messageRowsRendered] row(s) carrying
+     * [messageText]. A body that had dropped a row would still satisfy every `contains` above only because
+     * this file names the row it kept, and a dialog that composed the message row twice (or after the guard
+     * that is supposed to skip it) would otherwise pass as "the message is there".
      */
     private fun assertDialogShape(
         messageText: String,
         messageRowsRendered: Int,
     ) {
-        assertExactlyOne(hasText(EXCEPTION_ROW), "exception row")
-        assertExactlyOne(hasText(TIME_ROW), "crash-time row")
+        assertExactlyOne(hasText(EXCEPTION_LINE, substring = false), "exception row")
+        assertExactlyOne(hasText(TIME_LINE, substring = false), "crash-time row")
         assertEquals(
             "the dialog must offer exactly one pressable 'Report Bug' action",
             1,
@@ -300,14 +300,17 @@ class CrashReportDialogSemanticsTest {
         const val DISMISS_LABEL = "Dismiss"
 
         const val TRUNCATION_LIMIT = 100
+
         const val REFERENCE_MESSAGE = "Attempt to invoke method on null object"
 
         val REDACTION_NOTE =
             "Your bug report will include system info and recent logs. Sensitive data like identity " +
                 "hashes and IP addresses are automatically redacted."
 
-        val EXCEPTION_ROW = Regex("^Exception: .*$")
+        /** The exception row of the reference report: package stripped at `CrashReportDialog.kt:47`. */
+        const val EXCEPTION_LINE = "Exception: NullPointerException"
 
-        val TIME_ROW = Regex("^Time: .*$")
+        /** The crash-time row of the reference timestamp, with the zone pinned to UTC above. */
+        const val TIME_LINE = "Time: 2024-01-18 15:32:15"
     }
 }

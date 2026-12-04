@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -23,7 +22,6 @@ import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
-import io.mockk.anyOrNull
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -476,7 +474,7 @@ class TcpClientWizardScreenTest {
             )
         every { mockViewModel.canProceed() } returns false
         every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg() }
+        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg<Long>() }
 
         // When
         composeTestRule.setContent {
@@ -506,7 +504,7 @@ class TcpClientWizardScreenTest {
             )
         every { mockViewModel.canProceed() } returns false
         every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg() }
+        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg<Long>() }
 
         // When
         composeTestRule.setContent {
@@ -616,10 +614,10 @@ class TcpClientWizardScreenTest {
             )
         every { mockViewModel.canProceed() } returns true
         every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg() }
+        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg<Long>() }
         every {
             mockViewModel.setInitialValues(any(), any(), any(), anyOrNull(), anyOrNull())
-        } answers { seededHosts += firstArg() }
+        } answers { seededHosts += firstArg<String>() }
 
         // When
         composeTestRule.setContent {

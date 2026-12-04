@@ -39,6 +39,9 @@ class AboutCardLandscapeTest : AboutCardReachabilityFixture() {
     override val windowWidthDp: Dp = 640.dp
     override val windowHeightDp: Dp = 272.dp
 
+    /** Measured in this window by the tail-bound probe (issue 146): 36.0dp below `Report Bug`. */
+    override val maxTailBelowDeepestActionDp = 36.dp + 8.dp
+
     @Test
     fun shortLandscape_expandedCardKeepsItsHeaderAndUpdatesSectionReachable() {
         renderExpandedCard()

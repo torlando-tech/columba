@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,6 +33,10 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TncConfigurationStepFontScaleTest : TncConfigurationStepReachabilityFixture() {
+
+    /** Measured in this window by the tail-bound probe (issue 146): 0.0dp below `Skip (configure later)`. */
+    override val maxTailBelowDeepestActionDp = 0.dp + 8.dp
+
     @Test
     fun largeFont_keepsTheHeadingAndBothSectionTitlesWhole() {
         renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { ConfiguredStep() }
@@ -62,7 +67,7 @@ class TncConfigurationStepFontScaleTest : TncConfigurationStepReachabilityFixtur
         // whereas scrolling only to Apply leaves Skip below the fold (where clipped bounds are empty).
         scrollToAndAssertWholeInWindow(SECONDARY_ACTION, 35f)
         assertWholeInWindow(PRIMARY_ACTION, 45f)
-        assertScrolledToTheTail()
+        assertScrolledToTheTail(SECONDARY_ACTION)
     }
 
     @Test

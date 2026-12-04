@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,13 +28,17 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TncConfigurationStepLandscapeTest : TncConfigurationStepReachabilityFixture() {
+
+    /** Measured in this window by the tail-bound probe (issue 146): 4.0dp below `Skip (configure later)`. */
+    override val maxTailBelowDeepestActionDp = 4.dp + 8.dp
+
     @Test
     fun shortLandscape_reachesBothActionsAndEndsAtTheTail() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, MIN_SHORT_HEIGHT_DP, MAX_SHORT_HEIGHT_DP, 1f) { ConfiguredStep() }
         assertScrollableContentOverflows()
         scrollToAndAssertWholeInWindow(PRIMARY_ACTION, ACTION_MIN_HEIGHT_DP)
         scrollToAndAssertWholeInWindow(SECONDARY_ACTION, ACTION_MIN_HEIGHT_DP)
-        assertScrolledToTheTail()
+        assertScrolledToTheTail(SECONDARY_ACTION)
     }
 
     @Test

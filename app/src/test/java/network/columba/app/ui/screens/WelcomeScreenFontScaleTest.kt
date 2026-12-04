@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
@@ -28,6 +29,10 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WelcomeScreenFontScaleTest : WelcomeScreenReachabilityFixture() {
+
+    /** Measured in this window by the tail-bound probe (issue 146): 40.0dp below the footer. */
+    override val maxTailBelowLastRowDp = 40.dp + 8.dp
+
     @Test
     fun largeFont_keepsTitleVisibleAndEveryWelcomeExitReachable() {
         composeRule.setContent {

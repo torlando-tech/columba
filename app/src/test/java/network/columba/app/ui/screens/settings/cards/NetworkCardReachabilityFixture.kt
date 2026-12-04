@@ -625,10 +625,13 @@ abstract class NetworkCardReachabilityFixture {
         private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
 
         /**
-         * The portrait check's zero-extent bound: with the axis at rest nothing hides under the viewport, so
-         * everything between the deepest action and the card's own lower edge has to be the card body's
-         * bottom padding (`CollapsibleSettingsCard.kt:66-74`, `Column(…padding(16.dp))`) plus slack for
-         * dp/px rounding.
+         * The portrait check's zero-extent bound. With the axis at rest (`axis at 0.0 of 0.0 px`, measured)
+         * nothing hides under the viewport, so everything between the deepest action and the card's own lower
+         * edge has to be the `CollapsibleSettingsCard` body's 16 dp bottom inset
+         * (`CollapsibleSettingsCard.kt:66-74`) — measured **16.0 dp** here, the BLE button's lower edge at
+         * 735.5 dp inside a container ending at 751.5 dp. The 120 dp proof mutant pushes this card 17.0 dp
+         * past the viewport, so it leaves this branch and lands in the two-term one, which measures
+         * **164.0 dp** (155.5 dp of empty band under the action + 8.5 dp under the viewport) and reddens.
          */
         private val MAX_TAIL_INSIDE_CARD_DP = 16.dp + 8.dp
 

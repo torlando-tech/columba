@@ -235,7 +235,8 @@ abstract class AutoAnnounceCardReachabilityFixture {
      *    pays with its own overhang instead of with a false failure (137 datum (c)).
      *  - extent == 0 (the portrait variant as measured): the visible term goes to the **card's own container
      *    bottom**, so a row grown beneath `Announce Now` must pay against a card-padding-sized bound.
-     *    Measured to the raw band foot it would count the ~250 dp of empty band and redden correct code.
+     *    Measured to the raw band foot it would count the 258.0 dp of band below the unmutated button
+     *    (its lower edge rests at 577.0 dp in an 835.0 dp window) and redden correct code.
      *
      * Both terms are printed separately, so a failure attributes itself. The published `ScrollAxisRange` is
      * in pixels, so the axis term is divided by the display density before it meets a dp bound.
@@ -538,19 +539,21 @@ abstract class AutoAnnounceCardReachabilityFixture {
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
-         * The two-term bound: the card's own 16 dp bottom inset (`CollapsibleSettingsCard.kt:66-74`) plus the
-         * host column's 16 dp bottom padding — which is exactly what the sum of the two terms measures for an
-         * unmutated card, since the card is the column's only child — plus 8 dp of slack for the pixel/dp
-         * rounding the axis terms carry. The `+ 8` is what the sibling settings-card fixtures allow and what
-         * keeps this from sitting on a knife edge at exactly 32 dp.
+         * The two-term bound. The card is the rig column's only child, so for an unmutated card the two terms
+         * sum to exactly the card body's 16 dp bottom inset plus the column's own 16 dp bottom padding —
+         * measured **32.0 dp** (`0.0 dp` between the button's lower edge and the foot of the band, `32.0 dp`
+         * under the viewport) in the 640x272 landscape runner. `16 + 16` alone therefore sat on a knife edge
+         * at exactly that value; `+ 8` is the rounding slack the sibling settings-card fixtures allow. The
+         * 120 dp proof mutant measures **152.0 dp** here and reddens it.
          */
         private val MAX_TAIL_BELOW_LAST_ROW_DP = 16.dp + 16.dp + 8.dp
 
         /**
-         * The zero-extent branch's bound: with the axis at rest nothing hides under the viewport, so
-         * everything between the tail action and the card's own lower edge has to be the card body's bottom
-         * padding (`CollapsibleSettingsCard.kt:66-74`, `Column(…padding(16.dp))`) plus slack for dp/px
-         * rounding.
+         * The zero-extent branch's bound: with the axis at rest (`axis at 0.0 of 0.0 px`, measured in the
+         * portrait runner) nothing hides under the viewport, so everything between the tail button and the
+         * card's own lower edge has to be the `CollapsibleSettingsCard` body's 16 dp bottom inset
+         * (`CollapsibleSettingsCard.kt:66-74`) plus slack for dp/px rounding — measured **16.0 dp** here, and
+         * **136.0 dp** for the 120 dp proof mutant, which reddens it.
          */
         private val MAX_TAIL_INSIDE_CARD_DP = 16.dp + 8.dp
 

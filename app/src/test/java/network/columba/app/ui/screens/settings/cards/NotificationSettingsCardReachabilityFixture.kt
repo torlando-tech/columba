@@ -492,10 +492,14 @@ abstract class NotificationSettingsCardReachabilityFixture {
         private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
 
         /**
-         * The zero-extent branch's bound: with the axis at rest nothing hides under the viewport, so
-         * everything between the tail action and the card's own lower edge has to be the card body's bottom
-         * padding (`CollapsibleSettingsCard.kt:66-74`, `Column(…padding(16.dp))`) plus slack for dp/px
-         * rounding.
+         * The zero-extent branch's bound. With the axis at rest (`axis at 0.0 of 0.0 px`, measured in both
+         * runners) nothing hides under the viewport, so everything between the tail action and the card's own
+         * lower edge has to be padding: measured **16.0 dp** in the 411x891 portrait runner (the
+         * `CollapsibleSettingsCard` body's 16 dp bottom inset, `CollapsibleSettingsCard.kt:66-74`) and
+         * **20.0 dp** in the 640x320 landscape one, where the full-width button's measured box sits 4 dp off
+         * that inset. The bound leaves slack for the wider of the two, and a row grown under the action pays
+         * into it in full: the 120 dp proof mutant measures **148.0 dp** here (inset + the card body's 8 dp
+         * inter-row gap + the row) and reddens it.
          */
         private val MAX_TAIL_INSIDE_CARD_DP = 16.dp + 8.dp
 

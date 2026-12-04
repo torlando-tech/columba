@@ -89,6 +89,10 @@ import org.junit.rules.RuleChain
  * a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment checks measure
  * against is *the* window the rule shows — [assertFrameIsWindow] proves that box measures the width and
  * height the runner claims and that its bounds coincide with the composition root.
+ * The two certified windows, as the probe branch measured them: portrait `DpRect(left=0.0.dp,
+ * top=0.0.dp, right=411.0.dp, bottom=835.0.dp)` (the `h891dp` qualifier's frame inside the 56 dp of status
+ * band this theme does not draw under) and landscape `DpRect(0.0, 0.0, 640.0, 272.0)` (320 less 48 dp),
+ * leaving bands of **771 dp** and **208 dp** below the 64 dp app bar the column starts under.
  * `ComposeUiHarness.withWindowHeightDp` is not used: it pins the width at 640 dp, and the extra width over a
  * real phone (411 dp) removes exactly the wrapping pressure that makes a 2x-font paragraph tall — which is
  * the pressure this card's single long description is all about.
@@ -593,21 +597,25 @@ abstract class ShareColumbaCardReachabilityFixture {
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
         /**
-         * Measured in the portrait runner at 2x font, where the controls of this card are at their smallest
-         * relative to the band: the collapse chevron 40.0 dp and the 'Share Columba APK' action 56.0 dp tall.
-         * A floor this low cannot redden correct code, while a row the band squeezed toward zero still
-         * reddens it — which is what the floor exists to catch.
+         * Measured in both runners: the collapse chevron is 40.0 dp tall (`DpRect(left=564.0, top=1416.0,
+         * right=604.0, bottom=1456.0)` in the landscape runner, `left=335.0 … bottom=1456.0` in the portrait
+         * one) and the 'Share Columba APK' action 53.5 dp at 2x font
+         * (`DpRect(left=32.0, top=1667.5, right=379.0, bottom=1721.0)`) / 40.0 dp at 1x
+         * (`DpRect(left=32.0, top=1524.0, right=608.0, bottom=1564.0)`). A floor this low — half the smallest
+         * of those — cannot redden correct code, while a row the band squeezed toward zero still reddens it,
+         * which is what the floor exists to catch.
          */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
         /**
          * Narrowest strip the card's description paragraph may render at.
          *
-         * Probed, not guessed: with the floor set above every real value the assertion message printed the
-         * offender's box, and the paragraph is 315.0 dp wide at 2x font in the 411 dp portrait runner
-         * (`DpRect(left=48.0, top=1444.0, right=363.0, bottom=1610.0)`) and 576.0 dp in the 640 dp landscape
-         * runner at 1x. The floor sits far below both — a paragraph this long can only approach it if its
-         * container stops giving it width, and it then stacks into unreadable one-word lines.
+         * Probed, not guessed (throwaway `harness/share-card-probe` branch, whose failure messages printed
+         * these boxes): the paragraph is **347.0 dp** wide at 2x font in the 411 dp portrait runner
+         * (`DpRect(left=32.0, top=1468.0, right=379.0, bottom=1655.5)`) and **576.0 dp** at 1x in the 640 dp
+         * landscape runner (`DpRect(left=32.0, top=1468.0, right=608.0, bottom=1508.0)`). The floor sits at
+         * ~28% of the narrowest measurement: far below any correct rendering, far above the one-word-per-line
+         * stack (issue 120 measured 34.5 dp for a row squeezed that way) it exists to catch.
          */
         private val MIN_READABLE_TEXT_WIDTH_DP = 96.dp
 

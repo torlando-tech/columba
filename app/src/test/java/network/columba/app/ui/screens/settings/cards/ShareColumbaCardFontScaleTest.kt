@@ -17,12 +17,12 @@ import org.robolectric.annotation.GraphicsMode
  * measure the wrapping pressure away, and this card's whole height *is* one wrapping paragraph).
  *
  * The card sits fifteenth in `SettingsScreen`'s scrolling column, so no variant of it gets a first-paint
- * claim: the fixture's [PAGE_ABOVE_CARD_DP stand-in][network.columba.app.ui.screens.settings.cards.ShareColumbaCardReachabilityFixture]
- * puts it where the page puts it, the first test therefore proves the rig really is scrolled (positive axis
- * extent, tail action below the band at rest) and then brings the chevron, the paragraph and the action whole
- * into the band. At 2x font the description alone measures 166.0 dp here (4 lines at ~41 dp), so the whole
- * card lands around 300 dp — under the 755 dp band this window leaves below the app bar, which is why every
- * control is reachable *whole* rather than only partly.
+ * claim: the fixture's 1300 dp page stand-in puts it where the page puts it — the column publishes
+ * `ScrollAxisRange(value=0.0, maxValue=1836.0)` px, i.e. 918 dp of content still under the viewport at rest —
+ * and the first test certifies that before any reachability claim is made. Measured here at 2x font the
+ * description paragraph is 187.5 dp tall (`DpRect(left=32.0, top=1468.0, right=379.0, bottom=1655.5)`), which
+ * puts the whole expanded card at ~322 dp inside the **771 dp** band this window leaves below the 64 dp app
+ * bar, so every control arrives *whole* rather than only partly.
  *
  * `@GraphicsMode(GraphicsMode.Mode.NATIVE)` per plan §2.1: without it `Paint.measureText` is stubbed and font
  * scale has no observable effect on layout; [largeFont_enlargesTheLayoutThisVariantClaimsToMeasure] measures

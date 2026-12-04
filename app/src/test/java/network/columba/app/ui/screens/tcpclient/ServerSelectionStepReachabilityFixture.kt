@@ -360,8 +360,6 @@ abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarne
     /** A row's tap target: found by its own label plus the click action, never by position or substring. */
     private fun cardMatcher(label: String): SemanticsMatcher = hasClickAction() and hasText(label, substring = false)
 
-    private fun firstServerName(): String = COMMUNITY_SERVERS.first().name
-
     private fun lastServerName(): String = COMMUNITY_SERVERS.last().name
 
     private fun assertContainedInWindow(control: Control) =

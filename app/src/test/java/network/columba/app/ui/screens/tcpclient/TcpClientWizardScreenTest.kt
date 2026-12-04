@@ -12,12 +12,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
-import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.TcpClientWizardTestFixtures
-import network.columba.app.viewmodel.TcpClientWizardStep
-import network.columba.app.viewmodel.TcpClientWizardViewModel
-import network.columba.app.viewmodel.UiMessage
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -25,6 +19,12 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.R
+import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.TcpClientWizardTestFixtures
+import network.columba.app.viewmodel.TcpClientWizardStep
+import network.columba.app.viewmodel.TcpClientWizardViewModel
+import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

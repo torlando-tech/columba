@@ -20,8 +20,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
@@ -449,7 +449,6 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         scroller: SemanticsNodeInteraction,
         node: SemanticsNodeInteraction,
     ) {
-        val stepPx = SCROLL_STEP_DP.value * density()
         var steps = 0
         var stalled = 0
         while (steps < MAX_SCROLL_STEPS) {
@@ -463,9 +462,21 @@ abstract class TcpClientWizardScreenReachabilityFixture {
             if (settled) {
                 return
             }
-            val wanted = if (bounds.bottom > band.bottom) 1f else -1f
+            // A node taller than its region is steered by that middle, and in small increments: a full
+            // flick is wider than the short-landscape region, so one step could carry the middle clean
+            // past it — and carry the row out of the lazy list's composed window, where its bounds are
+            // gone and every later measurement of it dies as "Failed to retrieve bounds of the node".
+            val wanted =
+                if (!nodeFitsRegion) {
+                    if ((bounds.top + bounds.bottom) / 2 < band.top) -1f else 1f
+                } else if (bounds.bottom > band.bottom) {
+                    1f
+                } else {
+                    -1f
+                }
+            val step = if (nodeFitsRegion) SCROLL_STEP_DP else (band.bottom - band.top) / 4
             val before = scrollOffset() ?: 0f
-            scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx) }
+            scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx(step)) }
             composeRule.waitForIdle()
             steps++
             val moved = (scrollOffset() ?: 0f) - before
@@ -479,6 +490,9 @@ abstract class TcpClientWizardScreenReachabilityFixture {
             }
         }
     }
+
+    /** One [scrollUntilInsideBand] step, in the pixels the `ScrollBy` action expects. */
+    private fun stepPx(step: Dp): Float = step.value * density()
 
     /**
      * How much of the step's content still lies below the viewport, in dp: `maxValue - value` from the
@@ -590,11 +604,9 @@ abstract class TcpClientWizardScreenReachabilityFixture {
     }
 
     /** The step's last community-server card: the clickable row, so the height floor measures the row and not one label. */
-    private fun rowMatcher(): SemanticsMatcher =
-        hasClickAction() and hasText(lastServerName(), substring = false)
+    private fun rowMatcher(): SemanticsMatcher = hasClickAction() and hasText(lastServerName(), substring = false)
 
-    private fun actionMatcher(): SemanticsMatcher =
-        hasClickAction() and hasText(primaryActionLabel(), substring = false)
+    private fun actionMatcher(): SemanticsMatcher = hasClickAction() and hasText(primaryActionLabel(), substring = false)
 
     private fun primaryActionLabel(): String = resText(R.string.tcp_wizard_next)
 
@@ -611,7 +623,9 @@ abstract class TcpClientWizardScreenReachabilityFixture {
                 TcpCommunityServer(name = "Fifth Server", host = "fifth.example.com", port = 8000),
             )
 
-    private fun density(): Float = ApplicationProvider.getApplicationContext<Application>().resources.displayMetrics.density
+    private fun density(): Float =
+        ApplicationProvider.getApplicationContext<Application>()
+            .resources.displayMetrics.density
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 

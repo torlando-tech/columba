@@ -119,19 +119,21 @@ class HashSectionTest {
 
     /**
      * The dialogs that host this section re-render it with the real hash once the identity loads, inside one
-     * composition. A section that latched its first value in `remember` would keep showing the placeholder and
-     * copy that placeholder to the clipboard.
+     * composition. A section that latched its first value in `remember` would keep showing the placeholder, and
+     * the copy callback the caller builds around that value would hand the placeholder to the clipboard, so the
+     * callback records the hash its own composition rendered and the click has to report the replaced value.
      */
     @Test
     fun aReplacedHashIsTheValueShownAndTheValueCopiedInsideOneComposition() {
         liveHash.value = IDENTITY_HASH
-        val recorder = Recorder()
+        val copied = mutableListOf<String>()
         composeRule.setContent {
             MaterialTheme {
+                val hash = liveHash.value
                 HashSection(
                     title = TITLE,
-                    hash = liveHash.value,
-                    onCopy = { recorder.copies++ },
+                    hash = hash,
+                    onCopy = { copied += hash },
                 )
             }
         }
@@ -142,7 +144,7 @@ class HashSectionTest {
         composeRule.onNodeWithText(DESTINATION_HASH).assertIsDisplayed()
         composeRule.onAllNodesWithText(IDENTITY_HASH).assertCountEquals(0)
         composeRule.onNodeWithContentDescription(COPY_DESCRIPTION).performClick()
-        assertEquals(1, recorder.copies)
+        assertEquals(listOf(DESTINATION_HASH), copied)
     }
 
     // ========== Rig ==========

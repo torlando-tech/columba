@@ -2,6 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Activity
 import android.app.Application
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +21,6 @@ import androidx.test.runner.lifecycle.Stage
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -180,12 +180,19 @@ class IdentityDetailsDialogTest {
         assertEquals(DESTINATION_HASH, clipboardText())
     }
 
-    /** Before anything is tapped the clipboard is untouched: the dialog must not write on composition. */
+    /**
+     * Text the user copied earlier survives the dialog: nothing is written until a copy button is pressed. An
+     * empty clipboard cannot tell "did not write" from "cleared on open", so the test seeds a sentinel first and
+     * requires that same string to be there after composition.
+     */
     @Test
-    fun openingTheDialogLeavesTheClipboardAlone() {
+    fun openingTheDialogLeavesExistingClipboardContentAlone() {
+        val sentinel = "copied before the dialog opened"
+        hostClipboard().setPrimaryClip(ClipData.newPlainText("harness-sentinel", sentinel))
+
         renderDialog(identityHash = IDENTITY_HASH, destinationHash = DESTINATION_HASH, recorder = Recorder())
 
-        assertNull(clipboardText())
+        assertEquals(sentinel, clipboardText())
     }
 
     // ========== The QR section ==========
@@ -241,11 +248,14 @@ class IdentityDetailsDialogTest {
     }
 
     /** The system clipboard the dialog's `LocalClipboardManager` writes through. */
-    private fun clipboardText(): String? {
+    private fun hostClipboard(): ClipboardManager {
         val resumedActivities = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
         val hostActivity = resumedActivities.first() as Activity
-        val clipboardManager = hostActivity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = clipboardManager.primaryClip ?: return null
+        return hostActivity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    }
+
+    private fun clipboardText(): String? {
+        val clip = hostClipboard().primaryClip ?: return null
         return clip.getItemAt(0).text?.toString()
     }
 

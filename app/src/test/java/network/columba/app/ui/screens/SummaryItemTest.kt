@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -104,24 +105,21 @@ class SummaryItemTest {
     }
 
     /**
-     * The icon is silent but not gone: with an empty caption the value is still pushed down by the icon and
-     * its spacer, so the item does not collapse into a bare number sitting at the top of the card.
+     * The icon is silent but not gone: with an empty caption the value is still pushed down by the whole icon
+     * (`Modifier.size(32.dp)`, `:426`), so the item does not collapse into a bare number sitting at the top of
+     * the card. Measured against the icon's own height rather than "anything above the value": the 4dp spacer
+     * at `:429` alone would satisfy a bare `valueTop > boxTop` even with the glyph deleted.
      */
     @Test
     fun anEmptyCaptionStillLeavesTheIconSlotAboveTheValue() {
         renderItem(value = "7", label = "")
 
         composeRule.onNodeWithText("7").assertIsDisplayed()
-        val valueTop = boundsOf("7").top
-        val boxTop =
-            composeRule
-                .onNodeWithTag(BOX_TAG)
-                .fetchSemanticsNode("the frame the item is rendered in")
-                .boundsInRoot
-                .top
+        val gapPx = boundsOf("7").top - boundsOfTag(BOX_TAG).top
+        val iconHeightPx = ICON_SIZE_DP * density
         assertTrue(
-            "the icon and its spacer must occupy space above the value (value top $valueTop, frame top $boxTop)",
-            valueTop > boxTop,
+            "the icon must be what holds the value down: gap $gapPx px, icon $iconHeightPx px",
+            gapPx >= iconHeightPx,
         )
     }
 
@@ -151,9 +149,22 @@ class SummaryItemTest {
             .fetchSemanticsNode("expected exactly one node showing \"$text\"")
             .boundsInRoot
 
+    private fun boundsOfTag(tag: String): Rect =
+        composeRule
+            .onNodeWithTag(tag)
+            .fetchSemanticsNode("expected exactly one node tagged \"$tag\"")
+            .boundsInRoot
+
+    /** The density Compose resolves `32.dp` against, i.e. the one the host activity reports. */
+    private val density: Float
+        get() = ApplicationProvider.getApplicationContext<Application>().resources.displayMetrics.density
+
     companion object {
         /** Frame the item is measured against; not used to assert anything about the item itself. */
         private const val BOX_TAG = "summary-item-test-frame"
+
+        /** The production icon size (`Modifier.size(32.dp)`, `:426`), in dp. */
+        private const val ICON_SIZE_DP = 32f
 
         private val TEXT_NODE = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
 

@@ -122,6 +122,7 @@ class PathInfoSectionTest {
         )
 
         assertEquals(listOf(connectingText), renderedTexts())
+        composeRule.onAllNodes(PROGRESS_NODE).assertCountEquals(0)
     }
 
     // ========== Active link metrics ==========

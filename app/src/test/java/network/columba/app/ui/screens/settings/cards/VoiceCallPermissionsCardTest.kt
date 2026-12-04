@@ -1,0 +1,360 @@
+package network.columba.app.ui.screens.settings.cards
+
+import android.app.Application
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import network.columba.app.R
+import network.columba.app.ui.theme.ColumbaTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * Layer B for [VoiceCallPermissionsCard] (plan `.scratch/ui-extraction-harness/plan-harness.md` §1): what
+ * each touch target really does, and which body the state produces.
+ *
+ * Two parameters carry callbacks: `onExpandedChange` fires from two different places — the whole card is
+ * `clickable` (`VoiceCallPermissionsCard.kt:112-116`) and the header chevron is an `IconButton` doing the
+ * same thing (`:172-183`) — and `onAllowVoiceCallsChange` is the header `Switch` (`:168-171`). Both are
+ * recorded with their arguments by [VoiceCallPermissionsCardRecorder], so a wrong value fails as loudly as
+ * a missing call.
+ *
+ * The card's other actions are side effects on the OS: each still-missing permission row renders an `Open
+ * Settings` button whose `onGrantClick` starts an activity (`:242-279`). Those are read back as the intents
+ * the host activity was asked to start. The microphone row builds its intent inside the card, so the real
+ * framework action and `package:` data are asserted; the overlay and full-screen rows start what
+ * `CallNotificationHelper` hands them, so they are asserted against that helper's sentinel at the card seam
+ * (see [VoiceCallPermissionsCardState] for why the helper is the seam and which contract its own unit
+ * owns). The full-screen provider is nullable, and its `?.let` guard is pinned here as its own case: no
+ * intent may be started when the helper has none.
+ *
+ * Version and timing guards are part of the contract, so they are tested rather than assumed: below
+ * Android 10 nothing renders at all (`:62-64`), below Android 14 the full-screen row is absent
+ * (`:74`, `:267-279`), and until the first 500 ms poll lands the body is a spinner with no actions to miss
+ * (`:72`, `:207-208`). The poll loop after that first read is unbounded (`:88-96`), so every test here runs
+ * with `mainClock.autoAdvance = false` and advances exactly the initial delay — the hanging-`waitForIdle`
+ * shape recorded in plan §2.1 item 5.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class VoiceCallPermissionsCardTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val permissions = VoiceCallPermissionsCardState()
+    private val recorder = VoiceCallPermissionsCardRecorder()
+
+    @Before
+    fun installSeams() {
+        permissions.stubConstructedHelper()
+    }
+
+    @After
+    fun removeSeams() {
+        permissions.clearSeams()
+    }
+
+    @Test
+    fun collapsedCardChevronClick_requestsExpansion() {
+        renderCard(isExpanded = false)
+
+        clickChevron(R.string.collapsible_card_expand)
+
+        assertEquals("the chevron must request expansion with the toggled value", listOf(true), recorder.expansionRequests)
+    }
+
+    @Test
+    fun expandedCardChevronClick_requestsCollapse() {
+        renderCard()
+
+        clickChevron(R.string.collapsible_card_collapse)
+
+        assertEquals("the chevron must request collapse with the toggled value", listOf(false), recorder.expansionRequests)
+    }
+
+    /**
+     * The card's own `clickable` is a second, independent expansion surface — the user taps the card, not
+     * the chevron. Clicking the title, which belongs to no control of its own, must land on it.
+     */
+    @Test
+    fun cardBodyClick_togglesExpansionThroughTheWholeCardClickable() {
+        renderCard(isExpanded = false)
+
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_title), substring = false))
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "tapping the card body must request expansion, not just tapping the chevron",
+            listOf(true),
+            recorder.expansionRequests,
+        )
+    }
+
+    @Test
+    fun voiceCallSwitchClickWhileOn_reportsDisabled() {
+        renderCard(allowVoiceCalls = true)
+
+        composeRule.onNode(isToggleable()).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "the switch must report the value it is being flipped to",
+            listOf(false),
+            recorder.allowVoiceCallsRequests,
+        )
+    }
+
+    @Test
+    fun voiceCallSwitchClickWhileOff_reportsEnabled() {
+        renderCard(allowVoiceCalls = false)
+
+        composeRule.onNode(isToggleable()).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(true), recorder.allowVoiceCallsRequests)
+    }
+
+    @Test
+    fun microphoneRowAction_opensThisAppsSystemDetailsPage() {
+        renderCard()
+
+        actionButtonInRow(0).performClick()
+        val started = drainStartedIntents()
+        assertEquals(
+            "the microphone row's action must open this app's system details page, which is where " +
+                "RECORD_AUDIO is granted",
+            listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS),
+            started.map { it.action },
+        )
+        assertEquals(
+            "the details page must be scoped to this package",
+            listOf("package:${composeRule.activity.packageName}"),
+            started.map { it.dataString },
+        )
+    }
+
+    @Test
+    fun overlayRowAction_startsThePermissionHelpersOverlayIntent() {
+        renderCard()
+
+        actionButtonInRow(1).performClick()
+
+        val started = drainStartedIntents()
+        assertEquals(
+            "the overlay row must start exactly the intent `CallNotificationHelper` provides",
+            listOf(VoiceCallPermissionsCardState.OVERLAY_SETTINGS_INTENT),
+            started,
+        )
+    }
+
+    @Test
+    fun fullScreenRowAction_startsThePermissionHelpersFullScreenIntent() {
+        renderCard()
+
+        actionButtonInRow(2).performClick()
+
+        assertEquals(
+            "the full-screen row must start exactly the intent `CallNotificationHelper` provides",
+            listOf(VoiceCallPermissionsCardState.FULL_SCREEN_SETTINGS_INTENT),
+            drainStartedIntents(),
+        )
+    }
+
+    /**
+     * `getFullScreenIntentSettingsIntent()` is nullable (`CallNotificationHelper.kt:121-130`), and the card
+     * guards the call with `?.let` (`VoiceCallPermissionsCard.kt:273-277`). Without that guard the click
+     * would reach `startActivity(null)`.
+     */
+    @Test
+    fun fullScreenRowActionWithNoSettingsIntent_startsNothing() {
+        permissions.fullScreenSettingsIntent = null
+        renderCard()
+
+        actionButtonInRow(2).performClick()
+
+        assertEquals(
+            "with no full-screen settings intent to offer the card must not start an activity at all",
+            emptyList<Intent>(),
+            drainStartedIntents(),
+        )
+    }
+
+    /**
+     * The guarded branch of the row itself: a granted permission keeps its status row but loses its
+     * description and its action (`VoiceCallPermissionsCard.kt:311-322`), so the user is not offered a
+     * settings page for something they already granted.
+     */
+    @Test
+    fun partiallyGrantedCard_offersAnActionOnlyForTheMissingPermission() {
+        permissions.micGranted = true
+        permissions.overlayGranted = true
+        renderCard()
+
+        assertEquals(
+            "two granted rows means one remaining action",
+            1,
+            voiceCallPermActionButtonsByPosition(composeRule).size,
+        )
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_desc_fullscreen), substring = false))
+            .assertExists("the surviving action must belong to the permission still missing")
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_desc_microphone), substring = false))
+            .assertDoesNotExist()
+    }
+
+    /**
+     * Non-vacuity for the microphone flag: it is the one permission the card reads through
+     * `ContextCompat.checkSelfPermission` (`VoiceCallPermissionsCard.kt:80-83`), and nothing here stubs
+     * that call. Granting only the runtime permission must change the card while the helper seam's flags
+     * stay denied — a card that quietly took the mic flag from the helper would fail this.
+     */
+    @Test
+    fun microphoneFlagComesFromTheRuntimePermissionAndNotFromTheHelperSeam() {
+        permissions.micGranted = true
+        renderCard()
+
+        assertEquals(
+            "only overlay and full-screen stay missing, so two actions remain",
+            2,
+            voiceCallPermActionButtonsByPosition(composeRule).size,
+        )
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_desc_microphone), substring = false))
+            .assertDoesNotExist()
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_desc_overlay), substring = false))
+            .assertExists()
+    }
+
+    /**
+     * The pre-poll body publishes no actions at all, so a click aimed at a row before the first read lands
+     * would hit nothing (`VoiceCallPermissionsCard.kt:72`, `:207-208`).
+     */
+    @Test
+    fun permissionCheckStillPending_offersNoAction() {
+        renderCard(settleFirstPoll = false)
+
+        assertEquals(
+            "the spinner branch has no permission row, therefore no settings action",
+            0,
+            voiceCallPermActionButtonsByPosition(composeRule).size,
+        )
+    }
+
+    @Test
+    fun callsDisabled_expandedBodyStillOffersTheMissingPermissionActions() {
+        renderCard(allowVoiceCalls = false)
+
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_calls_disabled), substring = false))
+            .assertExists("the disabled master toggle must say so in the expanded body")
+        assertEquals(
+            "the calls-disabled line is additive: the permission list and its actions stay",
+            3,
+            voiceCallPermActionButtonsByPosition(composeRule).size,
+        )
+    }
+
+    /** Below Android 14 `needsFullScreenPermission` is false, so the third row is not rendered (`:74`). */
+    @Test
+    @Config(sdk = [33])
+    fun android13Card_omitsTheFullScreenRowAndItsAction() {
+        renderCard()
+
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_perm_fullscreen), substring = false))
+            .assertDoesNotExist()
+        assertEquals(
+            "one action per rendered row on API 33",
+            2,
+            voiceCallPermActionButtonsByPosition(composeRule).size,
+        )
+    }
+
+    /**
+     * Background-activity-launch restrictions only exist from Android 10, so the card returns without
+     * rendering anything below `Q` (`VoiceCallPermissionsCard.kt:62-64`). The window frame stays, which is
+     * what proves the composition ran and the card chose to render nothing.
+     */
+    @Test
+    @Config(sdk = [28])
+    fun android9Card_rendersNothing() {
+        renderCard()
+
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_title), substring = false))
+            .assertDoesNotExist()
+        composeRule
+            .onNode(hasText(harnessResText(R.string.settings_voice_perm_microphone), substring = false))
+            .assertDoesNotExist()
+    }
+
+    private fun renderCard(
+        isExpanded: Boolean = true,
+        allowVoiceCalls: Boolean = true,
+        settleFirstPoll: Boolean = true,
+    ) {
+        permissions.applyPermissionShadow(composeRule.activity)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ColumbaTheme {
+                // The band `SettingsScreen` really gives the card: expanded with all three rows missing the
+                // card is taller than the test viewport, and a click aimed at a button below the fold lands
+                // on nothing at all without this scrolling column (cf. BatteryOptimizationCardTest).
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    recorder.Card(
+                        isExpanded = isExpanded,
+                        allowVoiceCalls = allowVoiceCalls,
+                    )
+                }
+            }
+        }
+        if (settleFirstPoll) {
+            composeRule.mainClock.advanceTimeBy(INITIAL_POLL_DELAY_MS)
+        }
+        composeRule.waitForIdle()
+    }
+
+    /** The row's `Open Settings` button, scrolled into view: rows go mic, overlay, full-screen. */
+    private fun actionButtonInRow(row: Int) =
+        voiceCallPermActionButtonsByPosition(composeRule)[row]
+            .performScrollTo()
+
+    private fun clickChevron(labelRes: Int) {
+        composeRule
+            .onNodeWithContentDescription(harnessResText(labelRes), useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun startedIntentActions(): List<String?> = drainStartedIntents().map { it.action }
+
+    /** Consume the started-activity queue so a second, unexpected intent cannot hide. */
+    private fun drainStartedIntents(): List<Intent> =
+        generateSequence { shadowOf(composeRule.activity).nextStartedActivity }.toList()
+
+    companion object {
+        /** `VoiceCallPermissionsCard.kt:79` — the first poll's delay. */
+        private const val INITIAL_POLL_DELAY_MS = 600L
+    }
+}

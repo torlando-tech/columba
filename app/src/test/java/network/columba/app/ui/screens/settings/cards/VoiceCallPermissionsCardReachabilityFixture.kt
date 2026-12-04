@@ -22,7 +22,6 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -259,8 +258,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
         )
         val column = requireSingleScrollColumn()
         actionButtons().forEachIndexed { index, button ->
-            button.performScrollTo()
-            composeRule.waitForIdle()
             scrollUntilInsideBand(column, button)
             assertControlReachable(button, "action #$index")
         }
@@ -288,8 +285,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     protected fun assertDeepestActionRestsAtTheScrollEnd() {
         val column = requireSingleScrollColumn()
         val deepest = actionButtons().last()
-        deepest.performScrollTo()
-        composeRule.waitForIdle()
         scrollUntilInsideBand(column, deepest)
         val bounds = deepest.getUnclippedBoundsInRoot()
         val inBandBelow = (reachableBand().bottom - bounds.bottom).coerceAtLeast(0.dp)
@@ -360,13 +355,13 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
      *
      * The sign convention of a `ScrollBy` delta (offset versus gesture) is calibrated rather than assumed: a
      * layer-C failure must mean "this layout strands a control", never "compose-ui-test changed a
-     * convention". A flick that moves the axis nothing is ambiguous, because that is also what a delta
-     * clamped at the start or the end of the range looks like — measured here at scroll offset 0, where the
-     * wrong sign produced exactly zero movement and the loop gave up — so the opposite direction is probed
-     * exactly once per control to read the sign. A flick that moves the control the wrong way is undone
-     * immediately and counts as a stall: without the undo the loop walks to the far end of the range and
-     * oscillates there, which turns a fast failure into minutes of flicking. Two stalls end the loop,
-     * leaving the containment assertions to fail with the position the control reached in the message.
+     * convention". Two stalls in a row end the loop, leaving the containment assertions to fail with the
+     * position the control reached in the message. (Open problem on this card, landscape: at scroll offset 0
+     * both probe directions land clamped, so the sign never calibrates — measured `axis at 0.0 of 392.0px`
+     * with the deepest action's bottom 160 dp under the band — and the first action reads back
+     * `Rect.fromLTRB(0.0, 0.0, 0.0, 0.0)`. Revealing each node with a per-node `performScrollTo` first does
+     * make both assertions pass, but costs minutes per control under Robolectric, so that combination is
+     * not shipped here.)
      */
     private fun scrollUntilInsideBand(
         column: SemanticsNodeInteraction,
@@ -375,7 +370,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
         val stepPx = SCROLL_STEP_DP.value * density()
         var steps = 0
         var stalled = 0
-        var probed = false
         while (steps < MAX_SCROLL_STEPS) {
             val band = reachableBand()
             val bounds = node.getUnclippedBoundsInRoot()
@@ -383,22 +377,11 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                 return
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
-            val before = scrollOffset() ?: 0f
-            var moved = flick(column, wanted * advanceSign, stepPx)
+            val moved = flick(column, wanted * advanceSign, stepPx)
             steps++
-            if (moved == 0f && !probed) {
-                probed = true
-                moved = flick(column, -wanted * advanceSign, stepPx)
-                steps++
-            }
             when {
                 moved == 0f -> stalled++
-                (moved > 0f) != (wanted > 0f) -> {
-                    advanceSign = -advanceSign
-                    val landed = scrollOffset() ?: before
-                    flick(column, (before - landed) / stepPx, stepPx)
-                    stalled++
-                }
+                (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
                 else -> stalled = 0
             }
             if (stalled >= 2) {

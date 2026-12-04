@@ -261,13 +261,25 @@ abstract class PrivacyCardReachabilityFixture {
     }
 
     /**
-     * The deepest action in the card inside the band at the end of the scroll.
+     * The deepest action in the card inside the band at the end of the scroll, and the tail of the
+     * scrollable content.
      *
      * The action is found by geometry — the clickable node whose bottom edge lies lowest — rather than by
      * name, so the claim survives the card growing a new tail: whatever ends up last has to be wholly
      * inside the band at the column's stop. That is the "last content row is reachable" claim in its
      * strongest form, and it is what a plain "can it be scrolled to" check cannot see: content added below
      * pushes an already-scrollable control back above the band's top edge at full scroll.
+     *
+     * The tail bound closes the other half of that hole. Containment at the column's stop only asks that
+     * the action fit where the scroll happened to end, and this scroll runs the axis to its end, so a row
+     * that grew below the last card row would still leave the action perfectly contained — only a bound
+     * measured from the CONTROL's own edge can see it (finding
+     * `tail-check-must-measure-from-control-edge-not-viewport.md`). The distance from the action's bottom
+     * to the end of the scrollable content is the part of it still visible inside the band **plus** the
+     * part the axis reports as under the viewport, and at most card inset, screen padding and 8 dp of
+     * slack may fill it. The two terms print separately because they blame differently: a large in-band
+     * term means content grew under the tail (product), a large under-the-viewport term means the scroll
+     * never reached its end (rig).
      *
      * The emptiness pass below is the companion claim. A node that publishes a click action with no
      * extent — collapsed to zero by a layout mistake — is tappable nowhere, and containment alone would
@@ -306,6 +318,18 @@ abstract class PrivacyCardReachabilityFixture {
             "deepest action in the card (#$deepest at ${rects[deepest]}, residual ${residualDp(column)}dp)",
             clickable = true,
             atRest = true,
+        )
+        val deepestBounds = rects[deepest]
+        val visibleBelowDp = (reachableBand().bottom - deepestBounds.bottom).coerceAtLeast(0.dp)
+        val hiddenBelowDp = residualDp(column).dp
+        val belowActionDp = visibleBelowDp + hiddenBelowDp
+        assertTrue(
+            "after the scroll is at its end, $belowActionDp of content lies below the deepest action " +
+                "($visibleBelowDp between its bottom edge at ${deepestBounds.bottom} and the foot of the " +
+                "band, $hiddenBelowDp still under the viewport): at most $MAX_TAIL_BELOW_DEEPEST_ROW of " +
+                "card and screen padding may separate the card's last row from the end of the scrollable " +
+                "content in this ${windowWidthDp}x${windowHeightDp} window",
+            belowActionDp <= MAX_TAIL_BELOW_DEEPEST_ROW,
         )
     }
 
@@ -595,6 +619,13 @@ abstract class PrivacyCardReachabilityFixture {
          * against this rather than zero, so the rounding of the last flick cannot spin the loop.
          */
         private const val SCROLL_END_TOLERANCE_DP = 1f
+
+        /**
+         * How much card and screen padding may separate the card's last row from the end of the
+         * scrollable content: the card's own 16 dp inset, [SCREEN_PADDING_DP], and 8 dp of slack.
+         * PROBE value while the measured terms are being captured.
+         */
+        private val MAX_TAIL_BELOW_DEEPEST_ROW = 1.dp
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

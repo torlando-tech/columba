@@ -328,10 +328,12 @@ fun VoiceCallScreen(
             }
         },
         bottomContent = {
-            // Bottom: Control buttons
+            // Bottom: Control buttons. No `modifier.padding(bottom = …)` on this
+            // Column: it collapses the weighted top block and floats the
+            // controls above the bottom edge. Bottom clearance comes from the
+            // inner Spacer below.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(bottom = if (isShortWindow) 16.dp else 48.dp),
             ) {
                 // Secondary controls row (mute + ptt + speaker)
                 Row(
@@ -428,6 +430,8 @@ fun VoiceCallScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                Spacer(modifier = Modifier.height(if (isShortWindow) 16.dp else 48.dp))
             }
         },
         overlayContent = {

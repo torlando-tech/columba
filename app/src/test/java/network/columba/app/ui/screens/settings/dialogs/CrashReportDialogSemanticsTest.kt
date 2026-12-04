@@ -303,7 +303,7 @@ class CrashReportDialogSemanticsTest {
 
         const val REFERENCE_MESSAGE = "Attempt to invoke method on null object"
 
-        val REDACTION_NOTE =
+        const val REDACTION_NOTE =
             "Your bug report will include system info and recent logs. Sensitive data like identity " +
                 "hashes and IP addresses are automatically redacted."
 

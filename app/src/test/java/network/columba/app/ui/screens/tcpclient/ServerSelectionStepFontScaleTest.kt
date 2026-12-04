@@ -16,10 +16,12 @@ import org.robolectric.annotation.GraphicsMode
  * of the display, and the wizard's bottom bar grows with it, which is part of the space left to the step.
  *
  * The certified window is `DpRect(0, 0, 411, 835)` (the `h891dp` qualifier's frame less the 56 dp status band
- * this theme does not draw under), of which the 64 dp `TopAppBar`, the ~72 dp `WizardBottomBar` and the step's
- * own 16 dp padding leave a band roughly 640 dp tall for the list. At 2x the rows measure ~100 dp and the
- * pinned catalog of six community servers plus the custom card plus the 100 dp clearance does not fit: the
- * last row is not composed at rest, so the checks below are about reaching it, not about first paint.
+ * this theme does not draw under), of which the 64 dp `TopAppBar`, the `WizardBottomBar` grown by the same
+ * font scale, and the step's own 16 dp padding leave a band measured at **474.5 dp** for the list. At 2x the
+ * rows measure 110 dp, and the pinned catalog of six community servers plus the custom card plus the 100 dp
+ * clearance does not fit: the last row is not composed at rest, so the checks below are about reaching it, not
+ * about first paint. Reaching it clamps the list against the end of its content, which is what makes the tail
+ * bound a distance rather than an extrapolation.
  *
  * Claims, and what each would miss on its own: [ServerSelectionStepReachabilityFixture] documents them. In
  * this window the band is taller than a row, so the strong form — four-edge containment in band and window,

@@ -221,6 +221,8 @@ fun OfflineMapsScreen(
                         },
                     )
                 }
+                // MUTANT issue-148-h11a19: a row below the last region card (never merge)
+                item { Spacer(modifier = Modifier.height(40.dp)) }
 
                 // Bottom spacing
                 item {

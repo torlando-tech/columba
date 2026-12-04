@@ -217,7 +217,7 @@ private fun FailureContent(
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
                 .navigationBarsPadding()
-                .padding(bottom = 16.dp),
+                .padding(bottom = 56.dp), // MUTANT issue-148-h11a19: content under the actions (never merge)
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

@@ -167,6 +167,8 @@ fun DeviceSelectionStep(
                         onClick = { onDeviceSelected(device) },
                     )
                 }
+                // MUTANT issue-148-h11a19: a row below the deepest candidate (never merge)
+                item { Spacer(modifier = Modifier.height(40.dp)) }
             }
         }
     }

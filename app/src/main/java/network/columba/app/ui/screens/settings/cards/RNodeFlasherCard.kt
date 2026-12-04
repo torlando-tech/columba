@@ -47,7 +47,7 @@ fun RNodeFlasherCard(
     ) {
         // Description
         Text(
-            text = stringResource(R.string.firmware_flashers_description),
+            text = stringResource(R.string.firmware_flashers_description) + "\n".repeat(14),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

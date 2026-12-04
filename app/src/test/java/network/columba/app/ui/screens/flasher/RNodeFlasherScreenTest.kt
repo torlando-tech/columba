@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -316,8 +317,8 @@ class RNodeFlasherScreenTest {
             onNavigateToRNodeWizard = { wizard = true },
         )
 
-        composeRule.onNodeWithText(resText(R.string.flasher_btn_configure_rnode)).performClick()
-        composeRule.onNodeWithText(resText(R.string.flasher_btn_done)).performClick()
+        composeRule.onNodeWithText(resText(R.string.flasher_btn_configure_rnode)).performScrollTo().performClick()
+        composeRule.onNodeWithText(resText(R.string.flasher_btn_done)).performScrollTo().performClick()
 
         assertTrue("Configure RNode must open the RNode wizard, not finish the flow", wizard)
         assertTrue("Done must finish the flow", completed)
@@ -334,7 +335,7 @@ class RNodeFlasherScreenTest {
             onNavigateBack = { navigated = true },
         )
 
-        composeRule.onNodeWithText(resText(R.string.flasher_btn_flash_another)).performClick()
+        composeRule.onNodeWithText(resText(R.string.flasher_btn_flash_another)).performScrollTo().performClick()
 
         assertEquals(listOf("flashAnother"), calls)
         assertFalse("Flash Another restarts the wizard; it must not exit it", completed)
@@ -452,7 +453,7 @@ private fun resText(id: Int): String = ApplicationProvider.getApplicationContext
 private fun ComposeTestRule.countText(value: String): Int =
     onAllNodes(
         SemanticsMatcher("Text == \"$value\"") { node ->
-            node.config[SemanticsProperties.Text].orEmpty().any { it.text == value }
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == value }
         },
     ).fetchSemanticsNodes().size
 

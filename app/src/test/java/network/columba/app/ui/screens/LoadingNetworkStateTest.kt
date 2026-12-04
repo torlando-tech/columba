@@ -1,6 +1,8 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -69,17 +71,35 @@ class LoadingNetworkStateTest {
     }
 
     @Test
-    fun laysItsContentInsideTheBoundsTheCallerGivesIt() {
+    fun keepsTheBoxTheCallerGivesIt_andCentresItsContentInside() {
+        // AnnounceStreamScreen hands this state `fillParentMaxSize()`, so the wait is
+        // centred in the tab: the state must keep that box rather than collapse to its
+        // content, and centre the spinner+copy block inside it. Same claims as the
+        // conversations loader, pinned here because they are separate composables.
         composeRule.setContent {
-            LoadingNetworkState(modifier = Modifier.testTag(STATE_TAG))
+            LoadingNetworkState(
+                modifier =
+                    Modifier
+                        .testTag(STATE_TAG)
+                        .fillMaxWidth()
+                        .height(BOX_HEIGHT_DP),
+            )
         }
 
         val state = composeRule.onNodeWithTag(STATE_TAG)
         state.assertIsDisplayed()
-        val stateBounds = state.getUnclippedBoundsInRoot()
+        val box = state.getUnclippedBoundsInRoot()
 
-        assertContains(stateBounds, composeRule.onNodeWithText(LOADING_COPY, substring = false).getUnclippedBoundsInRoot(), "loading copy")
-        assertContains(stateBounds, composeRule.onNode(indeterminateProgress()).getUnclippedBoundsInRoot(), "indicator")
+        assertTrue(
+            "the state must keep the box its caller sized: asked for 240.dp, got height=${box.height}",
+            kotlin.math.abs(box.height - BOX_HEIGHT_DP) < 1.dp,
+        )
+
+        val indicator = composeRule.onNode(indeterminateProgress()).getUnclippedBoundsInRoot()
+        val copy = composeRule.onNodeWithText(LOADING_COPY, substring = false).getUnclippedBoundsInRoot()
+        assertContains(box, indicator, "indicator")
+        assertContains(box, copy, "loading copy")
+        assertCentredInside(box, indicator, copy)
     }
 
     @Test
@@ -111,8 +131,30 @@ class LoadingNetworkStateTest {
         )
     }
 
+    /** The spinner+copy block must sit in the middle of the box, not against an edge. */
+    private fun assertCentredInside(
+        box: DpRect,
+        indicator: DpRect,
+        copy: DpRect,
+    ) {
+        val gapAbove = minOf(indicator.top, copy.top) - box.top
+        val gapBelow = box.bottom - maxOf(indicator.bottom, copy.bottom)
+        assertTrue(
+            "the spinner/copy block must be vertically centred in its box (above=$gapAbove, below=$gapBelow)",
+            gapAbove > 8.dp && kotlin.math.abs(gapAbove - gapBelow) < 4.dp,
+        )
+
+        val copyCentre = (copy.left + copy.right) / 2f
+        val boxCentre = (box.left + box.right) / 2f
+        assertTrue(
+            "the loading copy must be horizontally centred in its box (copy=$copyCentre, box=$boxCentre)",
+            kotlin.math.abs(copyCentre - boxCentre) < 4.dp,
+        )
+    }
+
     companion object {
         private const val LOADING_COPY = "Loading network..."
         private const val STATE_TAG = "loading-network-state"
+        private val BOX_HEIGHT_DP = 240.dp
     }
 }

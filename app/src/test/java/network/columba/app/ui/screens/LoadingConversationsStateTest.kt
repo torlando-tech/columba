@@ -1,6 +1,8 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -70,20 +72,37 @@ class LoadingConversationsStateTest {
     }
 
     @Test
-    fun laysItsContentInsideTheBoundsTheCallerGivesIt() {
-        // ChatsScreen renders this state with `Modifier.fillMaxSize()` so the wait
-        // is centred in the tab; a state that dropped `modifier` would render
-        // top-left and lose that contract silently.
+    fun keepsTheBoxTheCallerGivesIt_andCentresItsContentInside() {
+        // ChatsScreen hands this state `Modifier.fillMaxSize().padding(...)` so the
+        // wait is centred in the tab, and AnnounceStreamScreen does the same with
+        // `fillParentMaxSize()`. Both halves are the contract: the state keeps the
+        // box it is given instead of collapsing to its content, and centres the
+        // spinner+copy block inside it — a state that top-aligned the block or
+        // left-aligned the copy still passes a plain containment check.
         composeRule.setContent {
-            LoadingConversationsState(modifier = Modifier.testTag(STATE_TAG))
+            LoadingConversationsState(
+                modifier =
+                    Modifier
+                        .testTag(STATE_TAG)
+                        .fillMaxWidth()
+                        .height(BOX_HEIGHT_DP),
+            )
         }
 
         val state = composeRule.onNodeWithTag(STATE_TAG)
         state.assertIsDisplayed()
-        val stateBounds = state.getUnclippedBoundsInRoot()
+        val box = state.getUnclippedBoundsInRoot()
 
-        assertContains(stateBounds, composeRule.onNodeWithText(LOADING_COPY, substring = false).getUnclippedBoundsInRoot(), "loading copy")
-        assertContains(stateBounds, composeRule.onNode(indeterminateProgress()).getUnclippedBoundsInRoot(), "indicator")
+        assertTrue(
+            "the state must keep the box its caller sized: asked for 240.dp, got height=${box.height}",
+            kotlin.math.abs(box.height - BOX_HEIGHT_DP) < 1.dp,
+        )
+
+        val indicator = composeRule.onNode(indeterminateProgress()).getUnclippedBoundsInRoot()
+        val copy = composeRule.onNodeWithText(LOADING_COPY, substring = false).getUnclippedBoundsInRoot()
+        assertContains(box, indicator, "indicator")
+        assertContains(box, copy, "loading copy")
+        assertCentredInside(box, indicator, copy)
     }
 
     @Test
@@ -115,8 +134,30 @@ class LoadingConversationsStateTest {
         )
     }
 
+    /** The spinner+copy block must sit in the middle of the box, not against an edge. */
+    private fun assertCentredInside(
+        box: DpRect,
+        indicator: DpRect,
+        copy: DpRect,
+    ) {
+        val gapAbove = minOf(indicator.top, copy.top) - box.top
+        val gapBelow = box.bottom - maxOf(indicator.bottom, copy.bottom)
+        assertTrue(
+            "the spinner/copy block must be vertically centred in its box (above=$gapAbove, below=$gapBelow)",
+            gapAbove > 8.dp && kotlin.math.abs(gapAbove - gapBelow) < 4.dp,
+        )
+
+        val copyCentre = (copy.left + copy.right) / 2f
+        val boxCentre = (box.left + box.right) / 2f
+        assertTrue(
+            "the loading copy must be horizontally centred in its box (copy=$copyCentre, box=$boxCentre)",
+            kotlin.math.abs(copyCentre - boxCentre) < 4.dp,
+        )
+    }
+
     companion object {
         private const val LOADING_COPY = "Loading conversations..."
         private const val STATE_TAG = "loading-conversations-state"
+        private val BOX_HEIGHT_DP = 240.dp
     }
 }

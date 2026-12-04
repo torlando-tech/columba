@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.withWindowHeightDp
@@ -86,8 +87,21 @@ class SearchNoResultsStateTest {
             }
         }
 
-        composeRule.onNodeWithTag(STATE_TAG).assert(hasScrollAction())
-        composeRule.onNodeWithText(CLEAR_COPY, substring = false).assertExists()
+        val state = composeRule.onNodeWithTag(STATE_TAG)
+        state.assert(hasScrollAction())
+
+        // Scrolling offered is not scrolling done: bring the action fully on screen
+        // and take it, so a column that scrolls but strands the button below the
+        // fold still fails here.
+        val action = composeRule.onNodeWithText(CLEAR_COPY, substring = false)
+        action.performScrollTo()
+        composeRule.waitForIdle()
+        action.assertIsDisplayed()
+
+        action.performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("the recovery action must clear the search from a short window too", 1, clearSearchCount)
     }
 
     private fun render(

@@ -17,9 +17,11 @@ import org.robolectric.annotation.GraphicsMode
  * Rendered in the visible host window the `w411dp-h891dp-xhdpi` qualifier produces — 411 wide, and 835 tall
  * after the status band this theme does not draw under — inside the wizard's own chrome, so the band is what
  * [ReviewConfigureStepReachabilityFixture] describes: the step's scroll column between the `TopAppBar` and
- * the `WizardBottomBar`, never the 640 dp-wide frame the shared harness helper forces. Every control must be
- * reachable by scrolling and land wholly inside that band at its real measured size, and the fixed-MTU
- * supporting text must be the end of the scrollable content.
+ * the `WizardBottomBar`, never the 640 dp-wide frame the shared harness helper forces: measured on
+ * unmodified production, the band is `DpRect(16.0, 80.0)-(395.0, 739.0)` — 379 x 659 dp at the default
+ * scale, 653.5 dp tall at `fontScale 2f`. Every control must be reachable by scrolling and land wholly
+ * inside that band at its real measured size (fields 64 dp tall at 1x and 88 dp at 2f, the fixed-MTU block
+ * 116 dp and 252 dp), and the fixed-MTU supporting text must be the end of the scrollable content.
  *
  * `@GraphicsMode(NATIVE)` gives real text measurement: Robolectric's legacy renderer stubs glyph widths at
  * 5 px/char at any size, so font scale would have no observable effect and every claim here would
@@ -57,18 +59,6 @@ class ReviewConfigureStepFontScaleTest : ReviewConfigureStepReachabilityFixture(
     @Test
     fun largeFont_actuallyEnlargedTheLayout() {
         assertLayoutGrewUnderFontScale()
-    }
-
-    @Test
-    fun probeLargeFontGeometry() {
-        renderStep(2f)
-        throw AssertionError(probeReport())
-    }
-
-    @Test
-    fun probeUnscaledGeometry() {
-        renderStep(1f)
-        throw AssertionError(probeReport())
     }
 
     companion object {

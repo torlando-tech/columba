@@ -106,15 +106,17 @@ import org.junit.rules.RuleChain
  * own scroll column. That is why this rig renders the wizard's real chrome rather than the bare step: the
  * host hands the step the `Scaffold` content padding (`TcpClientWizardScreen.kt:82-152`), and handing it the
  * whole window instead would leave the tail certified while resting behind the Save bar. Measured with this
- * rig on unmodified production (`@GraphicsMode(NATIVE)`), unclipped dp — the landscape numbers are the ones
- * the assertion messages below carried:
+ * rig on unmodified production (`@GraphicsMode(NATIVE)`), unclipped dp:
  *
  * ```
- * w640dp-h320dp-xhdpi   window 640x272   band left=16 top=80 right=624 bottom=176  -> 96.0dp (scale 1)
- *                                                        bottom=170.5               -> 90.5dp (scale 2)
- *   fixed-MTU block (field + supporting text): 100.0dp tall at scale 1, 188.0dp at scale 2
- * w411dp-h891dp-xhdpi   window 411x835 (measured on the sibling step: the `h891dp` frame less the 56 dp
- *                                        status band this theme does not draw under)
+ * w411dp-h891dp-xhdpi   window 411x835
+ *                       band (16,80)-(395,739) = 379 x 659 dp at scale 1
+ *                                    -(395,733.5) = 379 x 653.5 dp at fontScale 2f
+ * w640dp-h320dp-xhdpi   window 640x272
+ *                       band (16,80)-(624,176) = 608 x 96 dp
+ *   field 379x64 / 576x64 dp (379x88 at 2f)   passphrase reveal action 40x40   switch 52x32
+ *   restriction segment 116x40 / 193x40 (116x48 at 2f)   mode dropdown 347x64 (347x130 at 2f)
+ *   KISS card row 379x132 / 608x100 (379x491 at 2f)      fixed-MTU block 347x116 / 576x100 (347x252 at 2f)
  * ```
  *
  * The fixed-MTU block is taller than the landscape band, and no scroll position can make a taller-than-band
@@ -561,10 +563,10 @@ abstract class ReviewConfigureStepReachabilityFixture {
 
     /**
      * The position [scrollUntilInsideBand] settles in: the node wholly inside [band], or — when the node is
-     * taller than the band, which the fixed-MTU block really is (100 dp at 1x, 188 dp at 2x, against a
-     * 96 dp short-landscape band) — its middle inside. Asking a scroll position for what no scroll position
-     * can give makes the loop oscillate between the two directions without ever settling, and the measured
-     * result was a stop 48 dp short of the end of the content.
+     * taller than the band, which the fixed-MTU block really is (576 x 100 dp against the 96 dp
+     * short-landscape band, and 347 x 252 dp at `fontScale 2f`) — its middle inside. Asking a scroll
+     * position for what no scroll position can give makes the loop oscillate between the two directions
+     * without ever settling, and the measured result was a stop 48 dp short of the end of the content.
      */
     private fun atRestIn(
         band: DpRect,
@@ -728,27 +730,6 @@ abstract class ReviewConfigureStepReachabilityFixture {
                 "below $floor it is no longer a readable paragraph but a stack of wrapped fragments",
             width >= floor,
         )
-    }
-
-    /**
-     * Diagnostic used while tuning the floors below: every control's measured box, the reachable band and the
-     * scroll axis, gathered into one message. Called only by the temporary probe tests, which are deleted
-     * once the floors carry these numbers.
-     */
-    protected fun probeReport(): String {
-        val column = requireSingleScrollColumn()
-        val rows =
-            controls().map { control ->
-                control.reveal()
-                composeRule.waitForIdle()
-                val node = control.node()
-                scrollUntilInsideBand(column, node)
-                val box = node.getUnclippedBoundsInRoot()
-                "'${control.label}' x ${box.left}..${box.right} y ${box.top}..${box.bottom} " +
-                    "[${(box.right - box.left).value}x${(box.bottom - box.top).value}]"
-            }
-        return "window=${composeRule.onNodeWithTag(WINDOW_TAG).getUnclippedBoundsInRoot()} " +
-            "band=${reachableBand()} axis=${axisText(column)}\n" + rows.joinToString("\n")
     }
 
     /** The wizard chrome around the step, as the host composes it.

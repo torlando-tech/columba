@@ -20,6 +20,10 @@ import org.robolectric.annotation.GraphicsMode
  * `requiredSize` frame the host viewport centres by overflowing it, so containment against it certifies
  * content above and below the display. [ReviewConfigureStepReachabilityFixture] tags `fillMaxSize()` and
  * proves the tagged frame coincides with the composition root before measuring anything.
+ * Measured on unmodified production, this window's reachable band is
+ * `DpRect(16.0, 80.0)-(624.0, 176.0)`: 608 x 96 dp — one card of this step, and one inch shorter than the
+ * step's fixed-MTU block (576 x 100 dp), which is why that row's band claim degrades to middle-visible and
+ * why its tail bound is the strict one (`findings/tcp-wizard-review-step-taller-than-short-landscape-band.md`).
  *
  * `@GraphicsMode(NATIVE)` matches the font-scale runner so both characterize real text metrics; here it
  * additionally keeps the description paragraphs at their real line counts, which decide how tall the tail is.
@@ -57,12 +61,6 @@ class ReviewConfigureStepLandscapeTest : ReviewConfigureStepReachabilityFixture(
         renderStep(2f)
         assertStepOverflowsTheBandAtRest()
         assertNothingLiesBelowTheLastContentRow()
-    }
-
-    @Test
-    fun probeShortWindowGeometry() {
-        renderStep(1f)
-        throw AssertionError(probeReport())
     }
 
     companion object {

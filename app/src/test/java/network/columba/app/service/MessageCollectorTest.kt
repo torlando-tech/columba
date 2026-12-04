@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.db.dao.MessageDao
 import network.columba.app.data.db.dao.PeerIconDao
 import network.columba.app.data.repository.AnnounceRepository
@@ -99,6 +100,19 @@ class MessageCollectorTest {
     @After
     fun tearDown() {
         messageCollector.stopCollecting()
+        // stopCollecting() only *requests* cancellation, and the collector runs on
+        // Dispatchers.IO, so it can still be inside a stubbed call when it returns. The
+        // collector exposes no job handle, but the flow it subscribes to does: wait for the
+        // subscription to close before the stubs go away. A failure raised after that point
+        // lands in the collector's own scope, which has no CoroutineExceptionHandler, and
+        // coroutines-test reports it against whichever runTest starts next in the fork.
+        runBlocking {
+            withTimeoutOrNull(2_000) {
+                while (messageFlow.subscriptionCount.value > 0) {
+                    delay(10)
+                }
+            }
+        }
         clearAllMocks()
     }
 

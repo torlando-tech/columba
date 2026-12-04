@@ -271,6 +271,13 @@ abstract class CrashReportDialogReachabilityFixture {
      * foot instead of the content's end in that state counts empty window and reddens correct code (issue 130's
      * audit recorded 367.5 dp of nothing that way). Both terms print separately: a large visible term means the
      * layout placed content under the actions, a large hidden term means content went past the viewport.
+     *
+     * Both terms are read in one coordinate space — the walked subtree's semantics bounds divided by density —
+     * because the interaction helpers' boxes and the walked bounds differ by rounding here, and slack of that
+     * size is indistinguishable from the slack this check allows. The walk keeps only nodes that publish text or
+     * a role: Material wraps the button row in containers whose boxes run past the buttons, and measuring those
+     * counts padding as content — measured on the unmodified dialog, the deepest node in its subtree sits 24.0 dp
+     * below the decisions' edge while the deepest node that publishes text is a decision itself.
      */
     protected fun assertNothingLiesBelowTheDecisions() {
         val window = dialogWindowBox()
@@ -278,7 +285,7 @@ abstract class CrashReportDialogReachabilityFixture {
             decisionLabels()
                 .maxOf { label ->
                     requireSingle(hasClickAction() and hasText(label, substring = false), "$label decision")
-                        .getUnclippedBoundsInRoot().bottom
+                        .semanticsBottomDp()
                 }
         val axis = dialogScrollAxis()
         val hiddenBelowDp =
@@ -438,17 +445,30 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * The deepest content edge inside the dialog window, in dp: the lowest bottom edge of the dialog's subtree,
-     * excluding the window root itself (whose bottom is the window, not the content — measuring to it would count
-     * empty window, the error issue 130 recorded). Walked rather than read off the known label list, so content
-     * added under the decisions is included.
+     * The deepest edge of the dialog's readable content, in dp: the lowest bottom edge among the nodes of the
+     * dialog's subtree that publish text or a role, excluding the window root itself (whose bottom is the window,
+     * not the content — measuring to it would count empty window, the error issue 130 recorded). Walked rather
+     * than read off the known label list, so content added under the decisions is included; bare containers are
+     * skipped, because Material pads the button row's box past the buttons and that padding is not content.
      */
     private fun deepestDialogContentBottom(): Dp {
         val nodes = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes()
         val dialog = nodes[dialogRootIndex(nodes)]
-        val deepestPx = subtreeOf(dialog).drop(1).maxOf { it.boundsInRoot.bottom }
-        return deepestPx.dp / density()
+        val content = subtreeOf(dialog).drop(1).filter { it.isContent() }
+        assertTrue(
+            "no node in the dialog's subtree publishes text or a role: the tail check has nothing to measure, so " +
+                "the dialog has stopped exposing its content to semantics at all",
+            content.isNotEmpty(),
+        )
+        return content.maxOf { it.boundsInRoot.bottom }.dp / density()
     }
+
+    /** Bottom edge of a matched node in the walked subtree's coordinate space: semantics px over density. */
+    private fun SemanticsNodeInteraction.semanticsBottomDp(): Dp = fetchSemanticsNode().boundsInRoot.bottom.dp / density()
+
+    /** A node worth measuring for the tail: it publishes text (a row or a button's label) or a role. */
+    private fun SemanticsNode.isContent(): Boolean =
+        config.contains(SemanticsProperties.Text) || config.contains(SemanticsProperties.Role)
 
     private fun subtreeOf(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap { subtreeOf(it) }
 

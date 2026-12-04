@@ -1,7 +1,6 @@
 package network.columba.app.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,15 +22,20 @@ import androidx.compose.ui.unit.dp
  * full-content roots that must (a) fill the window and (b) never let a short
  * (landscape / 320 dp) window squash their controls to zero height.
  *
- * Layout:
- * - [topContent] sits in a flexibly-sized, scrollable block at the top of the
- *   container. It absorbs the space the controls leave, and in a short window it
- *   shrinks to a sliver and scrolls instead of squashing the controls.
- * - [centerContent] (optional) is pinned between the top block and the controls.
- *   If the window is too short to fit it, omit it — it is then clipped above
- *   the window edge and simply ignored.
- * - [bottomContent] (the controls) is pinned at the bottom edge at its natural
- *   height, never squashed — the screen remains operable in a short window.
+ * Layout (a Column with the controls pinned at the bottom):
+ * - [topContent] is declared first and placed in a weighted, scrollable block
+ *   that absorbs the space the controls leave. In a short window it shrinks to
+ *   a sliver and scrolls instead of squashing the controls.
+ * - [centerContent] (optional) renders between the top block and the controls.
+ *   If the window is too short to fit it, omit it — it is then simply absent.
+ * - [bottomContent] (the controls) is declared last and pinned at the bottom
+ *   edge at its natural height, never squashed — the screen remains operable
+ *   in a short window.
+ *
+ * Do not rely on `modifier.padding(bottom = …)` on the bottom block's own
+ * Column: the weighted top block then collapses to a sliver and the controls
+ * float above the bottom edge. Give the bottom clearance with an inner
+ * `Spacer` (or adjust [contentPadding]) instead.
  *
  * The container paints the surface background, applies system-bar padding and
  * the [testTag]; [overlayContent] renders on top of everything (e.g. modal
@@ -59,20 +63,18 @@ fun FullScreenScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(contentPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Bottom,
         ) {
-            // Bottom-most region first in the list: the bottom block is measured
-            // at its natural size and pinned to the bottom edge, and the weighted
-            // top block — the last child — is measured with whatever space
-            // remains after the center/bottom blocks are laid out.
-            bottomContent()
-            centerContent()
+            // Top-most region first: the weighted scrollable block absorbs the
+            // space the controls leave and pushes the (unweighted) controls to
+            // the bottom edge at their natural height.
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 topContent()
             }
+            centerContent()
+            bottomContent()
         }
         overlayContent()
     }

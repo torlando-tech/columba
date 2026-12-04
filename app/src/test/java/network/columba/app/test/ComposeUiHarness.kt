@@ -13,11 +13,15 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 
 // Shared primitives for the UI extraction equivalence harness
@@ -39,11 +43,28 @@ import org.junit.Assert.assertTrue
 private const val HARNESS_WINDOW_WIDTH_DP = 640
 
 /**
- * Tag on the node whose bounds define the window for [assertWithinWindow] — the
- * only way a node interaction can recognize the frame [withWindowHeightDp]
- * established. Tests must not reuse it for their own nodes.
+ * A phone-portrait window in dp: 411 is the viewport width a Pixel-class phone reports, which is where
+ * text wraps and a chip row squeezes (issue 108 measured a label at 53.5dp→91dp between widths, issue
+ * 120 a filter chip at 34.5dp wide) — neither is observable through the 640dp [HARNESS_WINDOW_WIDTH_DP].
  */
-private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
+private const val PHONE_WINDOW_WIDTH_DP = 411
+
+/** Nominal portrait height matching [PHONE_WINDOW_WIDTH_DP]; see [withPhoneWindow]. */
+private const val PHONE_WINDOW_HEIGHT_DP = 891
+
+/**
+ * Slack for comparing two edges that were each converted from pixels independently: one pixel is 0.5dp
+ * at xhdpi, so two edges computed by different paths from one unchanged rect can differ by that much.
+ */
+private val WINDOW_FIT_TOLERANCE_DP = 0.5.dp
+
+/**
+ * Tag on the node whose bounds define the window for [assertWithinWindow] — the only way a node
+ * interaction can recognize the frame [withWindowHeightDp] or [withPhoneWindow] established. Tests must
+ * not reuse it for their own nodes; a rig that has to measure the frame itself references this constant
+ * instead of restating the string (the ~20 merged fixtures each restate it, issue 141).
+ */
+internal const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
 
 /**
  * Renders [content] with every sp size resolved at [scale], regardless of the
@@ -227,6 +248,12 @@ private fun String.withoutIdentityHash(): String = substringBeforeLast('@') + ID
  * [dp] dp, so content that overflows a small screen actually overflows the
  * window rather than the tall test viewport.
  *
+ * Prefer [withPhoneWindow] with [assertHarnessWindowFitsViewport] for new characterization work (issue
+ * 141): the 640dp width is wider than any phone, so the wrapping and sideways-squeeze failures layer C
+ * exists to catch are invisible through it, and nothing here notices when the frame it draws is taller
+ * than the viewport — the window issue 110 recorded measured y=-28..863 in an 835dp viewport. Merged
+ * tests recorded their numbers through this frame, so it stays exactly as it is.
+ *
  * The window is a layout frame, not a real display: [assertWithinWindow]
  * measures against the frame's bounds. [LocalConfiguration] is republished with
  * matching `screenWidthDp`/`screenHeightDp` so screens that branch on window
@@ -262,13 +289,114 @@ fun withWindowHeightDp(
 }
 
 /**
+ * Renders [content] inside a fixed [widthDp] x [heightDp] dp window — the frame a phone presents — so
+ * content that does not fit overflows the window a user has instead of the tall test viewport.
+ *
+ * Three parts, all of them load-bearing, and each of the ~20 merged rigs that grew a local copy of
+ * this frame converged on the same three (issue 141):
+ *
+ *  - `requiredSize`, never `size`: the frame must measure [widthDp] x [heightDp] whatever the host
+ *    viewport hands out, or the containment assertions measure the host's screen.
+ *  - a matching [LocalConfiguration] (`screenWidthDp`/`screenHeightDp`), so a screen that branches on
+ *    window size branches as it would on that phone, not on the test host.
+ *  - the reserved [HARNESS_WINDOW_TAG], so [assertWithinWindow] and `onNodeWithTag` resolve THIS frame
+ *    rather than the composition root.
+ *
+ * Then call [assertHarnessWindowFitsViewport] on the rule, after `setContent`/`waitForIdle`, to certify
+ * the frame before anything is claimed about what sits inside it.
+ *
+ * The frame is a layout frame, not a resized display — the same Robolectric caveat as
+ * [withWindowHeightDp]: the device shape comes from the class' `@Config(qualifiers = ...)`, this helper
+ * supplies the window. `requiredSize` escapes that viewport rather than being clipped by it, so the
+ * viewport must be at least as tall as the window: Robolectric's fake system bars leave the viewport
+ * ~56dp shorter than the `h…dp` qualifier states (a class qualified `w411dp-h891dp` measures
+ * 411x835dp), so qualify the class with more height than the window asks for, or size the window to the
+ * viewport. [assertHarnessWindowFitsViewport] reports which one it found.
+ */
+@Composable
+fun withPhoneWindow(
+    widthDp: Int = PHONE_WINDOW_WIDTH_DP,
+    heightDp: Int = PHONE_WINDOW_HEIGHT_DP,
+    content: @Composable () -> Unit,
+) {
+    val configuration = LocalConfiguration.current
+    val windowConfiguration =
+        Configuration(configuration).apply {
+            screenWidthDp = widthDp
+            screenHeightDp = heightDp
+        }
+    Box(modifier = Modifier.requiredSize(widthDp.dp, heightDp.dp).testTag(HARNESS_WINDOW_TAG)) {
+        CompositionLocalProvider(
+            LocalConfiguration provides windowConfiguration,
+            content = content,
+        )
+    }
+}
+
+/**
+ * Fails unless the harness window this provider shows measures exactly [widthDp] x [heightDp] dp and
+ * lies wholly inside the composition root — the viewport the rule actually renders — within
+ * [WINDOW_FIT_TOLERANCE_DP].
+ *
+ * Both window helpers draw the frame with `requiredSize`, which escapes the viewport instead of being
+ * cut off by it, and Compose centers the excess: the 891dp frame issue 110 recorded in an 835dp
+ * viewport landed at y=-28..863, so a strip of the window above the top of the screen counted as inside
+ * it, and every [assertWithinWindow] against that frame passed for content nobody can reach. A frame the
+ * parent coerced to a different size is the quieter version of the same bug — the test states one
+ * window and measures another.
+ *
+ * What this does not claim is about the content: a layout that has squeezed its rows to 0.0dp (issue
+ * 112) certifies here just as a healthy one does, because the check reads the frame node and the root,
+ * never the content extent — which is also why it works for a screen that fits its band and therefore
+ * publishes no scroll axis.
+ *
+ * With a second window open (a sheet or dialog hosts its own compose root) the root match is ambiguous
+ * and this fails rather than guessing: certify the host window before opening another.
+ */
+fun SemanticsNodeInteractionsProvider.assertHarnessWindowFitsViewport(
+    widthDp: Int,
+    heightDp: Int,
+) {
+    val frame = onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
+    val viewport = onNode(isRoot()).getUnclippedBoundsInRoot()
+    val measuredWidth = frame.right - frame.left
+    val measuredHeight = frame.bottom - frame.top
+    assertTrue(
+        "the harness window measures ${measuredWidth.value}x${measuredHeight.value}dp, not the " +
+            "${widthDp}x$heightDp this test states (viewport $viewport): every containment assertion " +
+            "built on the frame would be measuring a different window than the one claimed.",
+        dpNear(measuredWidth, widthDp.dp) && dpNear(measuredHeight, heightDp.dp),
+    )
+    val fits =
+        frame.left >= viewport.left - WINDOW_FIT_TOLERANCE_DP &&
+            frame.top >= viewport.top - WINDOW_FIT_TOLERANCE_DP &&
+            frame.right <= viewport.right + WINDOW_FIT_TOLERANCE_DP &&
+            frame.bottom <= viewport.bottom + WINDOW_FIT_TOLERANCE_DP
+    assertTrue(
+        "the harness window $frame is not inside the ${(viewport.right - viewport.left).value}x" +
+            "${(viewport.bottom - viewport.top).value}dp viewport $viewport: `requiredSize` drew it past " +
+            "the screen the rule shows and Compose centered the excess, so content off the top of the " +
+            "screen still counts as inside the window. Size the window to the viewport or qualify the " +
+            "class taller than the window asks for.",
+        fits,
+    )
+}
+
+/** Two independently computed edges of the same rect, agreeing within [WINDOW_FIT_TOLERANCE_DP]. */
+private fun dpNear(
+    actual: Dp,
+    expected: Dp,
+): Boolean = abs((actual - expected).value) <= WINDOW_FIT_TOLERANCE_DP.value
+
+/**
  * Fails unless this node's bounds in the root intersect the visible window
  * bounds — the frame a real user would have.
  *
- * The window is the bounds of the nearest ancestor established by
- * [withWindowHeightDp], or the composition root when the screen is rendered at
- * full viewport. A primary action pushed off that frame by font scale or a
- * short landscape window fails here instead of in a manual checklist.
+ * The window is the bounds of the nearest ancestor established by [withPhoneWindow] or
+ * [withWindowHeightDp] — certify that frame with [assertHarnessWindowFitsViewport] before trusting it,
+ * because an oversized frame hangs off the viewport and this only asks for overlap — or the composition
+ * root when the screen is rendered at full viewport. A primary action pushed off that frame by font
+ * scale or a short landscape window fails here instead of in a manual checklist.
  *
  * Note what this pins: overflow *beyond the window*. Content that is inside the
  * window but scrolled out of a viewport is a different contract, asserted with
@@ -289,7 +417,7 @@ fun assertWithinWindow(node: SemanticsNodeInteraction): SemanticsNodeInteraction
     return node
 }
 
-/** True for the node [withWindowHeightDp] uses as the window frame. */
+/** True for the frame node [withPhoneWindow] or [withWindowHeightDp] establishes as the window. */
 private fun SemanticsNode.isHarnessWindow(): Boolean =
     config.contains(SemanticsProperties.TestTag) &&
         config[SemanticsProperties.TestTag] == HARNESS_WINDOW_TAG

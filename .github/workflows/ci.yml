@@ -56,7 +56,12 @@ jobs:
   lint:
     name: Code Quality (ktlint + detekt + CPD + Android Lint)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A green run of this job measures ~15 min (895s on main run 47238468614), so the
+    # 3-attempt dependency retry below cannot finish inside 20 min: attempt 2 would be
+    # cancelled by the job timeout and the step would report a timeout instead of the
+    # real error. Room for three attempts plus the sleeps; code findings still exit on
+    # the first attempt, so this only costs time while a repository mirror is down.
+    timeout-minutes: 45
 
     steps:
       - name: Checkout code
@@ -107,11 +112,19 @@ jobs:
         # and a graph-only `:app:dependencies` fetches none of them. A Maven Central 429
         # storm therefore reddens Code Quality as a fake code failure. Retry the run:
         # Gradle keeps whatever already downloaded, so a retry only re-attempts the
-        # missing files. Genuine ktlint/detekt/lint findings never match the signature
-        # below and fail immediately; stdout+stderr stay visible (teed to a file for the
-        # check) and a non-download failure exits non-zero at once.
+        # missing files (retried with the same task set, so a check that failed for a
+        # real reason can never be dropped and go green). Genuine findings fail
+        # immediately; stdout+stderr stay visible (teed to a file for the check) and a
+        # non-download failure exits non-zero at once.
         run: |
           set -o pipefail
+          # Gradle's own wording for a blocked repository (flake registry: "Received
+          # status code 429 from server: Too Many Requests", "Could not download
+          # nativeruntime-dist-compat-1.0.18.jar"). A bare `429` is deliberately absent:
+          # ktlint/detekt/lint findings are reported as path:line, so a real violation on
+          # line 429 must fail on the first attempt, not be retried twice and reported
+          # as an infra failure.
+          download_error='Received status code 429|Server returned HTTP response code: 429|Too Many Requests|Could not (GET|HEAD|download|resolve)|Failed to download|Read timed out|Connection (reset|refused)|Temporary failure in name resolution'
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
           for attempt in 1 2 3; do
@@ -121,7 +134,8 @@ jobs:
                  --continue 2>&1 | tee "$log"; then
               exit 0
             fi
-            if grep -qEi '429|Too Many Requests|Could not (GET|HEAD|download|resolve)|Failed to download|Read timed out|Connection (reset|refused)|Temporary failure in name resolution' "$log"; then
+            if matches=$(grep -Ei "$download_error" "$log"); then
+              printf '%s\n' "$matches" | sed -n '1,5p'
               if [ "$attempt" -lt 3 ]; then
                 echo "::warning::Dependency download failed (attempt $attempt), retrying in 15s..."
                 sleep 15
@@ -130,7 +144,7 @@ jobs:
               echo "::error::Dependency download failed after 3 attempts"
               exit 1
             fi
-            echo "::error::Lint checks failed (not a dependency-download failure); not retrying"
+            echo "::error::Lint checks failed (no dependency-download failure in the log); not retrying"
             exit 1
           done
 

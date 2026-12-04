@@ -2,6 +2,7 @@ package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
 import org.junit.Test
@@ -21,6 +22,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FlashCompleteStepFontScaleTest : FlashCompleteStepReachabilityFixture() {
+    /** The 16.0dp the probe measured here (the body's bottom padding), plus 8dp; see the fixture. */
+    override val maxTailBelowActionsDp = 24.dp
+
     @Test
     fun largeFont_keepsFailureActionsReachable() {
         composeRule.setContent {

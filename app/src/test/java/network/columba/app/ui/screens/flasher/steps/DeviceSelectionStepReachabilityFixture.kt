@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -22,6 +23,8 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -66,11 +69,14 @@ import org.junit.rules.RuleChain
  *     would still satisfy a containment test on clipped bounds.
  *
  * Scrolling is pinned rather than waved at: the list's published scroll extent must be positive
- * (otherwise the per-row checks below would pass without ever scrolling), and after scrolling to
- * the final row its offset must sit within one viewport of the maximum, which is what proves the
- * last row is really the end of the content rather than something still below the fold. Injected
- * swipes are not used at all (see the finding
- * `robolectric-verticalscroll-scroll-execution.md`).
+ * (otherwise the per-row checks below would pass without ever scrolling), and the final row must be
+ * shown to end the content from the END of the scroll — the list is driven until its axis stops
+ * moving, and the distance from that row's bottom edge to the foot of the list viewport is then
+ * bounded, in dp measured there, by what this variant's window leaves under the deepest row
+ * ([assertLastCandidateRestsAtTheScrollEnd]). A lazy list's `maxValue` is extrapolated from the items
+ * it has measured, so that measured distance — not a remainder read off the axis at wherever the
+ * reveal happened to stop — is what means something on this host. Injected swipes are not used at all
+ * (see the finding `robolectric-verticalscroll-scroll-execution.md`).
  */
 abstract class DeviceSelectionStepReachabilityFixture {
     protected val registerActivityRule = RegisterComponentActivityRule()
@@ -78,6 +84,18 @@ abstract class DeviceSelectionStepReachabilityFixture {
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
+
+    /**
+     * How far this variant's window may separate the last candidate row's bottom edge from the foot of
+     * the list viewport at the end of the scroll: what
+     * [assertLastCandidateRestsAtTheScrollEnd] measures there on unmutated code, plus 8dp of slack. The
+     * measurement is at or below zero, so this bound is slack and nothing else: the device list
+     * publishes no `contentPadding` and carries no tail spacer, so the deepest candidate's own bottom
+     * edge is the content's last pixel and lands on the foot, ± the px→dp rounding of two independently
+     * computed edges — far below the 48dp one-step ceiling. Each variant declares its own number, the way
+     * the merged settings-card fixtures do, so a change in one window stays that variant's measurement.
+     */
+    protected abstract val maxTailBelowLastRowDp: Dp
 
     protected fun renderAt(
         windowWidthDp: Int,
@@ -177,7 +195,11 @@ abstract class DeviceSelectionStepReachabilityFixture {
         }
         // The final iteration above is the deepest content row; reaching it must mean reaching the
         // end of the list, not merely the end of the fixture's list.
-        assertScrolledToEndOfDeviceList()
+        val deepestName = requireNotNull(CANDIDATES.last().productName)
+        assertLastCandidateRestsAtTheScrollEnd(
+            node = composeRule.onNode(hasClickAction() and hasText(deepestName, substring = false)),
+            label = deepestName,
+        )
 
         // Scrolling rows in and out must not have moved the pinned action.
         assertFullyWithinWindow(refresh, "refresh action (after scrolling the list)")
@@ -230,7 +252,7 @@ abstract class DeviceSelectionStepReachabilityFixture {
         label: String,
     ) {
         val bounds = node.getUnclippedBoundsInRoot()
-        val viewport = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        val viewport = listViewport()
         assertTrue(
             "device row '$label' is ${(bounds.bottom - bounds.top).value}dp tall inside a " +
                 "${(viewport.bottom - viewport.top).value}dp list viewport: at $bounds it is not " +
@@ -244,24 +266,138 @@ abstract class DeviceSelectionStepReachabilityFixture {
     }
 
     /**
-     * Offset and maximum are reported in pixels, so they are compared with the viewport's pixel
-     * height, not with a dp edge. It is a one-screenful bound, not a pixel claim:
-     * `performScrollToNode` stops as soon as the target is visible.
+     * The last candidate's row ends the list's content, measured AT the end of the scroll instead of
+     * from wherever `performScrollToNode` stopped, and bounded by [maxTailBelowLastRowDp] rather than
+     * by one screenful (the shape this fixture had until the tail-bound sweep; sweep Group B, where a
+     * hidden row of anything up to the viewport height — here, the whole list — passed).
+     *
+     * Why this host cannot use the two-term sum the settings-card fixtures use, `band.bottom −
+     * control.bottom` plus the axis remainder `maxValue − value`: this host is a `LazyColumn`, and a
+     * lazy list's `maxValue` is EXTRAPOLATED — it is predicted from the item heights measured so far,
+     * so `maxValue − value` is an estimate of unmeasured content rather than a distance a layout
+     * produced (the 115 lesson, `findings/offline-map-region-card-taller-than-short-landscape-band.md`).
+     * Adding a measured dp term to that estimate bounds nothing soundly: the estimate's error is a
+     * function of which items the reveal happened to compose, and it shrinks toward zero exactly when
+     * the reveal clamps, which is the case the 130 datum shows is blind to a row of any size.
+     *
+     * The cheaper contract that is sound: drive the list to its end, where every item under the control
+     * has been laid out and the axis has clamped, prove the axis reports that end, and measure what is
+     * left — the distance from the control's bottom edge to the band foot. At the end of a scroll the
+     * content's last pixel rests on the foot, so that distance is the content below the control. It is
+     * bounded by one 48 dp flick, the distance the reveal advances per step, because below that size a
+     * row is chrome the reveal walks over rather than content it has to find.
      */
-    private fun assertScrolledToEndOfDeviceList() {
-        val node = composeRule.onNode(hasScrollAction()).fetchSemanticsNode("device list viewport")
-        val range = node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-        val offset = range?.value()
-        val max = range?.maxValue()
-        val viewportHeight = node.boundsInRoot.height
+    private fun assertLastCandidateRestsAtTheScrollEnd(
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) {
+        val (value, max) = driveListToEnd()
+        val viewport = listViewport()
+        val rowBottom = node.getUnclippedBoundsInRoot().bottom
+        val belowRowDp = viewport.bottom - rowBottom
         assertTrue(
-            "after scrolling to the last candidate the device list reports offset=$offset of " +
-                "max=$max with a ${viewportHeight}px viewport: the last row must sit within one " +
-                "screenful of the end of the list, otherwise the containment checks above did not " +
-                "look at the deepest row",
-            max != null && max > 0f && offset != null && max - offset <= viewportHeight,
+            "at the end of the scroll (axis $value of $max px) device row '$label' ends at y=" +
+                "${rowBottom.value} while the list viewport ends at y=${viewport.bottom.value}: " +
+                "${belowRowDp.value}dp of content lies below the deepest candidate, where at most " +
+                "$maxTailBelowLastRowDp may separate it from the end of the list in this window — a row " +
+                "of its own is what the old one-screenful bound let the list hide under the last device",
+            belowRowDp <= maxTailBelowLastRowDp,
         )
     }
+
+    /**
+     * Flick the list to the end of its content and return its published axis as `(value, maxValue)` in
+     * px. The end is recognised the only way compose-ui-test 1.11.2 allows — the axis refusing to move
+     * (finding `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`) — and the axis
+     * is returned rather than ignored, because a tail claim measured before the scroll finished is no
+     * tail claim at all.
+     *
+     * The sign of a `ScrollBy` delta is learned inside the loop instead of by the two-way probe the
+     * settings-card fixtures use: this loop starts at the end of the last reveal, and a control already
+     * at the end of its range answers a forward flick with `0` — which is also exactly what a wrong sign
+     * looks like there, so a probe cannot tell the two apart from this position. A flick that moves the
+     * axis the wrong way flips the working direction instead, and a loop that ends short of `maxValue`
+     * fails on the gate below rather than reporting a mid-content position as the end.
+     */
+    private fun driveListToEnd(): Pair<Float, Float> {
+        val list = composeRule.onNode(hasScrollAction())
+        val stepPx = SCROLL_STEP_DP.value * density()
+        var steps = 0
+        var stalled = 0
+        while (steps < MAX_SCROLL_STEPS && stalled < STALLS_AT_SCROLL_END) {
+            val axis = requireScrollAxis()
+            if (axis.maxValue() - axis.value() <= AT_SCROLL_END_TOLERANCE_PX) {
+                break
+            }
+            val before = axis.value()
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * stepPx) }
+            composeRule.waitForIdle()
+            steps++
+            val after = scrollAxis()?.value() ?: before
+            when {
+                after > before -> stalled = 0
+                after < before -> {
+                    advanceSign = -advanceSign
+                    stalled = 0
+                }
+                else -> stalled++
+            }
+        }
+        val axis = requireScrollAxis()
+        val max = axis.maxValue()
+        assertTrue(
+            "the device list's axis reads maxValue=$max at the end of the flick loop: with zero extent " +
+                "the viewport foot is all empty band and a control-edge measurement against it reddens " +
+                "correct code (130 datum), so this claim needs the positive scroll range " +
+                "assertActionsReachable requires before scrolling",
+            max > 0f,
+        )
+        val value = axis.value()
+        assertTrue(
+            "the flick loop stopped at $value of $max px instead of the end of the device list, so " +
+                "'${CANDIDATES.size}' candidates were measured somewhere in the middle of the content: " +
+                "a tail claim needs the scroll end",
+            max - value <= AT_SCROLL_END_TOLERANCE_PX,
+        )
+        return value to max
+    }
+
+    /** The device list's published `VerticalScrollAxisRange`, or null when it publishes none. */
+    private fun scrollAxis() =
+        composeRule
+            .onNode(hasScrollAction())
+            .fetchSemanticsNode("device list viewport")
+            .config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+
+    /** [scrollAxis] or a failure naming the missing property: both scroll loops need the axis to run at all. */
+    private fun requireScrollAxis() =
+        requireNotNull(scrollAxis()) {
+            "the device list publishes no vertical scroll axis, so there is no scroll end to measure " +
+                "this tail claim at"
+        }
+
+    /**
+     * The viewport the list shows its rows in — the same box [assertFullyWithinViewport] holds every
+     * row inside, so the tail measurement and the containment checks measure one rectangle.
+     */
+    private fun listViewport(): DpRect = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+
+    /**
+     * `+1` when a positive `ScrollBy` delta advances the list toward its end, `-1` when this version
+     * reads the delta as the gesture instead. Flipped by [driveListToEnd] on the first flick that moves
+     * the axis the wrong way, never assumed: a layer-C failure must mean "this layout strands a row",
+     * never "compose-ui-test changed a sign convention".
+     */
+    private var advanceSign = -1f
+
+    /** Screen density: the axis and the `ScrollBy` delta are px, the bounds helper returns dp. */
+    private fun density(): Float =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources
+            .displayMetrics
+            .density
 
     protected fun resText(id: Int): String =
         ApplicationProvider
@@ -307,6 +443,25 @@ abstract class DeviceSelectionStepReachabilityFixture {
 
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
+
+        /**
+         * One flick of the reveal loop, in dp of the runner's density: the step the tail bound is
+         * expressed in, so the bound's unit and the reveal's unit are the same number.
+         */
+        private val SCROLL_STEP_DP = 48.dp
+
+        /** Cap on the flick loop: more than this list needs at any tested window size. */
+        private const val MAX_SCROLL_STEPS = 60
+
+        /** The flick loop stops once the axis has failed to move across this many flicks in a row. */
+        private const val STALLS_AT_SCROLL_END = 2
+
+        /**
+         * A scroll counts as finished once the axis `value` is within this many px of its maximum: the
+         * axis is pixel-quantised, so a fraction of a pixel is rounding rather than content nobody can
+         * reach.
+         */
+        private const val AT_SCROLL_END_TOLERANCE_PX = 2f
 
         /** `ComposeUiHarness`'s reserved window-frame tag; see `harnessWindowBounds`. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

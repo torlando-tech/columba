@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.offlinemaps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,6 +28,9 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OfflineMapsScreenLandscapeTest : OfflineMapsScreenReachabilityFixture() {
+    /** The 124.0dp the probe measured here (the list's tail furniture), plus 8dp; see the fixture. */
+    override val maxTailBelowLastCardDp = 132.dp
+
     @Test
     fun shortLandscape_keepsTopBarActionsAndFabWholeInWindow() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, MIN_SHORT_HEIGHT_DP, MAX_SHORT_HEIGHT_DP, scale = 1f)
@@ -48,9 +52,10 @@ class OfflineMapsScreenLandscapeTest : OfflineMapsScreenReachabilityFixture() {
     fun shortLandscape_lastRegionIsTheEndOfTheList() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, MIN_SHORT_HEIGHT_DP, MAX_SHORT_HEIGHT_DP, scale = 1f)
 
+        assertListOverflowsWindow()
         scrollToListTail()
 
-        assertScrolledToTheTail()
+        assertLastRegionRestsAtTheScrollEnd()
     }
 
     @Test

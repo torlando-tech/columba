@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.offlinemaps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,6 +31,9 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OfflineMapsScreenFontScaleTest : OfflineMapsScreenReachabilityFixture() {
+    /** The 126.0dp the probe measured here (the list's tail furniture), plus 8dp; see the fixture. */
+    override val maxTailBelowLastCardDp = 134.dp
+
     @Test
     fun largeFont_keepsTopBarActionsAndFabWholeInWindow() {
         renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, scale = 2f)
@@ -52,9 +56,10 @@ class OfflineMapsScreenFontScaleTest : OfflineMapsScreenReachabilityFixture() {
     fun largeFont_lastRegionIsTheEndOfTheList() {
         renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, scale = 2f)
 
+        assertListOverflowsWindow()
         scrollToListTail()
 
-        assertScrolledToTheTail()
+        assertLastRegionRestsAtTheScrollEnd()
     }
 
     companion object {

@@ -624,9 +624,9 @@ abstract class PrivacyCardReachabilityFixture {
          * plus [SCREEN_PADDING_DP], with 8 dp of slack. Measured (probe pass): the fullest card's deepest
          * action bottom sits exactly 32.0 dp above the foot of the band at the column's stop, with 0.0 dp
          * left under the viewport, in BOTH the 411x891dp 2x-font and 640x320dp landscape runners — card
-         * inset 16 + screen padding 16, no slack used. A row grown under the tail (the mutant, 60 dp)
-         * measures 92.0 dp against this bound, while the axis still reports 0 dp of remaining extent: the
-         * in-band term is the only one that can see it.
+         * inset 16 + screen padding 16, no slack used. A 60 dp row grown under the tail (the mutation
+         * proof) measures 104.0 dp against this bound in both runners while the axis still reports 0.0 dp
+         * of remaining extent: the in-band term is the only one that can see it.
          */
         private val MAX_TAIL_BELOW_DEEPEST_ROW = 16.dp + SCREEN_PADDING_DP + 8.dp
 

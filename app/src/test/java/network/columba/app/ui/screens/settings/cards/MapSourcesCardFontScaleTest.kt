@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import network.columba.app.test.WithFontScale
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -57,5 +59,40 @@ class MapSourcesCardFontScaleTest : MapSourcesCardReachabilityFixture() {
 
         assertDeclutterRowReachable()
         assertDeepestActionRestsAtTheScrollEnd()
+    }
+
+    /**
+     * The tail claim's card-edge branch, checked in: with the page stand-in gone the card is the whole page,
+     * the band contains it, and the column publishes an axis with **zero** extent. The claim then measures
+     * from the tail row's edge to the card's own bottom edge — not to the band foot, which sits far below an
+     * unmutated card in this window, and not to the viewport, which has no extent left to report.
+     */
+    @Test
+    fun largeFont_tailClaimHoldsOnTheCardEdgeWhenTheColumnHasNoExtent() {
+        renderExpandedCard(pageAboveCardDp = 0.dp) { content -> WithFontScale(2f) { content() } }
+
+        assertDeclutterRowReachable()
+        assertDeepestActionRestsAtTheScrollEnd()
+    }
+
+    /**
+     * The same page with a row grown under the declutter row, inside the card's container, must go red. This
+     * is the state the viewport-form read was blind to — and the case this card's old KDoc called the
+     * strongest form ("publishes no axis at all, which is the same measurement as nothing left under the
+     * viewport"): with no extent to subtract it reads `0.0.dp <= 40.dp` and passes a page with a row under
+     * the card's last row. Delete the branch and this test goes red.
+     */
+    @Test
+    fun largeFont_rowGrownUnderTheCardReddensTheTailClaimWhenTheColumnHasNoExtent() {
+        renderExpandedCard(pageAboveCardDp = 0.dp, belowCard = { RowUnderCard() }) { content ->
+            WithFontScale(2f) { content() }
+        }
+
+        assertDeclutterRowReachable()
+        val failure = assertThrows(AssertionError::class.java) { assertDeepestActionRestsAtTheScrollEnd() }
+        assertTrue(
+            "the tail claim failed, but not through the card-edge branch: ${failure.message}",
+            checkNotNull(failure.message).contains("no scroll extent"),
+        )
     }
 }

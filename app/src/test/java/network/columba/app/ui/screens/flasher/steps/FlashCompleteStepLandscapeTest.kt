@@ -2,6 +2,7 @@ package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.withWindowHeightDp
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +23,9 @@ import org.robolectric.annotation.Config
     qualifiers = "w640dp-h320dp-xhdpi",
 )
 class FlashCompleteStepLandscapeTest : FlashCompleteStepReachabilityFixture() {
+    /** Sized from the probe run of this class, plus 8dp of slack; see the fixture's `maxTailBelowActionsDp`. */
+    override val maxTailBelowActionsDp = 0.dp
+
     @Test
     fun shortLandscape_keepsFailureActionsReachable() {
         composeRule.setContent {

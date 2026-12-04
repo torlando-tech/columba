@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +26,9 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeviceSelectionStepLandscapeTest : DeviceSelectionStepReachabilityFixture() {
+    /** Sized from the probe run of this class, plus 8dp of slack; see the fixture's `maxTailBelowLastRowDp`. */
+    override val maxTailBelowLastRowDp = 0.dp
+
     @Test
     fun shortLandscape_keepsRefreshAndEveryDeviceRowReachable() {
         renderAt(windowWidthDp = 640, windowHeightDp = 320)

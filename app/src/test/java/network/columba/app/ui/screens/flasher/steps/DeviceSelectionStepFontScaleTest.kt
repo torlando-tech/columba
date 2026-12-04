@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.WithFontScale
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +27,9 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeviceSelectionStepFontScaleTest : DeviceSelectionStepReachabilityFixture() {
+    /** Sized from the probe run of this class, plus 8dp of slack; see the fixture's `maxTailBelowLastRowDp`. */
+    override val maxTailBelowLastRowDp = 0.dp
+
     @Test
     fun largeFont_keepsRefreshAndEveryDeviceRowReachable() {
         renderAt(windowWidthDp = 411, windowHeightDp = 800) { content -> WithFontScale(2f) { content() } }

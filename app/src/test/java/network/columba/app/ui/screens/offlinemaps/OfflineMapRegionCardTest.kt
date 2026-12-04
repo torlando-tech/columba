@@ -3,6 +3,7 @@ package network.columba.app.ui.screens.offlinemaps
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,7 +12,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.DpRect
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.data.repository.OfflineMapRegion
@@ -269,7 +269,7 @@ class OfflineMapRegionCardTest {
         )
 
     /** Vertical centre of a node in root coordinates, enough to say which of two stacked cards it is on. */
-    private fun centerY(rect: DpRect): Float = ((rect.top + rect.bottom) / 2).value
+    private fun centerY(rect: Rect): Float = (rect.top + rect.bottom) / 2
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 

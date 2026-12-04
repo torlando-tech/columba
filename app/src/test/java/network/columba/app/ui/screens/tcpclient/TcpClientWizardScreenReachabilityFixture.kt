@@ -223,38 +223,9 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         scrollUntilInsideBand(scroller, lastRow)
 
         assertWithinWindow(lastRow)
-        // Wholly inside the region, except in the variant that declares its window cannot show a row
-        // whole: there the honest floor is that the row's middle — the part a user sees and taps — rests
-        // inside the region, and the tail bound below is what keeps "scrollable" and "reachable" apart
-        // (the same degradation issue 137 documented for the review step's last row). Which regime applies
-        // is the runner's declaration, not this frame's measurement; both print their numbers.
         val rowBounds = lastRow.getUnclippedBoundsInRoot()
         val rowBand = reachableBand()
-        val regionHeight = rowBand.bottom - rowBand.top
-        val rowHeight = rowBounds.bottom - rowBounds.top
-        if (regionShowsLastRowWhole) {
-            assertTrue(
-                "this variant declares a region tall enough to show the step's last row whole, but the " +
-                    "region measures ${regionHeight.value}dp against a row of ${rowHeight.value}dp " +
-                    "(region ${rowBand.top}..${rowBand.bottom}, row ${rowBounds.top}..${rowBounds.bottom}) " +
-                    "in this ${windowWidthDp.value}x${windowHeightDp.value}dp window: either the chrome has " +
-                    "squeezed the step out of a whole row — the defect this claim exists to catch — or this " +
-                    "runner's declaration no longer describes the window it pins",
-                regionHeight >= rowHeight,
-            )
-        }
-        if (regionHeight >= rowHeight) {
-            assertContainedInBand(lastRow, "the last community server row")
-        } else {
-            val rowCenter = (rowBounds.top + rowBounds.bottom) / 2
-            assertTrue(
-                "the last community server row spans ${rowBounds.top}..${rowBounds.bottom} with its middle " +
-                    "at $rowCenter, outside the ${rowBand.top}..${rowBand.bottom} region this " +
-                    "${windowWidthDp.value}x${windowHeightDp.value}dp window leaves it: no scroll position " +
-                    "puts any part of the row where the user can tap it",
-                middleInsideBand(rowBand, rowBounds),
-            )
-        }
+        assertLastRowInsideTheRegion(lastRow, rowBounds, rowBand)
         assertContainedInWindow(lastRow, "the last community server row")
         assertOperableHeight(lastRow, "the last community server row", MIN_OPERABLE_HEIGHT_DP)
 
@@ -279,6 +250,46 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         forEveryControl { control ->
             assertWithinWindow(control.node)
             assertContainedInWindow(control.node, "${control.label} after scrolling the step")
+        }
+    }
+
+    /**
+     * The step's last content row measured against the region the shell reserves for it. Wholly inside,
+     * except in the variant that declares its window cannot show a row whole: there the honest floor is
+     * that the row's middle — the part a user sees and taps — rests inside the region, and the tail bound
+     * in [assertStepRegionAndItsLastRowReachable] is what keeps "scrollable" and "reachable" apart (the
+     * same degradation issue 137 documented for the review step's last row). Which regime applies is the
+     * runner's [regionShowsLastRowWhole], not this frame's measurement; both print their numbers.
+     */
+    private fun assertLastRowInsideTheRegion(
+        lastRow: SemanticsNodeInteraction,
+        rowBounds: DpRect,
+        rowBand: DpRect,
+    ) {
+        val regionHeight = rowBand.bottom - rowBand.top
+        val rowHeight = rowBounds.bottom - rowBounds.top
+        if (regionShowsLastRowWhole) {
+            assertTrue(
+                "this variant declares a region tall enough to show the step's last row whole, but the " +
+                    "region measures ${regionHeight.value}dp against a row of ${rowHeight.value}dp " +
+                    "(region ${rowBand.top}..${rowBand.bottom}, row ${rowBounds.top}..${rowBounds.bottom}) " +
+                    "in this ${windowWidthDp.value}x${windowHeightDp.value}dp window: either the chrome has " +
+                    "squeezed the step out of a whole row — the defect this claim exists to catch — or this " +
+                    "runner's declaration no longer describes the window it pins",
+                regionHeight >= rowHeight,
+            )
+        }
+        if (regionHeight >= rowHeight) {
+            assertContainedInBand(lastRow, "the last community server row")
+        } else {
+            val rowCenter = (rowBounds.top + rowBounds.bottom) / 2
+            assertTrue(
+                "the last community server row spans ${rowBounds.top}..${rowBounds.bottom} with its middle " +
+                    "at $rowCenter, outside the ${rowBand.top}..${rowBand.bottom} region this " +
+                    "${windowWidthDp.value}x${windowHeightDp.value}dp window leaves it: no scroll position " +
+                    "puts any part of the row where the user can tap it",
+                middleInsideBand(rowBand, rowBounds),
+            )
         }
     }
 

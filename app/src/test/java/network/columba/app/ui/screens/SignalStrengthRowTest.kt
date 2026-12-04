@@ -2,11 +2,11 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
-import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
@@ -108,14 +108,14 @@ class SignalStrengthRowTest {
     fun theRowOffersNoTapTarget() {
         mount(rssi = -55, signalQuality = SignalQuality.EXCELLENT)
 
-        composeRule.onAllNodes(hasClickAction()).assertCount(0)
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
     /** The five words the row can paint for a quality, which is everything this test reads back. */
     private fun renderedQualityWords(): List<String> =
         (qualityWords.values.toList() + R.string.ble_status_signal_unavailable)
             .map(::resText)
-            .filter { composeRule.onNodeWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            .filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
 
     private fun mount(
         rssi: Int,

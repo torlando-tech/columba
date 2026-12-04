@@ -3,6 +3,7 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
@@ -121,7 +122,7 @@ class NodeTypeBadgeTest {
     private fun badgeWords(): List<String> = mappedTypes.values.map { resText(it) } + resText(fallbackRes)
 
     private fun renderedBadgeWords(): List<String> =
-        badgeWords().filter { composeRule.onNodeWithText(it).fetchSemanticsNodes().isNotEmpty() }
+        badgeWords().filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
 
     private fun mountNodeBadge(nodeType: String) {
         composeRule.setContent {

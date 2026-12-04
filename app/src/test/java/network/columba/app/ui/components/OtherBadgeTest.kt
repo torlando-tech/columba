@@ -2,9 +2,10 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
@@ -63,7 +64,7 @@ class OtherBadgeTest {
                 R.string.peer_card_node_type_node,
             ).map(::resText)
 
-        val claimed = nodeTypeWords.filter { composeRule.onNodeWithText(it).fetchSemanticsNodes().isNotEmpty() }
+        val claimed = nodeTypeWords.filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
 
         assertEquals(
             "an unsupported aspect must not be presented as a known node type",
@@ -76,7 +77,7 @@ class OtherBadgeTest {
     fun theBadgeTakesNoClickSoThePeerCardKeepsItsTap() {
         mountOtherBadge()
 
-        composeRule.onAllNodes(hasClickAction()).assertCount(0)
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
     private fun renderedWords(): List<String> =
@@ -90,7 +91,7 @@ class OtherBadgeTest {
                     R.string.peer_card_node_type_node,
                 )
         ).map(::resText)
-            .filter { composeRule.onNodeWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            .filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
 
     private fun mountOtherBadge() {
         composeRule.setContent {

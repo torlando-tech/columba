@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
@@ -107,7 +108,7 @@ class StatusChipTest {
         statusWords.forEach { (status, wordRes) ->
             setStatus(status)
 
-            val shown = words.filter { composeRule.onNodeWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            val shown = words.filter { composeRule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(
                 "$status must paint exactly one word, the one named for it",
                 listOf(resText(wordRes)),

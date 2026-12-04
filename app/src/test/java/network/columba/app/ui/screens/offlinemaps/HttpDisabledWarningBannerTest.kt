@@ -3,10 +3,9 @@ package network.columba.app.ui.screens.offlinemaps
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertCount
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -57,7 +56,7 @@ class HttpDisabledWarningBannerTest {
     fun theEnableButtonIsTheOnlyAffordanceInTheBanner() {
         mountBanner()
 
-        composeRule.onAllNodes(hasClickAction()).assertCount(1)
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(1)
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -172,7 +173,8 @@ class SignalStrengthIndicatorTest {
         }
     }
 
-    private fun hopLineExists(word: String): Boolean = composeRule.onNodeWithText(word).fetchSemanticsNodes().isNotEmpty()
+    private fun hopLineExists(word: String): Boolean =
+        composeRule.onAllNodesWithText(word).fetchSemanticsNodes().isNotEmpty()
 
     private fun setHops(hops: Int) {
         composeRule.runOnIdle { hopsState.value = hops }

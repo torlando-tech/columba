@@ -3,10 +3,14 @@ package network.columba.app.ui.screens.settings.cards
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
@@ -21,13 +25,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Unit tests for MapSourcesCard UI component.
+ * Layer B for MapSourcesCard UI component: state in → UI out, and every callback the card exposes.
  *
  * Tests cover:
  * - Card header and description display
- * - HTTP toggle states and interactions
+ * - HTTP toggle states and interactions, including that HTTP stays switchable when it is the only source
+ * - Marker-declutter toggle: both directions of `onMarkerDeclutterEnabledChange`, which was unwired in
+ *   every test below until this harness pass
+ * - Switch-to-parameter mapping, so a crossed wiring (`httpEnabled` driving the declutter switch) reddens
+ * - Collapse/expand contract: the chevron, the header row, and what a collapsed card must hide
  * - Offline maps info display
- * - Toggle enable/disable logic based on available sources
+ * - The no-source warning in both directions — the tests here only asserted its absence before this pass
+ * - The RMSP toggle's absence while `RMSP_FEATURE_ENABLED` is false (`MapSourcesCard.kt:30`), which is what
+ *   makes `rmspEnabled`, `rmspServerCount` and `onRmspEnabledChange` inert parameters today
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -398,5 +408,194 @@ class MapSourcesCardTest {
         composeTestRule.onAllNodes(isToggleable())[0].performClick()
 
         assertEquals(true, toggledValue)
+    }
+
+    // ========== Marker declutter toggle (the callback no test here reached) ==========
+
+    @Test
+    fun mapSourcesCard_declutterRowClickRequestsDisabled() {
+        val declutterCalls = mutableListOf<Boolean>()
+
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = true,
+                onExpandedChange = {},
+                httpEnabled = true,
+                onHttpEnabledChange = {},
+                rmspEnabled = false,
+                onRmspEnabledChange = {},
+                markerDeclutterEnabled = true,
+                onMarkerDeclutterEnabledChange = { declutterCalls += it },
+            )
+        }
+
+        // The row is the touch surface `MapSourceToggle` puts under `clickable` (MapSourcesCard.kt:177).
+        composeTestRule.onNode(hasClickAction() and hasText(DECLUTTER_TITLE, substring = false)).performClick()
+
+        assertEquals(listOf(false), declutterCalls)
+    }
+
+    @Test
+    fun mapSourcesCard_declutterRowClickWhenOffRequestsEnabled() {
+        val declutterCalls = mutableListOf<Boolean>()
+
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = true,
+                onExpandedChange = {},
+                httpEnabled = true,
+                onHttpEnabledChange = {},
+                rmspEnabled = false,
+                onRmspEnabledChange = {},
+                markerDeclutterEnabled = false,
+                onMarkerDeclutterEnabledChange = { declutterCalls += it },
+            )
+        }
+
+        composeTestRule.onNode(hasClickAction() and hasText(DECLUTTER_TITLE, substring = false)).performClick()
+
+        assertEquals(listOf(true), declutterCalls)
+    }
+
+    @Test
+    fun mapSourcesCard_switchesTrackTheirOwnParameters() {
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = true,
+                onExpandedChange = {},
+                httpEnabled = true,
+                onHttpEnabledChange = {},
+                rmspEnabled = false,
+                onRmspEnabledChange = {},
+                markerDeclutterEnabled = false,
+                onMarkerDeclutterEnabledChange = {},
+            )
+        }
+
+        // Two switches, in document order: HTTP then marker declutter. Each tracks its own parameter, so
+        // one is on and the other off — a wiring that crossed them would show two equal states.
+        val toggles = composeTestRule.onAllNodes(isToggleable())
+        toggles.assertCountEquals(2)
+        toggles[0].assertIsOn()
+        toggles[1].assertIsOff()
+    }
+
+    // ========== Collapse / expand contract ==========
+
+    @Test
+    fun mapSourcesCard_collapseChevronClickRequestsCollapse() {
+        val expansionRequests = mutableListOf<Boolean>()
+
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = true,
+                onExpandedChange = { expansionRequests += it },
+                httpEnabled = true,
+                onHttpEnabledChange = {},
+                rmspEnabled = false,
+                onRmspEnabledChange = {},
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Collapse").performClick()
+
+        assertEquals(listOf(false), expansionRequests)
+    }
+
+    @Test
+    fun mapSourcesCard_collapsedHeaderClickRequestsExpand() {
+        val expansionRequests = mutableListOf<Boolean>()
+
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = false,
+                onExpandedChange = { expansionRequests += it },
+                httpEnabled = true,
+                onHttpEnabledChange = {},
+                rmspEnabled = false,
+                onRmspEnabledChange = {},
+            )
+        }
+
+        // The header's icon+title row, not the chevron: `CollapsibleSettingsCard.kt:91` puts `clickable`
+        // on it, so tapping the card title is a second way to open it.
+        composeTestRule.onNode(hasClickAction() and hasText("Map", substring = false)).performClick()
+
+        assertEquals(listOf(true), expansionRequests)
+    }
+
+    @Test
+    fun mapSourcesCard_collapsedCardHidesBodyAndSwitches() {
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = false,
+                onExpandedChange = {},
+                httpEnabled = true,
+                onHttpEnabledChange = {},
+                rmspEnabled = false,
+                onRmspEnabledChange = {},
+                hasOfflineMaps = true,
+            )
+        }
+
+        composeTestRule.onNodeWithText(DECLUTTER_TITLE).assertDoesNotExist()
+        composeTestRule
+            .onNodeWithText("Offline maps available - they will be used when location is covered")
+            .assertDoesNotExist()
+        composeTestRule.onAllNodes(isToggleable()).assertCountEquals(0)
+    }
+
+    // ========== No-source warning: the presence side ==========
+
+    @Test
+    fun mapSourcesCard_showsWarningAndItsIconWhenNoSourceIsEnabled() {
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = true,
+                onExpandedChange = {},
+                httpEnabled = false,
+                onHttpEnabledChange = {},
+                rmspEnabled = false,
+                onRmspEnabledChange = {},
+                hasOfflineMaps = false,
+            )
+        }
+
+        // Below the fold under Robolectric's stub text metrics, so existence and count — not
+        // `assertIsDisplayed`: geometry is layer C's job, and this file's offline-maps tests already count
+        // nodes rather than asserting display for the same reason (plan §2.1 item 1).
+        composeTestRule.onAllNodesWithText(NO_SOURCES_WARNING).assertCountEquals(1)
+        composeTestRule.onNodeWithContentDescription("Warning").assertExists()
+    }
+
+    @Test
+    fun mapSourcesCard_rmspToggleNeverRendersWhileFeatureFlagIsOff() {
+        val rmspCalls = mutableListOf<Boolean>()
+
+        composeTestRule.setContent {
+            MapSourcesCard(
+                isExpanded = true,
+                onExpandedChange = {},
+                httpEnabled = false,
+                onHttpEnabledChange = {},
+                rmspEnabled = true,
+                onRmspEnabledChange = { rmspCalls += it },
+                rmspServerCount = 2,
+                hasOfflineMaps = false,
+            )
+        }
+
+        // `RMSP_FEATURE_ENABLED` is false (MapSourcesCard.kt:30), so none of the RMSP row's strings —
+        // title, description or the resolved plural — compose at all, and an enabled `rmspEnabled` must
+        // not hold the no-sources warning off either.
+        composeTestRule.onNodeWithText("RMSP (Mesh Network)", substring = false).assertDoesNotExist()
+        composeTestRule.onNodeWithText("2 servers available", substring = false).assertDoesNotExist()
+        composeTestRule.onAllNodesWithText(NO_SOURCES_WARNING).assertCountEquals(1)
+    }
+
+    companion object {
+        private const val DECLUTTER_TITLE = "Marker declutter"
+        private const val NO_SOURCES_WARNING =
+            "No map tiles will load until a source is enabled or offline maps are downloaded"
     }
 }

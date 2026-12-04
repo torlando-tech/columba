@@ -62,6 +62,15 @@ import org.junit.Rule
  * `robolectric-verticalscroll-scroll-execution.md`) and `performScrollToNode` stops as soon as a row is
  * revealed (finding `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`).
  *
+ * The tail claim [assertNothingLiesBelowTheAction] makes is measured from the action's own bottom edge, not
+ * from the viewport: the zero extent both runners measure is an axis with `maxValue = 0`, not an absence of
+ * content, and a leftover-axis bound reads identically `0` for whatever sits under the action while the card
+ * keeps fitting the band (the 130 datum in finding `tail-bound-audit-results.md`, where the viewport form
+ * passed 252 dp of hidden content on a sibling card). So with a positive extent the claim is the in-band
+ * distance plus the axis remainder — the sum that reads the same wherever a reveal stopped — and with a zero
+ * extent it is measured to the card's own container bottom, a `testTag`-ed box the rig wraps the card in
+ * (the card exposes no `modifier` parameter, so the tag is fixture-side and no production code changes).
+ *
  * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is
  * wrapped in a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment
  * checks measure against is *the* window the rule shows — [assertFrameIsWindow] proves that box measures
@@ -124,14 +133,20 @@ abstract class DataMigrationCardReachabilityFixture {
         assertFrameIsWindow()
     }
 
+    /**
+     * The card inside the box [assertNothingLiesBelowTheAction] measures its tail against.
+     * `DataMigrationCard` takes no `modifier`, so the tag has to live on a wrapper the rig owns.
+     */
     @Composable
     private fun migrationCard(wrapper: @Composable (@Composable () -> Unit) -> Unit) {
         wrapper {
-            DataMigrationCard(
-                isExpanded = true,
-                onExpandedChange = {},
-                onNavigateToMigration = {},
-            )
+            Box(modifier = Modifier.testTag(CARD_CONTAINER_TAG)) {
+                DataMigrationCard(
+                    isExpanded = true,
+                    onExpandedChange = {},
+                    onNavigateToMigration = {},
+                )
+            }
         }
     }
 
@@ -179,26 +194,58 @@ abstract class DataMigrationCardReachabilityFixture {
     }
 
     /**
-     * Nothing below the action but padding — measured as the scroll extent of the band hosting the card.
-     * A card this short, in a band this tall, must leave the column with no extent at all: the moment
-     * anything is added beneath the action (or the body above it grows past the band), the column
-     * publishes a positive range and this fails even if every containment check above still holds,
-     * because those ask only that a control fit where the viewport happens to rest.
+     * Nothing below the action but padding — measured from the action's own bottom edge to the end of the
+     * content, so the reading does not depend on where the viewport happens to rest.
+     *
+     * Two branches, selected by the axis' extent and not by whether an axis exists at all, because both
+     * readings of a fitting column make a leftover bound blind: with `maxValue = 0` (or with the axis
+     * dropped entirely) `maxValue - value` is `0` no matter what sits under the action, and the card stays
+     * green up to the free band plus the bound (the 130 datum in finding `tail-bound-audit-results.md`).
+     *
+     *  - extent > 0: the distance from the action to the end of the content is the part still visible inside
+     *    the band **plus** the part the axis reports under the viewport. The terms telescope, so the sum is
+     *    the same number wherever the reveal stopped, and neither term is clamped — a tail row taller than
+     *    the band pays with its own overhang rather than with a false failure (137 datum (c)).
+     *  - extent == 0: the axis term cannot carry the claim, so the visible term is taken to the card's own
+     *    container bottom. Anything the card grows beneath its action lives inside that box and must pay
+     *    against a card-padding-sized bound; measured to the raw band foot it would count empty band and
+     *    redden correct code.
+     *
+     * Both terms are printed separately, so a failure attributes itself.
      */
     protected fun assertNothingLiesBelowTheAction() {
-        // The published `ScrollAxisRange` is in pixels — `verticalScroll` publishes px offsets — so the
-        // tail is converted through the display density before it meets a dp bound. Compared raw, the
-        // allowance below would silently halve at xhdpi and redden a card whose action is fully visible.
+        val bounds = migrationAction().getUnclippedBoundsInRoot()
+        // The published `ScrollAxisRange` is in pixels — `verticalScroll` publishes px offsets — so the tail
+        // is converted through the display density before it meets a dp bound. Compared raw, the allowance
+        // below would silently halve at xhdpi and redden a card whose action is fully visible.
         val extent = scrollExtent()
-        val leftoverDp = if (extent == null) 0f else (extent.maxValue - extent.value) / density()
-        assertTrue(
-            "after the band's tail action ('${migrationLabel()}') the column still leaves ${leftoverDp}dp " +
-                "of content under the viewport (axis at ${extent?.value ?: 0f} of " +
-                "${extent?.maxValue ?: 0f}px) in this ${windowWidthDp.value}x${windowHeightDp.value}dp " +
-                "window: at most $MAX_TAIL_BELOW_DEEPEST_ACTION_DP of card and screen padding may fall " +
-                "outside the band",
-            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
-        )
+        val value = extent?.value ?: 0f
+        val maxValue = extent?.maxValue ?: 0f
+        if (maxValue > 0f) {
+            val visibleBelowDp = reachableBand().bottom - bounds.bottom
+            val hiddenBelowDp = ((maxValue - value) / density()).dp
+            val belowActionDp = visibleBelowDp + hiddenBelowDp
+            assertTrue(
+                "after the band's tail action ('${migrationLabel()}') $belowActionDp of content still lies " +
+                    "below it — $visibleBelowDp between its bottom edge at ${bounds.bottom} and the foot of " +
+                    "the band, plus $hiddenBelowDp under the viewport (axis at $value of $maxValue px) — in " +
+                    "this ${windowWidthDp.value}x${windowHeightDp.value}dp window: at most " +
+                    "$MAX_TAIL_BELOW_DEEPEST_ACTION_DP of card and screen padding may separate the card's " +
+                    "last row from the end of the scrollable content",
+                belowActionDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP,
+            )
+        } else {
+            val cardBottom = composeRule.onNodeWithTag(CARD_CONTAINER_TAG).getUnclippedBoundsInRoot().bottom
+            val belowActionDp = cardBottom - bounds.bottom
+            assertTrue(
+                "the card still holds $belowActionDp beneath its tail action ('${migrationLabel()}', bottom " +
+                    "edge ${bounds.bottom}) inside its own container, which ends at $cardBottom, in this " +
+                    "${windowWidthDp.value}x${windowHeightDp.value}dp window (axis at $value of $maxValue px, " +
+                    "so the column hides nothing under the viewport and every dp below the action belongs to " +
+                    "the card): at most $MAX_TAIL_INSIDE_CARD_DP of card inset may sit below it",
+                belowActionDp <= MAX_TAIL_INSIDE_CARD_DP,
+            )
+        }
     }
 
     /**
@@ -400,10 +447,25 @@ abstract class DataMigrationCardReachabilityFixture {
          */
         private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
 
+        /**
+         * The zero-extent branch's bound. With the axis at rest (`axis at 0.0 of 0.0 px`, measured in both
+         * runners) nothing hides under the viewport, so everything between the tail action and the card's own
+         * lower edge has to be padding: measured **16.0 dp** in the 411x891 portrait runner (the
+         * `CollapsibleSettingsCard` body's 16 dp bottom inset, `CollapsibleSettingsCard.kt:66-74`) and
+         * **20.0 dp** in the 640x320 landscape one, where the full-width button's measured box sits 4 dp off
+         * that inset. The bound leaves slack for the wider of the two, and a row grown under the action pays
+         * into it in full: the 120 dp proof mutant measures **148.0 dp** here (inset + the card body's 8 dp
+         * inter-row gap + the row) and reddens it.
+         */
+        private val MAX_TAIL_INSIDE_CARD_DP = 16.dp + 8.dp
+
         /** The scroll axis the band publishes once it is scrollable (`VerticalScrollAxisRange`). */
         private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
+
+        /** The rig's own box around the card, for the zero-extent tail measurement (no production tag). */
+        private const val CARD_CONTAINER_TAG = "data-migration-card-container"
     }
 }

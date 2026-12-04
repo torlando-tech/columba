@@ -1,0 +1,236 @@
+# every conditional block open at once on a community server: passphrase revealed ('hunter2' rendered verbatim, the action now reading 'Hide passphrase'), Wi-Fi-only restriction and gateway mode selected, the bootstrap switch on, the Tor switch on with its SOCKS host and port fields showing their defaults, and KISS framing on with the fixed-MTU field holding a valid 500 and its optional-hint supporting text
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsTraversalGroup = 'true'
+   Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=1340.0, reverseScrolling=false)'
+   Actions = [ScrollBy, ScrollByOffset]
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |  | Text = '[Server]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    Text = '[Test Server]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    | EditableText = 'Test Server'
+    | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    | Focused = 'false'
+    | ImeAction = 'Default'
+    | InputText = 'Test Server'
+    | IsEditable = 'true'
+    | Text = '[Interface Name]'
+    | TextSelectionRange = 'TextRange(0, 0)'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+    | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    | EditableText = 'test.example.com'
+    | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    | Focused = 'false'
+    | ImeAction = 'Default'
+    | InputText = 'test.example.com'
+    | IsEditable = 'true'
+    | Text = '[Target Host]'
+    | TextSelectionRange = 'TextRange(0, 0)'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+    | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    | EditableText = '4242'
+    | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    | Focused = 'false'
+    | ImeAction = 'Default'
+    | InputText = '4242'
+    | IsEditable = 'true'
+    | Text = '[Target Port]'
+    | TextSelectionRange = 'TextRange(0, 0)'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |  | Text = '[IFAC (Network Access)]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Leave blank unless the remote interface requires an IFAC network name and passphrase. Auto-filled when adding from a discovered interface.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    |  | EditableText = 'demo-net'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | ImeAction = 'Default'
+    |  | InputText = 'demo-net'
+    |  | IsEditable = 'true'
+    |  | Text = '[Network Name]'
+    |  | TextSelectionRange = 'TextRange(0, 0)'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |    ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    |    ContentType = 'androidx.compose.ui.autofill.AndroidContentType@<id>'
+    |    EditableText = 'hunter2'
+    |    FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |    Focused = 'false'
+    |    ImeAction = 'Default'
+    |    InputText = 'hunter2'
+    |    IsEditable = 'true'
+    |    Text = '[Passphrase]'
+    |    TextSelectionRange = 'TextRange(0, 0)'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    |    MergeDescendants = 'true'
+    |     |-Node
+    |       ContentDescription = '[Hide passphrase]'
+    |       Focused = 'false'
+    |       Role = 'Button'
+    |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |       Actions = [OnClick, RequestFocus]
+    |       MergeDescendants = 'true'
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |    ContentDescription = '[Network restriction]'
+    |     |-Node
+    |     | Text = '[Active On Network]'
+    |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |     |-Node
+    |     | [SelectableGroup]
+    |     |  |-Node
+    |     |  | Focused = 'false'
+    |     |  | Role = 'RadioButton'
+    |     |  | Selected = 'false'
+    |     |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 0.0.dp), bottomEnd = CornerSize(size = 0.0.dp), bottomStart = CornerSize(size = 50.0%))'
+    |     |  | Text = '[Any]'
+    |     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |     |  | MergeDescendants = 'true'
+    |     |  |-Node
+    |     |  | Focused = 'false'
+    |     |  | Role = 'RadioButton'
+    |     |  | Selected = 'false'
+    |     |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 0.0.dp), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 0.0.dp))'
+    |     |  | Text = '[Cellular only]'
+    |     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |     |  | MergeDescendants = 'true'
+    |     |  |-Node
+    |     |    Focused = 'false'
+    |     |    Role = 'RadioButton'
+    |     |    Selected = 'true'
+    |     |    Shape = 'RectangleShape'
+    |     |    Text = '[Wi-Fi only]'
+    |     |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |     |    MergeDescendants = 'true'
+    |     |-Node
+    |       Text = '[Skip starting this interface when the device's active network doesn't match. Wi-Fi/Ethernet are bucketed together; cellular includes mobile data.]'
+    |       Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    |  | EditableText = 'Gateway (path discovery for others)'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | ImeAction = 'Default'
+    |  | InputText = 'Gateway (path discovery for others)'
+    |  | IsEditable = 'false'
+    |  | Role = 'DropdownList'
+    |  | Text = '[Interface Mode]'
+    |  | TextSelectionRange = 'TextRange(0, 0)'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnFillData, OnLongClick, PerformImeAction, RequestFocus, SetSelection, SetTextSubstitution, ShowTextSubstitution]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |    Text = '[Enables path discovery for other devices on the network.]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |  | Text = '[Bootstrap Interface]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Auto-disconnect once better connections are discovered]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+    |    FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |    Focused = 'false'
+    |    Role = 'Switch'
+    |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |    ToggleableState = 'On'
+    |    Actions = [OnClick, OnFillData, RequestFocus]
+    |    MergeDescendants = 'true'
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |  | Text = '[Connect via Tor (Orbot)]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Route through SOCKS5 proxy. Required for .onion addresses. Orbot must be installed and connected.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+    |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  | Focused = 'false'
+    |  | Role = 'Switch'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  | ToggleableState = 'On'
+    |  | Actions = [OnClick, OnFillData, RequestFocus]
+    |  | MergeDescendants = 'true'
+    |  |-Node
+    |     |-Node
+    |     | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    |     | EditableText = '127.0.0.1'
+    |     | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |     | Focused = 'false'
+    |     | ImeAction = 'Default'
+    |     | InputText = '127.0.0.1'
+    |     | IsEditable = 'true'
+    |     | Text = '[SOCKS5 Proxy Host]'
+    |     | TextSelectionRange = 'TextRange(0, 0)'
+    |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    |     | MergeDescendants = 'true'
+    |     |-Node
+    |       ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    |       EditableText = '9050'
+    |       FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |       Focused = 'false'
+    |       ImeAction = 'Default'
+    |       InputText = '9050'
+    |       IsEditable = 'true'
+    |       Text = '[SOCKS5 Proxy Port]'
+    |       TextSelectionRange = 'TextRange(0, 0)'
+    |       Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    |       MergeDescendants = 'true'
+    |-Node
+      IsContainer = 'true'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | Role = 'Switch'
+       | Text = '[KISS Framing (TNC / Modem), Use only when connecting to a software TNC or soundmodem that exposes KISS-over-TCP. Do NOT enable for Reticulum TCPServerInterface or Backbone connections — it disables the internal reliability and recovery mechanisms.]'
+       | ToggleableState = 'On'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnFillData, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+          |-Node
+            ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+            EditableText = '500'
+            FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+            Focused = 'false'
+            ImeAction = 'Default'
+            InputText = '500'
+            IsEditable = 'true'
+            Text = '[Fixed MTU (bytes), Optional. Leave blank to let Reticulum pick the link MTU, or set the MTU the modem requires (for example 500).]'
+            TextSelectionRange = 'TextRange(0, 0)'
+            Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+            MergeDescendants = 'true'

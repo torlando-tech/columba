@@ -469,11 +469,14 @@ abstract class ReviewConfigureStepReachabilityFixture {
      * into view by [Control.reveal], and exactly one must match.
      *
      * The window is the card's whole text block, not the title line: the `Row` centres its switch
-     * (`ReviewConfigureStep.kt:213-236`), and at `fontScale 2f` the wrapped description pushes the centred
-     * switch clear of the title's own box — measured, the first version of this helper found the bootstrap
-     * switch at 1x and nothing at 2x. The horizontal half is loose (`right >=` rather than "strictly right
-     * of the text") because the KISS row's toggle wraps the whole row and reports the same box as its own
-     * merged text; the vertical window is what separates one card from the next.
+     * (`ReviewConfigureStep.kt:213-236`), so on a card whose description wraps the switch sits beside the
+     * description, not beside the title.
+     *
+     * Every box here is read with `getUnclippedBoundsInRoot`, and that is load-bearing:
+     * `SemanticsNode.boundsInRoot` intersects with each ancestor's clip, so a control outside the viewport
+     * reports the empty rect — measured, at `fontScale 2f` all three toggles came back as
+     * `Rect(0,0,0,0)` and the window swallowed the wrong card's switch. Unclipped bounds are dp, hence the
+     * dp tolerance below.
      */
     private fun toggleOnLabeledRow(
         title: String,
@@ -482,28 +485,35 @@ abstract class ReviewConfigureStepReachabilityFixture {
         val titleBounds =
             composeRule
                 .onNode(hasText(title, substring = false))
-                .fetchSemanticsNode("row titled '$title'")
-                .boundsInRoot
+                .getUnclippedBoundsInRoot()
         val descriptionBounds =
             composeRule
                 .onNode(hasText(description, substring = false))
-                .fetchSemanticsNode("description of the row titled '$title'")
-                .boundsInRoot
-        val top = minOf(titleBounds.top, descriptionBounds.top) - SWITCH_ROW_TOLERANCE_PX
-        val bottom = maxOf(titleBounds.bottom, descriptionBounds.bottom) + SWITCH_ROW_TOLERANCE_PX
+                .getUnclippedBoundsInRoot()
+        val top = minOf(titleBounds.top, descriptionBounds.top) - SWITCH_ROW_TOLERANCE_DP
+        val bottom = maxOf(titleBounds.bottom, descriptionBounds.bottom) + SWITCH_ROW_TOLERANCE_DP
         val textRight = maxOf(titleBounds.right, descriptionBounds.right)
         val toggles = composeRule.onAllNodes(isToggleable())
-        val found = toggles.fetchSemanticsNodes()
+        val total = toggles.fetchSemanticsNodes().size
+        val boxes = (0 until total).map { toggles[it].getUnclippedBoundsInRoot() }
         val hits =
-            found.indices.filter { index ->
-                val bounds = found[index].boundsInRoot
-                bounds.bottom > top && bounds.top < bottom && bounds.right >= textRight - SWITCH_ROW_TOLERANCE_PX
+            boxes.mapIndexedNotNull { index, bounds ->
+                if (
+                    bounds.bottom > top &&
+                        bounds.top < bottom &&
+                        bounds.right >= textRight - SWITCH_ROW_TOLERANCE_DP
+                ) {
+                    index
+                } else {
+                    null
+                }
             }
         assertTrue(
-            "expected exactly one toggle on the '$title' row among ${found.size} toggleable nodes " +
-                "(text block right=$textRight, y $top..$bottom in px), got indices $hits " +
-                "${found.map { it.boundsInRoot }}: the step stacks its switch cards in a fixed order, so a " +
-                "second or missing match means the rig is measuring a different row",
+            "expected exactly one toggle on the '$title' row among $total toggleable nodes " +
+                "(title $titleBounds, description $descriptionBounds → y $top..$bottom, right >= " +
+                "${(textRight - SWITCH_ROW_TOLERANCE_DP).value}dp), got indices $hits $boxes: the step " +
+                "stacks its switch cards in a fixed order, so a second or missing match means the rig is " +
+                "measuring a different row",
             hits.size == 1,
         )
         return toggles[hits.single()]
@@ -848,8 +858,8 @@ abstract class ReviewConfigureStepReachabilityFixture {
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
-        /** Slack for a row's vertical centring when matching a card's texts to its toggle, in px. */
-        private const val SWITCH_ROW_TOLERANCE_PX = 16f
+        /** Slack for a card's vertical centring when matching its texts to its toggle. */
+        private val SWITCH_ROW_TOLERANCE_DP = 8.dp
 
         /**
          * Half the smallest pressable this rig measures, so the floor cannot redden correct code while a row

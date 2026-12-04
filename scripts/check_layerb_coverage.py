@@ -73,8 +73,9 @@ TOP_LEVEL_FUN = re.compile(
     % "|".join(DECL_KEYWORDS)
 )
 NON_PUBLIC_MODIFIERS = ("private", "internal", "protected")
-# `@Composable`, `@Composable(...)`, `@Preview`, `@PreviewParameter(...)` forms.
-ANNOTATION = re.compile(r"@([A-Za-z_][\w.]*)")
+# One annotation opening a line: `@Composable`, `@Composable(...)`,
+# `@androidx.compose.runtime.Composable`, `@Preview(name = "x")`.
+LEADING_ANNOTATION = re.compile(r"@(?:[A-Za-z_]\w*\.)*(?P<name>[A-Za-z_]\w*)[ \t]*")
 # Compose naming convention: composables start with an uppercase letter, so
 # `@Composable fun textModifier(...)` helpers are out of scope.
 COMPOSE_NAME = re.compile(r"^[A-Z]")
@@ -111,6 +112,43 @@ def is_stateless_line(line):
     return line.startswith(("//", "/*", "*", "*/", ")"))
 
 
+def leading_annotations(line):
+    """(annotation simple names, remainder) for the annotations opening `line`.
+
+    Consumes `@Name`, `@Name(args)`, the fully qualified `@a.b.c.Name` form (recorded
+    under its simple name, which is how the checks below compare them), and several
+    annotations on one line — `@Composable fun Foo()` is legal Kotlin. When an
+    annotation's arguments wrap past the end of the line the remainder is empty, because
+    the rest of the declaration arrives on later lines.
+    """
+    names = []
+    pos = 0
+    while True:
+        match = LEADING_ANNOTATION.match(line, pos)
+        if not match:
+            return names, line[pos:]
+        names.append(match.group("name").rsplit(".", 1)[-1])
+        pos = match.end()
+        if line[pos : pos + 1] != "(":
+            continue
+        depth = 0
+        closed = False
+        while pos < len(line):
+            if line[pos] == "(":
+                depth += 1
+            elif line[pos] == ")":
+                depth -= 1
+                if depth == 0:
+                    pos += 1
+                    closed = True
+                    break
+            pos += 1
+        if not closed:
+            return names, ""
+        while pos < len(line) and line[pos] in " \t":
+            pos += 1
+
+
 def composables_in(source):
     """Public top-level `@Composable` names in one .kt file, in declaration order.
 
@@ -121,23 +159,25 @@ def composables_in(source):
     they preview another composable, they are not a surface of their own.
     """
     found = []
-    annotations = []
+    pending = []
     for line in source.splitlines():
         if is_stateless_line(line):
             continue
-        if line.startswith("@"):
-            annotations.extend(ANNOTATION.findall(line))
+        names, remainder = leading_annotations(line)
+        if not remainder:
+            # Annotations only (or the head of a wrapped annotation): keep collecting.
+            pending.extend(names)
             continue
-        pending, annotations = annotations, []
-        match = TOP_LEVEL_FUN.match(line)
+        declared, pending = pending + names, []
+        match = TOP_LEVEL_FUN.match(remainder)
         if not match:
             continue
         mods, name = match.group("mods"), match.group("name")
-        if not COMPOSE_NAME.match(name) or "Composable" not in pending:
+        if not COMPOSE_NAME.match(name) or "Composable" not in declared:
             continue
         if any(f"{kw} " in mods for kw in NON_PUBLIC_MODIFIERS):
             continue
-        if RESTRICTED_ANNOTATIONS.intersection(pending) or "Preview" in pending:
+        if RESTRICTED_ANNOTATIONS.intersection(declared) or "Preview" in declared:
             continue
         found.append(name)
     return found
@@ -178,9 +218,13 @@ def gaps_for(root, layerb_tests):
 
 
 def read_baseline(path):
-    """Frozen gap names from the baseline file (comments and blanks ignored)."""
+    """Frozen gap names, or None when there is no baseline file to compare against.
+
+    Comments and blanks are ignored. An existing file with no entries means "no gap is
+    allowed" (the campaign finished), which is not the same as having no file at all.
+    """
     if not path.is_file():
-        return set()
+        return None
     return {
         entry
         for line in path.read_text(encoding="utf-8").splitlines()
@@ -213,10 +257,11 @@ def main():
         print(f"Layer-B coverage check: cannot scan tree: {error}", file=sys.stderr)
         return 2
 
+    frozen = read_baseline(baseline_path)
+
     if args.write:
-        frozen = read_baseline(baseline_path)
-        added = sorted({name for name, _ in gaps} - frozen)
-        if frozen and added:
+        added = sorted({name for name, _ in gaps} - (frozen or set()))
+        if frozen is not None and added:
             shown = "\n  ".join(added[:20])
             more = "" if len(added) <= 20 else f"\n  … and {len(added) - 20} more"
             print(
@@ -227,20 +272,21 @@ def main():
             )
             return 1
         write_baseline(baseline_path, gaps)
+        was = "no file" if frozen is None else len(frozen)
         print(
-            f"Wrote {len(gaps)} gap name(s) to {args.baseline} (was {len(frozen)}); "
+            f"Wrote {len(gaps)} gap name(s) to {args.baseline} (was {was}); "
             "the baseline can only shrink."
         )
         return 0
 
-    frozen = read_baseline(baseline_path)
-    if not frozen and gaps:
+    if frozen is None and gaps:
         print(
-            "Layer-B coverage baseline is missing or empty while gaps exist. Generate it "
-            "once with `python3 scripts/check_layerb_coverage.py --write` and commit it.",
+            "Layer-B coverage baseline is missing while gaps exist. Generate it once with "
+            "`python3 scripts/check_layerb_coverage.py --write` and commit it.",
             file=sys.stderr,
         )
         return 2
+    frozen = set() if frozen is None else frozen
 
     gap_names = {name for name, _ in gaps}
     new_gaps = [name for name, _ in gaps if name not in frozen]

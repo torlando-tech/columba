@@ -223,27 +223,37 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     }
 
     /**
-     * The portrait claim: nothing to scroll, and every action whole inside the band at rest. The axis is
-     * read first, so a body that grew past the band fails on the extent rather than silently turning this
-     * into a scroll test. The bound is a rounding tolerance, not the tail-padding allowance
-     * ([MAX_TAIL_BELOW_DEEPEST_ACTION_DP]): that constant bounds content lying below the last control once
-     * the viewport rests, which is a different question from whether a scroll is needed at all. Reusing it
-     * here would let ~40 dp of body hide under the fold while the variant still claimed no scrolling was
-     * required, and the per-action containment checks could not see it because those only ask that a
-     * control be whole once it is in view.
+     * The portrait claim, in two parts, because they are different claims:
+     *
+     *  1. **No control may be under the fold at rest.** Measured from the deepest action's own edges
+     *     against [reachableBand], exactly as `findings/tail-check-must-measure-from-control-edge-not-viewport.md`
+     *     requires — a scroll extent says how much is under the viewport, not how much is under a control.
+     *  2. **What may hang below is the card's own trailing padding**, and only up to
+     *     [MAX_TAIL_BELOW_DEEPEST_ACTION_DP] of it. That allowance is a padding bound, so it is applied to
+     *     the axis extent with the control check already established above it, never instead of that check:
+     *     on its own it would let a grown body hide behind the fold while the variant still claimed no
+     *     scrolling was needed.
      */
     protected fun assertCardBodyFullyVisibleAtRest() {
         val extent = scrollExtent()
         val leftoverDp = if (extent == null) 0f else (extent.maxValue - extent.value) / density()
-        val noScrollToleranceDp = 1f
+        val deepest = actionButtons().last()
+        val bounds = deepest.getUnclippedBoundsInRoot()
+        val band = reachableBand()
+        assertTrue(
+            "the deepest 'Open Settings' action rests at $bounds while the band of this " +
+                "${windowWidthDp.value}x$windowHeightDp window is $band: this variant claims the card is " +
+                "reachable without scrolling, so no control may start below the fold",
+            containedBy(band, bounds),
+        )
         assertTrue(
             "the column hosting the card has ${leftoverDp}dp of content under the viewport " +
                 "(axis ${extent?.value ?: 0f} of ${extent?.maxValue ?: 0f}px) in this " +
-                "${windowWidthDp.value}x$windowHeightDp window: this variant claims the card is reachable " +
-                "without scrolling, so its whole scroll range must stay within ${noScrollToleranceDp}dp of " +
-                "zero — either the body grew, or the band this rig hands the card is not the one the " +
-                "portrait layout gives it",
-            leftoverDp <= noScrollToleranceDp,
+                "${windowWidthDp.value}x$windowHeightDp window: every control is above the fold " +
+                "(asserted just above), so the only thing allowed below it is the card's own trailing " +
+                "padding, and $MAX_TAIL_BELOW_DEEPEST_ACTION_DP is the allowance for card plus screen " +
+                "padding — more than that means the body grew under the last action",
+            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
         )
         actionButtons().forEachIndexed { index, button -> assertControlReachable(button, "action #$index") }
     }

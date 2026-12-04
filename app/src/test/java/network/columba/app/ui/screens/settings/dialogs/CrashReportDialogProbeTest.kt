@@ -21,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
+import java.io.File
 import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
@@ -44,13 +45,31 @@ class CrashReportDialogProbeTest {
 
     private fun dump(tag: String) {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        val file = File("/tmp/probe135-$tag.txt")
+        file.writeText("")
+        val out: (String) -> Unit = { line -> file.appendText("$line\n") }
         val roots = composeRule.onAllNodes(isRoot())
         val nodes = roots.fetchSemanticsNodes()
-        println("PROBE[$tag] roots=${nodes.size}")
+        out("PROBE[$tag] roots=${nodes.size} density=${density()}")
         nodes.forEachIndexed { index, node ->
-            println("PROBE[$tag] ROOT#$index selfBounds=${node.boundsInRoot} subtreeBounds=${deepest(node)}")
-            println("PROBE[$tag] ROOT#$index raw:")
-            println(roots[index].printToString())
+            out("PROBE[$tag] ROOT#$index selfPx=${node.boundsInRoot}")
+            out("PROBE[$tag] ROOT#$index raw:")
+            out(roots[index].printToString())
+            subtree(node).forEach { n ->
+                val text =
+                    if (n.config.contains(SemanticsProperties.Text)) {
+                        n.config[SemanticsProperties.Text].joinToString("|") { it.toString() }
+                    } else {
+                        ""
+                    }
+                val role = if (n.config.contains(SemanticsProperties.Role)) n.config[SemanticsProperties.Role].toString() else ""
+                out(
+                    "NODE[$tag#$index] boundsPx=${n.boundsInRoot} boundsDp=${toDp(n.boundsInRoot)} " +
+                        "shape=${n.config.contains(SemanticsProperties.Shape)} " +
+                        "scroll=${n.config.contains(SemanticsProperties.VerticalScrollAxisRange)} " +
+                        "role=$role text='${text.take(45)}'",
+                )
+            }
         }
         listOf(
             "App Crashed",
@@ -62,7 +81,7 @@ class CrashReportDialogProbeTest {
             val found = composeRule.onAllNodes(hasText(label, substring = false))
             val count = found.fetchSemanticsNodes().size
             val boxes = (0 until count).map { found[it].getUnclippedBoundsInRoot() }
-            println("PROBE[$tag] label='$label' count=$count boxes=$boxes")
+            out("PROBE[$tag] label='$label' count=$count boxes=$boxes")
         }
         val axes =
             composeRule
@@ -71,7 +90,8 @@ class CrashReportDialogProbeTest {
                 .flatMap { subtree(it) }
                 .filter { it.config.contains(SemanticsProperties.VerticalScrollAxisRange) }
                 .map { it.config[SemanticsProperties.VerticalScrollAxisRange] }
-        println("PROBE[$tag] scrollAxesInDialogSubtree=$axes")
+                .map { "value=${it.value()} maxValue=${it.maxValue()}" }
+        out("PROBE[$tag] scrollAxesInDialogSubtree=$axes")
         val clickables =
             composeRule
                 .onAllNodes(isRoot())
@@ -79,8 +99,16 @@ class CrashReportDialogProbeTest {
                 .flatMap { subtree(it) }
                 .filter { it.config.contains(SemanticsActions.OnClick) }
                 .map { if (it.config.contains(SemanticsProperties.Text)) it.config[SemanticsProperties.Text].toString() else "<no-text>" }
-        println("PROBE[$tag] clickableNodes=$clickables")
+        out("PROBE[$tag] clickableNodes=$clickables")
     }
+
+    private fun density(): Float =
+        androidx.test.core.app.ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources.displayMetrics.density
+
+    private fun toDp(rect: androidx.compose.ui.geometry.Rect): String =
+        "L${rect.left / density()} T${rect.top / density()} R${rect.right / density()} B${rect.bottom / density()}"
 
     private fun subtree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap { subtree(it) }
 

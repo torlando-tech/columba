@@ -130,11 +130,17 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * Non-vacuity of the whole rig: the dialog must really add a second window, and both windows must measure
-     * the shape this variant's qualifier asks for. Every measurement below is taken in the dialog window's own
-     * coordinate space, and both windows are anchored at the same origin, so if they disagreed about that box
-     * the containment assertions would describe a screen neither of them shows — a stranded action could still
-     * claim to lie "inside the window".
+     * Non-vacuity of the whole rig: the dialog must really be hosted in a second window, and that window must
+     * measure the frame this variant's device qualifier asks for. It is the dialog's window that is the user's
+     * screen here — an `AlertDialog` composes in a window of its own, laid out against the visible frame — so a
+     * node outside its root box is off the display, and every measurement below is taken in that box's own
+     * coordinate space.
+     *
+     * The app window's root is deliberately not measured: the host composition holds nothing but the dialog
+     * call, so its root box reports 0x0 (measured on this rig, both runners), and asserting a size for an empty
+     * box would pin an artifact of the harness rather than the screen. What is pinned is that there are exactly
+     * two roots, that exactly one of them carries the dialog's title, and that the dialog's own window measures
+     * the device frame this variant claims.
      */
     protected fun assertDialogWindowIsTheVisibleScreen() {
         val roots = composeRule.onAllNodes(isRoot())
@@ -145,7 +151,6 @@ abstract class CrashReportDialogReachabilityFixture {
             nodes.size == 2,
         )
         val dialogIndex = dialogRootIndex(nodes)
-        assertWindowBox("app window", roots[1 - dialogIndex].getUnclippedBoundsInRoot())
         assertWindowBox("dialog window", roots[dialogIndex].getUnclippedBoundsInRoot())
     }
 

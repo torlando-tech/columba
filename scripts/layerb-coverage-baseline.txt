@@ -50,12 +50,9 @@ EmptyOfflineMapsState
 ErrorMessage
 ExperimentalChip
 FullEmojiPickerDialog
-HashSection
 HttpDisabledWarningBanner
-IdentityDetailsDialog
 IdentityQrCodeDialog
 InfoMessage
-InfoRow
 InlineReactionBar
 InterfaceCard
 InterfaceCardContextMenu
@@ -85,7 +82,6 @@ NotificationTypeItem
 NotificationTypesCard
 OfflineMapRegionCard
 OtherBadge
-PathInfoSection
 PeerContextMenu
 PendingContactBottomSheet
 QrCodeImage
@@ -112,9 +108,6 @@ StatusCard
 StatusChip
 StorageSummaryCard
 SuccessMessage
-SummaryCard
-SummaryItem
-SummaryRow
 SwipeableMessageBubble
 TCPClientFields
 TCPServerFields

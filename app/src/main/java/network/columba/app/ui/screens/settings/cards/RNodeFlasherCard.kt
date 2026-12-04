@@ -52,13 +52,6 @@ fun RNodeFlasherCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        // Supported devices info
-        Text(
-            text = stringResource(R.string.firmware_flashers_pyxis_preserves_data),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
         // Action button
         Button(
             onClick = onOpenFlasher,

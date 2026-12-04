@@ -295,9 +295,12 @@ class ServerSelectionStepTest {
         composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
         composeTestRule.onNodeWithText("Custom").performClick()
 
-        // Then
+        // Then - the press landed on the manual-entry card, which is the only row carrying that description,
+        // and the community-server branch stayed shut: `enableCustomMode` is a fire-and-forget call with no
+        // payload to capture, so the row it came from is what distinguishes this from a stray click
         verify(exactly = 1) { mockViewModel.enableCustomMode() }
         verify(exactly = 0) { mockViewModel.selectServer(any()) }
+        composeTestRule.onNodeWithText("Enter server details manually").assertIsDisplayed()
     }
 
     @Test

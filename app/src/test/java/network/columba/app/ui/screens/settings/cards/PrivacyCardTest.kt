@@ -201,15 +201,24 @@ class PrivacyCardTest {
         assertEquals(0, recorder.navigationRequests)
     }
 
+    /**
+     * Both switches render on, so the cross-sink assertion is real: with calls also on, a handler that
+     * turned BOTH restrictions off on this tap would emit into `callSettingChanges` and redden here.
+     */
     @Test
-    fun messagesSwitchTap_whenOn_emitsFalse() {
+    fun messagesSwitchTap_whenOn_emitsFalseAndLeavesCallsAlone() {
         val recorder = Recorder()
-        setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = false, recorder = recorder)
+        setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = true, recorder = recorder)
 
-        assertToggleStates(listOf("on", "off"))
+        assertToggleStates(listOf("on", "on"))
         messagesSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(false), recorder.messageSettingChanges)
+        assertEquals(
+            "turning the messages restriction off must not turn the calls restriction off too",
+            emptyList<Boolean>(),
+            recorder.callSettingChanges,
+        )
     }
 
     // ========== Calls switch ==========
@@ -230,15 +239,21 @@ class PrivacyCardTest {
         )
     }
 
+    /** The mirror of the messages on-to-off test: both rows on, only calls may emit. */
     @Test
-    fun callsSwitchTap_whenOn_emitsFalse() {
+    fun callsSwitchTap_whenOn_emitsFalseAndLeavesMessagesAlone() {
         val recorder = Recorder()
-        setUpCard(allowCallsFromContactsOnly = true, recorder = recorder)
+        setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = true, recorder = recorder)
 
-        assertToggleStates(listOf("off", "on"))
+        assertToggleStates(listOf("on", "on"))
         callsSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(false), recorder.callSettingChanges)
+        assertEquals(
+            "turning the calls restriction off must not turn the messages restriction off too",
+            emptyList<Boolean>(),
+            recorder.messageSettingChanges,
+        )
     }
 
     /**
@@ -343,6 +358,26 @@ class PrivacyCardTest {
         composeRule.onNodeWithText("Name and message").performScrollTo().performClick()
 
         assertEquals(listOf(NotificationPrivacyLevel.FULL), recorder.privacyLevelChanges)
+    }
+
+    /**
+     * The third level's own tap: [privacyCard_choosingLevelTriggersCallback] taps `NONE` from the
+     * default and [privacyCard_tappingADifferentLevel_emitsTheTappedLevelNotTheCurrentOne] taps `FULL`,
+     * so without this test the NAME_ONLY row could emit nothing — or another level — and no tap test
+     * would notice. Starting from `NONE` also makes the emission non-tautological against the input.
+     */
+    @Test
+    fun privacyCard_tappingNameOnlyFromNone_emitsNameOnlyOnce() {
+        val recorder = Recorder()
+        setUpCard(
+            isExpanded = true,
+            notificationPrivacyLevel = NotificationPrivacyLevel.NONE,
+            recorder = recorder,
+        )
+
+        composeRule.onNodeWithText("Name only", substring = false).performScrollTo().performClick()
+
+        assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), recorder.privacyLevelChanges)
     }
 
     @Test

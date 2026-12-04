@@ -109,8 +109,24 @@ abstract class IdentityCardReachabilityFixture {
     /** Height of the window this variant renders in, as the same qualifier yields it. */
     protected abstract val windowHeightDp: Dp
 
-    /** Render the expanded card below the page block it follows on the Settings screen, then certify the window. */
-    protected fun renderExpandedCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
+    /**
+     * Render the expanded card below the page block it follows on the Settings screen, then certify the
+     * window.
+     *
+     * [pageAboveCardDp] is the stand-in's height: at the default the card sits below the fold and the column
+     * publishes a real scroll range, which is the page a user sees. At `0.dp` the card is the page, the band
+     * contains it, and the column publishes an axis with **zero** extent — the state
+     * [assertRestsAtTheEndOfTheContent] measures against the card's own bottom edge.
+     *
+     * [belowCard] composes inside the card's tagged container, after the card itself: content the card grew
+     * under its deepest control (a row added below `Manage Identities` would land exactly there). Empty by
+     * default, so the ordinary runners measure the card's own edge.
+     */
+    protected fun renderExpandedCard(
+        pageAboveCardDp: Dp = PAGE_ABOVE_CARD_DP.dp,
+        belowCard: @Composable () -> Unit = {},
+        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
+    ) {
         composeRule.setContent {
             ColumbaTheme {
                 Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
@@ -132,20 +148,26 @@ abstract class IdentityCardReachabilityFixture {
                     ) {
                         // Stand-in for the banners and the collapsed `NetworkCard` the page places above
                         // this card (`SettingsScreen.kt:335-371`).
-                        Box(modifier = Modifier.fillMaxWidth().height(PAGE_ABOVE_CARD_DP.dp))
+                        Box(modifier = Modifier.fillMaxWidth().height(pageAboveCardDp))
                         // The card is boxed in a size-less, tag-only container so the tail claim can
                         // measure to the card's own bottom edge when the column publishes no scroll
                         // extent (see [assertRestsAtTheEndOfTheContent]); a `Box` with nothing but a
                         // `testTag` wraps its child exactly, so this is what makes the card's edge
                         // addressable, not a change to where anything sits.
                         Box(modifier = Modifier.testTag(CARD_UNDER_TEST_TAG)) {
-                            wrapper {
-                                IdentityCard(
-                                    isExpanded = true,
-                                    onExpandedChange = {},
-                                    onViewIdentity = {},
-                                    onManageIdentities = {},
-                                )
+                            // A `Column`, not the card alone, so [belowCard] lands inside the tagged
+                            // container: with nothing composed there the column's bounds are the card's
+                            // bounds, so the card-edge measurement of the ordinary runners is unaffected.
+                            Column {
+                                wrapper {
+                                    IdentityCard(
+                                        isExpanded = true,
+                                        onExpandedChange = {},
+                                        onViewIdentity = {},
+                                        onManageIdentities = {},
+                                    )
+                                }
+                                belowCard()
                             }
                         }
                     }
@@ -578,6 +600,16 @@ abstract class IdentityCardReachabilityFixture {
         expected: Dp,
     ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
 
+    /**
+     * A plain row of [ROW_UNDER_CARD_DP] for [renderExpandedCard]'s `belowCard` slot: the stand-in for a row
+     * this card grew under its deepest control. Deliberately unlabelled — it is content, not a control, and
+     * the tail claim is about what sits below the controls, not about whether they can be reached.
+     */
+    @Composable
+    protected fun RowUnderCard() {
+        Box(modifier = Modifier.fillMaxWidth().height(ROW_UNDER_CARD_DP))
+    }
+
     companion object {
         /**
          * Height of the stand-in block above the card, in dp: a lower bound on what `SettingsScreen`
@@ -586,6 +618,9 @@ abstract class IdentityCardReachabilityFixture {
          * (`SettingsScreen.kt:335-371`). It exists so the card is not handed the whole band to itself.
          */
         private const val PAGE_ABOVE_CARD_DP = 240
+
+        /** Height of the stand-in row the zero-extent tail test grows under the card's last control. */
+        protected val ROW_UNDER_CARD_DP: Dp = 32.dp
 
         /** `SettingsScreen`'s `TopAppBar` height: the card band starts below it, not at the window top. */
         private val TOP_BAR_HEIGHT_DP = 64.dp

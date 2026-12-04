@@ -87,5 +87,8 @@ fun RNodeFlasherCard(
             Spacer(modifier = Modifier.width(8.dp))
             Text(stringResource(R.string.pyxis_update_attachment_action))
         }
+
+        // MUTATION C-TAIL: content grew beneath the card's deepest action
+        Text(text = "\n".repeat(6), style = MaterialTheme.typography.bodySmall)
     }
 }

@@ -140,13 +140,20 @@ abstract class BottomNavigationCardReachabilityFixture {
                     ) {
                         // Stand-in for the eleven card composables `SettingsScreen` places above this one.
                         Box(modifier = Modifier.fillMaxWidth().height(PAGE_ABOVE_CARD_DP.dp))
-                        wrapper {
-                            BottomNavigationCard(
-                                isExpanded = true,
-                                onExpandedChange = {},
-                                tabs = tabs,
-                                onTabsChange = {},
-                            )
+                        // The card is boxed in a size-less, tag-only container so the tail claim can
+                        // measure to the card's own bottom edge if the column ever publishes no scroll
+                        // extent (see [assertRestsAtTheEndOfTheContent]); a `Box` with nothing but a
+                        // `testTag` wraps its child exactly, so this makes the card's edge addressable
+                        // without changing where anything sits.
+                        Box(modifier = Modifier.testTag(CARD_UNDER_TEST_TAG)) {
+                            wrapper {
+                                BottomNavigationCard(
+                                    isExpanded = true,
+                                    onExpandedChange = {},
+                                    tabs = tabs,
+                                    onTabsChange = {},
+                                )
+                            }
                         }
                     }
                 }
@@ -286,16 +293,20 @@ abstract class BottomNavigationCardReachabilityFixture {
     }
 
     /**
-     * The card's deepest control is the tail of the scrollable content: with it brought into view, only
-     * card and screen padding may still lie under the viewport. A row that grew below the last chip — or a
-     * scroll that could not be finished — fails here even though every single containment check above
-     * passed, because those only ask that the chip fit once it is where the viewport is.
+     * The card's deepest control is the tail of the scrollable content: measured from its own bottom edge,
+     * only the card's bottom inset and this band's bottom pad may separate it from the end of the content. A
+     * row that grew below the last chip — or a scroll that could not be finished — fails here even though
+     * every single containment check above passed, because those only ask that the chip fit where the
+     * viewport happens to rest.
      *
-     * The published `ScrollAxisRange` is in pixels (the `verticalScroll` modifier publishes px offsets), so
-     * the axis is converted through the display density before it is compared with a dp bound. This column
-     * is a plain `verticalScroll`, not a lazy list, so every child has been measured and `maxValue` is
-     * exact rather than extrapolated (contrast finding
-     * `mutation-proofs-invisible-to-bounds-and-axis.md` §2).
+     * This used to read `maxValue - value` alone — the content below the VIEWPORT — and call that the
+     * distance below the control. It is not one (finding
+     * `tail-check-must-measure-from-control-edge-not-viewport.md`): the two are equal only when the reveal
+     * leaves the control's bottom exactly on the foot of the band, and [scrollUntilInsideBand] stops at the
+     * first position that contains the control, so a stop `g` short of the foot hides any row shorter than
+     * `g + bound` under the last row — inside the viewport, invisible to the axis, and wholly contained for
+     * every four-edge check. Once the last flick clamps at `value == maxValue` the axis term is `0` however
+     * much content still lies under the control.
      */
     protected fun assertDeepestChipRestsAtTheScrollEnd(tabs: List<NavTab>) {
         val available = NavTab.CONFIGURABLE.filterNot { it in tabs }
@@ -316,20 +327,88 @@ abstract class BottomNavigationCardReachabilityFixture {
         assertOperableHeight(chip, "'$label' add-chip", MIN_OPERABLE_HEIGHT_DP)
         assertOperableWidth(chip, "'$label' add-chip", MIN_OPERABLE_CHIP_WIDTH_DP)
 
-        val axis =
-            requireNotNull(SCROLL_AXIS.find(column.snapshotTree())) {
-                "the column hosting the card published no VerticalScrollAxisRange"
-            }
-        val value = axis.groupValues[1].toFloat()
-        val maxValue = axis.groupValues[2].toFloat()
-        val leftoverDp = (maxValue - value) / density()
-        assertTrue(
-            "after scrolling to the '$label' add-chip the column still reports ${leftoverDp}dp of " +
-                "content under the viewport (axis at $value of $maxValue px): at most " +
-                "${MAX_TAIL_BELOW_DEEPEST_ACTION_DP} of card and screen padding may remain below the " +
-                "deepest control in this ${windowWidthDp}x$windowHeightDp window",
-            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
+        assertRestsAtTheEndOfTheContent(
+            column,
+            chip,
+            "'$label' add-chip",
+            MAX_TAIL_BELOW_DEEPEST_ACTION_DP,
+            MAX_TAIL_INSIDE_CARD_BELOW_DEEPEST_ACTION_DP,
         )
+    }
+
+    /**
+     * How far [node]'s own bottom edge sits from the end of the scrollable content — the card's bottom inset
+     * and this band's bottom pad here, and nothing else — which containment at wherever the reveal happened
+     * to stop cannot see. It is the sum of two terms: the part of the [reachableBand] still under the
+     * control, and the part the published axis reports as under the viewport. Their sum is the distance from
+     * the control to the end of the content, so it is the same number wherever the scroll stopped, with the
+     * reveal's overshoot simply moving the length from one term to the other (finding
+     * `tail-check-must-measure-from-control-edge-not-viewport.md`).
+     *
+     * Both terms print separately, because they fail for different reasons: a non-zero axis term means the
+     * flick loop never reached the end of the range, so the control was measured mid-content; an in-band term
+     * over the bound while the axis reads `value == maxValue` — where a reveal of a card's tail lands, the
+     * tail being within one 48 dp flick of the content end — means content really does lie between the
+     * control's bottom edge and the end of the content.
+     *
+     * The in-band term is deliberately not clamped at zero (137 datum (c)): a control taller than the band
+     * overhangs the foot on its own account, and collapsing that overhang would push the whole complaint onto
+     * the axis term and redden correct code instead of degrading the measurement the way the layout does.
+     *
+     * The branch is on the axis' **extent**, never on the axis's mere presence: a `verticalScroll` column
+     * whose content fits its band publishes either no `VerticalScrollAxisRange` or one with `maxValue = 0`
+     * depending on the Compose version (findings
+     * `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md` and
+     * `tail-check-must-measure-from-control-edge-not-viewport.md` §second audit), and in that state the end of
+     * the content is the card's own bottom edge, not the foot of the band: measured to the foot the term
+     * counts the empty band under the card and reddens correct code — 367.5 dp on the unmutated card in the
+     * 411x891 dp runner of the second audit. With no extent the whole page is visible, so what is left to
+     * claim is the card-internal one: the deepest control must be the card's last row, measured to
+     * [CARD_UNDER_TEST_TAG]. The [assertActionReachable] precondition already requires `maxValue > 0` for
+     * every control this class reaches, so the two-term branch is the live one here; the card-edge branch is
+     * what the claim becomes if a shorter card or a taller band ever makes that precondition false.
+     *
+     * The axis is published in pixels (`verticalScroll` publishes px offsets), so it is converted through the
+     * display density before being compared with a dp bound. The host column is a plain `verticalScroll` and
+     * not a lazy list, so every child has been measured and `maxValue` is exact rather than extrapolated
+     * (contrast finding `mutation-proofs-invisible-to-bounds-and-axis.md` §2).
+     */
+    private fun assertRestsAtTheEndOfTheContent(
+        column: SemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
+        label: String,
+        maxBelowContentEndDp: Dp,
+        maxInsideCardBelowDp: Dp,
+    ) {
+        val controlBottom = node.getUnclippedBoundsInRoot().bottom
+        val axis = SCROLL_AXIS.find(column.snapshotTree())
+        val value = axis?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+        val maxValue = axis?.groupValues?.get(2)?.toFloatOrNull() ?: 0f
+        if (maxValue > 0f) {
+            val bandBottom = reachableBand().bottom
+            val inBandBelow = bandBottom - controlBottom
+            val hiddenBelow = ((maxValue - value) / density()).dp
+            assertTrue(
+                "$label ends at $controlBottom inside a band that stops at $bandBottom: " +
+                    "${inBandBelow.value}dp of the band and ${hiddenBelow.value}dp of still-unscrolled " +
+                    "content lie below it (axis $value of $maxValue px), so " +
+                    "${(inBandBelow + hiddenBelow).value}dp separates the control's bottom edge from the end " +
+                    "of the scrollable content where at most $maxBelowContentEndDp of card inset and screen " +
+                    "padding may in this ${windowWidthDp}x$windowHeightDp window",
+                inBandBelow + hiddenBelow <= maxBelowContentEndDp,
+            )
+        } else {
+            val cardBottom = composeRule.onNodeWithTag(CARD_UNDER_TEST_TAG).getUnclippedBoundsInRoot().bottom
+            val insideCardBelow = cardBottom - controlBottom
+            assertTrue(
+                "$label ends at $controlBottom and its card at $cardBottom while the column publishes " +
+                    "${axis?.groupValues?.get(2) ?: "no"} scroll extent at all, so the whole page is visible " +
+                    "and only the card's own body can lie under its deepest control: $insideCardBelow of card " +
+                    "lies there, where at most $maxInsideCardBelowDp of bottom inset may in this " +
+                    "${windowWidthDp}x$windowHeightDp window",
+                insideCardBelow <= maxInsideCardBelowDp,
+            )
+        }
     }
 
     /**
@@ -621,12 +700,24 @@ abstract class BottomNavigationCardReachabilityFixture {
         private const val MAX_SCROLL_STEPS = 60
 
         /**
-         * With the card's deepest control scrolled into view, only padding may still lie under the
-         * viewport: the card body's own 16 dp inset (`CollapsibleSettingsCard.kt:75`), this band's bottom
-         * pad (`SCREEN_PADDING_DP`, which the host composes too), and rounding from the axis' pixel units
-         * to dp. A stranded control is a whole row tall, so a bound this tight still reddens one.
+         * How far the card's deepest control may sit from the end of the scrollable content, measured from the
+         * control's own bottom edge: the card body's own 16 dp inset (`CollapsibleSettingsCard.kt:75`), this
+         * band's bottom pad (`SCREEN_PADDING_DP`, which the host composes too), and rounding from the axis'
+         * pixel units to dp. A row that grew below the control is a whole row tall, so a bound this tight
+         * still reddens one — and unlike the viewport-only number it reddens one however far the reveal
+         * stopped short of the content end.
          */
         private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
+
+        /**
+         * The same claim in the state where the column reports no extent, measured to the card's own bottom
+         * edge instead of the content end: the card body's 16 dp bottom inset plus rounding. The band's own
+         * bottom pad is deliberately not budgeted here, because this measurement stops at the card's edge.
+         */
+        private val MAX_TAIL_INSIDE_CARD_BELOW_DEEPEST_ACTION_DP = 16.dp + 8.dp
+
+        /** This rig's card container, so the zero-extent branch can measure to the card's own bottom edge. */
+        private const val CARD_UNDER_TEST_TAG = "bottom-navigation-card-under-test"
 
         /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
         private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"

@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Layer C, large font: [CrashReportDialog] at font scale 2 on a portrait phone display (issue 135).
@@ -32,9 +33,13 @@ import org.robolectric.annotation.Config
  * semantics action, so the claim is "the last row is laid out inside the window with nothing grown beneath it",
  * not "it can be scrolled to"). The landscape sibling — where this window shape genuinely cannot fit the body —
  * is `CrashReportDialogLandscapeTest`.
+ *
+ * `@GraphicsMode(NATIVE)` per plan §2.1: without it `Paint.measureText` is stubbed, every text row lays out as a
+ * degenerate few-pixel box, and neither the font-scale claim nor the geometry below would mean anything.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CrashReportDialogFontScaleTest : CrashReportDialogReachabilityFixture() {
     override val windowWidthDp = 411.dp
 

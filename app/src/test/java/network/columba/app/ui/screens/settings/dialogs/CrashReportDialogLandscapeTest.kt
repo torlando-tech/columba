@@ -6,6 +6,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Layer C, short landscape: [CrashReportDialog] on a 640x320 dp window (issue 135).
@@ -37,9 +38,13 @@ import org.robolectric.annotation.Config
  * supplied by `SettingsScreen` (`SettingsScreen.kt:778-782`); plan §8's triage finds no `hiletViewModel()` in the
  * body and no `LocalCapabilities` read. The enlarged-font sibling is `CrashReportDialogFontScaleTest`, whose
  * window fits the whole body at font scale 2, so the two runners together cover the shape range.
+ *
+ * `@GraphicsMode(NATIVE)` per plan §2.1: without it `Paint.measureText` is stubbed and the rows above would be
+ * degenerate few-pixel boxes rather than the measurements recorded here.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CrashReportDialogLandscapeTest : CrashReportDialogReachabilityFixture() {
     override val windowWidthDp = 640.dp
 

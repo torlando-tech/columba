@@ -100,8 +100,23 @@ class ReactionDisplayRowTest {
             isFromMe = false,
         )
 
-        composeRule.onNodeWithText("3").assertIsDisplayed()
-        composeRule.onNodeWithText("2").assertIsDisplayed()
+        // Bounds, not mere presence: the `3` must be drawn inside the chip that opens with 👍 and ends
+        // before 🔥, so handing one reaction another's count fails instead of merely being visible.
+        val thumb = composeRule.onNodeWithText(THUMB).fetchSemanticsNode().boundsInRoot
+        val fire = composeRule.onNodeWithText(FIRE).fetchSemanticsNode().boundsInRoot
+        val thumbCount = composeRule.onNodeWithText("3").fetchSemanticsNode().boundsInRoot
+        val fireCount = composeRule.onNodeWithText("2").fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "the count 3 must be drawn inside 👍's chip: 3 spans x=${thumbCount.left}..${thumbCount.right} while " +
+                "👍 starts at x=${thumb.left} and 🔥 starts at x=${fire.left}",
+            thumbCount.left > thumb.left && thumbCount.right <= fire.left,
+        )
+        assertTrue(
+            "the count 2 must be drawn inside 🔥's chip, not beside 👍: 2 at x=${fireCount.left}, 🔥 starts at " +
+                "x=${fire.left}, 👍's count ends at x=${thumbCount.right}",
+            fireCount.left > fire.left && fireCount.right > thumbCount.right,
+        )
     }
 
     @Test

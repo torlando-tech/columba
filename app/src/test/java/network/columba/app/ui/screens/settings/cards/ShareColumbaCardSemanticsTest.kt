@@ -209,11 +209,12 @@ class ShareColumbaCardSemanticsTest {
         tree: String,
         vararg expected: String,
     ) {
+        val wanted = expected.toList()
         val found = CONTENT_DESCRIPTION.findAll(tree).map { it.groupValues[1] }.toList()
-        assertEquals(
-            "the card must publish exactly the accessibility labels $expected; the captured tree was:\n$tree",
-            expected.toList(),
-            found,
+        assertTrue(
+            "the card must publish exactly the accessibility labels $wanted, it published $found; the " +
+                "captured tree was:\n$tree",
+            wanted == found,
         )
     }
 
@@ -270,7 +271,12 @@ class ShareColumbaCardSemanticsTest {
         /** Tall enough that the whole card fits the frame, so the tree is the card, not a viewport slice. */
         private const val GOLDEN_WINDOW_HEIGHT_DP = 1600
 
-        /** One printed accessibility label of the tree (`ContentDescription = '[…]'`). */
-        private val CONTENT_DESCRIPTION = Regex("""ContentDescription = '\[([^']]*)\]'""")
+        /**
+         * One printed accessibility label of the tree, unwrapped from the list brackets the semantics printer
+         * puts around it (`ContentDescription = '[Collapse]'`). Quoted-pattern form on purpose: in a raw
+         * string `[^']]` is a negated class plus a stray literal bracket, not "not-a-quote, repeated", and it
+         * then matches nothing at all.
+         */
+        private val CONTENT_DESCRIPTION = Regex("ContentDescription = '\\[([^']*)]'")
     }
 }

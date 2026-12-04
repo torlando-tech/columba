@@ -1,8 +1,12 @@
 package network.columba.app.ui.screens.tcpclient
 
 import android.app.Application
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -216,5 +220,147 @@ class ServerSelectionStepTest {
 
         // Then - Check icon on Custom card
         composeTestRule.onNodeWithContentDescription("Selected").assertIsDisplayed()
+    }
+
+    // ========== Guarded paths: which row reports itself selected ==========
+
+    @Test
+    fun nothingSelected_noRowShowsCheckIcon() {
+        // Given - step one with no selection of any kind
+        val mockViewModel = stubbedViewModel()
+
+        // When
+        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+
+        // Then - both `if (isSelected)` branches are off; the indicator is this step's only selection feedback,
+        // so a state that never renders it would leave the user with no way to tell what is active
+        composeTestRule.onNodeWithContentDescription("Selected").assertDoesNotExist()
+    }
+
+    @Test
+    fun serverSelected_onlyTheSelectedServerCardShowsCheckIcon() {
+        // Given - the second community server is the selected one
+        val mockViewModel =
+            stubbedViewModel(selectedServer = TcpClientWizardTestFixtures.anotherTestServer)
+
+        // When
+        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+
+        // Then - exactly one indicator, and it belongs to the row whose state matched. The pre-existing test
+        // only asserted that some indicator was on screen, which a regression drawing it on every card
+        // (or on the wrong one) would also satisfy.
+        composeTestRule.onAllNodesWithContentDescription("Selected").assertCountEquals(1)
+        composeTestRule.onAllNodesWithContentDescription("Selected")[0].assert(hasText("Another Server"))
+    }
+
+    @Test
+    fun customModeSelected_onlyTheCustomCardShowsCheckIcon() {
+        // Given - custom entry selected, no community server
+        val mockViewModel = stubbedViewModel(isCustomMode = true)
+
+        // When
+        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+
+        // Then - the indicator sits on the custom card, and `state.selectedServer == server` stays false for
+        // every community row: the two selection states are independent branches, not one flag
+        composeTestRule.onAllNodesWithContentDescription("Selected").assertCountEquals(1)
+        composeTestRule.onAllNodesWithContentDescription("Selected")[0].assert(hasText("Custom"))
+    }
+
+    // ========== Callback routing ==========
+
+    @Test
+    fun tappingServerCard_selectsThatServerOnly() {
+        // Given
+        val mockViewModel = stubbedViewModel()
+        val captured = slot<TcpCommunityServer>()
+        every { mockViewModel.selectServer(capture(captured)) } just Runs
+
+        // When
+        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.onNodeWithText("Another Server").performClick()
+
+        // Then - the argument is the tapped row's server, and the manual-entry branch is untouched
+        verify(exactly = 1) { mockViewModel.selectServer(capture(captured)) }
+        assertEquals(TcpClientWizardTestFixtures.anotherTestServer, captured.captured)
+        verify(exactly = 0) { mockViewModel.enableCustomMode() }
+    }
+
+    @Test
+    fun tappingCustomCard_entersCustomModeWithoutSelectingAServer() {
+        // Given
+        val mockViewModel = stubbedViewModel()
+
+        // When
+        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.onNodeWithText("Custom").performClick()
+
+        // Then
+        verify(exactly = 1) { mockViewModel.enableCustomMode() }
+        verify(exactly = 0) { mockViewModel.selectServer(any()) }
+    }
+
+    @Test
+    fun emptyServerList_customCardStillEntersCustomMode() {
+        // Given - a build or a future catalog change leaves no community servers
+        val mockViewModel = stubbedViewModel(servers = emptyList())
+
+        // When
+        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.onNodeWithText("Custom").performClick()
+
+        // Then - the manual path is still on screen and still wired
+        verify(exactly = 1) { mockViewModel.enableCustomMode() }
+        composeTestRule.onNodeWithText("Enter server details manually").assertIsDisplayed()
+    }
+
+    // ========== State input: the step reflects the ViewModel, not its first value ==========
+
+    @Test
+    fun stateFlowEmitsSelection_showsIndicatorOnTheSelectedRow() {
+        // Given - the seam the wizard drives: selecting a server is the ViewModel's job, so the step must
+        // follow the flow it was handed rather than the value that happened to be current at first frame
+        val stateFlow = MutableStateFlow(TcpClientWizardTestFixtures.serverSelectionState())
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns stateFlow
+        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+
+        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.onNodeWithContentDescription("Selected").assertDoesNotExist()
+
+        // When
+        stateFlow.value =
+            TcpClientWizardTestFixtures.serverSelectionState(
+                selectedServer = TcpClientWizardTestFixtures.anotherTestServer,
+            )
+        composeTestRule.waitForIdle()
+
+        // Then
+        composeTestRule.onAllNodesWithContentDescription("Selected").assertCountEquals(1)
+    }
+
+    /**
+     * A strict ViewModel stubbed on exactly the members this step uses — `state`, `getCommunityServers()`,
+     * `selectServer()`, `enableCustomMode()` — so a step that grew a new dependency fails here rather than
+     * rendering against a default. Both callbacks are stubbed in every test: an unstubbed one would raise a
+     * MockK exception from inside the click handler instead of reporting the contract that broke.
+     */
+    private fun stubbedViewModel(
+        selectedServer: TcpCommunityServer? = null,
+        isCustomMode: Boolean = false,
+        servers: List<TcpCommunityServer> = TcpClientWizardTestFixtures.testServers,
+    ): TcpClientWizardViewModel {
+        val viewModel = mockk<TcpClientWizardViewModel>()
+        every { viewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.serverSelectionState(
+                    selectedServer = selectedServer,
+                    isCustomMode = isCustomMode,
+                ),
+            )
+        every { viewModel.getCommunityServers() } returns servers
+        every { viewModel.selectServer(any()) } just Runs
+        every { viewModel.enableCustomMode() } just Runs
+        return viewModel
     }
 }

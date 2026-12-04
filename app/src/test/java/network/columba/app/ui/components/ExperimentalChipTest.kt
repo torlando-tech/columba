@@ -87,7 +87,7 @@ class ExperimentalChipTest {
         val ink = inkOfChip()
         assertEquals(
             "an experimental mark must be painted in the warning role, not the recommended one",
-            EXPERIMENTAL.hex(),
+            EXPERIMENTAL.toArgb().hex(),
             ink.dominantColor.hex(),
         )
         assertTrue(

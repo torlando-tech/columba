@@ -89,7 +89,7 @@ class RecommendedChipTest {
         val ink = inkOfChip()
         assertEquals(
             "a recommended mark must be painted in the primary role, not the warning tint",
-            PRIMARY.hex(),
+            PRIMARY.toArgb().hex(),
             ink.dominantColor.hex(),
         )
         assertTrue(

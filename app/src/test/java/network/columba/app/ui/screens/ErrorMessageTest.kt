@@ -123,7 +123,7 @@ class ErrorMessageTest {
         val frame = captureWindow()
 
         val container = frame.dominantPaint()
-        assertEquals("the container must be the error role", ERROR_CONTAINER.hex(), container.hex())
+        assertEquals("the container must be the error role", ERROR_CONTAINER.toArgb().hex(), container.hex())
         assertTrue(
             "the error container must be tellable apart from the info container: ${container.hex()}",
             driftTo(container, TERTIARY_CONTAINER.toArgb()) > DISTINGUISH_TOLERANCE,
@@ -196,10 +196,16 @@ class ErrorMessageTest {
         /** The tone covering most of the field — the card's container color. */
         fun dominantPaint(): Int {
             val counts = HashMap<Int, Int>()
-            forEachPainted { x, y -> counts.merge(pixel(x, y), 1, Int::plus) }
-            val (color, count) = counts.maxByOrNull { it.value } ?: 0 to 0
-            assertTrue("nothing was painted on the field; the banner did not render", count >= MIN_DOMINANT_PIXELS)
-            return color
+            forEachPainted { x, y ->
+                val argb = pixel(x, y)
+                counts[argb] = (counts[argb] ?: 0) + 1
+            }
+            val painted = counts.maxByOrNull { it.value }
+            assertTrue(
+                "nothing was painted on the field; the banner did not render",
+                painted != null && painted.value >= MIN_DOMINANT_PIXELS,
+            )
+            return painted?.key ?: 0
         }
 
         fun countNear(

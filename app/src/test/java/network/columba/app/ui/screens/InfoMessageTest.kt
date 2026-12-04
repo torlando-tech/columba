@@ -97,7 +97,7 @@ class InfoMessageTest {
         val frame = captureWindow()
 
         val container = frame.dominantPaint()
-        assertEquals("the notice's container must be the info role", TERTIARY_CONTAINER.hex(), container.hex())
+        assertEquals("the notice's container must be the info role", TERTIARY_CONTAINER.toArgb().hex(), container.hex())
         assertTrue(
             "an informational notice must not wear the error container: ${container.hex()}",
             driftTo(container, ERROR_CONTAINER.toArgb()) > DISTINGUISH_TOLERANCE,
@@ -155,10 +155,16 @@ class InfoMessageTest {
         /** The tone covering the most of the frame: the card's flat container, never glyph antialiasing. */
         fun dominantPaint(): Int {
             val counts = HashMap<Int, Int>()
-            forEachPainted { x, y -> counts.merge(pixel(x, y), 1, Int::plus) }
-            val (color, count) = counts.maxByOrNull { it.value } ?: 0 to 0
-            assertTrue("nothing was painted on the field; the notice did not render", count >= MIN_DOMINANT_PIXELS)
-            return color
+            forEachPainted { x, y ->
+                val argb = pixel(x, y)
+                counts[argb] = (counts[argb] ?: 0) + 1
+            }
+            val painted = counts.maxByOrNull { it.value }
+            assertTrue(
+                "nothing was painted on the field; the notice did not render",
+                painted != null && painted.value >= MIN_DOMINANT_PIXELS,
+            )
+            return painted?.key ?: 0
         }
 
         fun countNear(

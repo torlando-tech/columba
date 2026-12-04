@@ -4,10 +4,11 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
 import kotlin.math.abs
@@ -63,7 +64,7 @@ class InterfaceTypeIconTest {
     fun everyTransportCarriesItsOwnAccessibilityLabel() {
         CANONICAL.forEach { (stored, labelRes) ->
             setType(stored)
-            composeRule.onNodeWithContentDescription(resText(labelRes), substring = false).assertCountEquals(1)
+            composeRule.onAllNodesWithContentDescription(resText(labelRes), substring = false).assertCountEquals(1)
         }
     }
 
@@ -75,7 +76,7 @@ class InterfaceTypeIconTest {
     fun legacyStoredValuesStillLandOnTheirTransport() {
         LEGACY.forEach { (stored, labelRes) ->
             setType(stored)
-            composeRule.onNodeWithContentDescription(resText(labelRes), substring = false).assertCountEquals(1)
+            composeRule.onAllNodesWithContentDescription(resText(labelRes), substring = false).assertCountEquals(1)
         }
     }
 
@@ -84,7 +85,7 @@ class InterfaceTypeIconTest {
     fun rawRuntimeInterfaceStringsStillLandOnTheirTransport() {
         RAW_RUNTIME.forEach { (stored, labelRes) ->
             setType(stored)
-            composeRule.onNodeWithContentDescription(resText(labelRes), substring = false).assertCountEquals(1)
+            composeRule.onAllNodesWithContentDescription(resText(labelRes), substring = false).assertCountEquals(1)
         }
     }
 
@@ -97,7 +98,8 @@ class InterfaceTypeIconTest {
     fun unclassifiableTypesDrawNoIconAtAll() {
         UNCLASSIFIABLE.forEach { raw ->
             setType(raw)
-            composeRule.onAllNodes(hasContentDescription()).assertCountEquals(0)
+            val described = SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
+            composeRule.onAllNodes(described).assertCountEquals(0)
         }
     }
 

@@ -206,8 +206,8 @@ class CrashReportDialogSemanticsTest {
         messageText: String,
         messageRowsRendered: Int,
     ) {
-        assertExactlyOne(EXCEPTION_ROW, "exception row")
-        assertExactlyOne(TIME_ROW, "crash-time row")
+        assertExactlyOne(hasText(EXCEPTION_ROW), "exception row")
+        assertExactlyOne(hasText(TIME_ROW), "crash-time row")
         assertEquals(
             "the dialog must offer exactly one pressable 'Report Bug' action",
             1,

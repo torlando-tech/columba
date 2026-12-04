@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -42,7 +43,7 @@ import org.robolectric.annotation.Config
 /**
  * Layer B (interaction contract) for [RNodeFlasherScreen] (issue 174, `plan-harness.md` §1).
  *
- * Every step body of this wizard has its own harness (`ui/screens/flasher/steps/*`), and #1423 covers the
+ * Every step body of this wizard has its own harness (under `ui/screens/flasher/steps`), and #1423 covers the
  * card that opens the flow, but the screen itself — the part that decides what the top bar offers, whether a
  * bottom bar exists at all, and which system-back behaviour applies — had none. Those are exactly the
  * decisions a `:ui` extraction flattens, because each of them is one `when` over [FlasherStep].

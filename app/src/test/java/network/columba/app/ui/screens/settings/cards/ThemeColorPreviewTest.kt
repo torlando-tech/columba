@@ -206,13 +206,16 @@ class ThemeColorPreviewTest {
         color: Int,
         box: IntArray,
     ): Swatch? {
-        if (box[4] < MIN_SWATCH_PIXELS) return null
         val widthDp = (box[2] - box[0] + 1) / density
         val heightDp = (box[3] - box[1] + 1) / density
-        if (widthDp !in SWATCH_MIN_DP..SWATCH_MAX_DP || heightDp !in SWATCH_MIN_DP..SWATCH_MAX_DP) return null
+        val circleSized = widthDp in SWATCH_MIN_DP..SWATCH_MAX_DP && heightDp in SWATCH_MIN_DP..SWATCH_MAX_DP
         val fillRatio = box[4].toFloat() / ((box[2] - box[0] + 1) * (box[3] - box[1] + 1))
-        if (fillRatio < SWATCH_FILL_RATIO) return null
-        return Swatch(color = color, left = box[0], top = box[1], right = box[2], bottom = box[3], pixels = box[4])
+        val solidCircle = box[4] >= MIN_SWATCH_PIXELS && fillRatio >= SWATCH_FILL_RATIO
+        return if (circleSized && solidCircle) {
+            Swatch(color = color, left = box[0], top = box[1], right = box[2], bottom = box[3], pixels = box[4])
+        } else {
+            null
+        }
     }
 
     /** Draws the activity's Compose host view into a frame of ARGB pixels. */

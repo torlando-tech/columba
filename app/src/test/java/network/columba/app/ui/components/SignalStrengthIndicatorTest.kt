@@ -136,7 +136,6 @@ class SignalStrengthIndicatorTest {
     @Test
     fun everyHopTierPaintsItsOwnColor() {
         val sampled = TIERS.associateWith { hops -> paintedBars(hops).first { it.isLit }.color }
-        val colors = sampled.values.toList()
 
         val indistinguishable =
             sampled

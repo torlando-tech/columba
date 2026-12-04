@@ -69,9 +69,9 @@ import org.junit.rules.RuleChain
  *    server row is then brought into it: wholly, where the region can show a row whole, and at least by
  *    its middle where it cannot — in the short-landscape variant the step's non-scrolling header plus
  *    the pinned chrome leave the list a viewport shorter than one card, so no scroll position shows a
- *    row whole (finding `tcp-wizard-server-list-viewport-shorter-than-a-row.md`). Either way the tail
- *    distance from that row's own bottom edge to the end of the scrollable content is bounded by what
- *    the step itself declares beneath it.
+ *    row whole (finding `tcp-wizard-server-list-region-shorter-than-a-row-in-landscape.md`). Either way
+ *    the tail distance from that row's own bottom edge to the end of the scrollable content is bounded
+ *    by what the step itself declares beneath it.
  *  - [assertFontScaleEnlargesTheWizardChrome] — non-vacuity of the font-scale runner: the boxes above
  *    really are the enlarged ones (plan §2.1 item 1).
  *
@@ -236,17 +236,22 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         assertContainedInWindow(lastRow, "the last community server row")
         assertOperableHeight(lastRow, "the last community server row", MIN_OPERABLE_HEIGHT_DP)
 
-        val visibleBelowDp = (rowBand.bottom - rowBounds.bottom).coerceAtLeast(0.dp)
+        // Signed on purpose (issue 137 datum (c)): the two terms telescope into "what lies below the last
+        // row" only if the row's own overhang below the region counts against them. Clamping that term at
+        // zero reads an overhang as if it were content, which turned a 16 dp inset into a false 48 dp
+        // shortfall on a sibling screen's short-landscape band.
+        val belowRegionDp = rowBand.bottom - rowBounds.bottom
         val hiddenBelowDp = remainingScrollDp(scroller)
         assertTrue(
-            "after bringing the last community server row into the region the shell reserves, " +
-                "${visibleBelowDp + hiddenBelowDp} of content lies below it ($visibleBelowDp between its " +
-                "bottom edge at ${rowBounds.bottom} and the foot of that region at ${rowBand.bottom}, " +
-                "$hiddenBelowDp still under the viewport, ${axisText(scroller)}): at most " +
-                "${MAX_TAIL_BELOW_LAST_ROW.value}dp may separate it — the step's own " +
-                "${SERVER_NAV_CLEARANCE_DP.value}dp navigation clearance plus ${LIST_SPACING_DP.value}dp " +
-                "of list spacing plus rounding — in this ${windowWidthDp.value}x${windowHeightDp.value}dp window",
-            visibleBelowDp + hiddenBelowDp <= MAX_TAIL_BELOW_LAST_ROW,
+            "after bringing the last community server row into the region the shell reserves " +
+                "(${rowBand.top}..${rowBand.bottom}), ${belowRegionDp + hiddenBelowDp} of content lies below " +
+                "it ($belowRegionDp from its bottom edge at ${rowBounds.bottom} to the foot of that region, " +
+                "negative when the row hangs past it, then $hiddenBelowDp still under the viewport, " +
+                "${axisText(scroller)}): at most ${MAX_TAIL_BELOW_LAST_ROW.value}dp may separate it — the " +
+                "step's own ${SERVER_NAV_CLEARANCE_DP.value}dp navigation clearance plus " +
+                "${LIST_SPACING_DP.value}dp of list spacing plus rounding — in this " +
+                "${windowWidthDp.value}x${windowHeightDp.value}dp window",
+            belowRegionDp + hiddenBelowDp <= MAX_TAIL_BELOW_LAST_ROW,
         )
 
         forEveryControl { control ->
@@ -624,7 +629,8 @@ abstract class TcpClientWizardScreenReachabilityFixture {
             )
 
     private fun density(): Float =
-        ApplicationProvider.getApplicationContext<Application>()
+        ApplicationProvider
+            .getApplicationContext<Application>()
             .resources.displayMetrics.density
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)

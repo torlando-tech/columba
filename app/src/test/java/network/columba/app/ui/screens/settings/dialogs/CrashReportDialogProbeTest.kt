@@ -1,6 +1,15 @@
 package network.columba.app.ui.screens.settings.dialogs
 
 import android.app.Application
+import android.content.res.Configuration
+import android.util.DisplayMetrics
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -44,13 +53,20 @@ class CrashReportDialogProbeTest {
         )
 
     private fun dump(tag: String) {
+        File("/tmp/probe135-$tag.txt").writeText("")
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        val res = ApplicationProvider.getApplicationContext<Application>().resources
         val file = File("/tmp/probe135-$tag.txt")
-        file.writeText("")
         val out: (String) -> Unit = { line -> file.appendText("$line\n") }
+        out(
+            "PROBE[$tag] density=${res.displayMetrics.density} scaledDensity=${res.displayMetrics.scaledDensity} " +
+                "px=${res.displayMetrics.widthPixels}x${res.displayMetrics.heightPixels} " +
+                "screenDp=${res.configuration.screenWidthDp}x${res.configuration.screenHeightDp} " +
+                "fontScale=${res.configuration.fontScale}",
+        )
         val roots = composeRule.onAllNodes(isRoot())
         val nodes = roots.fetchSemanticsNodes()
-        out("PROBE[$tag] roots=${nodes.size} density=${density()}")
+        out("PROBE[$tag] roots=${nodes.size}")
         nodes.forEachIndexed { index, node ->
             out("PROBE[$tag] ROOT#$index selfPx=${node.boundsInRoot}")
             out("PROBE[$tag] ROOT#$index raw:")
@@ -147,6 +163,37 @@ class CrashReportDialogProbeTest {
         }
         composeRule.waitForIdle()
         dump("landscape")
+    }
+
+    @Test
+    @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+    fun probePortraitFontScaleViaResources() {
+        val res = ApplicationProvider.getApplicationContext<Application>().resources
+        @Suppress("DEPRECATION")
+        res.updateConfiguration(
+            Configuration(res.configuration).apply { fontScale = 2f },
+            DisplayMetrics(res.displayMetrics).apply { scaledDensity = density() * 2f },
+        )
+        composeRule.setContent {
+            CrashReportDialog(crashReport = report, onDismiss = {}, onReportBug = {})
+        }
+        composeRule.waitForIdle()
+        dump("portraitRes2x")
+    }
+
+    @Test
+    @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+    fun probeFrameAndDisplay() {
+        composeRule.setContent {
+            Box(modifier = Modifier.requiredSize(411.dp, 891.dp).testTag("columba-ui-harness-window")) {
+                CrashReportDialog(crashReport = report, onDismiss = {}, onReportBug = {})
+            }
+        }
+        composeRule.waitForIdle()
+        dump("frame")
+        val frame = composeRule.onNodeWithTag("columba-ui-harness-window").getUnclippedBoundsInRoot()
+        val rootZero = composeRule.onAllNodes(isRoot())[0].getUnclippedBoundsInRoot()
+        File("/tmp/probe135-frame.txt").appendText("FRAME frame=$frame root0=$rootZero\n")
     }
 
     @Test

@@ -106,6 +106,10 @@ class ExperimentalChipTest {
 
         val ink = inkOfChip()
         assertTrue(
+            "the chip is only ${ink.pixels}px of ink; the capture caught no glyph to measure",
+            ink.pixels >= MIN_INK_PIXELS,
+        )
+        assertTrue(
             "the chip's widest ink row sits ${(ink.widestRowRatio * 100).toInt()}% down the glyph; " +
                 "a warning triangle puts it at the base, a star at its side points",
             ink.widestRowRatio > TRIANGLE_WIDEST_ROW_MIN_RATIO,
@@ -206,6 +210,9 @@ class ExperimentalChipTest {
     private companion object {
         const val CHIP_HEIGHT_DP = 18f
         const val SIZE_TOLERANCE_DP = 1f
+
+        /** Below this the "widest row" would be a guess about a handful of antialiased pixels. */
+        const val MIN_INK_PIXELS = 60
 
         /** A triangle's base is the widest row; a star's is ~40% down. This sits between, far from both. */
         const val TRIANGLE_WIDEST_ROW_MIN_RATIO = 0.85f

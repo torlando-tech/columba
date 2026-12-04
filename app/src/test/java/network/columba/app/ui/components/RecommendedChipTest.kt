@@ -108,6 +108,10 @@ class RecommendedChipTest {
 
         val ink = inkOfChip()
         assertTrue(
+            "the chip is only ${ink.pixels}px of ink; the capture caught no glyph to measure",
+            ink.pixels >= MIN_INK_PIXELS,
+        )
+        assertTrue(
             "the chip's widest ink row sits ${(ink.widestRowRatio * 100).toInt()}% down the glyph; " +
                 "a star puts it near the side points, a warning triangle at the base",
             ink.widestRowRatio < STAR_WIDEST_ROW_MAX_RATIO,
@@ -206,6 +210,8 @@ class RecommendedChipTest {
     }
 
     private companion object {
+        /** Below this the "widest row" would be a guess about a handful of antialiased pixels. */
+        const val MIN_INK_PIXELS = 60
         const val CHIP_HEIGHT_DP = 18f
         const val SIZE_TOLERANCE_DP = 1f
 

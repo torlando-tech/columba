@@ -1,13 +1,14 @@
 package network.columba.app.ui.screens.settings.dialogs
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import network.columba.app.test.RegisterComponentActivityRule
+import androidx.compose.ui.test.printToString
 import network.columba.app.test.WithFontScale
 import network.columba.app.util.CrashReport
 import org.junit.Assert.assertTrue
@@ -75,7 +76,7 @@ class CrashReportDialogProbeTest {
                 .onAllNodes(isRoot())
                 .fetchSemanticsNodes()
                 .flatMap { subtree(it) }
-                .filter { it.config.contains(SemanticsProperties.OnClick) }
+                .filter { it.config.contains(SemanticsActions.OnClick) }
                 .map { if (it.config.contains(SemanticsProperties.Text)) it.config[SemanticsProperties.Text].toString() else "<no-text>" }
         println("PROBE[$tag] clickableNodes=$clickables")
     }

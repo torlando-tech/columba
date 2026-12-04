@@ -446,30 +446,38 @@ jobs:
           restore-keys: |
             robolectric-${{ runner.os }}-
 
-      - name: Resolve sentry-flavor test dependencies (with retry)
-        # The shards pre-resolve for the same reason: keep a transient Maven
-        # Central 429 out of the invocation that would otherwise fail with it.
+      - name: Verify Sentry privacy and memory diagnostics
+        # Two guards, one failure mode each:
+        #  - Step budget under the job budget: a hung Robolectric fork or a wedged
+        #    Kotlin daemon fails THIS step and names itself in the log, instead of
+        #    being swept up by the job timeout as an unattributable `cancelled`.
+        #  - A cold Gradle User Home has to fetch this variant's artifacts, and
+        #    Maven Central answers 429 often enough to be its own registry family.
+        #    That red has no failing test behind it, so retry dependency-fetch
+        #    failures only — anything else goes red on the first attempt. (A
+        #    `:app:dependencies` warm-up cannot cover this: it resolves metadata,
+        #    never the jars.)
+        timeout-minutes: 25
         run: |
           for attempt in 1 2 3; do
-            echo "Dependency resolution attempt $attempt/3..."
-            if ./gradlew :app:dependencies --configuration sentryKotlinBackendDebugUnitTestRuntimeClasspath -q 2>/dev/null; then
-              echo "Dependencies resolved successfully."
+            echo "Sentry privacy verification attempt $attempt/3..."
+            ./gradlew :app:testSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.telemetry.*Test' --stacktrace --max-workers=4 2>&1 | tee /tmp/sentry-verify.log
+            # PIPESTATUS, not $?: tee always exits 0 and this step has no pipefail.
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ]; then
               break
             fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "::error::Failed to resolve dependencies after 3 attempts"
-              exit 1
+            if ! grep -qE 'Could not (GET|download|resolve)|Received status code 4[0-9][0-9]|Too Many Requests' /tmp/sentry-verify.log; then
+              echo "::error::Test run failed with exit $status and no dependency-fetch error — not retrying"
+              exit "$status"
             fi
-            echo "::warning::Dependency resolution failed (attempt $attempt), retrying in 15s..."
-            sleep 15
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Dependency fetch still failing after 3 attempts"
+              exit "$status"
+            fi
+            echo "::warning::Dependency fetch failed (attempt $attempt), retrying in 20s..."
+            sleep 20
           done
-
-      - name: Verify Sentry privacy and memory diagnostics
-        # Step budget sits under the job budget on purpose: a hung Robolectric
-        # fork or a wedged Kotlin daemon now fails THIS step and says so in the
-        # log, instead of being swept up by the job timeout as a cancel.
-        timeout-minutes: 20
-        run: ./gradlew :app:testSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.telemetry.*Test' --stacktrace --max-workers=4
 
       - name: Upload sentry privacy test results
         if: always()

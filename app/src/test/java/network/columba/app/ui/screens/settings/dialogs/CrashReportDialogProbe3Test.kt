@@ -88,11 +88,8 @@ class CrashReportDialogProbe3Test {
                 emptyList()
             }
         val role = if (node.config.contains(SemanticsProperties.Role)) node.config[SemanticsProperties.Role].toString() else ""
-        val keys = node.config.keys.map { it.name }.sorted()
-        line(
-            "  ".repeat(depth) + "b=${node.boundsInRoot} role=$role keys=${keys.filter { it in setOf("OnClick", "Role", "Text", "ToggleableState") }} " +
-                "text=${texts.joinToString("|").take(60)}",
-        )
+        val joined = texts.joinToString(separator = " ")
+        line("  ".repeat(depth) + "b=" + node.boundsInRoot + " role=" + role + " text=" + joined.take(60))
         node.children.forEach { walk(it, depth + 1) }
     }
 }

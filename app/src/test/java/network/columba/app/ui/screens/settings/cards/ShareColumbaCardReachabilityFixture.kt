@@ -8,12 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -23,7 +21,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,9 +32,12 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.ui.theme.ColumbaTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -87,17 +87,17 @@ import org.junit.rules.RuleChain
  * the direction the measurement says is short, with the sign convention calibrated rather than assumed
  * (finding `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`).
  *
- * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped in
- * a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment checks measure
- * against is *the* window the rule shows — [assertFrameIsWindow] proves that box measures the width and
- * height the runner claims and that its bounds coincide with the composition root.
- * The two certified windows, as the probe branch measured them: portrait `DpRect(left=0.0.dp,
- * top=0.0.dp, right=411.0.dp, bottom=835.0.dp)` (the `h891dp` qualifier's frame inside the 56 dp of status
- * band this theme does not draw under) and landscape `DpRect(0.0, 0.0, 640.0, 272.0)` (320 less 48 dp),
- * leaving bands of **771 dp** and **208 dp** below the 64 dp app bar the column starts under.
- * `ComposeUiHarness.withWindowHeightDp` is not used: it pins the width at 640 dp, and the extra width over a
- * real phone (411 dp) removes exactly the wrapping pressure that makes a 2x-font paragraph tall — which is
- * the pressure this card's single long description is all about.
+ * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped in the
+ * shared `ComposeUiHarness.withPhoneWindow` frame at the width and height the runner declares, so the box the
+ * containment checks measure against is *the* window the rule shows —
+ * [network.columba.app.test.assertHarnessWindowFitsViewport] certifies that frame before any reachability claim.
+ * The two certified windows, as the probe branch measured them: portrait `DpRect(left=0.0.dp, top=0.0.dp,
+ * right=411.0.dp, bottom=835.0.dp)` (the `h891dp` qualifier's frame inside the 56 dp of status band this theme
+ * does not draw under) and landscape `DpRect(0.0, 0.0, 640.0, 272.0)` (320 less 48 dp), leaving bands of **771
+ * dp** and **208 dp** below the 64 dp app bar the column starts under. `withPhoneWindow` is called with both
+ * dimensions rather than through `withWindowHeightDp`: it pins the width at 640 dp, and the extra width over a real
+ * phone (411 dp) removes exactly the wrapping pressure that makes a 2x-font paragraph tall — which is the pressure
+ * this card's single long description is all about.
  *
  * The runners are `ShareColumbaCardFontScaleTest` and `ShareColumbaCardLandscapeTest` — one class per file so
  * CI's filename-based shard discovery selects them.
@@ -135,9 +135,10 @@ abstract class ShareColumbaCardReachabilityFixture {
             ColumbaTheme {
                 // The window the containment checks measure against: a `requiredSize` frame carrying the
                 // reserved harness tag — never a `fillMaxSize` box, which reports whatever the host handed
-                // out — certified by [assertFrameIsWindow] against the size the runner states and against
-                // the composition root.
-                Box(modifier = Modifier.requiredSize(windowWidthDp, windowHeightDp).testTag(HARNESS_WINDOW_TAG)) {
+                // out — certified by
+                // [network.columba.app.test.assertHarnessWindowFitsViewport] against the size the runner states and
+                // the viewport the rule shows.
+                withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
                     // The host's band, modifier for modifier: `SettingsScreen` lays its cards out in
                     // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
                     // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between them
@@ -162,33 +163,9 @@ abstract class ShareColumbaCardReachabilityFixture {
             }
         }
         composeRule.waitForIdle()
-        assertFrameIsWindow()
-    }
-
-    /**
-     * The measured window, before any reachability claim: the tagged frame must be present exactly once, must
-     * measure the size this variant states, and must coincide with the composition root.
-     *
-     * Without this the containment assertions below could measure a box its parent coerced to another size —
-     * or a box taller than the window the rule actually shows — in which case a control stranded off-screen
-     * would still lie "inside the window".
-     */
-    private fun assertFrameIsWindow() {
-        val frame = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
-        val root = composeRule.onNode(isRoot()).getUnclippedBoundsInRoot()
-        assertTrue(
-            "the harness window measured ${(frame.right - frame.left)}x${frame.bottom - frame.top}, " +
-                "not the ${windowWidthDp}x$windowHeightDp this variant claims (root $root): the " +
-                "reachability numbers below would describe a different screen than the qualifier asks for",
-            dpNear(frame.right - frame.left, windowWidthDp) && dpNear(frame.bottom - frame.top, windowHeightDp),
-        )
-        assertTrue(
-            "the harness window $frame does not coincide with the composition root $root, so assertions " +
-                "against it are not assertions about the window the rule shows",
-            dpNear(frame.left, root.left) &&
-                dpNear(frame.top, root.top) &&
-                dpNear(frame.right, root.right) &&
-                dpNear(frame.bottom, root.bottom),
+        composeRule.assertHarnessWindowFitsViewport(
+            windowWidthDp.value.toInt(),
+            windowHeightDp.value.toInt(),
         )
     }
 
@@ -652,8 +629,5 @@ abstract class ShareColumbaCardReachabilityFixture {
          * that appeared below the action is a whole row tall, so a bound this tight still reddens one.
          */
         private val MAX_TAIL_BELOW_DEEPEST_ROW = 16.dp + SCREEN_PADDING_DP + 8.dp
-
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
     }
 }

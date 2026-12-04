@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.ui.screens.WelcomeScreenFixtures.namedForm
@@ -241,7 +242,5 @@ abstract class WelcomeScreenReachabilityFixture {
         /** Rounding allowance for a row aligned exactly with the viewport edge. */
         const val VIEWPORT_EDGE_TOLERANCE_DP = 1f
 
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
     }
 }

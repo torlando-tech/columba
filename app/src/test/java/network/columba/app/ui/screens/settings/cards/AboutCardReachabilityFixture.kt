@@ -2,7 +2,6 @@ package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,14 +9,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -31,9 +28,12 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.service.AppUpdateResult
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.util.SystemInfo
 import org.junit.Assert.assertTrue
@@ -64,13 +64,13 @@ import org.junit.rules.RuleChain
  * child against the height left in the band, a control squeezed to a sliver still lies wholly inside
  * the window, so each action additionally carries a measured height floor.
  *
- * **Window:** the device shape comes from each runner's `@Config` qualifier, and the composition is
- * wrapped in a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment
- * checks measure against is *the* window the rule shows — [assertFrameIsWindow] proves that box
- * measures the width and height the runner claims and that its bounds coincide with the composition
- * root. `ComposeUiHarness.withWindowHeightDp` is not used: it pins the width at 640 dp, and the extra
- * width over a real phone (411 dp) removes exactly the wrapping pressure that makes a 2x-font row too
- * tall for the band.
+ * **Window:** the device shape comes from each runner's `@Config` qualifier, and the composition is wrapped in the
+ * shared `ComposeUiHarness.withPhoneWindow` frame at the width and height the runner declares, so the box the
+ * containment checks measure against is *the* window the rule shows —
+ * [network.columba.app.test.assertHarnessWindowFitsViewport] certifies that frame before any reachability claim.
+ * `withPhoneWindow` is called with both dimensions rather than through `withWindowHeightDp`: it pins the width at
+ * 640 dp, and the extra width over a real phone (411 dp) removes exactly the wrapping pressure that makes a
+ * 2x-font row too tall for the band.
  *
  * The runners are `AboutCardFontScaleTest` and `AboutCardLandscapeTest` — one class per file so CI's
  * filename-based shard discovery selects them.
@@ -112,7 +112,7 @@ abstract class AboutCardReachabilityFixture {
     ) {
         composeRule.setContent {
             ColumbaTheme {
-                Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
+                withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
                     // The host's band, modifier for modifier: `SettingsScreen` lays its cards out in
                     // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
                     // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between
@@ -147,33 +147,9 @@ abstract class AboutCardReachabilityFixture {
             }
         }
         composeRule.waitForIdle()
-        assertFrameIsWindow()
-    }
-
-    /**
-     * The measured window, before any reachability claim: the tagged frame must be present exactly
-     * once, must measure the size this variant states, and must coincide with the composition root.
-     *
-     * Without this the containment assertions below could measure a box its parent coerced to another
-     * size — or a box taller than the window the rule actually shows — in which case an action stranded
-     * off-screen would still lie "inside the window".
-     */
-    private fun assertFrameIsWindow() {
-        val frame = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
-        val root = composeRule.onNode(isRoot()).getUnclippedBoundsInRoot()
-        assertTrue(
-            "the harness window measured ${(frame.right - frame.left)}x${frame.bottom - frame.top}, " +
-                "not the ${windowWidthDp}x$windowHeightDp this variant claims (root $root): the " +
-                "reachability numbers below would describe a different screen than the qualifier asks for",
-            dpNear(frame.right - frame.left, windowWidthDp) && dpNear(frame.bottom - frame.top, windowHeightDp),
-        )
-        assertTrue(
-            "the harness window $frame does not coincide with the composition root $root, so " +
-                "assertions against it are not assertions about the window the rule shows",
-            dpNear(frame.left, root.left) &&
-                dpNear(frame.top, root.top) &&
-                dpNear(frame.right, root.right) &&
-                dpNear(frame.bottom, root.bottom),
+        composeRule.assertHarnessWindowFitsViewport(
+            windowWidthDp.value.toInt(),
+            windowHeightDp.value.toInt(),
         )
     }
 
@@ -495,8 +471,5 @@ abstract class AboutCardReachabilityFixture {
 
         /** `SettingsScreen`'s `Arrangement.spacedBy(16.dp)` between cards. */
         private val CARD_SPACING_DP = 16.dp
-
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
     }
 }

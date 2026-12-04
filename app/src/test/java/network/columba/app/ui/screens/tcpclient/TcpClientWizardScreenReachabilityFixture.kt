@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,7 +15,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -33,11 +31,14 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.TcpCommunityServer
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
 import network.columba.app.test.WithFontScale
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.viewmodel.TcpClientWizardViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,10 +80,10 @@ import org.junit.rules.RuleChain
  * half-cut control as exactly the visible sliver, and the shared [assertWithinWindow] accepts any
  * overlap — so the strict version lives here, and both run).
  *
- * **Window:** each runner's device qualifier plus a `requiredSize` frame carrying the reserved harness
- * tag, so the box containment measures against is *the* window the rule shows;
- * [assertFrameIsWindow] proves it measures what the runner states and coincides with the composition
- * root. `withWindowHeightDp` is deliberately not used here: it pins the width at 640 dp, and the
+ * **Window:** each runner's device qualifier plus the shared [network.columba.app.test.withPhoneWindow]
+ * frame at the size the runner states, so the box containment measures against is *the* window the rule
+ * shows; [network.columba.app.test.assertHarnessWindowFitsViewport] certifies it before any claim.
+ * `withWindowHeightDp` alone would not do here: it pins the width at 640 dp, and the
  * portrait runner's whole stress is the 411 dp of a real phone at 2x font, where the bar's
  * `SpaceBetween` row and the step's paragraphs are under sideways pressure.
  *
@@ -126,13 +127,16 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         val viewModel = wizardViewModel()
         composeRule.setContent {
             MaterialTheme {
-                Box(modifier = Modifier.requiredSize(windowWidthDp, windowHeightDp).testTag(HARNESS_WINDOW_TAG)) {
+                withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
                     wrapper { wizard(viewModel) }
                 }
             }
         }
         composeRule.waitForIdle()
-        assertFrameIsWindow()
+        composeRule.assertHarnessWindowFitsViewport(
+            windowWidthDp.value.toInt(),
+            windowHeightDp.value.toInt(),
+        )
     }
 
     /**
@@ -311,7 +315,7 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         val viewModel = wizardViewModel()
         composeRule.setContent {
             MaterialTheme {
-                Box(modifier = Modifier.requiredSize(windowWidthDp, windowHeightDp).testTag(HARNESS_WINDOW_TAG)) {
+                withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
                     Column {
                         Box(modifier = Modifier.requiredSize(windowWidthDp, windowHeightDp)) { wizard(viewModel) }
                         Box(modifier = Modifier.requiredSize(windowWidthDp, windowHeightDp)) {
@@ -370,30 +374,6 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         every { viewModel.canProceed() } returns true
         every { viewModel.getCommunityServers() } returns scrollableServers()
         return viewModel
-    }
-
-    /**
-     * The measured window, before any reachability claim: the tagged frame must be present exactly
-     * once, must measure the size this variant states, and must coincide with the composition root.
-     * Without it, a control stranded off-screen could still lie "inside the window" the assertions use.
-     */
-    private fun assertFrameIsWindow() {
-        val frame = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
-        val root = composeRule.onNode(isRoot()).getUnclippedBoundsInRoot()
-        assertTrue(
-            "the harness window measured ${(frame.right - frame.left)}x${frame.bottom - frame.top}, " +
-                "not the ${windowWidthDp}x$windowHeightDp this variant claims (root $root): the " +
-                "reachability numbers below would describe a different screen than the qualifier asks for",
-            dpNear(frame.right - frame.left, windowWidthDp) && dpNear(frame.bottom - frame.top, windowHeightDp),
-        )
-        assertTrue(
-            "the harness window $frame does not coincide with the composition root $root, so assertions " +
-                "against it are not assertions about the window the rule shows",
-            dpNear(frame.left, root.left) &&
-                dpNear(frame.top, root.top) &&
-                dpNear(frame.right, root.right) &&
-                dpNear(frame.bottom, root.bottom),
-        )
     }
 
     /** Something on the shell that a user must be able to read or press. */
@@ -740,7 +720,5 @@ abstract class TcpClientWizardScreenReachabilityFixture {
 
         val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
 
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
     }
 }

@@ -1,14 +1,7 @@
 package network.columba.app.ui.screens.flasher.steps
 
-import android.content.res.Configuration
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -18,9 +11,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
+import network.columba.app.test.withPhoneWindow
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -36,7 +32,7 @@ import org.junit.rules.RuleChain
  * failure mode this fixture's height floors exist to catch, and it is what the measurements below show
  * on unmodified production — unclipped boxes, dp in root coordinates.
  *
- * The 411x891dp phone frame [windowFrame] builds (the width and height a modern phone portrait has):
+ * The 411x891dp phone frame [network.columba.app.test.withPhoneWindow] draws (the width and height a modern phone portrait has):
  * everything of every branch is whole, including the action, at both type sizes.
  *
  * ```
@@ -74,15 +70,16 @@ import org.junit.rules.RuleChain
  * `.scratch/ui-extraction-harness/findings/flash-progress-step-collapses-its-actions-in-short-windows.md`;
  * asserting them unreachable here would bless it.
  *
- * [windowFrame] builds the frame rather than using `withWindowHeightDp` because that helper pins the
- * width at 640dp — the *landscape* half of the plan's "short and wide" condition — so a font-scale
- * variant rendered through it would be laid out 56% wider than a phone, and the extra width is exactly
- * what hides font-scale stranding (the same correction the sibling 108/109 runs made). Same mechanism,
- * same caveat: a `requiredSize` layout frame plus a matching [LocalConfiguration], not a resized
- * display, so the device shape still comes from the runner's `@Config(qualifiers = …)`. The frame keeps
- * the harness window tag (`withWindowHeightDp`'s private `HARNESS_WINDOW_TAG`, mirrored below because
- * it is not exported), so [assertWithinWindow] recognises it as the window instead of falling back to
- * the composition root, and `assertFrameIs` refuses a frame that is not the one the runner asked for.
+ * The frame is the shared [network.columba.app.test.withPhoneWindow] — `withWindowHeightDp` could not
+ * express this window because it pins the width at 640dp, the *landscape* half of the plan's "short
+ * and wide" condition, and a font-scale variant rendered through it would be laid out 56% wider than a
+ * phone — the extra width is exactly what hides font-scale stranding (the same correction the sibling
+ * 108/109 runs made). Same caveat as documented there: a layout frame plus a matching window-sized
+ * `Configuration`, not a resized display, so the device shape still comes from the runner's
+ * `@Config(qualifiers = …)`, which must leave the viewport at least as tall as the window:
+ * [network.columba.app.test.assertHarnessWindowFitsViewport] reddens a frame that does not fit instead
+ * of measuring content nobody can reach. [assertWithinWindow] recognises the frame's reserved tag as
+ * the window.
  *
  * The runners are `FlashProgressStepFontScaleTest` / `FlashProgressStepLandscapeTest` — one class per
  * file, so CI's filename-based test-shard discovery selects them.
@@ -103,39 +100,13 @@ abstract class FlashProgressStepReachabilityFixture {
     ) {
         composeRule.setContent {
             MaterialTheme {
-                windowFrame(windowWidthDp, windowHeightDp) {
+                withPhoneWindow(windowWidthDp, windowHeightDp) {
                     WithFontScale(scale) { step() }
                 }
             }
         }
         composeRule.waitForIdle()
-        assertFrameIs(windowWidthDp, windowHeightDp)
-    }
-
-    /**
-     * A frame of exactly [widthDp]x[heightDp] dp, forced through `requiredSize` and republished as
-     * [LocalConfiguration] so anything reading the window size sees the frame the assertions measure
-     * against.
-     */
-    @Composable
-    private fun windowFrame(
-        widthDp: Int,
-        heightDp: Int,
-        content: @Composable () -> Unit,
-    ) {
-        val windowConfiguration =
-            Configuration(LocalConfiguration.current).apply {
-                screenWidthDp = widthDp
-                screenHeightDp = heightDp
-            }
-        Box(
-            modifier =
-                Modifier
-                    .requiredSize(widthDp.dp, heightDp.dp)
-                    .testTag(WINDOW_TAG),
-        ) {
-            CompositionLocalProvider(LocalConfiguration provides windowConfiguration, content = content)
-        }
+        composeRule.assertHarnessWindowFitsViewport(windowWidthDp, windowHeightDp)
     }
 
     /** The flashing branch: determinate bar, status message, warning card, and the cancel action. */
@@ -179,28 +150,6 @@ abstract class FlashProgressStepReachabilityFixture {
             onHideCancelConfirmation = {},
             onCancelFlash = {},
             isProvisioning = true,
-        )
-    }
-
-    /**
-     * The frame the runner asked for really is this wide and this tall, so the containment assertions
-     * below measure the window they claim to characterize and not the host viewport.
-     */
-    private fun assertFrameIs(
-        windowWidthDp: Int,
-        windowHeightDp: Int,
-    ) {
-        val frame = frameBounds()
-        val width = (frame.right - frame.left).value
-        val height = (frame.bottom - frame.top).value
-        val widthOk =
-            width in (windowWidthDp - FRAME_TOLERANCE_DP.value)..(windowWidthDp + FRAME_TOLERANCE_DP.value)
-        val heightOk =
-            height in (windowHeightDp - FRAME_TOLERANCE_DP.value)..(windowHeightDp + FRAME_TOLERANCE_DP.value)
-        assertTrue(
-            "the frame measures ${width}x${height}dp, not ${windowWidthDp}x${windowHeightDp}dp — the " +
-                "containment assertions below would be measuring some other window",
-            widthOk && heightOk,
         )
     }
 
@@ -270,16 +219,13 @@ abstract class FlashProgressStepReachabilityFixture {
         return "${(frame.right - frame.left).value}x${(frame.bottom - frame.top).value}dp frame"
     }
 
-    private fun frameBounds() = composeRule.onNodeWithTag(WINDOW_TAG).getUnclippedBoundsInRoot()
+    private fun frameBounds() = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
 
     companion object {
         protected const val FLASH_PROGRESS = 45
         protected const val FLASH_MESSAGE = "Erasing application region"
         protected const val RESET_MESSAGE = "Bootloader ready, waiting for the reset"
         protected const val PROVISIONING_MESSAGE = "Writing the identity keypair"
-
-        /** Mirrors the private `HARNESS_WINDOW_TAG` in `ComposeUiHarness.kt`, which is not exported. */
-        private const val WINDOW_TAG = "columba-ui-harness-window"
 
         /** Slack for the px→dp rounding of two independently computed edges. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp

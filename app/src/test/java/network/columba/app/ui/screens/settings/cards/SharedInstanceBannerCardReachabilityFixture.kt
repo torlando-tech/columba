@@ -206,8 +206,8 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
      * under it, and the part the published axis says is still to come. Their sum is scroll-invariant — the
      * reveal stops at the first flick that contains the row, so the leftover axis alone answers "how much is
      * below the fold", not "how much is below the row", and a row short enough to hide in the difference passes
-     * it — and both terms are printed, because a large in-band term means this rig stopped short while a large
-     * axis term means content grew under the card's tail.
+     * it — and both terms are printed, because a large in-band term means content grew under the card's
+     * tail while a large axis term means this rig's reveal stopped short.
      *
      * The published `ScrollAxisRange` is in pixels (the `verticalScroll` modifier publishes px offsets), so the
      * axis is converted through the display density before it is compared with a dp bound. This column is a
@@ -232,8 +232,9 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
         assertTrue(
             "after scrolling to the '$label' row ${inBandBelow.value}dp of the reachable band and " +
                 "${hiddenBelow.value}dp of scrollable content lie below it (axis at ${axis.value} of " +
-                "${axis.maxValue} px): at most ${MAX_TAIL_BELOW_LAST_ROW_DP.value}dp of card inset and screen " +
-                "padding may remain below the card's deepest row in this " +
+                "${axis.maxValue} px) — a large band figure means content grew under the card's tail, a " +
+                "large axis figure that the reveal stopped short: at most ${MAX_TAIL_BELOW_LAST_ROW_DP.value}dp " +
+                "of card inset and screen padding may remain below the card's deepest row in this " +
                 "${windowWidthDp.value}x${windowHeightDp.value}dp window",
             inBandBelow + hiddenBelow <= MAX_TAIL_BELOW_LAST_ROW_DP,
         )

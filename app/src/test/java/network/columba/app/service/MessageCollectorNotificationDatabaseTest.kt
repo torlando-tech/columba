@@ -174,6 +174,16 @@ class MessageCollectorNotificationDatabaseTest : DatabaseTest() {
         }
     }
 
+    /** Polls until the posted notification for [hash] carries [expected] text, so an assert never races the re-post. */
+    private suspend fun awaitNotificationText(
+        hash: String,
+        expected: String,
+    ) {
+        withTimeout(5_000) {
+            while (activeMessageNotification(hash)?.notification?.extras?.getString(Notification.EXTRA_TEXT) != expected) delay(20)
+        }
+    }
+
     private suspend fun awaitHandled(
         identityHash: String,
         messageId: String,
@@ -357,10 +367,7 @@ class MessageCollectorNotificationDatabaseTest : DatabaseTest() {
             )
             seedInboundBeforeStart(identity, "after-read-retry", "Later message still notifies")
             awaitHandled(identity.identityHash, "after-read-retry")
-            assertEquals(
-                "Later message still notifies",
-                activeMessageNotification(peerHash)?.notification?.extras?.getString(Notification.EXTRA_TEXT),
-            )
+            awaitNotificationText(peerHash, "Later message still notifies")
         }
 
     @Test

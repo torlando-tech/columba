@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -55,6 +59,8 @@ class MessageDeliveryRetrievalCardTest {
     private var manualRelayAdded: Pair<String, String?>? = null
     private var viewMoreRelaysCalled = false
     private var sizeLimitChanged: Int? = null
+    private var managePreferredCalled = false
+    private var sortToggled: Boolean? = null
 
     @Before
     fun resetCallbackTrackers() {
@@ -67,11 +73,16 @@ class MessageDeliveryRetrievalCardTest {
         manualRelayAdded = null
         viewMoreRelaysCalled = false
         sizeLimitChanged = null
+        managePreferredCalled = false
+        sortToggled = null
     }
 
     // ========== Setup Helper ==========
 
-    private fun setUpCardWithConfig(config: CardConfig) {
+    private fun setUpCardWithConfig(
+        config: CardConfig,
+        sortMessagesBySentTime: Boolean = false,
+    ) {
         composeTestRule.setContent {
             // Wrap in a scrollable column so performScrollTo() works
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -97,6 +108,9 @@ class MessageDeliveryRetrievalCardTest {
                     onViewMoreRelays = { viewMoreRelaysCalled = true },
                     incomingMessageSizeLimitKb = config.incomingMessageSizeLimitKb,
                     onIncomingMessageSizeLimitChange = { sizeLimitChanged = it },
+                    onManagePropagationNodes = { managePreferredCalled = true },
+                    sortMessagesBySentTime = sortMessagesBySentTime,
+                    onSortMessagesBySentTimeToggle = { sortToggled = it },
                 )
             }
         }
@@ -269,12 +283,11 @@ class MessageDeliveryRetrievalCardTest {
     fun tryPropagationToggle_click_invokesCallback() {
         setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.defaultState())
 
-        // Note: Clicking on the text label doesn't trigger the Switch's onCheckedChange
-        // The actual Switch component would need a testTag to be clicked directly
-        // For now, we verify the toggle row is displayed and accessible
-        composeTestRule.onNodeWithText("Retry via Relay on Failure")
-            .performScrollTo()
-            .assertIsDisplayed()
+        // The Switch carries the click action, not the label row beside it, so the callback seam is the
+        // node whose semantics role is Switch: first of the card's three, in composition order.
+        switchAt(0).performScrollTo().performClick()
+
+        assertEquals(true, propagationToggled)
     }
 
     // ========== Category D: Relay Selection Radio Button Tests (10 tests) ==========
@@ -456,9 +469,11 @@ class MessageDeliveryRetrievalCardTest {
     fun autoRetrieveToggle_click_invokesCallback() {
         setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.defaultState())
 
-        // Note: Clicking on the text label doesn't trigger the switch - the Switch itself needs to be clicked
-        // For now, we verify the label is displayed; the switch interaction requires a testTag
-        composeTestRule.onNodeWithText("Auto-retrieve from relay").performScrollTo().assertIsDisplayed()
+        // Second of the card's three switches. Auto-retrieve renders checked, so what the callback must
+        // report is the value the user flipped to, not the parameter that rendered the row.
+        switchAt(1).performScrollTo().performClick()
+
+        assertEquals(false, autoRetrieveToggled)
     }
 
     @Test
@@ -1630,5 +1645,96 @@ class MessageDeliveryRetrievalCardTest {
         setUpCardWithConfig(config)
 
         composeTestRule.onNodeWithText("Size limit: 1.5 MB").performScrollTo().assertIsDisplayed()
+    }
+
+    // ========== Category W: Relay management, sorting and the guarded chip click ==========
+
+    /**
+     * "Manage preferred nodes" is the card's entry point into the transport-aware priority list
+     * (`MessageDeliveryRetrievalCard.kt:380-391`); no category above ever pressed it, so nothing pinned
+     * that its click reaches the callback.
+     */
+    @Test
+    fun managePreferredButton_click_invokesOnManagePropagationNodes() {
+        setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.defaultState())
+
+        composeTestRule
+            .onNodeWithText("Manage preferred nodes")
+            .performScrollTo()
+            .performClick()
+
+        assertTrue(managePreferredCalled)
+    }
+
+    @Test
+    fun sortSection_sortOff_displaysReceivedOrderDescription() {
+        setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.defaultState())
+
+        composeTestRule.onNodeWithText("Sort by sender's time").performScrollTo().assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("Messages ordered by when you received them")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("Messages ordered by sender's clock (may be inaccurate)")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun sortSection_sortOn_displaysSenderClockDescription() {
+        setUpCardWithConfig(
+            MessageDeliveryRetrievalTestFixtures.defaultState(),
+            sortMessagesBySentTime = true,
+        )
+
+        composeTestRule
+            .onNodeWithText("Messages ordered by sender's clock (may be inaccurate)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Messages ordered by when you received them").assertDoesNotExist()
+    }
+
+    @Test
+    fun sortToggle_click_invokesOnSortMessagesBySentTimeToggle() {
+        setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.defaultState())
+
+        // Third of the card's three switches - the sort row is the card's last control.
+        switchAt(2).performScrollTo().performClick()
+
+        assertEquals(true, sortToggled)
+    }
+
+    /**
+     * The interval chips' `enabled = autoRetrieveEnabled` (`MessageDeliveryRetrievalCard.kt:443`) is the
+     * card's only guarded chip path: [intervalChips_autoRetrieveDisabled_allChipsDisabled] reads the flag
+     * back, this fires the click and proves nothing reaches the callback behind it.
+     */
+    @Test
+    fun intervalChips_autoRetrieveDisabled_clickDoesNotChangeInterval() {
+        setUpCardWithConfig(MessageDeliveryRetrievalTestFixtures.autoRetrieveDisabledState())
+
+        composeTestRule.onNodeWithText("1h").performScrollTo().performClick()
+
+        assertNull(intervalChanged)
+    }
+
+    // ========== Switch Lookup ==========
+
+    /**
+     * The card's switches in composition order: retry-via-relay, auto-retrieve, sort-by-sender's-time.
+     *
+     * The role is the only seam: none of the three carries a testTag, and the label rows beside them are
+     * not clickable — which is why the two callback tests above could never press them. The count guard is
+     * what makes the indices mean what they say: a fourth switch, or one that stops publishing
+     * `Role.Switch`, fails here instead of silently exercising the wrong row.
+     */
+    private fun switchAt(index: Int): SemanticsNodeInteraction {
+        val switches = composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        assertEquals(
+            "the card must expose retry, auto-retrieve and sort switches",
+            3,
+            switches.fetchSemanticsNodes().size,
+        )
+        return switches[index]
     }
 }

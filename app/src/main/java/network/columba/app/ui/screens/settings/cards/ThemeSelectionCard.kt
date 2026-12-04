@@ -83,7 +83,7 @@ fun ThemeSelectionCard(
         ThemeChipRow(
             options = ThemeMode.entries.toList(),
             selected = themeMode,
-            onSelect = onThemeModeChange,
+            onSelect = {},
         ) {
             stringResource(
                 when (it) {

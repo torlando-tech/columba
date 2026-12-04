@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
 import network.columba.app.viewmodel.TcpClientWizardViewModel
@@ -434,9 +436,10 @@ class ReviewConfigureStepTest {
             ReviewConfigureStep(viewModel = mockViewModel)
         }
 
-        // Then - masking is what this control is for: the value must never reach the accessibility
-        // tree, and the affordance that would reveal it must read 'Show'.
-        composeTestRule.onNodeWithText("hunter2", substring = false).assertDoesNotExist()
+        // Then - what masking means here, measured: the field renders bullets where the secret would be.
+        // Compose publishes the raw value to accessibility services as `InputText` in both states, so the
+        // rendered text is the only observable difference — and the reveal action must still say 'Show'.
+        composeTestRule.onNodeWithText(MASKED_PASSPHRASE, substring = false).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Show passphrase").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Hide passphrase").assertDoesNotExist()
     }
@@ -459,6 +462,8 @@ class ReviewConfigureStepTest {
         // Then
         composeTestRule.onNodeWithText("hunter2", substring = false).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Hide passphrase").assertIsDisplayed()
+        // Then - nothing is masked any more: the same node that held the bullets holds the text.
+        composeTestRule.onNodeWithText(MASKED_PASSPHRASE, substring = false).assertDoesNotExist()
     }
 
     @Test
@@ -775,7 +780,9 @@ class ReviewConfigureStepTest {
 
     @Test
     fun reviewStep_blankFixedMtu_showsHintInsteadOfRangeError() {
-        // Given - blank means "let Reticulum choose", so only a typed value can be invalid
+        // Given - blank means "let Reticulum choose", so only a typed value can be invalid. The hint is
+        // resolved from the resource, the way the layer-A golden records it, rather than retyped here.
+        val hint = resText(R.string.tcp_wizard_fixed_mtu_hint)
         val mockViewModel = mockk<TcpClientWizardViewModel>()
         every { mockViewModel.state } returns
             MutableStateFlow(
@@ -791,7 +798,7 @@ class ReviewConfigureStepTest {
 
         // Then
         composeTestRule
-            .onNodeWithText("Optional. Leave blank to let Reticulum pick the link MTU")
+            .onNodeWithText(hint, substring = false)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("MTU must be between 500 and 262144 bytes").assertDoesNotExist()
@@ -832,5 +839,13 @@ class ReviewConfigureStepTest {
     private companion object {
         /** Slack for the row's own vertical centring when matching a title to its switch. */
         const val SWITCH_ROW_TOLERANCE_PX = 8f
+
+        /** What `PasswordVisualTransformation` renders for the fixtures' 7-character passphrase. */
+        const val MASKED_PASSPHRASE = "•••••••"
     }
+
+    private fun resText(id: Int): String =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .getString(id)
 }

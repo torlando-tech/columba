@@ -86,6 +86,27 @@ class ManualEntryDialogTest {
         )
     }
 
+    /**
+     * The other accepted form. Every other case here uses the 32-character hash, which a dialog that
+     * quietly reduced the identity to its hash half would also pass; a full `lxma://<hash>:<DER>`
+     * identity - 193 characters, hash embedded - only survives if the string the user pasted is the
+     * string reported.
+     */
+    @Test
+    fun addWithAFullLxmaIdentity_reportsThatIdentityUnchanged() {
+        val fullIdentity = "lxma://${TestFactories.TEST_DEST_HASH}:" + "ab".repeat(64)
+        mountDialog()
+        typeIntoIdentity(fullIdentity)
+
+        clickAdd()
+
+        assertEquals(
+            "the caller stores the whole identity URI, not the hash parsed out of it",
+            listOf(fullIdentity to null),
+            confirmed,
+        )
+    }
+
     @Test
     fun addWithAnUnparsableIdentity_refusesItInPlaceAndReportsNothing() {
         mountDialog()

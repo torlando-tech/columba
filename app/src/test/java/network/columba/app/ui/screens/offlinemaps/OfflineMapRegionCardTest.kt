@@ -11,12 +11,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.DpRect
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.UpdateCheckResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -144,7 +146,22 @@ class OfflineMapRegionCardTest {
             }
         }
 
-        composeRule.onAllNodesWithText(resText(R.string.rnode_wizard_default)).assertCountEquals(1)
+        // Counting one badge is not enough: a badge rendered on the wrong card passes that. The two
+        // cards stack in the order given, so the badge has to sit with the region that is actually the
+        // default - below the midpoint between the two card titles.
+        val badge = composeRule.onAllNodesWithText(resText(R.string.rnode_wizard_default))[0]
+        val badgeCenter = centerY(badge.fetchSemanticsNode().boundsInRoot)
+        val plainTitleCenter = centerY(composeRule.onNodeWithText("Plain Region").fetchSemanticsNode().boundsInRoot)
+        val homeTitleCenter = centerY(composeRule.onNodeWithText("Home Region").fetchSemanticsNode().boundsInRoot)
+        assertTrue(
+            "the badge marks the card whose region is the default, not just any card",
+            badgeCenter > (plainTitleCenter + homeTitleCenter) / 2f,
+        )
+        assertEquals(
+            "one default region, so exactly one badge",
+            1,
+            composeRule.onAllNodesWithText(resText(R.string.rnode_wizard_default)).fetchSemanticsNodes().size,
+        )
     }
 
     @Test
@@ -250,6 +267,9 @@ class OfflineMapRegionCardTest {
             tileVersion = tileVersion,
             isDefault = isDefault,
         )
+
+    /** Vertical centre of a node in root coordinates, enough to say which of two stacked cards it is on. */
+    private fun centerY(rect: DpRect): Float = ((rect.top + rect.bottom) / 2).value
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 

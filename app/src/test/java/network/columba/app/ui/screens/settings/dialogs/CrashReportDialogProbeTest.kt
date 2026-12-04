@@ -172,7 +172,10 @@ class CrashReportDialogProbeTest {
         @Suppress("DEPRECATION")
         res.updateConfiguration(
             Configuration(res.configuration).apply { fontScale = 2f },
-            DisplayMetrics(res.displayMetrics).apply { scaledDensity = density() * 2f },
+            DisplayMetrics().apply {
+                setTo(res.displayMetrics)
+                scaledDensity = density() * 2f
+            },
         )
         composeRule.setContent {
             CrashReportDialog(crashReport = report, onDismiss = {}, onReportBug = {})

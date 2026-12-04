@@ -32,6 +32,10 @@ import org.robolectric.annotation.Config
  *
  * The card's container colour and icon (tertiary/primary/error palettes, Refresh/CheckCircle/Warning)
  * are paint only, so the same distinctions are pinned through the hint row and the error line.
+ *
+ * Loading and reconnecting both mount an indeterminate `CircularProgressIndicator`, which never lets the
+ * frame clock settle, so those two states are pumped by hand instead of with `waitForIdle()`
+ * (plan §2.1 item 5).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -158,6 +162,10 @@ class StatusCardTest {
         isLoading: Boolean = false,
         error: UiMessage? = null,
     ) {
+        // Loading and reconnecting both mount an indeterminate CircularProgressIndicator, which never lets
+        // the frame clock settle (plan §2.1 item 5), so those states skip waitForIdle entirely.
+        val animating = isLoading || networkStatus == CONNECTING
+        if (animating) composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {
                 StatusCard(
@@ -168,7 +176,7 @@ class StatusCardTest {
                 )
             }
         }
-        composeRule.waitForIdle()
+        if (animating) repeat(3) { composeRule.mainClock.advanceTimeByFrame() } else composeRule.waitForIdle()
     }
 
     /** The `error_prefix` wrapper with its slot emptied, i.e. the leading `Error: ` of the line. */

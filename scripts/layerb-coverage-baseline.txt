@@ -33,6 +33,7 @@ ContactListItem
 ConversationCard
 ConversationContextMenu
 ConversationTransferTray
+CustomSettingsCard
 DeleteAnnounceDialog
 DeleteConfirmationDialog
 DeleteConversationDialog
@@ -52,6 +53,7 @@ FullEmojiPickerDialog
 HashSection
 HttpDisabledWarningBanner
 IdentityDetailsDialog
+IdentityQrCodeDialog
 InfoMessage
 InfoRow
 InlineReactionBar
@@ -69,14 +71,18 @@ LoadingConversationsState
 LoadingNetworkState
 LocationSelectionStep
 ManualEntryDialog
+MasterNotificationToggleCard
 MessageActionBar
 MessageContextMenu
 MessageInputBar
+MessagePrivacyCard
 MessageTransferProgress
 MicronPageContent
 NetworkRestrictionSelector
 NoContactsMatchFilterState
 NodeTypeBadge
+NotificationTypeItem
+NotificationTypesCard
 OfflineMapRegionCard
 OtherBadge
 PathInfoSection
@@ -85,6 +91,7 @@ PendingContactBottomSheet
 QrCodeImage
 QualityOptionRow
 RNodeFields
+RNodeFlasherCard
 RNodeFlasherScreen
 RadiusSelectionStep
 ReactionDisplayRow
@@ -97,11 +104,13 @@ ScrollableOptionsContainer
 SearchNoResultsState
 SelectableMessageText
 SelectableTextDialog
+SharedInstanceHostCard
 SignalStrengthIndicator
 SignalStrengthRow
 SpawnedPeerCard
 StatusCard
 StatusChip
+StorageSummaryCard
 SuccessMessage
 SummaryCard
 SummaryItem
@@ -112,6 +121,7 @@ TCPServerFields
 TestActionsCard
 ThemeColorPreview
 UserIdentityCard
+VoiceCallPermissionsCard
 VoiceDraftPreview
 VoiceMessageBubble
 VoiceRecordingControls

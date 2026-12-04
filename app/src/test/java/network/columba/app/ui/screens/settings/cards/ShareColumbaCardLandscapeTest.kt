@@ -25,8 +25,11 @@ import org.robolectric.annotation.GraphicsMode
  * press (chevron, action) or wide enough to read (paragraph).
  *
  * The second test is the card's tail contract: after "Share Columba APK" — the card's last row — has been
- * brought into the band, only padding may remain under the viewport. Nothing in the containment checks can
- * see content that appeared *below* the action, so this is the assertion that keeps the two claims apart.
+ * brought into the band, the distance from its own bottom edge to the end of the scrollable content may be
+ * padding only. The number is the part of that distance still visible in the band plus the part the axis
+ * reports under the viewport, so the 48 dp flick step cannot hide a row by leaving the action short of the
+ * band's foot. Nothing in the containment checks can see content that appeared *below* the action, so this is
+ * the assertion that keeps "scrollable" and "reachable" apart.
  *
  * No `WithFontScale` here: this variant's stress is the window, not the text size — the 2x case is
  * [ShareColumbaCardFontScaleTest]'s.

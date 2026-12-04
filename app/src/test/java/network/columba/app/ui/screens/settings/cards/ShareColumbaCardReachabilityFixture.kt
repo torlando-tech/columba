@@ -62,10 +62,11 @@ import org.junit.rules.RuleChain
  *    display, which is a different (weaker) claim.
  *  - [assertEveryControlReachableAndUnsquizzed] — chevron, description paragraph and APK action each arrive
  *    whole inside the reachable band and the window, and the two pressables are tall enough to press.
- *  - [assertApkActionIsTheCardTail] — the card's last content row is the END of the scrollable content:
- *    once it is in the band, only padding may remain under the viewport. The containment checks alone would
- *    keep passing if something grew beneath the action, because they only ask that a control fit where the
- *    viewport happens to rest.
+ *  - [assertApkActionIsTheCardTail] — the card's last content row is the END of the scrollable content: the
+ *    distance from the action's own bottom edge to the end of the content may be padding only. That distance
+ *    is read as the part still visible inside the band plus the part the axis reports under the viewport, so
+ *    it does not depend on where the reveal happened to stop. The containment checks alone would keep passing
+ *    if something grew beneath the action, because they only ask that a control fit where the viewport rests.
  *  - [assertLayoutGrewUnder] — non-vacuity of the font-scale runner: the nodes just measured really are the
  *    enlarged ones (plan §2.1 item 1: without `@GraphicsMode(NATIVE)` the legacy renderer measures text as
  *    5 px/char at any size and every claim above would characterize a 1x card).
@@ -227,9 +228,17 @@ abstract class ShareColumbaCardReachabilityFixture {
 
     /**
      * The card's last content row — the APK action, `ShareColumbaCard.kt:38-49` — is the end of the
-     * scrollable content: with it in the band, only padding may still lie under the viewport. A row that grew
-     * below the action (or a scroll that could not be finished) fails here even though every containment
-     * check above passed, because those only ask that a control fit once it is where the viewport rests.
+     * scrollable content: measured from the action's own bottom edge, only padding may separate it from the
+     * end of the content. A row that grew below the action (or a scroll that could not be finished) fails
+     * here even though every containment check above passed, because those only ask that a control fit where
+     * the viewport happens to rest.
+     *
+     * The measurement is scroll-position independent, which is what makes it a claim about the card rather
+     * than about the reveal. `scrollUntilInsideBand` stops at the first position where the action is
+     * contained, and its 48 dp flicks can leave a gap between the action's bottom and the foot of the band;
+     * the distance from the action to the end of the content is therefore the part of it still visible inside
+     * the band **plus** the part the axis reports as under the viewport — one number, wherever the scroll
+     * stopped. Reading only the second term would let a row shorter than the leftover gap hide in the first.
      */
     protected fun assertApkActionIsTheCardTail() {
         val label = "'${apkLabel()}' action"
@@ -243,12 +252,17 @@ abstract class ShareColumbaCardReachabilityFixture {
         assertContainedInBand(control.node, label)
         assertContainedInWindow(control.node, label)
 
-        val leftoverDp = remainingScrollDp(column)
+        val bounds = control.node.getUnclippedBoundsInRoot()
+        val visibleBelowDp = (reachableBand().bottom - bounds.bottom).coerceAtLeast(0.dp)
+        val hiddenBelowDp = remainingScrollDp(column)
+        val belowActionDp = visibleBelowDp + hiddenBelowDp
         assertTrue(
-            "after bringing $label into view the column still reports $leftoverDp of content under the " +
-                "viewport (${axisText(column)}): at most ${MAX_TAIL_BELOW_DEEPEST_ROW} of card and screen " +
-                "padding may remain below the card's last row in this ${windowWidthDp}x$windowHeightDp window",
-            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ROW,
+            "after bringing $label into view, ${belowActionDp} of content lies below it " +
+                "(${visibleBelowDp} between its bottom edge at ${bounds.bottom} and the foot of the band, " +
+                "${hiddenBelowDp} still under the viewport, ${axisText(column)}): at most " +
+                "${MAX_TAIL_BELOW_DEEPEST_ROW} of card and screen padding may separate the card's last row " +
+                "from the end of the scrollable content in this ${windowWidthDp}x$windowHeightDp window",
+            belowActionDp <= MAX_TAIL_BELOW_DEEPEST_ROW,
         )
     }
 
@@ -631,10 +645,11 @@ abstract class ShareColumbaCardReachabilityFixture {
         private const val MAX_SCROLL_STEPS = 60
 
         /**
-         * With the card's last row in view, only padding may still lie under the viewport: the card body's own
-         * 16 dp inset (`CollapsibleSettingsCard.kt:75`), this band's bottom pad (`SCREEN_PADDING_DP`, which
-         * the host composes too), and rounding from the axis' pixel units to dp. A row that appeared below the
-         * action is a whole row tall, so a bound this tight still reddens one.
+         * Between the card's last row and the end of the scrollable content only padding may lie: the card
+         * body's own 16 dp inset (`CollapsibleSettingsCard.kt:75`), this band's bottom pad
+         * (`SCREEN_PADDING_DP`, which the host composes too), and rounding — the axis is reported in pixels,
+         * and the in-band part of the distance comes from dp bounds measured at the runner's density. A row
+         * that appeared below the action is a whole row tall, so a bound this tight still reddens one.
          */
         private val MAX_TAIL_BELOW_DEEPEST_ROW = 16.dp + SCREEN_PADDING_DP + 8.dp
 

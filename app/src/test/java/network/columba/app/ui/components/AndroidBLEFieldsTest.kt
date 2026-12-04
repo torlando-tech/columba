@@ -302,6 +302,59 @@ class AndroidBLEFieldsTest {
     }
 
     /**
+     * The idle-interval slider is its own sink (`:762`): driving it reports into
+     * `bleDiscoveryIntervalIdleMs` only — the active interval, scan duration and advertising refresh the caller
+     * handed in ride along — and its own seconds label follows. The enabled/disabled counts above cannot make
+     * that claim; a report aimed at the wrong slider fails on the whole-state comparison.
+     */
+    @Test
+    fun customIdleIntervalSlider_reportsItsSecondsBackAsMillisecondsIntoItsOwnField() {
+        val recorder = Recorder()
+        renderSection(CustomDial, recorder)
+
+        sliderAt("45.0").performSemanticsAction(SemanticsActions.SetProgress) { it.invoke(60f) }
+
+        assertEquals(1, recorder.updates.size)
+        assertEquals(CustomDial.copy(bleDiscoveryIntervalIdleMs = "60000"), recorder.updates.last())
+        composeRule
+            .onNodeWithText(resText(R.string.iface_cfg_scan_interval_idle, 60))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    /** The third sink, `bleScanDurationMs` (`:782`), same contract: whole state, own field, own label. */
+    @Test
+    fun customScanDurationSlider_reportsItsSecondsBackAsMillisecondsIntoItsOwnField() {
+        val recorder = Recorder()
+        renderSection(CustomDial, recorder)
+
+        sliderAt("12.0").performSemanticsAction(SemanticsActions.SetProgress) { it.invoke(5f) }
+
+        assertEquals(1, recorder.updates.size)
+        assertEquals(CustomDial.copy(bleScanDurationMs = "5000"), recorder.updates.last())
+        composeRule
+            .onNodeWithText(resText(R.string.iface_cfg_scan_duration, 5))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    /** The fourth sink, `bleAdvertisingRefreshIntervalMs` (`:813`), completes the four-slider table. */
+    @Test
+    fun customAdvertisingRefreshSlider_reportsItsSecondsBackAsMillisecondsIntoItsOwnField() {
+        val recorder = Recorder()
+        renderSection(CustomDial, recorder)
+
+        sliderAt("90.0").performSemanticsAction(SemanticsActions.SetProgress) { it.invoke(120f) }
+
+        assertEquals(1, recorder.updates.size)
+        assertEquals(CustomDial.copy(bleAdvertisingRefreshIntervalMs = "120000"), recorder.updates.last())
+        composeRule
+            .onNodeWithText(resText(R.string.iface_cfg_ad_refresh_interval, 120))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    /**
      * The same field driven by a finger instead of an accessibility action, and the control that keeps the
      * disabled case below honest: the drag runs from the middle of the track past its right end, so the last
      * report must carry a value near the top of the 3–30 s range in the active-interval field — as whole
@@ -317,8 +370,15 @@ class AndroidBLEFieldsTest {
 
         assertTrue("the drag must report at least once", recorder.updates.isNotEmpty())
         val landed = recorder.updates.last().bleDiscoveryIntervalMs.toLongOrNull()
-        assertTrue("expected a whole number of seconds, got ${recorder.updates.last().bleDiscoveryIntervalMs}", landed != null)
-        assertTrue("the drag must carry the interval towards its 30 s maximum, got $landed", landed!! >= 25000L)
+        assertTrue(
+            "expected a whole number of milliseconds, got ${recorder.updates.last().bleDiscoveryIntervalMs}",
+            landed != null,
+        )
+        assertTrue("the stepped slider may only report whole seconds, got $landed", landed!! % 1000L == 0L)
+        assertTrue(
+            "the drag must land on the 3 s..30 s range, towards its maximum, got $landed",
+            landed in 25000L..30000L,
+        )
         assertTrue(
             "only the active interval may move during the drag",
             recorder.updates.all {

@@ -121,8 +121,10 @@ class AutoInterfaceFieldsTest {
 
     /**
      * Both port errors come from the ViewModel as `UiMessage`s and are resolved into the field's supporting
-     * text (`:304`, `:315`); the two messages are distinct strings asserted in one render, so the two slots
-     * are shown to be two slots.
+     * text (`:304`, `:315`). Each message is asserted *inside* the node of the field that owns it — that field
+     * addressed by its own value, since M3 merges a text field's supporting text into its semantics — so the
+     * two slots are shown to be two slots: rendering the discovery-port error under the data-port field (or
+     * both under one) matches nothing here instead of passing on a "both strings are somewhere on screen".
      */
     @Test
     fun portErrors_renderTheirOwnMessagesForTheirOwnField() {
@@ -135,8 +137,8 @@ class AutoInterfaceFieldsTest {
             ),
         )
 
-        composeRule.onNodeWithText("Discovery port must be between 1 and 65534").assertIsDisplayed()
-        composeRule.onNodeWithText("Data port must be between 1 and 65534").assertIsDisplayed()
+        composeRule.onNode(fieldReporting("99999", "Discovery port must be between 1 and 65534")).assertIsDisplayed()
+        composeRule.onNode(fieldReporting("0", "Data port must be between 1 and 65534")).assertIsDisplayed()
     }
 
     /**
@@ -209,6 +211,18 @@ class AutoInterfaceFieldsTest {
     }
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+
+    /**
+     * The text field whose current text is [value] *and* which reports [message] as its own supporting text.
+     * M3 merges a field's supporting text into the field's semantics node, so this pair pins the message to
+     * that field's slot; a plain `onNodeWithText(message)` would be satisfied by either field.
+     */
+    private fun fieldReporting(
+        value: String,
+        message: String,
+    ): SemanticsMatcher =
+        SemanticsMatcher("field holding \"$value\"") { it.config.getOrNull(SemanticsProperties.EditableText)?.toString() == value }
+            .and(hasText(message))
 
     /**
      * [label] as a row of the open menu. The collapsed field merges its current value into its own

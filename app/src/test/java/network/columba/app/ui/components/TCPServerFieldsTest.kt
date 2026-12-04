@@ -9,7 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -111,8 +115,10 @@ class TCPServerFieldsTest {
     }
 
     /**
-     * Errors are additive in this section: both messages render, and so do both explanation lines, in one
-     * render — the layout contract that distinguishes the server fields from the proxy fields.
+     * Errors are additive in this section: each message renders next to its own explanation line, in one
+     * render — the layout contract that distinguishes the server fields from the proxy fields. Both halves are
+     * asserted inside the node of the field they belong to (addressed by its own value), so a message moved to
+     * the other field's supporting block fails here rather than passing as "somewhere on screen".
      */
     @Test
     fun listenIpAndPortErrors_renderAlongsideTheirExplanationLines() {
@@ -123,10 +129,10 @@ class TCPServerFieldsTest {
             ),
         )
 
-        composeRule.onNodeWithText("Listen IP is not a valid address").assertIsDisplayed()
-        composeRule.onNodeWithText("Listen port must be between 1 and 65534").assertIsDisplayed()
-        composeRule.onNodeWithText(resText(R.string.iface_cfg_listen_ip_support)).assertIsDisplayed()
-        composeRule.onNodeWithText(resText(R.string.iface_cfg_listen_port_support)).assertIsDisplayed()
+        composeRule.onNode(fieldReporting("0.0.0.0", "Listen IP is not a valid address")).assertIsDisplayed()
+        composeRule.onNode(fieldReporting("4242", "Listen port must be between 1 and 65534")).assertIsDisplayed()
+        composeRule.onNode(fieldReporting("0.0.0.0", resText(R.string.iface_cfg_listen_ip_support))).assertIsDisplayed()
+        composeRule.onNode(fieldReporting("4242", resText(R.string.iface_cfg_listen_port_support))).assertIsDisplayed()
     }
 
     /**
@@ -143,7 +149,9 @@ class TCPServerFieldsTest {
 
     /**
      * The three IFAC callbacks share this section's sink in sequence: name, then passphrase, then a visibility
-     * flip that negates the flag the caller held (`:937-939`) — each report is the running state with exactly
+     * flip that negates the flag the caller held (`:937-939`) in both directions — the tap after the reveal
+     * reports `false` again on an otherwise unchanged state, so a callback that forced the flag on fails on the
+     * fourth report instead of passing as a "show works" check. Each report is the running state with exactly
      * one field changed.
      */
     @Test
@@ -164,14 +172,20 @@ class TCPServerFieldsTest {
             .onNodeWithContentDescription(resText(R.string.ifac_card_show_passphrase))
             .performScrollTo()
             .performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithContentDescription(resText(R.string.ifac_card_hide_passphrase))
+            .performScrollTo()
+            .performClick()
 
-        assertEquals(3, recorder.updates.size)
+        assertEquals(4, recorder.updates.size)
         assertEquals(initial.copy(networkName = "hub"), recorder.updates[0])
         assertEquals(initial.copy(networkName = "hub", passphrase = "up"), recorder.updates[1])
         assertEquals(
             initial.copy(networkName = "hub", passphrase = "up", passphraseVisible = true),
             recorder.updates[2],
         )
+        assertEquals(initial.copy(networkName = "hub", passphrase = "up"), recorder.updates[3])
     }
 
     // ========== Rig ==========
@@ -202,6 +216,18 @@ class TCPServerFieldsTest {
     }
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+
+    /**
+     * The text field whose current text is [value] *and* which reports [message] as its own supporting text.
+     * M3 merges a field's supporting text into the field's semantics node, so this pair pins the message to
+     * that field's slot; a plain `onNodeWithText(message)` would be satisfied by either field.
+     */
+    private fun fieldReporting(
+        value: String,
+        message: String,
+    ): SemanticsMatcher =
+        SemanticsMatcher("field holding \"$value\"") { it.config.getOrNull(SemanticsProperties.EditableText)?.toString() == value }
+            .and(hasText(message))
 
     companion object {
         /** A `TCPServer` bound on the wildcard address with credentials already typed in. */

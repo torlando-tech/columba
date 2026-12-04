@@ -9,9 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -171,8 +175,9 @@ class TCPClientFieldsTest {
 
     /**
      * An error on either proxy field replaces that field's explanatory line (`:388-399`, `:410-421`) — the
-     * opposite of the BLE section's additive column — so both support lines are asserted absent here, which
-     * is what distinguishes the two error layouts.
+     * opposite of the BLE section's additive column — so both support lines are asserted absent here, which is
+     * what distinguishes the two error layouts. Each message is additionally asserted inside the node of the
+     * field that owns it, addressed by its own value, so an error rendered under the wrong field fails here.
      */
     @Test
     fun proxyFieldErrors_replaceTheExplanationLinesTheyBelongTo() {
@@ -183,16 +188,24 @@ class TCPClientFieldsTest {
             ),
         )
 
-        composeRule.onNodeWithText("Proxy host is required").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Proxy port must be between 1 and 65534").performScrollTo().assertIsDisplayed()
+        composeRule
+            .onNode(fieldReporting("127.0.0.1", "Proxy host is required"))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule
+            .onNode(fieldReporting("9050", "Proxy port must be between 1 and 65534"))
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithText(resText(R.string.iface_cfg_proxy_host_support)).assertDoesNotExist()
         composeRule.onNodeWithText(resText(R.string.iface_cfg_proxy_port_support)).assertDoesNotExist()
     }
 
     /**
      * The three IFAC sinks are wired to this one state object, in sequence: the network name report keeps the
-     * passphrase and proxy settings, the passphrase report keeps the name just typed, and the visibility
-     * toggle negates the flag the caller held (`:347-349`) rather than forcing it on.
+     * passphrase and proxy settings, the passphrase report keeps the name just typed, and the visibility toggle
+     * negates the flag the caller held (`:347-349`) in both directions — the tap that follows the reveal
+     * reports `false` again on an otherwise unchanged state, so a callback that forced the flag on fails on the
+     * fourth report instead of passing as a "show works" check.
      */
     @Test
     fun ifacCallbacks_forwardThroughTheSameSinkWithoutCrossingEachOther() {
@@ -212,14 +225,20 @@ class TCPClientFieldsTest {
             .onNodeWithContentDescription(resText(R.string.ifac_card_show_passphrase))
             .performScrollTo()
             .performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithContentDescription(resText(R.string.ifac_card_hide_passphrase))
+            .performScrollTo()
+            .performClick()
 
-        assertEquals(3, recorder.updates.size)
+        assertEquals(4, recorder.updates.size)
         assertEquals(initial.copy(networkName = "aurora"), recorder.updates[0])
         assertEquals(initial.copy(networkName = "aurora", passphrase = "s3cret"), recorder.updates[1])
         assertEquals(
             initial.copy(networkName = "aurora", passphrase = "s3cret", passphraseVisible = true),
             recorder.updates[2],
         )
+        assertEquals(initial.copy(networkName = "aurora", passphrase = "s3cret"), recorder.updates[3])
     }
 
     // ========== Rig ==========
@@ -250,6 +269,18 @@ class TCPClientFieldsTest {
     }
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+
+    /**
+     * The text field whose current text is [value] *and* which reports [message] as its own supporting text.
+     * M3 merges a field's supporting text into the field's semantics node, so this pair pins the message to
+     * that field's slot; a plain `onNodeWithText(message)` would be satisfied by either proxy field.
+     */
+    private fun fieldReporting(
+        value: String,
+        message: String,
+    ): SemanticsMatcher =
+        SemanticsMatcher("field holding \"$value\"") { it.config.getOrNull(SemanticsProperties.EditableText)?.toString() == value }
+            .and(hasText(message))
 
     companion object {
         /** A `TCPClient` with credentials typed in and the SOCKS5 proxy switched off. */

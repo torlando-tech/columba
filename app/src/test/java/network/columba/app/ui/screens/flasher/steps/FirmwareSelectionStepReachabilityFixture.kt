@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens.flasher.steps
 
+import android.app.Application
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -20,8 +22,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import network.columba.app.rns.host.flasher.FirmwarePackage
 import network.columba.app.rns.host.flasher.FirmwareSource
 import network.columba.app.rns.host.flasher.FrequencyBand
@@ -89,8 +93,10 @@ import java.io.File
  *
  * Non-vacuity is asserted, not assumed: [assertScrollableContentOverflows] fails if the published
  * `VerticalScrollAxisRange` says the content fits, which is what a green scroll assertion would
- * otherwise quietly mean, and [assertScrolledToTheTail] requires the last action to end the content
- * rather than float a screenful above newly appended rows. `performScrollToNode` on this plain
+ * otherwise quietly mean, and [assertScrolledToTheTail] measures, from the last action's own bottom edge,
+ * that at most [maxTailBelowActionDp] separates it from the end of the scrolled content: the step's
+ * visible foot under the action plus the axis's unscrolled remainder, the two-term sum of
+ * `tail-check-must-measure-from-control-edge-not-viewport.md`. `performScrollToNode` on this plain
  * (non-lazy) column is proven by mutation, per `findings/robolectric-verticalscroll-scroll-execution.md`.
  *
  * Assertions are unclipped containment (against the frame *and* the composition root) plus a height
@@ -107,6 +113,16 @@ abstract class FirmwareSelectionStepReachabilityFixture {
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
+
+    /**
+     * How far this variant's window may separate the step's last action from the end of the scrolled
+     * content: what [assertRestsAtTheEndOfTheContent] measures there on unmutated code — 16.0dp in the
+     * phone window, 20.0dp in the short landscape one, the button's bottom padding inside the card plus
+     * the card's padding inside the step, which tracks how far the label's box falls short of the
+     * button's foot — plus 8dp of slack. Each variant declares its own number, the way the merged
+     * settings-card fixtures do, so a change in one window stays that variant's measurement.
+     */
+    protected abstract val maxTailBelowActionDp: Dp
 
     /**
      * Renders [step] at [scale] inside the window the class' qualifier describes, then verifies that
@@ -317,22 +333,79 @@ abstract class FirmwareSelectionStepReachabilityFixture {
         )
     }
 
-    /** The last action ends the scrollable content: after scrolling to it the offset sits within one
-     * viewport of the maximum. Without this, appending a screenful of rows below the provision button —
-     * or leaving it a screenful above the end — would still pass the containment assertions above while
-     * the user's "last thing on the screen" is something else entirely.
+    /**
+     * The action the caller scrolled to really is the tail of the step: [assertRestsAtTheEndOfTheContent]
+     * measures from [controlText]'s own bottom edge. Without it, appending rows below the provision
+     * button — or leaving that button a screenful above the end of the step — passed every containment
+     * assertion above, because those assertions are true of a control wherever it happens to sit.
      */
-    protected fun assertScrolledToTheTail() {
-        val viewport = composeRule.onNode(hasScrollAction()).fetchSemanticsNode("step scroll viewport")
-        val range = viewport.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-        val offset = range?.value()
-        val max = range?.maxValue()
-        val viewportHeight = viewport.boundsInRoot.height
+    protected fun assertScrolledToTheTail(controlText: String) {
+        assertRestsAtTheEndOfTheContent(
+            composeRule.onNode(hasScrollAction()),
+            composeRule.onNodeWithText(controlText, substring = false),
+            "'$controlText'",
+            maxTailBelowActionDp,
+        )
+    }
+
+    /**
+     * How far [control]'s own bottom edge sits from the end of [scroller]'s content, which no containment
+     * check at wherever the scroll happened to stop can see: the part of the step's visible foot still
+     * under the control, plus the part of the content the published axis reports as still unscrolled. The
+     * sum is the same wherever the reveal stopped (finding
+     * `tail-check-must-measure-from-control-edge-not-viewport.md`), and that is what makes it a bound on
+     * what lies *under the control*. The axis term alone — which is what this fixture bounded, by one
+     * viewport height, until the tail-bound sweep (issue 147, Group B: the widest holes in the audit,
+     * ~750dp portrait and ~200dp short landscape) — reads `0` as soon as the reveal clamps at the end of
+     * the range, so a row appended under the provision button was invisible there.
+     *
+     * Both terms print separately, because which of them carries the distance says where the reveal
+     * stopped. `performScrollToNode` leaves the control's bottom edge on the foot of the viewport, so a
+     * measured run prints `0` in-band and carries the whole distance in the **axis** term — content
+     * under the action that the reveal has not scrolled through, which is exactly what the one-viewport
+     * bound discarded. Where the range clamps at its end the roles swap: the axis term goes to `0` and
+     * the **in-band** term carries it, as empty band between the action and the foot. The sum is the
+     * same distance at either stop, so one bound covers both, and a red run reads off the pair.
+     *
+     * The precondition is the axis's extent (`maxValue > 0`), never its mere presence: a step whose
+     * content fits its viewport publishes an axis with zero extent (finding
+     * `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`, 130 datum), and measuring to
+     * the viewport foot there counts empty band and reddens correct code. Every caller has just required
+     * a real scroll range through [assertScrollableContentOverflows], so this states that requirement at
+     * the measurement rather than assuming it.
+     */
+    private fun assertRestsAtTheEndOfTheContent(
+        scroller: SemanticsNodeInteraction,
+        control: SemanticsNodeInteraction,
+        label: String,
+        maxBelowDp: Dp,
+    ) {
+        val container = scroller.fetchSemanticsNode("step scroll viewport")
+        val axis =
+            requireNotNull(container.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)) {
+                "$label: the step publishes no vertical scroll axis, so there is no scroll end to measure " +
+                    "this tail claim at"
+            }
+        val offset = axis.value()
+        val max = axis.maxValue()
         assertTrue(
-            "after scrolling to the last action the scroll container reports offset=$offset of max=$max " +
-                "with a ${viewportHeight}px viewport; the action must sit within one screenful of the end " +
-                "of the step, otherwise the in-window assertion above is not looking at the tail",
-            max != null && max > 0f && offset != null && max - offset <= viewportHeight,
+            "$label: the step's axis reads max=$max px at offset $offset. With zero extent the viewport " +
+                "foot is all empty band and a control-edge measurement against it reddens correct code " +
+                "(130 datum), so this claim needs the scroll range assertScrollableContentOverflows " +
+                "requires before scrolling",
+            max > 0f,
+        )
+        val viewportBottom = (container.boundsInRoot.bottom / density()).dp
+        val controlBottom = control.getUnclippedBoundsInRoot().bottom
+        val inBandBelow = viewportBottom - controlBottom
+        val hiddenBelow = ((max - offset) / density()).dp
+        assertTrue(
+            "$label ends at y=${controlBottom.value} while the step's visible foot is " +
+                "y=${viewportBottom.value} and its axis reads $offset of $max px: ${inBandBelow.value}dp " +
+                "of the foot and ${hiddenBelow.value}dp of still-unscrolled content lie below it, where at " +
+                "most $maxBelowDp of button and card chrome may separate the step's last action from the " +
+                "end of the scrolled content in this ${frameLabel()}",
+            inBandBelow + hiddenBelow <= maxBelowDp,
         )
     }
 
@@ -345,6 +418,12 @@ abstract class FirmwareSelectionStepReachabilityFixture {
             inner.top >= outer.top - CONTAINMENT_TOLERANCE_DP &&
             inner.right <= outer.right + CONTAINMENT_TOLERANCE_DP &&
             inner.bottom <= outer.bottom + CONTAINMENT_TOLERANCE_DP
+
+    /** Screen density: the axis and the clipped container rect are px, the bounds helper returns dp. */
+    private fun density(): Float =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources.displayMetrics.density
 
     private fun scrollRange() =
         composeRule

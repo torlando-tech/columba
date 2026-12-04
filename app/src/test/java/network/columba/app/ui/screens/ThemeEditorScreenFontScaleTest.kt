@@ -2,6 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.THEME_ID
@@ -24,6 +25,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ThemeEditorScreenFontScaleTest : ThemeEditorScreenReachabilityFixture() {
+    /** Measured in this window by the tail-bound probe: 60.0dp under the last preview row. */
+    override val maxTailBelowLastRowDp = 60.dp + 8.dp
+
     @Test
     fun largeFont_keepsThemeEditorScreenReachable() {
         val viewModel = pinnedEditorViewModel()

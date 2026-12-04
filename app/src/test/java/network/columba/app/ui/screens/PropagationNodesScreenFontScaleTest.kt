@@ -2,6 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
 import org.junit.Test
@@ -23,6 +24,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PropagationNodesScreenFontScaleTest : PropagationNodesScreenReachabilityFixture() {
+    /** Measured in this window by the tail-bound probe: 4.0dp under the last node's Remove action. */
+    override val maxTailBelowLastActionDp = 4.dp + 8.dp
+
     @Test
     fun largeFont_keepsPropagationNodesScreenReachable() {
         val viewModel = pinnedNodesViewModel()

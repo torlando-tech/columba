@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,6 +33,9 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixture() {
+    /** Measured in this window by the tail-bound probe: 16.0dp under the provision button's label. */
+    override val maxTailBelowActionDp = 16.dp + 8.dp
+
     @Test
     fun largeFont_keepsTheHeadingsAndSourceChoicesWhole() {
         renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { PopulatedStep() }
@@ -54,7 +58,7 @@ class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixt
         renderInWindow(PHONE_WIDTH_DP, MIN_PHONE_HEIGHT_DP, MAX_PHONE_HEIGHT_DP, 2f) { PopulatedStep() }
         assertScrollableContentOverflows()
         scrollToAndAssertWholeInWindow(PROVISION_LABEL, 40f)
-        assertScrolledToTheTail()
+        assertScrolledToTheTail(PROVISION_LABEL)
     }
 
     companion object {

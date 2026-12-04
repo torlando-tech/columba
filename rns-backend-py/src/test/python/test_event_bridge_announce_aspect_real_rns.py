@@ -87,6 +87,11 @@ class AnnounceAspectRealRnsTests(unittest.TestCase):
         try:
             returncode = proc.wait(timeout=CHILD_TIMEOUT_S)
         except subprocess.TimeoutExpired as expired:
+            # Unlike subprocess.run(timeout=...), Popen.wait() leaves the
+            # child running when its timeout fires — kill and reap it so a
+            # stalled child never outlives the test that reported it.
+            proc.kill()
+            proc.wait()
             reader.join(timeout=5)
             raise subprocess.TimeoutExpired(
                 expired.cmd, expired.timeout, output="".join(lines),

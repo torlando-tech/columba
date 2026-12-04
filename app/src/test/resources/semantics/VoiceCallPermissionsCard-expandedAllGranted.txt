@@ -1,0 +1,28 @@
+# expanded card with microphone, overlay and full-screen all granted: the all-granted line and three granted status rows, no description and no settings action
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'columba-ui-harness-window'
+    |-Node
+      ContentDescription = '[Granted, Granted, Granted]'
+      Focused = 'false'
+      IsContainer = 'true'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+      Text = '[Voice Call Permissions, All permissions granted. Incoming voice calls will show a full-screen call screen., Microphone, Display over other apps, Full-screen notifications]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+      MergeDescendants = 'true'
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | Role = 'Switch'
+       | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+       | ToggleableState = 'On'
+       | Actions = [OnClick, OnFillData, RequestFocus]
+       | MergeDescendants = 'true'
+       |-Node
+         ContentDescription = '[Collapse]'
+         Focused = 'false'
+         Role = 'Button'
+         Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+         Actions = [OnClick, RequestFocus]
+         MergeDescendants = 'true'

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,14 +12,18 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
 import network.columba.app.viewmodel.TcpClientWizardStep
 import network.columba.app.viewmodel.TcpClientWizardViewModel
+import network.columba.app.viewmodel.UiMessage
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.anyOrNull
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -457,4 +462,269 @@ class TcpClientWizardScreenTest {
         // Then - Button should be disabled during save
         composeTestRule.onNodeWithText("Save").assertIsNotEnabled()
     }
+
+    // ========== Launch-argument wiring (shell -> ViewModel) ==========
+
+    @Test
+    fun interfaceIdSupplied_loadsExistingInterfaceOnce() {
+        // Given
+        val loadedIds = mutableListOf<Long>()
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.serverSelectionState(),
+            )
+        every { mockViewModel.canProceed() } returns false
+        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg() }
+
+        // When
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = {},
+                interfaceId = 7L,
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - the shell forwards the id it was launched with, exactly once, and stays on step 1
+        assertEquals(listOf(7L), loadedIds)
+        verify(exactly = 1) { mockViewModel.loadExistingInterface(7L) }
+        composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
+    }
+
+    @Test
+    fun interfaceIdAbsent_loadsNothing() {
+        // Given
+        val loadedIds = mutableListOf<Long>()
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.serverSelectionState(),
+            )
+        every { mockViewModel.canProceed() } returns false
+        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg() }
+
+        // When
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - a fresh wizard must not go looking for an interface to edit
+        assertTrue("expected no loadExistingInterface call, got $loadedIds", loadedIds.isEmpty())
+        composeTestRule.onNodeWithText("Next").assertIsNotEnabled()
+    }
+
+    @Test
+    fun discoveredHostWithoutPortOrName_seedsTheDocumentedDefaults() {
+        // Given
+        val seeded = mutableListOf<String>()
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.serverSelectionState(),
+            )
+        every { mockViewModel.canProceed() } returns true
+        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        every {
+            mockViewModel.setInitialValues(any(), any(), any(), anyOrNull(), anyOrNull())
+        } answers {
+            seeded +=
+                "${firstArg<String>()}|${secondArg<Int>()}|${thirdArg<String>()}|${arg<String?>(3)}|${arg<String?>(4)}"
+        }
+
+        // When - launched from a discovery row that published a host and nothing else
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = {},
+                initialHost = "192.0.2.7",
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - the documented fallbacks: the default RNS TCP port and the default interface name,
+        // not a zero port or an empty name the user would only notice after saving.
+        assertEquals(listOf("192.0.2.7|4242|${resText(R.string.tcp_wizard_default_name)}|null|null"), seeded)
+        verify(exactly = 1) {
+            mockViewModel.setInitialValues(
+                "192.0.2.7",
+                4242,
+                resText(R.string.tcp_wizard_default_name),
+                null,
+                null,
+            )
+        }
+    }
+
+    @Test
+    fun discoveredInterfaceAnnouncement_passesHostPortNameAndIfacThrough() {
+        // Given
+        val calls = mutableListOf<String>()
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.serverSelectionState(),
+            )
+        every { mockViewModel.canProceed() } returns true
+        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        every {
+            mockViewModel.setInitialValues(any(), any(), any(), anyOrNull(), anyOrNull())
+        } answers {
+            calls += "${firstArg<String>()}|${secondArg<Int>()}|${thirdArg<String>()}|${arg<String?>(3)}|${arg<String?>(4)}"
+        }
+
+        // When
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = {},
+                initialHost = "rnode.example.net",
+                initialPort = 4401,
+                initialName = "Field RNode",
+                initialIfacNetname = "columba-net",
+                initialIfacNetkey = "s3cret-passphrase",
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - every announced value reaches the ViewModel unchanged: dropping the IFAC pair would
+        // silently break the remote side's handshake, and a default-applied port would be a wrong port.
+        assertEquals(listOf("rnode.example.net|4401|Field RNode|columba-net|s3cret-passphrase"), calls)
+        composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
+    }
+
+    @Test
+    fun interfaceIdTakesPrecedenceOverDiscoveredHost() {
+        // Given - both entry modes supplied: editing an existing interface must win
+        val loadedIds = mutableListOf<Long>()
+        val seededHosts = mutableListOf<String>()
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.serverSelectionState(),
+            )
+        every { mockViewModel.canProceed() } returns true
+        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg() }
+        every {
+            mockViewModel.setInitialValues(any(), any(), any(), anyOrNull(), anyOrNull())
+        } answers { seededHosts += firstArg() }
+
+        // When
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = {},
+                interfaceId = 3L,
+                initialHost = "192.0.2.7",
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then
+        assertEquals(listOf(3L), loadedIds)
+        assertTrue("discovered host must not seed values while editing: $seededHosts", seededHosts.isEmpty())
+        composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
+    }
+
+    // ========== Step switching and error rendering ==========
+
+    @Test
+    fun reviewConfigureStep_replacesServerSelectionBody() {
+        // Given
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.reviewConfigureState(),
+            )
+        every { mockViewModel.canProceed() } returns true
+
+        // When
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = {},
+                viewModel = mockViewModel,
+            )
+        }
+
+        // Then - the title alone can switch while the step body stays behind; pin the absence too
+        composeTestRule.onNodeWithText("Review Settings").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Choose Server").assertDoesNotExist()
+        composeTestRule
+            .onNodeWithText("Select a community server or enter custom connection details.")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun saveErrorAsResource_rendersResolvedTextNotTheMessageObject() {
+        // Given - a ViewModel cannot build strings, so it emits a resource id; the render site resolves it
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.errorState("unused-raw-detail").copy(
+                    saveError = UiMessage.Text(R.string.tcp_wizard_bootstrap_desc),
+                ),
+            )
+        every { mockViewModel.canProceed() } returns true
+
+        // When
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = {},
+                viewModel = mockViewModel,
+            )
+        }
+
+        // Then
+        composeTestRule.onNodeWithText("Error").assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.tcp_wizard_bootstrap_desc)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("unused-raw-detail").assertDoesNotExist()
+    }
+
+    @Test
+    fun noSaveSuccess_consumesNothingAndCompletesNothing() {
+        // Given
+        var completionCount = 0
+        val mockViewModel = mockk<TcpClientWizardViewModel>()
+        every { mockViewModel.state } returns
+            MutableStateFlow(
+                TcpClientWizardTestFixtures.reviewConfigureState(),
+            )
+        every { mockViewModel.canProceed() } returns true
+        every { mockViewModel.consumeSaveSuccess() } just Runs
+
+        // When
+        composeTestRule.setContent {
+            TcpClientWizardScreen(
+                onNavigateBack = {},
+                onComplete = { completionCount++ },
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - the completion effect is guarded by the one-shot flag, not by arriving on this screen
+        assertEquals(0, completionCount)
+        verify(exactly = 0) { mockViewModel.consumeSaveSuccess() }
+        composeTestRule.onNodeWithText("Save").assertIsDisplayed()
+    }
+
+    private fun resText(id: Int): String =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .getString(id)
 }

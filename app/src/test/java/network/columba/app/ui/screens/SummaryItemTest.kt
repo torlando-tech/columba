@@ -158,7 +158,8 @@ class SummaryItemTest {
     /** The density Compose resolves `32.dp` against, i.e. the one the host activity reports. */
     private val density: Float
         get() =
-            ApplicationProvider.getApplicationContext<Application>()
+            ApplicationProvider
+                .getApplicationContext<Application>()
                 .resources
                 .displayMetrics
                 .density

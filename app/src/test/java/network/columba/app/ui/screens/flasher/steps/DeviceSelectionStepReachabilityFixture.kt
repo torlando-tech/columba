@@ -195,9 +195,10 @@ abstract class DeviceSelectionStepReachabilityFixture {
         }
         // The final iteration above is the deepest content row; reaching it must mean reaching the
         // end of the list, not merely the end of the fixture's list.
+        val deepestName = requireNotNull(CANDIDATES.last().productName)
         assertLastCandidateRestsAtTheScrollEnd(
-            node = composeRule.onNode(hasClickAction() and hasText(requireNotNull(CANDIDATES.last().productName), substring = false)),
-            label = requireNotNull(CANDIDATES.last().productName),
+            node = composeRule.onNode(hasClickAction() and hasText(deepestName, substring = false)),
+            label = deepestName,
         )
 
         // Scrolling rows in and out must not have moved the pinned action.

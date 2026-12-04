@@ -295,8 +295,9 @@ abstract class OfflineMapsScreenReachabilityFixture {
             // this card's own delete: it shares the last card's semantics parent with that region name, and
             // no other card's delete does
             TailControl(
-                matcher = hasAnySibling(hasText(TAIL_REGION.name, substring = false)) and
-                    hasContentDescription(resText(R.string.delete)),
+                matcher =
+                    hasAnySibling(hasText(TAIL_REGION.name, substring = false)) and
+                        hasContentDescription(resText(R.string.delete)),
                 label = "delete action of the last region",
                 minHeightDp = ICON_BUTTON_MIN_HEIGHT_DP,
             ),
@@ -384,8 +385,7 @@ abstract class OfflineMapsScreenReachabilityFixture {
     }
 
     /** The bottom edge of whichever of the last card's controls lies deepest, in dp from the root's top. */
-    private fun deepestTailControlBottom(): Dp =
-        tailControls().maxOf { control -> composeRule.onNode(control.matcher).getUnclippedBoundsInRoot().bottom }
+    private fun deepestTailControlBottom(): Dp = tailControls().maxOf { composeRule.onNode(it.matcher).getUnclippedBoundsInRoot().bottom }
 
     /**
      * Flick the list to the end of its content and return its published axis as `(value, maxValue)` in

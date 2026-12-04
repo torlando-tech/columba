@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -20,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.util.CrashReport
@@ -40,42 +38,56 @@ import java.util.TimeZone
  * notice), and one row of two decisions — `Report Bug` (the confirm button) and `Dismiss` (the dismiss
  * button). That is the whole seam: a [CrashReport] parameter plus `onDismiss` / `onReportBug`, with
  * `SettingsScreen` holding the state (`SettingsScreen.kt:778-782`). Plan §8 triage finds nothing to seed: no
- * `hiltViewModel()` in the body, no `LocalCapabilities` read, no navigation host, so the real production
+ * `hiletViewModel()` in the body, no `LocalCapabilities` read, no navigation host, so the real production
  * composable renders as itself.
+ *
+ * **The window model, measured on this rig.** An `AlertDialog` composes in a window of its own, sized to its
+ * content and capped at the display: in the 411x891 dp portrait runner the dialog's window measures **411x432**
+ * dp at font scale 1 and **411x750** dp at 2, while the app window's own compose root measures **0x0** because
+ * the host composition holds nothing but the dialog call. So the screen is anchored on the resources' display
+ * metrics (822x1782 px at density 2.0 = 411x891 dp), not on a host box, and the dialog's own root is the box
+ * its content is laid out in. Two consequences, both pinned below:
+ *
+ *  - a dialog that wants more height than the display does not grow its window — the window stays capped and the
+ *    `Column` inside it starts measuring children against no remaining space, which collapses the tail rows of
+ *    the body to **zero height** while leaving them in the semantics tree. That is what [assertBodyRowsAreLaidOut]
+ *    counts, and it is the only check here that can see the stranding: containment against the window cannot,
+ *    because a collapsed row is trivially inside it.
+ *  - the shared [assertWithinWindow] resolves a dialog node's window to that node's own dialog root, so it
+ *    measures the dialog's box rather than the display. It still runs (it is the plan's verb, and it catches
+ *    overflow of the clipped bounds), but the claims that carry the weight are the ones in this file.
  *
  * The claims, stated separately rather than blended into one "reachable" verb:
  *
- *  - [assertDialogWindowIsTheVisibleScreen] — non-vacuity, run first: an `AlertDialog` composes in a window of
- *    its own, so every number measured below comes out of the *dialog's* root, not the app's. This proves the
- *    runner's device qualifier really produced the frame it claims — for the app window and for the dialog
- *    window, which must agree — and therefore that "inside the window" means inside what the user sees.
- *  - [assertEveryRowAndDecisionWholeInWindow] — every row and both decisions arrive whole inside that window,
- *    the two pressables measure tall enough to press, and the wrapping paragraphs measure wide enough to read.
- *  - [assertNothingLiesBelowTheDecisions] — the tail contract: measured from the actions' own bottom edge,
- *    only the surface's bottom inset may separate them from the end of the dialog's content. Containment alone
- *    would keep passing if a row appeared *under* the actions, because it only asks that a control fit where
- *    the layout happened to place it.
- *  - [assertLayoutGrewUnder] — non-vacuity of the font-scale runner: the nodes measured above really are the
- *    enlarged ones (plan §2.1 item 1: without `@GraphicsMode(NATIVE)` Robolectric measures text as 5 px/char at
- *    any size, and every claim above would characterize a 1x dialog).
+ *  - [assertDialogWindowFitsTheDisplay] — non-vacuity, run first: exactly two windows exist, exactly one of them
+ *    carries the dialog's title, the display really measures the shape this variant's device qualifier asks for,
+ *    and the dialog's window fits inside it.
+ *  - [assertBodyRowsAreLaidOut] — every row the window can fit is really laid out: present once, wholly inside
+ *    the dialog's box on four edges, tall enough to be a line of text, and — for the wrapping paragraphs — wide
+ *    enough to read. `expectedCollapsedRows` pins how many rows the window squeezes to zero, which is 0 in the
+ *    portrait runner and 2 in the short-landscape one, where production loses the crash time and the privacy
+ *    notice (finding `alertdialog-crash-dialog-body-collapses-in-short-landscape.md`).
+ *  - [assertDecisionsAreOperable] — both decisions are present exactly once as click targets, wholly inside the
+ *    window, and tall enough to press: the dialog's purpose is the choice, so a collapsed or squeezed decision
+ *    is the failure this harness exists to catch.
+ *  - [assertNothingLiesBelowTheDecisions] — the tail contract, measured from the actions' own bottom edge to the
+ *    deepest content edge of the dialog's subtree; only rounding may separate them. The subtree, not the known
+ *    label list, is what a row added *under* the actions would show up in.
+ *  - [exceptionRowHeight] — the measurement the font-scale runner uses to prove the text really enlarged: that
+ *    row's height is scale-dependent and, being one line long, independent of the window width.
  *
- * Every geometric check is four-edge containment on `getUnclippedBoundsInRoot`. The shared
- * [assertWithinWindow] runs too — it is what the plan prescribes — but it accepts any overlap, so a control
- * half-cut by the window edge would pass it (finding `assert-within-window-only-requires-overlap.md`); the
- * strict version lives here and both run. Because `Column` measures each child against the height left in the
- * window, a row squeezed to a sliver still lies wholly inside it, which is what the floors refuse.
- *
- * Scrolling is deliberately absent: an `AlertDialog` body publishes no scroll semantics action under the
- * harness (`findings/crash-reporting-optin-alertdialog-body-not-scrollable-in-harness.md`, recorded for the
- * sibling consent dialog), so the plan's "the last content row can be scrolled to" is characterized here as
- * the stronger claim the platform really offers — the last row and both decisions are *already* inside the
- * window, whole, with nothing grown beneath them.
+ * Every geometric check is four-edge containment on unclipped bounds; the floors are measured, never guessed
+ * (see each constant's doc). `AlertDialog` bodies publish no scroll semantics action under the harness
+ * (`findings/crash-reporting-optin-alertdialog-body-not-scrollable-in-harness.md`, recorded for the sibling
+ * consent dialog), so the plan's "the last content row can be scrolled to" is characterized here as the stronger
+ * claim the platform really offers: the last row and both decisions are *already* inside the window, laid out,
+ * whole, with nothing grown beneath them.
  *
  * The crash-time row is rendered by `SimpleDateFormat` against the JVM's default zone
- * (`CrashReportDialog.kt:43-44`), and one of the measured rows names it, so the zone belongs to the fixture.
+ * (`CrashReportDialog.kt:43-44`), and it is one of the measured rows, so the zone belongs to the fixture.
  *
- * The runners are `CrashReportDialogFontScaleTest` and `CrashReportDialogLandscapeTest` — one class per file
- * so CI's filename-based shard discovery selects them.
+ * The runners are `CrashReportDialogFontScaleTest` and `CrashReportDialogLandscapeTest` — one class per file so
+ * CI's filename-based shard discovery selects them.
  */
 abstract class CrashReportDialogReachabilityFixture {
     protected val registerActivityRule = RegisterComponentActivityRule()
@@ -84,11 +96,14 @@ abstract class CrashReportDialogReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    /** Width of the window this variant renders in, as the runner's device qualifier sets it. */
+    /** Width of the display this variant renders on, as its device qualifier sets it. */
     protected abstract val windowWidthDp: Dp
 
-    /** Height of the window this variant renders in, as the same qualifier yields it. */
+    /** Height of the display this variant renders on, as the same qualifier yields it. */
     protected abstract val windowHeightDp: Dp
+
+    /** Body rows this variant's window squeezes to zero height; see the class KDoc on the window model. */
+    protected abstract val expectedCollapsedRows: Int
 
     private lateinit var savedLocale: Locale
 
@@ -109,9 +124,36 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * Render the dialog once, then certify that its window is the screen the runner claims.
+     * Raise the font scale the dialog renders at, on the resources of the running context.
      *
-     * [wrapper] lets a runner re-wrap the dialog (the font-scale variant does).
+     * Plan §2 hands out `WithFontScale` (a `LocalDensity` override), and this dialog provably ignores it: an
+     * `AlertDialog` is hosted in its own window, whose compose context republishes density from its own
+     * `Resources`, so an override made at the call site is discarded before the dialog composes — measured: with
+     * `WithFontScale(2f)` around the dialog its title stays exactly 32.0 dp tall, the value it has at font scale
+     * 1 (finding `withfontscale-does-not-reach-dialog-windows.md`). The platform's own route — `fontScale` on the
+     * context resources the dialog window inherits — does reach it, which the enlarging check in the font-scale
+     * runner asserts rather than assumes: if this mechanism ever stops propagating, that check reddens instead of
+     * the suite quietly characterizing a normal-size dialog.
+     *
+     * Robolectric builds a fresh application and activity per test, so the change cannot leak into another class.
+     */
+    protected fun raiseFontScale(factor: Float) {
+        val res = resources()
+        @Suppress("DEPRECATION")
+        res.updateConfiguration(
+            android.content.res.Configuration(res.configuration).apply { fontScale = factor },
+            android.util.DisplayMetrics().apply {
+                setTo(res.displayMetrics)
+                scaledDensity = res.displayMetrics.density * factor
+            },
+        )
+    }
+
+    /**
+     * Render the dialog once, then certify the display and the dialog's window against it.
+     *
+     * [wrapper] lets a runner re-wrap the dialog; the font-scale variant does not need it, because enlarging that
+     * one goes through [raiseFontScale] instead of a `CompositionLocal` override (see its KDoc).
      */
     protected fun renderDialog(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
@@ -126,81 +168,111 @@ abstract class CrashReportDialogReachabilityFixture {
             }
         }
         composeRule.waitForIdle()
-        assertDialogWindowIsTheVisibleScreen()
+        assertDialogWindowFitsTheDisplay()
     }
 
     /**
-     * Non-vacuity of the whole rig: the dialog must really be hosted in a second window, and that window must
-     * measure the frame this variant's device qualifier asks for. It is the dialog's window that is the user's
-     * screen here — an `AlertDialog` composes in a window of its own, laid out against the visible frame — so a
-     * node outside its root box is off the display, and every measurement below is taken in that box's own
-     * coordinate space.
-     *
-     * The app window's root is deliberately not measured: the host composition holds nothing but the dialog
-     * call, so its root box reports 0x0 (measured on this rig, both runners), and asserting a size for an empty
-     * box would pin an artifact of the harness rather than the screen. What is pinned is that there are exactly
-     * two roots, that exactly one of them carries the dialog's title, and that the dialog's own window measures
-     * the device frame this variant claims.
+     * Non-vacuity of the rig: two windows, one of them the dialog, the display the size the runner states, and
+     * the dialog's window inside that display. Without this the numbers below could be measured in a box that is
+     * nobody's screen — including the empty 0x0 root of the host window, which is the trap this rig would
+     * otherwise walk straight into.
      */
-    protected fun assertDialogWindowIsTheVisibleScreen() {
-        val roots = composeRule.onAllNodes(isRoot())
-        val nodes = roots.fetchSemanticsNodes()
+    protected fun assertDialogWindowFitsTheDisplay() {
+        val window = dialogWindowBox()
+        val dialogWidth = window.right - window.left
+        val dialogHeight = window.bottom - window.top
+        val displayWidth = displayWidthDp()
+        val displayHeight = displayHeightDp()
         assertTrue(
-            "expected the dialog to add exactly one window to the host activity's, found ${nodes.size} roots: " +
-                "the measurements below would not know which coordinate space to read",
-            nodes.size == 2,
+            "the display measures ${displayWidth.value}x${displayHeight.value}dp at density ${density()}, not the " +
+                "${windowWidthDp.value}x${windowHeightDp.value}dp this variant's device qualifier asks for: " +
+                "every reachability number below would describe a different screen than the one the runner states",
+            dpNear(displayWidth, windowWidthDp) && dpNear(displayHeight, windowHeightDp),
         )
-        val dialogIndex = dialogRootIndex(nodes)
-        assertWindowBox("dialog window", roots[dialogIndex].getUnclippedBoundsInRoot())
+        assertTrue(
+            "the dialog's window measures ${dialogWidth.value}x${dialogHeight.value}dp at $window, more than the " +
+                "${windowWidthDp.value}x${windowHeightDp.value}dp display it is shown on: part of the prompt — " +
+                "including, if it grows further, its decisions — cannot be on screen at all",
+            dialogWidth <= windowWidthDp + CONTAINMENT_TOLERANCE_DP &&
+                dialogHeight <= windowHeightDp + CONTAINMENT_TOLERANCE_DP,
+        )
     }
 
     /**
-     * Every row and both decisions: present exactly once, wholly inside the dialog window on all four edges,
-     * and inside their own floors. Ordered top-to-bottom as the dialog composes them, so a failure names the
-     * first thing that went wrong instead of whichever matcher ran first.
+     * The rows the dialog composes, measured: exactly one node per label, each wholly inside the dialog's own
+     * window box, each tall enough to be a line of text, and the two wrapping paragraphs wide enough to read.
+     *
+     * `expectedCollapsedRows` is stated by the runner because it is the number the short-landscape window
+     * produces today: rows the window cannot fit collapse to zero height (they keep their semantics node and
+     * report `0x0`), so a check that only asked for presence would call a vanished privacy notice a pass. A
+     * mutation that grows the body reddens this on the runner with the least slack long before the dialog's
+     * window can exceed the display.
      */
-    protected fun assertEveryRowAndDecisionWholeInWindow() {
-        row("title", TITLE_TEXT, widthFloor = null)
-        row("apology", APOLOGY_TEXT, widthFloor = MIN_READABLE_TEXT_WIDTH_DP)
-        row("exception row", EXCEPTION_TEXT, widthFloor = null)
-        row("crash-time row", TIME_TEXT, widthFloor = null)
-        row("redaction notice", NOTICE_TEXT, widthFloor = MIN_READABLE_TEXT_WIDTH_DP)
-        decision("'Report Bug' action", REPORT_TEXT)
-        decision("'Dismiss' action", DISMISS_TEXT)
+    protected fun assertBodyRowsAreLaidOut() {
+        val window = dialogWindowBox()
+        val collapsed = mutableListOf<String>()
+        bodyLabels().forEach { label ->
+            val box = requireSingle(hasText(label, substring = false), "'$label' row").getUnclippedBoundsInRoot()
+            val height = box.bottom - box.top
+            if (height < MIN_LAID_OUT_ROW_HEIGHT_DP) {
+                collapsed += label.take(28)
+                return@forEach
+            }
+            assertInside(box, window, "'$label' row")
+            if (paragraphLabels().contains(label)) assertReadableWidth(box, "'$label' paragraph")
+        }
+        assertTrue(
+            "this ${windowWidthDp.value}x${windowHeightDp.value}dp window collapsed $collapsed to zero height; " +
+                "the runner expects $expectedCollapsedRows (see its KDoc, and " +
+                "findings/alertdialog-crash-dialog-body-collapses-in-short-landscape.md)",
+            collapsed.size == expectedCollapsedRows,
+        )
     }
 
     /**
-     * The dialog's tail contract, measured from the controls' own edges: after the two decisions, only the
-     * surface's bottom inset may lie between them and the end of the dialog's content.
+     * Both decisions: exactly one click target each, wholly inside the dialog's window, and tall enough to press.
+     * The plan's shared [assertWithinWindow] runs alongside the four-edge check, which is the strict one (it
+     * accepts any overlap, so a decision half-cut by the window edge would pass it — finding
+     * `assert-within-window-only-requires-overlap.md`).
+     */
+    protected fun assertDecisionsAreOperable() {
+        decisionLabels().forEach { label ->
+            val matcher = hasClickAction() and hasText(label, substring = false)
+            val node = requireSingle(matcher, "$label decision")
+            assertWithinWindow(node)
+            val box = node.getUnclippedBoundsInRoot()
+            assertInside(box, dialogWindowBox(), "$label decision")
+            val height = box.bottom - box.top
+            assertTrue(
+                "$label measures ${height.value}dp tall at $box in this ${windowWidthDp.value}x" +
+                    "${windowHeightDp.value}dp window: under ${MIN_OPERABLE_HEIGHT_DP.value}dp there is nothing " +
+                    "to press, even though a decision the window squeezed still lies wholly inside it",
+                height >= MIN_OPERABLE_HEIGHT_DP,
+            )
+        }
+    }
+
+    /**
+     * The dialog's tail contract, measured from the controls' own edges: after the two decisions, only rounding
+     * may lie between them and the deepest content edge of the dialog's subtree.
      *
      * The end of the content is read from the published axis when the dialog body reports one with a non-zero
-     * extent — the visible part inside the window plus the part under the viewport, as the settings-card
-     * fixtures do (finding `tail-check-must-measure-from-control-edge-not-viewport.md`) — and from the deepest
-     * content edge of the dialog's own subtree otherwise. The second case is the one that matters here, and the
-     * branch is on `maxValue > 0` rather than on the axis's presence because a scrolling container whose content
-     * fits still publishes an axis reporting zero extent; taking the window's foot instead of the content's own
-     * end in that state counts empty window and reddens correct code (issue 130's audit recorded 367.5 dp of
-     * nothing that way).
-     *
-     * Both terms print separately on purpose: a large visible term means the layout placed content under the
-     * actions, a large hidden term means content went past the viewport — different bugs, different owners.
+     * extent — the visible part inside the window plus the part under the viewport, as the settings-card fixtures
+     * do (finding `tail-check-must-measure-from-control-edge-not-viewport.md`) — and from the subtree's own
+     * deepest edge otherwise. The branch is on `maxValue > 0` rather than on the axis's presence because a
+     * scrolling container whose content fits still publishes an axis reporting zero extent; taking the window's
+     * foot instead of the content's end in that state counts empty window and reddens correct code (issue 130's
+     * audit recorded 367.5 dp of nothing that way). Both terms print separately: a large visible term means the
+     * layout placed content under the actions, a large hidden term means content went past the viewport.
      */
     protected fun assertNothingLiesBelowTheDecisions() {
-        val band = visibleBand()
-        val labels = listOf("'Report Bug'", "'Dismiss'")
-        val boxes =
-            listOf(REPORT_TEXT, DISMISS_TEXT).mapIndexed { index, label ->
-                val box = requireSingle(decisionMatcher(label), labels[index]).getUnclippedBoundsInRoot()
-                assertTrue(
-                    "${labels[index]} sits at $box, below the ${band.bottom} foot of the dialog window in this " +
-                        "${windowWidthDp.value}x${windowHeightDp.value}dp runner: the user cannot reach the " +
-                        "decision at all, so the tail measurement below would be describing stranded content",
-                    box.bottom <= band.bottom + CONTAINMENT_TOLERANCE_DP,
-                )
-                box
-            }
-        val deepestActionBottom = boxes.maxOf { it.bottom }
-
+        val window = dialogWindowBox()
+        val deepestActionBottom =
+            decisionLabels()
+                .maxOf { label ->
+                    requireSingle(hasClickAction() and hasText(label, substring = false), "$label decision")
+                        .getUnclippedBoundsInRoot().bottom
+                }
         val axis = dialogScrollAxis()
         val hiddenBelowDp =
             if (axis != null && axis.maxValue() > 0f) {
@@ -210,7 +282,7 @@ abstract class CrashReportDialogReachabilityFixture {
             }
         val visibleBelowDp =
             if (hiddenBelowDp > 0.dp) {
-                (band.bottom - deepestActionBottom).coerceAtLeast(0.dp)
+                (window.bottom - deepestActionBottom).coerceAtLeast(0.dp)
             } else {
                 (deepestDialogContentBottom() - deepestActionBottom).coerceAtLeast(0.dp)
             }
@@ -219,120 +291,96 @@ abstract class CrashReportDialogReachabilityFixture {
             if (hiddenBelowDp > 0.dp) {
                 "the foot of the window ($hiddenBelowDp of it under the viewport)"
             } else {
-                "the deepest content edge of the dialog itself"
+                "the deepest content edge of the dialog's own subtree"
             }
         assertTrue(
             "$belowActionsDp of dialog content lies below its decisions — $visibleBelowDp between the deepest " +
-                "action edge at $deepestActionBottom and $endNamed — in this " +
-                "${windowWidthDp.value}x${windowHeightDp.value}dp window: at most " +
-                "${MAX_TAIL_BELOW_DECISIONS.value}dp of surface inset may separate the decisions from the end " +
-                "of the dialog",
+                "action edge at $deepestActionBottom and $endNamed — in this ${windowWidthDp.value}x" +
+                "${windowHeightDp.value}dp window: at most ${MAX_TAIL_BELOW_DECISIONS.value}dp may separate the " +
+                "decisions from the end of the dialog, measured 0.0dp on the unmodified dialog in both runners",
             belowActionsDp <= MAX_TAIL_BELOW_DECISIONS,
         )
     }
 
-    protected fun assertLayoutGrewUnder(scaled: @Composable (@Composable () -> Unit) -> Unit) {
-        composeRule.setContent {
-            ColumbaTheme {
-                WithFontScale(1f) {
-                    CrashReportDialog(
-                        crashReport = REFERENCE_REPORT,
-                        onDismiss = {},
-                        onReportBug = {},
-                    )
-                }
-                scaled {
-                    CrashReportDialog(
-                        crashReport = REFERENCE_REPORT.copy(exceptionClass = "pkg.Oops"),
-                        onDismiss = {},
-                        onReportBug = {},
-                    )
-                }
-            }
-        }
-        composeRule.waitForIdle()
-        val titles = composeRule.onAllNodes(hasText(TITLE_TEXT, substring = false))
-        val found = titles.fetchSemanticsNodes().size
-        assertTrue(
-            "expected the unscaled dialog and the scaled one to offer exactly two titles between them, found " +
-                "$found: the comparison below could otherwise measure one node twice and call it font scale",
-            found == 2,
-        )
-        val boxes = (0 until found).map { titles[it].getUnclippedBoundsInRoot() }.sortedBy { it.top }
-        val unscaled = boxes[0].bottom - boxes[0].top
-        val enlarged = boxes[1].bottom - boxes[1].top
-        assertTrue(
-            "the title measured $enlarged tall in the lower (scaled) dialog and $unscaled tall in the unscaled " +
-                "one above it, in the same ${windowWidthDp.value}x${windowHeightDp.value}dp window: the " +
-                "reachability claims would then be characterizing a 1x dialog, not the large-font one this " +
-                "variant claims to measure",
-            enlarged > unscaled,
-        )
+    /**
+     * Measured height of the dialog's single-line exception row, for a runner to compare across font scales:
+     * `Exception: NullPointerException` wraps to two lines only once the type is enlarged, so its height is
+     * scale-dependent, and being one line long it is independent of the window width.
+     */
+    protected fun exceptionRowHeight(): Dp {
+        val box = requireSingle(hasText(exceptionText(), substring = false), "exception row").getUnclippedBoundsInRoot()
+        return box.bottom - box.top
     }
 
-    /** The box the dialog's own nodes are measured against: its window's root box. */
-    protected fun visibleBand(): DpRect {
+    /** The dialog window's own box: what its content is laid out in, and what may be clipped. */
+    protected fun dialogWindowBox(): DpRect {
         val roots = composeRule.onAllNodes(isRoot())
         return roots[dialogRootIndex(roots.fetchSemanticsNodes())].getUnclippedBoundsInRoot()
     }
 
-    private fun row(
-        label: String,
-        text: String,
-        widthFloor: Dp?,
-    ) {
-        val node = requireSingle(hasText(text, substring = false), label)
-        assertWholeInDialogWindow(node, label)
-        widthFloor?.let { assertReadableWidth(node, label, it) }
-    }
+    /** The display as the running context reports it, in dp: the frame a dialog window may be capped by. */
+    protected fun displayWidthDp(): Dp = resources().displayMetrics.widthPixels.dp / density()
 
-    private fun decision(
-        label: String,
-        text: String,
-    ) {
-        val node = requireSingle(decisionMatcher(text), label)
-        assertWholeInDialogWindow(node, label)
-        val bounds = node.getUnclippedBoundsInRoot()
-        val height = bounds.bottom - bounds.top
-        assertTrue(
-            "'$label' measures ${height.value}dp tall at $bounds in this ${windowWidthDp.value}x" +
-                "${windowHeightDp.value}dp window: under $MIN_OPERABLE_HEIGHT_DP there is nothing to press, " +
-                "even though a squeezed decision still lies wholly inside the window",
-            height >= MIN_OPERABLE_HEIGHT_DP,
+    protected fun displayHeightDp(): Dp = resources().displayMetrics.heightPixels.dp / density()
+
+    protected fun resText(id: Int): String = resources().getString(id)
+
+    /** The exception row for [referenceReport]: package stripped by `CrashReportDialog.kt:47`. */
+    protected fun exceptionText(): String = "Exception: ${referenceReport().exceptionClass.substringAfterLast('.')}"
+
+    /** The crash-time row for [referenceReport], with the zone this fixture pins to UTC. */
+    protected fun timeText(): String = "Time: 2024-01-18 15:32:15"
+
+    /** The report every runner renders: the same one layer A's golden is recorded from. */
+    protected open fun referenceReport(): CrashReport = REFERENCE_REPORT
+
+    private fun titleText(): String = resText(R.string.settings_crash_title)
+
+    private fun reportLabel(): String = resText(R.string.settings_crash_report_bug)
+
+    private fun dismissLabel(): String = resText(R.string.settings_crash_dismiss)
+
+    private fun decisionLabels(): List<String> = listOf(reportLabel(), dismissLabel())
+
+    /** Every row the dialog can compose, top to bottom. */
+    private fun bodyLabels(): List<String> =
+        listOf(
+            titleText(),
+            resText(R.string.settings_crash_message),
+            exceptionText(),
+            requireNotNull(referenceReport().message),
+            timeText(),
+            resText(R.string.settings_crash_report_note),
         )
-    }
 
-    /** A decision, found by label plus click action — never by enabled state or substring. */
-    private fun decisionMatcher(text: String): SemanticsMatcher = hasClickAction() and hasText(text, substring = false)
+    /** The rows that wrap to several lines, so their width is the squeeze worth measuring. */
+    private fun paragraphLabels(): Set<String> =
+        setOf(resText(R.string.settings_crash_message), resText(R.string.settings_crash_report_note))
 
     private fun requireSingle(
         matcher: SemanticsMatcher,
         label: String,
     ): SemanticsNodeInteraction {
-        val nodes: SemanticsNodeInteractionCollection = composeRule.onAllNodes(matcher)
-        val found = nodes.fetchSemanticsNodes().size
+        val found = composeRule.onAllNodes(matcher).fetchSemanticsNodes().size
         assertTrue(
-            "expected exactly one $label in the crash dialog, found $found: the measurements below would not " +
-                "know which node to hold to the window",
+            "expected exactly one $label in the crash dialog, found $found: the measurements below would not know " +
+                "which node to hold to the window",
             found == 1,
         )
         return composeRule.onNode(matcher)
     }
 
-    /** The node's full measured box, wholly inside the dialog window on all four edges, plus the shared overlap check. */
-    private fun assertWholeInDialogWindow(
-        node: SemanticsNodeInteraction,
+    private fun assertInside(
+        bounds: DpRect,
+        container: DpRect,
         label: String,
     ) {
-        assertWithinWindow(node)
-        val container = visibleBand()
-        val bounds = node.getUnclippedBoundsInRoot()
         assertTrue(
             "'$label' measures ${(bounds.bottom - bounds.top).value}dp tall and " +
                 "${(bounds.right - bounds.left).value}dp wide at $bounds, which is not wholly inside the " +
-                "${(container.bottom - container.top).value}x${(container.right - container.left).value}dp " +
-                "dialog window in this ${windowWidthDp.value}x${windowHeightDp.value}dp runner: it cannot be " +
-                "read or operated whole",
+                "${(container.bottom - container.top).value}x${(container.right - container.left).value}dp dialog " +
+                "window in this ${windowWidthDp.value}x${windowHeightDp.value}dp runner: it cannot be read or " +
+                "operated whole",
             bounds.left >= container.left - CONTAINMENT_TOLERANCE_DP &&
                 bounds.top >= container.top - CONTAINMENT_TOLERANCE_DP &&
                 bounds.right <= container.right + CONTAINMENT_TOLERANCE_DP &&
@@ -341,28 +389,28 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * The narrowest strip a wrapping paragraph may render at. Probed, not guessed (see the constant's doc): far
-     * below any honest rendering, and far above the one-word-per-line stack a sideways squeeze produces (issue
-     * 120 measured 34.5 dp for a squeezed row), which is the failure this sees and containment cannot.
+     * The narrowest strip a wrapping paragraph may render at. Measured: the redaction notice and the apology line
+     * are 363.0 dp wide in the 411 dp portrait runner (at both font scales) and 424.0 dp in the 640 dp landscape
+     * one, so the floor sits at ~26% of the narrowest honest measurement — far above the one-word-per-line stack a
+     * sideways squeeze produces (issue 120 measured that), far below any real layout.
      */
     private fun assertReadableWidth(
-        node: SemanticsNodeInteraction,
+        bounds: DpRect,
         label: String,
-        floor: Dp,
     ) {
-        val bounds = node.getUnclippedBoundsInRoot()
         val width = bounds.right - bounds.left
         assertTrue(
             "'$label' measures ${width.value}dp wide at $bounds in this ${windowWidthDp.value}x" +
-                "${windowHeightDp.value}dp window: below $floor it is no longer a readable paragraph but a " +
-                "stack of wrapped fragments",
-            width >= floor,
+                "${windowHeightDp.value}dp window: below ${MIN_READABLE_TEXT_WIDTH_DP.value}dp it is no longer a " +
+                "readable paragraph but a stack of wrapped fragments",
+            width >= MIN_READABLE_TEXT_WIDTH_DP,
         )
     }
 
     /** Index of the root whose subtree carries the crash dialog's title. */
     private fun dialogRootIndex(nodes: List<SemanticsNode>): Int {
-        val indexes = nodes.withIndex().filter { (_, node) -> subtreeOf(node).any { it.carriesText(TITLE_TEXT) } }.toList()
+        val indexes =
+            nodes.withIndex().filter { (_, node) -> subtreeOf(node).any { it.carriesText(titleText()) } }.toList()
         assertTrue(
             "expected exactly one window of ${nodes.size} to carry the crash dialog's title, found " +
                 "${indexes.size}: the measurements below would not know which window is the dialog",
@@ -382,9 +430,10 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * The deepest content edge inside the dialog window, in dp: the bottom edge of the lowest node of the
-     * dialog's subtree, excluding the window root itself (whose bottom is the window, not the content —
-     * measuring to it would count empty band, the error issue 130 recorded).
+     * The deepest content edge inside the dialog window, in dp: the lowest bottom edge of the dialog's subtree,
+     * excluding the window root itself (whose bottom is the window, not the content — measuring to it would count
+     * empty window, the error issue 130 recorded). Walked rather than read off the known label list, so content
+     * added under the decisions is included.
      */
     private fun deepestDialogContentBottom(): Dp {
         val nodes = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes()
@@ -398,48 +447,14 @@ abstract class CrashReportDialogReachabilityFixture {
     private fun SemanticsNode.carriesText(text: String): Boolean =
         config.contains(SemanticsProperties.Text) && config[SemanticsProperties.Text].any { it.toString() == text }
 
-    private fun assertWindowBox(
-        which: String,
-        box: DpRect,
-    ) {
-        val width = box.right - box.left
-        val height = box.bottom - box.top
-        assertTrue(
-            "the $which measured ${width.value}x${height.value}dp at $box, not the " +
-                "${windowWidthDp.value}x${windowHeightDp.value}dp this variant's qualifier asks for: every " +
-                "reachability number below would describe a different screen than the one the runner states",
-            dpNear(width, windowWidthDp) && dpNear(height, windowHeightDp),
-        )
-    }
-
     private fun dpNear(
         actual: Dp,
         expected: Dp,
     ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
 
-    private fun density(): Float =
-        ApplicationProvider
-            .getApplicationContext<Application>()
-            .resources.displayMetrics.density
+    private fun resources() = ApplicationProvider.getApplicationContext<Application>().resources
 
-    /** A string resource, resolved through the app context rather than restated by hand. */
-    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
-
-    private val TITLE_TEXT: String get() = resText(R.string.settings_crash_title)
-
-    private val APOLOGY_TEXT: String get() = resText(R.string.settings_crash_message)
-
-    private val NOTICE_TEXT: String get() = resText(R.string.settings_crash_report_note)
-
-    private val REPORT_TEXT: String get() = resText(R.string.settings_crash_report_bug)
-
-    private val DISMISS_TEXT: String get() = resText(R.string.settings_crash_dismiss)
-
-    /** The exception row for [REFERENCE_REPORT]: package stripped by `CrashReportDialog.kt:47`. */
-    private val EXCEPTION_TEXT: String get() = "Exception: ${REFERENCE_REPORT.exceptionClass.substringAfterLast('.')}"
-
-    /** The crash-time row for [REFERENCE_REPORT], with the zone this fixture pins. */
-    private val TIME_TEXT: String get() = "Time: 2024-01-18 15:32:15"
+    private fun density(): Float = resources().displayMetrics.density
 
     companion object {
         val REFERENCE_REPORT =
@@ -455,27 +470,28 @@ abstract class CrashReportDialogReachabilityFixture {
         val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
         /**
-         * Measured in both runners (probe branch, see the PR body): the two decisions are 53.5 dp / 36.0 dp
-         * tall at 2x font and 48.0 dp / 36.0 dp at 1x. A floor at half the smallest of those cannot redden
-         * correct code, while a decision the window squeezed toward zero still reddens it — which is what the
-         * floor exists to catch, since a squeezed box remains wholly inside the window.
+         * Below this a "row" is not a laid-out line of text. Measured on the unmodified dialog: single-line rows
+         * are 16.0 dp tall at font scale 1 and 32.0 dp at 2, and the rows the short-landscape window cannot fit
+         * measure exactly 0.0 dp — so a floor between them separates the two states with room on both sides.
          */
-        val MIN_OPERABLE_HEIGHT_DP = 18.dp
+        val MIN_LAID_OUT_ROW_HEIGHT_DP = 8.dp
 
         /**
-         * Narrowest strip the dialog's wrapping paragraphs may render at. Probed: the redaction notice is
-         * 315.0 dp wide at 2x font in the 411 dp portrait runner and 560.0 dp wide at 1x in the 640 dp landscape
-         * runner, so the floor sits at ~5% of the narrowest honest measurement — far above the ~34 dp one-word
-         * stack it exists to catch (issue 120), far below any correct layout.
+         * Measured: the `Report Bug` / `Dismiss` decisions are 40.0 dp tall at font scale 1 (`DpRect(left=283.5,
+         * top=252.0, right=382.0, bottom=292.0)`, landscape runner) and 53.5 dp at 2 (`DpRect(left=29.5,
+         * top=672.5, right=172.5, bottom=726.0)`, portrait runner). The floor is under half the smaller of those,
+         * so it cannot redden correct code, while a decision the window squeezed toward zero reddens it.
          */
+        val MIN_OPERABLE_HEIGHT_DP = 20.dp
+
+        /** See [assertReadableWidth] for the two measured widths the floor is derived from. */
         val MIN_READABLE_TEXT_WIDTH_DP = 96.dp
 
         /**
-         * Between the dialog's decisions and the end of its content only the `AlertDialog` surface's bottom
-         * inset may lie: [measured tail, see PR body] dp on the unmodified dialog in both runners. The bound
-         * leaves one row of slack above the measurement — a real row (24 dp of text plus the body's 8 dp
-         * `spacedBy`) exceeds it, while an honest inset does not.
+         * Measured 0.0 dp in both runners on the unmodified dialog — the decisions *are* its last row — so this
+         * bound leaves rounding only. One added row (24 dp of body text plus the body's 8 dp `spacedBy`) exceeds
+         * it, which is the mutation the check must catch.
          */
-        val MAX_TAIL_BELOW_DECISIONS = 40.dp
+        val MAX_TAIL_BELOW_DECISIONS = 8.dp
     }
 }

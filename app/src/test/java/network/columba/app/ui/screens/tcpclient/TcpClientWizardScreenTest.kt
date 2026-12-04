@@ -643,15 +643,14 @@ class TcpClientWizardScreenTest {
 
     @Test
     fun reviewConfigureStep_replacesServerSelectionBody() {
-        // Given
+        // Given - one composition that starts on step 1, so a body left behind by the switch is visible:
+        // the title alone can move while the old step stays on screen.
+        val stateFlow = MutableStateFlow(TcpClientWizardTestFixtures.serverSelectionState())
         val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
+        every { mockViewModel.state } returns stateFlow
         every { mockViewModel.canProceed() } returns true
+        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
 
-        // When
         composeTestRule.setContent {
             TcpClientWizardScreen(
                 onNavigateBack = {},
@@ -660,12 +659,18 @@ class TcpClientWizardScreenTest {
             )
         }
 
-        // Then - the title alone can switch while the step body stays behind; pin the absence too
+        // When - step 1 really is what the user sees, and then the shell advances the way the bottom bar's
+        // Next makes the ViewModel advance it
+        composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
+        stateFlow.value = TcpClientWizardTestFixtures.reviewConfigureState()
+        composeTestRule.waitForIdle()
+
+        // Then - step 2's chrome is on screen and step 1's body is gone, not merely behind it
         composeTestRule.onNodeWithText("Review Settings").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Choose Server").assertDoesNotExist()
+        composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(0)
         composeTestRule
-            .onNodeWithText("Select a community server or enter custom connection details.")
-            .assertDoesNotExist()
+            .onAllNodesWithText("Select a community server or enter custom connection details.")
+            .assertCountEquals(0)
     }
 
     @Test

@@ -39,6 +39,10 @@ class TcpClientWizardScreenFontScaleTest : TcpClientWizardScreenReachabilityFixt
     override val windowWidthDp: Dp = 411.dp
     override val windowHeightDp: Dp = 835.dp
 
+    // Measured: the step's scrolling column keeps 264.5..733.5 dp of region even with every sp at 2x, so
+    // this variant holds itself to the strict claim — a whole row inside the region, never the middle.
+    override val regionShowsLastRowWhole: Boolean = true
+
     @Test
     fun largeFont_keepsWizardChromeWholeInsideTheWindow() {
         renderWizard { content -> WithFontScale(2f) { content() } }

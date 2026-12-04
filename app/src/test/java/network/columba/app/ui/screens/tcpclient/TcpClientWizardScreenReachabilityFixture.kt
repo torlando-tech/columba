@@ -109,6 +109,16 @@ abstract class TcpClientWizardScreenReachabilityFixture {
     protected abstract val windowHeightDp: Dp
 
     /**
+     * Whether this variant's window is expected to leave the step's scrolling column tall enough to show
+     * one content row whole. Declared by the runner and never inferred from the measurement, so a variant
+     * that promises a whole row cannot quietly fall back to the degraded claim when something squeezes its
+     * column — that squeeze has to redden it instead. Only the short-landscape window declares false: its
+     * column is measured at 156.0..176.0 dp against a taller community-server card (finding
+     * `tcp-wizard-server-list-region-shorter-than-a-row-in-landscape.md`).
+     */
+    protected abstract val regionShowsLastRowWhole: Boolean
+
+    /**
      * Render the wizard shell on step 1 with a scrollable community-server list, then certify the
      * window. [wrapper] lets a runner re-wrap it (the font-scale variant does).
      */
@@ -213,15 +223,27 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         scrollUntilInsideBand(scroller, lastRow)
 
         assertWithinWindow(lastRow)
-        // Wholly inside the region where the region can show a row. In the short-landscape variant the
-        // step's own non-scrolling header plus the pinned chrome leave the list a viewport shorter than
-        // one card, so no scroll position shows a row whole; there the honest floor is that the row's
-        // middle — the part a user sees and taps — rests inside the region, and the tail bound below is
-        // what keeps "scrollable" and "reachable" apart (the same degradation issue 137 documented for
-        // the review step's last row). Both regimes print their numbers.
+        // Wholly inside the region, except in the variant that declares its window cannot show a row
+        // whole: there the honest floor is that the row's middle — the part a user sees and taps — rests
+        // inside the region, and the tail bound below is what keeps "scrollable" and "reachable" apart
+        // (the same degradation issue 137 documented for the review step's last row). Which regime applies
+        // is the runner's declaration, not this frame's measurement; both print their numbers.
         val rowBounds = lastRow.getUnclippedBoundsInRoot()
         val rowBand = reachableBand()
-        if (rowBand.bottom - rowBand.top >= rowBounds.bottom - rowBounds.top) {
+        val regionHeight = rowBand.bottom - rowBand.top
+        val rowHeight = rowBounds.bottom - rowBounds.top
+        if (regionShowsLastRowWhole) {
+            assertTrue(
+                "this variant declares a region tall enough to show the step's last row whole, but the " +
+                    "region measures ${regionHeight.value}dp against a row of ${rowHeight.value}dp " +
+                    "(region ${rowBand.top}..${rowBand.bottom}, row ${rowBounds.top}..${rowBounds.bottom}) " +
+                    "in this ${windowWidthDp.value}x${windowHeightDp.value}dp window: either the chrome has " +
+                    "squeezed the step out of a whole row — the defect this claim exists to catch — or this " +
+                    "runner's declaration no longer describes the window it pins",
+                regionHeight >= rowHeight,
+            )
+        }
+        if (regionHeight >= rowHeight) {
             assertContainedInBand(lastRow, "the last community server row")
         } else {
             val rowCenter = (rowBounds.top + rowBounds.bottom) / 2
@@ -459,27 +481,26 @@ abstract class TcpClientWizardScreenReachabilityFixture {
         while (steps < MAX_SCROLL_STEPS) {
             val band = reachableBand()
             val bounds = node.getUnclippedBoundsInRoot()
-            // The settle predicate degrades exactly like the assertion it serves: asking a node that
-            // cannot fit the region to be contained there makes the loop oscillate and stop early
-            // (issue 137 datum (d)), so for that regime the node's middle entering the region settles it.
-            val nodeFitsRegion = band.bottom - band.top >= bounds.bottom - bounds.top
-            val settled = containedBy(band, bounds) || (!nodeFitsRegion && middleInsideBand(band, bounds))
+            // The settle predicate follows the same declaration as the assertion it serves — asking for
+            // containment a variant never promised would make the loop oscillate and stop short (issue 137
+            // datum (d)) — and in the degraded regime the node is steered by its middle in small
+            // increments: a full flick is wider than this region, so one step could carry the middle clean
+            // past it, and carry the row out of the lazy list's composed window, where every later
+            // measurement of it dies as "Failed to retrieve bounds of the node".
+            val degraded = !regionShowsLastRowWhole
+            val settled = containedBy(band, bounds) || (degraded && middleInsideBand(band, bounds))
             if (settled) {
                 return
             }
-            // A node taller than its region is steered by that middle, and in small increments: a full
-            // flick is wider than the short-landscape region, so one step could carry the middle clean
-            // past it — and carry the row out of the lazy list's composed window, where its bounds are
-            // gone and every later measurement of it dies as "Failed to retrieve bounds of the node".
             val wanted =
-                if (!nodeFitsRegion) {
+                if (degraded) {
                     if ((bounds.top + bounds.bottom) / 2 < band.top) -1f else 1f
                 } else if (bounds.bottom > band.bottom) {
                     1f
                 } else {
                     -1f
                 }
-            val step = if (nodeFitsRegion) SCROLL_STEP_DP else (band.bottom - band.top) / 4
+            val step = if (degraded) (band.bottom - band.top) / 4 else SCROLL_STEP_DP
             val before = scrollOffset() ?: 0f
             scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx(step)) }
             composeRule.waitForIdle()

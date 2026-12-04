@@ -41,6 +41,10 @@ class TcpClientWizardScreenLandscapeTest : TcpClientWizardScreenReachabilityFixt
     override val windowWidthDp: Dp = 640.dp
     override val windowHeightDp: Dp = 272.dp
 
+    // The one variant that declares the degraded claim: its list column is measured 156.0..176.0 dp, so
+    // no scroll position shows a community-server card whole and the rig measures the row's middle instead.
+    override val regionShowsLastRowWhole: Boolean = false
+
     @Test
     fun shortLandscape_keepsWizardChromeWholeInsideTheWindow() {
         renderWizard()

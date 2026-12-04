@@ -596,8 +596,7 @@ class ThemeSelectionCardTest {
      * words twice when custom themes exist — once in the section heading (`ThemeSelectionCard.kt:119`) and
      * once in this button — and the heading is not clickable.
      */
-    private fun routeButton(): SemanticsNodeInteraction =
-        chipWithLabel(resText(R.string.settings_theme_custom_themes_button))
+    private fun routeButton(): SemanticsNodeInteraction = chipWithLabel(resText(R.string.settings_theme_custom_themes_button))
 
     /** The header's icon-plus-title half, which `CollapsibleSettingsCard.kt:85-91` makes clickable. */
     private fun titleRow(): SemanticsNodeInteraction = chipWithLabel(resText(R.string.settings_theme_title))

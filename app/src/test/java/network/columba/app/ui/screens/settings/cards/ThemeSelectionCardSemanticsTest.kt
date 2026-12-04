@@ -209,8 +209,9 @@ class ThemeSelectionCardSemanticsTest {
         assertTreeLacksContent(tree, AURORA.description, resText(R.string.collapsible_card_expand))
         assertSelectedChipCount(tree, EXPECTED_SELECTED_CHIPS_IN_PRESET_STATES)
         assertChipCount(tree, 12) // 3 mode + 8 built-in + 1 custom
-        val namedAppearances = countOccurrences(tree, resText(R.string.settings_theme_light_mode)) +
-            countOccurrences(tree, resText(R.string.settings_theme_dark_mode))
+        val namedAppearances =
+            countOccurrences(tree, resText(R.string.settings_theme_light_mode)) +
+                countOccurrences(tree, resText(R.string.settings_theme_dark_mode))
         assertTrue(
             "the system-appearance card must name exactly one appearance in its preview row, found " +
                 "$namedAppearances in:\n$tree",
@@ -358,7 +359,7 @@ class ThemeSelectionCardSemanticsTest {
     ) {
         val found =
             countOccurrences(tree, SELECTED_ON) +
-            countOccurrences(tree, "Selected = 'false'")
+                countOccurrences(tree, "Selected = 'false'")
         assertEquals(
             "expected $expected chips (each publishing a `Selected` property) in the semantics tree, " +
                 "found $found — an expanded card carries the mode chips, the $PRESET_CHIP_COUNT built-ins " +

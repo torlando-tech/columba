@@ -25,9 +25,9 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
@@ -113,9 +113,7 @@ abstract class ThemeSelectionCardReachabilityFixture {
      * than either window, so the reachability claims below are about a real scroll rather than about a card
      * that happened to fit. [wrapper] lets a runner re-wrap the card (the font-scale variant does).
      */
-    protected fun renderFullestCard(
-        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
-    ) {
+    protected fun renderFullestCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
             ColumbaTheme {
                 Box(
@@ -643,12 +641,10 @@ abstract class ThemeSelectionCardReachabilityFixture {
     }
 
     /** A clickable carrying [label] as its merged text — a chip, the header route, or the title half. */
-    private fun clickableWithLabel(label: String): SemanticsNodeInteraction =
-        composeRule.onNode(hasClickAction() and hasText(label, substring = false))
+    private fun clickableWithLabel(label: String): SemanticsNodeInteraction = composeRule.onNode(hasClickAction() and hasText(label, substring = false))
 
     /** The header's "Custom Themes" button; the section heading with the same words is not clickable. */
-    private fun routeButton(): SemanticsNodeInteraction =
-        clickableWithLabel(resText(R.string.settings_theme_custom_themes_button))
+    private fun routeButton(): SemanticsNodeInteraction = clickableWithLabel(resText(R.string.settings_theme_custom_themes_button))
 
     /** Display density, for reading the pixel-valued scroll axis beside dp bounds. */
     private fun density(): Float =
@@ -671,12 +667,11 @@ abstract class ThemeSelectionCardReachabilityFixture {
          * A chip is any `FilterChip` node — the seam a user taps, carrying its click action and its
          * `Selected` property. Used for the population count, where both selection values must be included.
          */
-        private val CHIP: SemanticsMatcher =
-            hasClickAction() and
-                (
-                    SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) or
-                        SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)
-                    )
+        private val EITHER_SELECTION: SemanticsMatcher =
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) or
+                SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)
+
+        private val CHIP: SemanticsMatcher = hasClickAction() and EITHER_SELECTION
 
         /** The scroll axis the column publishes once it is scrollable (`VerticalScrollAxisRange`). */
         private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange

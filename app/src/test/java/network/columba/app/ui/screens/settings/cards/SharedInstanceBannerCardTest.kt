@@ -245,6 +245,7 @@ class SharedInstanceBannerCardTest {
      * column, 16 dp padding inside the scroll (`SettingsScreen.kt:324-333`) — so the rows below the fold of
      * the Robolectric window can be scrolled to and tapped rather than assumed visible.
      */
+    @Suppress("LongParameterList") // One rig call per card state; each test names only the inputs it varies
     private fun renderCard(
         isExpanded: Boolean = true,
         isUsingSharedInstance: Boolean = false,

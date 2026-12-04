@@ -257,9 +257,9 @@ abstract class ShareColumbaCardReachabilityFixture {
         val hiddenBelowDp = remainingScrollDp(column)
         val belowActionDp = visibleBelowDp + hiddenBelowDp
         assertTrue(
-            "after bringing $label into view, ${belowActionDp} of content lies below it " +
-                "(${visibleBelowDp} between its bottom edge at ${bounds.bottom} and the foot of the band, " +
-                "${hiddenBelowDp} still under the viewport, ${axisText(column)}): at most " +
+            "after bringing $label into view, $belowActionDp of content lies below it " +
+                "($visibleBelowDp between its bottom edge at ${bounds.bottom} and the foot of the band, " +
+                "$hiddenBelowDp still under the viewport, ${axisText(column)}): at most " +
                 "${MAX_TAIL_BELOW_DEEPEST_ROW} of card and screen padding may separate the card's last row " +
                 "from the end of the scrollable content in this ${windowWidthDp}x$windowHeightDp window",
             belowActionDp <= MAX_TAIL_BELOW_DEEPEST_ROW,

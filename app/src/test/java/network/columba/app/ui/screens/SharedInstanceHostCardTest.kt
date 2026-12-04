@@ -75,9 +75,10 @@ class SharedInstanceHostCardTest {
     fun sharedInstanceHostCard_oneConnectedApp_usesTheSingularForm() {
         composeRule.setContent { SharedInstanceHostCard(host = host(), clientCount = 1) }
 
-        composeRule.onNodeWithText(
-            context.resources.getQuantityString(R.plurals.iface_apps_connected, 1, 1),
-        ).assertIsDisplayed()
+        composeRule
+            .onNodeWithText(
+                context.resources.getQuantityString(R.plurals.iface_apps_connected, 1, 1),
+            ).assertIsDisplayed()
     }
 
     @Test
@@ -119,7 +120,8 @@ class SharedInstanceHostCardTest {
             SharedInstanceHostCard(host = host(name = "Reticulum", type = "FutureInterface[x]"), clientCount = 1)
         }
 
-        composeRule.onNodeWithText(res(R.string.iface_shared_instance_host))
+        composeRule
+            .onNodeWithText(res(R.string.iface_shared_instance_host))
             .assertDoesNotExist()
         composeRule.onAllNodesWithContentDescription(res(R.string.iface_shared_instance_host)).assertCountEquals(1)
         composeRule.onNodeWithText("Reticulum").assertIsDisplayed()

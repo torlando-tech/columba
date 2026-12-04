@@ -3,7 +3,6 @@ package network.columba.app.ui.components
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -91,8 +90,10 @@ class CustomSettingsCardTest {
         show(isSelected = false)
 
         // The Tune icon is decorative (contentDescription = null): TalkBack must read title + description
-        // and no icon label, so no node in the card may carry a content description here.
-        composeRule.onAllNodes(anyContentDescription).assertCountEquals(0)
+        // and no icon label. The merged card node is what a screen reader actually speaks, so its
+        // collected `ContentDescription` list has to be empty — counting matching nodes would still pass
+        // for a label that only ever surfaces inside that merged node.
+        assertEquals("an unselected card must announce no label at all", emptyList<String>(), spokenLabels())
     }
 
     @Test
@@ -100,8 +101,12 @@ class CustomSettingsCardTest {
         show(isSelected = true)
 
         val selectedLabel = context.getString(R.string.selected)
+        assertEquals(
+            "the Selected check is the only spoken label, so no other label may leak into the card",
+            listOf(selectedLabel),
+            spokenLabels(),
+        )
         composeRule.onAllNodesWithContentDescription(selectedLabel).assertCountEquals(1)
-        composeRule.onAllNodes(anyContentDescription).assertCountEquals(1)
     }
 
     @Test
@@ -112,8 +117,13 @@ class CustomSettingsCardTest {
         composeRule.onAllNodesWithText(DEFAULT_DESCRIPTION).assertCountEquals(1)
     }
 
-    /** Matches any node that announces itself, i.e. carries a `contentDescription`. */
-    private val anyContentDescription = SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
+    /** Every label the merged (screen-reader-facing) card node collects from its whole subtree. */
+    private fun spokenLabels(): List<String> =
+        composeRule
+            .onAllNodes(hasClickAction())[0]
+            .fetchSemanticsNode()
+            .config
+            .getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
 
     companion object {
         private const val DEFAULT_TITLE = "Custom Settings"

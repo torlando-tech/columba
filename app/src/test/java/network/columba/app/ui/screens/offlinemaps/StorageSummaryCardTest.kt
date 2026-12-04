@@ -90,8 +90,18 @@ class StorageSummaryCardTest {
     fun storageSummaryCard_storageValueSitsLeftOfRegionCount() {
         show(totalStorage = "150 MB", regionCount = 3)
 
-        val storageLeft = composeRule.onNodeWithText("150 MB").fetchSemanticsNode().boundsInRoot.left
-        val countLeft = composeRule.onNodeWithText("3").fetchSemanticsNode().boundsInRoot.left
+        val storageLeft =
+            composeRule
+                .onNodeWithText("150 MB")
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .left
+        val countLeft =
+            composeRule
+                .onNodeWithText("3")
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .left
         assertTrue(
             "storage value starts at $storageLeft px and the region count at $countLeft px: the summary " +
                 "pairs each label with the column it belongs to, so the two values must not trade places",

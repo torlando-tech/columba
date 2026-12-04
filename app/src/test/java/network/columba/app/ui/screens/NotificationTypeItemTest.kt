@@ -181,8 +181,18 @@ class NotificationTypeItemTest {
         composeRule.waitForIdle()
 
         val density = context.resources.displayMetrics.density
-        val plainStart = composeRule.onNodeWithText(PLAIN_TITLE).fetchSemanticsNode().boundsInRoot.left
-        val indentedStart = composeRule.onNodeWithText(INDENTED_TITLE).fetchSemanticsNode().boundsInRoot.left
+        val plainStart =
+            composeRule
+                .onNodeWithText(PLAIN_TITLE)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .left
+        val indentedStart =
+            composeRule
+                .onNodeWithText(INDENTED_TITLE)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .left
         val shiftDp = (indentedStart - plainStart) / density
         assertTrue(
             "indented row starts at $indentedStart px vs plain $plainStart px (shift $shiftDp dp): " +

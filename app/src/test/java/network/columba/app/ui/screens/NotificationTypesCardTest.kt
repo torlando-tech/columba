@@ -132,8 +132,8 @@ class NotificationTypesCardTest {
 
         assertEquals(
             "each switch must reach its own callback once, with the toggled value — six rows are rendered " +
-            "off so they report true, and the announce row is the rendered-on row that keeps the two " +
-            "sub-options in the layout, so it reports false",
+                "off so they report true, and the announce row is the rendered-on row that keeps the two " +
+                "sub-options in the layout, so it reports false",
             listOf(
                 "receivedMessage=true",
                 "receivedMessageFavorite=true",
@@ -162,6 +162,10 @@ class NotificationTypesCardTest {
 
         (0 until EXPANDED_SWITCH_COUNT).forEach { index ->
             switchAt(index).assertIsNotEnabled()
+            // A disabled Material3 Switch keeps its click action but ignores it, so the silence has to be
+            // proven by tapping every row (same idiom as NotificationTypeItemTest); asserting the empty
+            // recorder after a render that never emitted would prove nothing.
+            switchAt(index).performClick()
         }
 
         assertEquals("a disabled card must not emit at all", emptyList<String>(), reported)

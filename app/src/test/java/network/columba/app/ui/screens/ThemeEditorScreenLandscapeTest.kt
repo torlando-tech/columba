@@ -2,6 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.THEME_ID
 import org.junit.Test
@@ -24,6 +25,10 @@ import org.robolectric.annotation.Config
     qualifiers = "w640dp-h320dp-xhdpi",
 )
 class ThemeEditorScreenLandscapeTest : ThemeEditorScreenReachabilityFixture() {
+
+    /** Measured in this window by the tail-bound probe: 0.0dp below the last preview row. */
+    override val maxTailBelowLastRowDp = 0.dp + 8.dp
+
     @Test
     fun shortLandscape_keepsThemeEditorScreenReachable() {
         val viewModel = pinnedEditorViewModel()

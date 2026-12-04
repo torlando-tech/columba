@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,12 +30,16 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FirmwareSelectionStepLandscapeTest : FirmwareSelectionStepReachabilityFixture() {
+
+    /** Measured in this window by the tail-bound probe: 0.0dp below the provision button's label. */
+    override val maxTailBelowActionDp = 0.dp + 8.dp
+
     @Test
     fun shortLandscape_reachesTheProvisionActionAfterScrolling() {
         renderInWindow(SHORT_WINDOW_WIDTH_DP, MIN_SHORT_HEIGHT_DP, MAX_SHORT_HEIGHT_DP, 1f) { PopulatedStep() }
         assertScrollableContentOverflows()
         scrollToAndAssertWholeInWindow(PROVISION_LABEL, 32f)
-        assertScrolledToTheTail()
+        assertScrolledToTheTail(PROVISION_LABEL)
     }
 
     @Test

@@ -2,6 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.withWindowHeightDp
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +24,10 @@ import org.robolectric.annotation.Config
     qualifiers = "w640dp-h320dp-xhdpi",
 )
 class PropagationNodesScreenLandscapeTest : PropagationNodesScreenReachabilityFixture() {
+
+    /** Measured in this window by the tail-bound probe: 0.0dp below the last node's Remove action. */
+    override val maxTailBelowLastActionDp = 0.dp + 8.dp
+
     @Test
     fun shortLandscape_keepsPropagationNodesScreenReachable() {
         val viewModel = pinnedNodesViewModel()

@@ -1,14 +1,16 @@
 package network.columba.app.ui.screens.settings.dialogs
 
 import android.app.Application
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onAllNodes
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.util.CrashReport
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -16,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
@@ -42,17 +45,47 @@ class CrashReportDialogProbeTest {
         val roots = composeRule.onAllNodes(isRoot())
         val nodes = roots.fetchSemanticsNodes()
         println("PROBE[$tag] roots=${nodes.size}")
-        nodes.forEachIndexed { index, _ ->
+        nodes.forEachIndexed { index, node ->
+            println("PROBE[$tag] ROOT#$index selfBounds=${node.boundsInRoot} subtreeBounds=${deepest(node)}")
             println("PROBE[$tag] ROOT#$index raw:")
             println(roots[index].printToString())
         }
-        listOf("App Crashed", "Exception: NullPointerException", "Time: 2024-01-18 15:32:15", "Report Bug", "Dismiss")
-            .forEach { label ->
-                val found = composeRule.onAllNodes(androidx.compose.ui.test.hasText(label, substring = false))
-                val count = found.fetchSemanticsNodes().size
-                val boxes = (0 until count).map { found[it].getUnclippedBoundsInRoot() }
-                println("PROBE[$tag] label='$label' count=$count boxes=$boxes")
-            }
+        listOf(
+            "App Crashed",
+            "Exception: NullPointerException",
+            "Time: 2024-01-18 15:32:15",
+            "Report Bug",
+            "Dismiss",
+        ).forEach { label ->
+            val found = composeRule.onAllNodes(hasText(label, substring = false))
+            val count = found.fetchSemanticsNodes().size
+            val boxes = (0 until count).map { found[it].getUnclippedBoundsInRoot() }
+            println("PROBE[$tag] label='$label' count=$count boxes=$boxes")
+        }
+        val axes =
+            composeRule
+                .onAllNodes(hasText("App Crashed"))
+                .fetchSemanticsNodes()
+                .flatMap { subtree(it) }
+                .filter { it.config.contains(SemanticsProperties.VerticalScrollAxisRange) }
+                .map { it.config[SemanticsProperties.VerticalScrollAxisRange] }
+        println("PROBE[$tag] scrollAxesInDialogSubtree=$axes")
+        val clickables =
+            composeRule
+                .onAllNodes(isRoot())
+                .fetchSemanticsNodes()
+                .flatMap { subtree(it) }
+                .filter { it.config.contains(SemanticsProperties.OnClick) }
+                .map { if (it.config.contains(SemanticsProperties.Text)) it.config[SemanticsProperties.Text].toString() else "<no-text>" }
+        println("PROBE[$tag] clickableNodes=$clickables")
+    }
+
+    private fun subtree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap { subtree(it) }
+
+    /** Deepest bottom edge over the node's own subtree, clipped bounds, px in its window's space. */
+    private fun deepest(node: SemanticsNode): String {
+        val bottoms = subtree(node).map { it.boundsInRoot.bottom }
+        return "bottomMax=${bottoms.maxOrNull()} topMin=${subtree(node).minOf { it.boundsInRoot.top }}"
     }
 
     @Test
@@ -87,16 +120,37 @@ class CrashReportDialogProbeTest {
     }
 
     @Test
-    @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp-xhdpi")
-    fun probeLandscapeNull() {
+    @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+    fun probeTwoDialogsOneOneVsTwo() {
         composeRule.setContent {
-            CrashReportDialog(
-                crashReport = report.copy(message = null, exceptionClass = "IllegalStateException"),
-                onDismiss = {},
-                onReportBug = {},
-            )
+            WithFontScale(1f) {
+                CrashReportDialog(crashReport = report, onDismiss = {}, onReportBug = {})
+            }
+            WithFontScale(2f) {
+                CrashReportDialog(crashReport = report.copy(exceptionClass = "pkg.Oops"), onDismiss = {}, onReportBug = {})
+            }
         }
         composeRule.waitForIdle()
-        dump("landscapeNull")
+        val titles = composeRule.onAllNodes(hasText("App Crashed", substring = false))
+        val n = titles.fetchSemanticsNodes().size
+        val boxes = (0 until n).map { titles[it].getUnclippedBoundsInRoot() }.sortedBy { it.top }
+        println("PROBE[twof] titles=${boxes.size} boxes=$boxes")
+        boxes.forEachIndexed { i, b -> println("PROBE[twof] box$i h=${b.bottom - b.top} w=${b.right - b.left}") }
+    }
+
+    @Test
+    fun probeDialogWindowDismiss() {
+        var dismissed = false
+        var reported = false
+        composeRule.setContent {
+            CrashReportDialog(crashReport = report, onDismiss = { dismissed = true }, onReportBug = { reported = true })
+        }
+        composeRule.waitForIdle()
+        val dialog = ShadowDialog.getLatestDialog()
+        println("PROBE[dismiss] dialog=$dialog")
+        dialog?.onBackPressed()
+        composeRule.waitForIdle()
+        println("PROBE[dismiss] dismissed=$dismissed reported=$reported")
+        assertTrue("probe ran", true)
     }
 }

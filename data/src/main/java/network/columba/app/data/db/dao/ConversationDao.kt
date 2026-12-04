@@ -38,6 +38,7 @@ interface ConversationDao {
             c.lastMessage,
             c.lastMessageTimestamp,
             c.unreadCount,
+            c.lastMessageThreadId,
             pi.iconName as iconName,
             pi.foregroundColor as iconForegroundColor,
             pi.backgroundColor as iconBackgroundColor
@@ -69,6 +70,7 @@ interface ConversationDao {
             c.lastMessage,
             c.lastMessageTimestamp,
             c.unreadCount,
+            c.lastMessageThreadId,
             pi.iconName as iconName,
             pi.foregroundColor as iconForegroundColor,
             pi.backgroundColor as iconBackgroundColor
@@ -147,6 +149,61 @@ interface ConversationDao {
 
     @Update
     suspend fun updateConversation(conversation: ConversationEntity)
+
+    /**
+     * Point restored conversations' preview at the thread of the message that
+     * preview came from, for bundles that did not carry the pairing themselves
+     * (`ConversationExport.lastMessageThreadId`, bundles before v10).
+     *
+     * The preview text is the link a bundle preserves: `lastMessage` is the
+     * content of the previewing message, so the row carrying that text carries
+     * the thread. The stored preview timestamp cannot be the key here - bundles
+     * export `timestamp` only, while the preview timestamp is
+     * `receivedAt ?: timestamp`, so a received preview's instant exists on no
+     * imported row. It only breaks ties: candidates that do land on it win, and
+     * among the rest the newest one does. A chat whose preview is a Main message
+     * matches its Main message and keeps NULL (Main) - exactly what
+     * newest-message ordering gets wrong.
+     *
+     * Scope is the caller's: only the conversations a bundle restored may be
+     * rewritten. Everywhere else the stored pair is the sole authority, because
+     * a preview is whichever message *saved* last - an older message can own it
+     * after a newer thread reply, and re-deriving would send the card somewhere
+     * its preview is not.
+     *
+     * Every outer reference stays in a `WHERE`: SQLite cannot resolve them in a
+     * subquery `ORDER BY`, so the inner ordering uses the candidate's own columns
+     * (newest first, `m.id` breaking a tie).
+     *
+     * Returns the number of conversations rewritten.
+     */
+    @Query(
+        """
+        UPDATE conversations SET lastMessageThreadId = (
+            SELECT m.threadId FROM messages m
+            WHERE m.conversationHash = conversations.peerHash
+                AND m.identityHash = conversations.identityHash
+                AND m.content = conversations.lastMessage
+                AND (
+                    COALESCE(m.receivedAt, m.timestamp) = conversations.lastMessageTimestamp
+                    OR NOT EXISTS (
+                        SELECT 1 FROM messages m2
+                        WHERE m2.conversationHash = conversations.peerHash
+                            AND m2.identityHash = conversations.identityHash
+                            AND m2.content = conversations.lastMessage
+                            AND COALESCE(m2.receivedAt, m2.timestamp) = conversations.lastMessageTimestamp
+                    )
+                )
+            ORDER BY COALESCE(m.receivedAt, m.timestamp) DESC, m.id DESC
+            LIMIT 1
+        )
+        WHERE identityHash = :identityHash AND peerHash IN (:peerHashes)
+        """,
+    )
+    suspend fun repairPreviewThreadsFor(
+        identityHash: String,
+        peerHashes: List<String>,
+    ): Int
 
     @Delete
     suspend fun deleteConversation(conversation: ConversationEntity)

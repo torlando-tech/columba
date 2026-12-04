@@ -211,6 +211,25 @@ class MessagingViewModel
                 )
 
         /**
+         * `threads_enabled` has emitted its stored value. [threadsEnabled] reads
+         * `false` until its flow is subscribed, so that value alone cannot tell
+         * "threads are off" from "the setting has not loaded yet" - and the
+         * difference decides whether a route that asked for a thread may consume
+         * shared content on Main. Collected from the raw setting, whose first
+         * emission is the stored value.
+         */
+        private val _threadsSettingsLoaded = MutableStateFlow(false)
+        val threadsSettingsLoaded: StateFlow<Boolean> = _threadsSettingsLoaded.asStateFlow()
+        /**
+         * `threads_enabled` as stored, so a non-suspending call site can make the
+         * same "known off" vs "not loaded yet" split as [threadsSettingsLoaded].
+         * [threadsEnabled] cannot answer it: its `stateIn` copy reads `false`
+         * until subscribed, and the observer that drops a stored selection only
+         * reacts to an emission, so a value already stored there never re-runs it.
+         */
+        private var threadsSettingStored = false
+
+        /**
          * The thread the screen shows and the composer targets. A stored
          * selection counts only while threads are enabled: with the flag off the
          * app has one flat list, so display, draft, and send all read Main
@@ -346,6 +365,15 @@ class MessagingViewModel
         val threadView: StateFlow<ThreadViewUi?> = _threadView.asStateFlow()
 
         init {
+            // The raw flow (not the stateIn placeholder) answers "is the setting
+            // known yet"; see [threadsSettingsLoaded].
+            viewModelScope.launch {
+                settingsRepository.threadsEnabledFlow.collect { enabled ->
+                    threadsSettingStored = enabled
+                    _threadsSettingsLoaded.value = true
+                }
+            }
+
             // Turning the flag off collapses the app to Main. Switch through the
             // normal path so the composer's text is saved to the thread it was
             // typed for and Main's own draft comes back; otherwise the composer
@@ -661,11 +689,16 @@ class MessagingViewModel
                     _currentConversation,
                     settingsRepository.sortMessagesBySentTime,
                     _selectedThread,
-                    threadsEnabled,
+                    settingsRepository.threadsEnabledFlow,
                 ) { peerHash, sortBySent, selectedThread, threadsOn ->
                     MessageFlowKey(peerHash, sortBySent, selectedThread, threadsOn)
                 }.flatMapLatest { key ->
-                    Log.d(TAG, "Flow: Switching to conversation ${key.peerHash} (sortBySent=${key.sortBySent}, thread=${key.selectedThread?.take(8)})")
+                    Log.d(
+                        TAG,
+                        "Flow: Switching to conversation ${key.peerHash} " +
+                            "(sortBySent=${key.sortBySent}, threads=${key.threadsEnabled}, " +
+                            "thread=${key.selectedThread?.take(8)})",
+                    )
                     when {
                         key.peerHash == null -> flowOf(PagingData.empty())
                         // Thread chip: thread-scoped list, oldest-first view
@@ -1837,9 +1870,18 @@ class MessagingViewModel
                 fieldsJson = fieldsJson,
             )
 
+        /**
+         * Open [destinationHash]. [entryThreadId] is the thread the route asked to
+         * open - a chat card whose preview came from a thread, a hook pill, a sheet
+         * row. Announcing it in the same synchronous step as the conversation is
+         * what keeps the first message page on that thread; selecting it later from
+         * a side effect renders Main (or the flat list) under the tapped thread
+         * first.
+         */
         fun loadMessages(
             destinationHash: String,
             peerName: String? = null,
+            entryThreadId: String? = null,
         ) {
             // Flush any pending draft save for the previous conversation
             // (keyed to the thread that composer was targeting).
@@ -1863,17 +1905,28 @@ class MessagingViewModel
             currentPeerName = peerName
             _currentConversation.value = destinationHash
             lastDraftText = ""
-            // Threads P2: a conversation opens on Main (spec §6.2), except when
-            // the process restored a target the user was composing in: a
-            // recreation is not a cancel, so that target (and its draft) comes
-            // back. The snapshot stays valid for this chat (a second death
-            // restores again) and is dropped when the chat is left, so a later
-            // open still starts on Main.
+            // Threads P2: a conversation opens on Main (spec §6.2), except when the
+            // route named a thread or the process restored a target the user was
+            // composing in: a recreation is not a cancel, so that target (and its
+            // draft) comes back. The snapshot stays valid for this chat (a second
+            // death restores again) and is dropped when the chat is left, so a later
+            // open still starts on Main. Naming the target here - in the same
+            // synchronous step as the conversation - is what keeps the first page on
+            // the tapped thread instead of flashing Main until an effect selects it.
             val restoredThreadHex =
                 savedState.get<String>(SAVED_THREAD)
                     ?.takeIf { savedState.get<String>(SAVED_CONVERSATION) == destinationHash }
             val restoredRoot = restoredThreadHex?.let { savedState.get<String>(SAVED_ROOT) }
-            _selectedThread.value = restoredThreadHex
+            val entryThreadHex = restoredThreadHex ?: entryThreadId
+            // Threads off is one flat list, so the stored selection may not name a
+            // thread either: display, draft, and send all read Main, and a thread
+            // left here would have the composer target a list the screen never
+            // shows - nothing clears it, since the flag's stored false has already
+            // been emitted and the observer above reacts only to an emission. Not
+            // loaded yet still names the target (a cold open keeps the thread the
+            // route asked for) and that observer drops it if it turns out off.
+            _selectedThread.value =
+                if (threadsSettingsLoaded.value && !threadsSettingStored) null else entryThreadHex
             _pendingThreadRoot.value = restoredRoot
             _threadView.value = null
             rememberTarget()
@@ -1889,14 +1942,18 @@ class MessagingViewModel
             // Restore draft for this conversation
             draftRestoreJob = viewModelScope.launch {
                 try {
-                    // Gate the restore target exactly like the screen gates the
+                    // Gate the restore target exactly like the list gates the
                     // display: with the flag off the list is Main, so the draft
                     // must be Main's too (or the composer would show the hidden
-                    // thread's text under a Main list).
+                    // thread's text under a Main list). Read the setting itself,
+                    // not the stateIn copy: the entry thread is named before that
+                    // copy has answered, and a cold false would restore Main's
+                    // draft under the thread the route opened.
+                    val threadsOn = settingsRepository.threadsEnabledFlow.first()
                     val draft =
                         conversationRepository.getDraft(
                             destinationHash,
-                            restoredThreadHex.takeIf { threadsEnabled.value }?.hexToBytesOrNull(),
+                            entryThreadHex.takeIf { threadsOn }?.hexToBytesOrNull(),
                         )
                     _draftText.value = draft
                     lastDraftText = draft.orEmpty()

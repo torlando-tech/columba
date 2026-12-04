@@ -448,6 +448,39 @@ class ChatsScreenTest {
     }
 
     @Test
+    fun conversationCard_expandedMainRow_opensMainNotTheCardTarget() {
+        // The card body may target a thread; the explicit Main row must still
+        // open Main, or the user lands in the thread the preview advertised
+        // while the row they tapped named Main.
+        val conversation = TestFactories.createConversation().copy(lastMessageThreadId = byteArrayOf(1))
+        val threadsUi =
+            ChatCardThreadsUi(
+                sheet =
+                    ThreadSheetUiState(
+                        active = listOf(threadRow("01")),
+                        main = ThreadMainRowUi(preview = "main text", timestamp = 2_000L),
+                    ),
+            )
+        var cardClicks = 0
+        var mainRowClicks = 0
+
+        composeTestRule.setContent {
+            ConversationCard(
+                conversation = conversation,
+                threadsUi = threadsUi,
+                isExpanded = true,
+                onClick = { cardClicks++ },
+                onMainRowClick = { mainRowClicks++ },
+            )
+        }
+
+        composeTestRule.onNodeWithText("Main conversation").performClick()
+
+        assertEquals("the Main row opens Main", 1, mainRowClicks)
+        assertEquals("the Main row is not the newer-thread target", 0, cardClicks)
+    }
+
+    @Test
     fun conversationCard_expandedThreadRow_showsAutomaticTitle() {
         val conversation = TestFactories.createConversation()
         val threadsUi =
@@ -1005,6 +1038,79 @@ class ChatsScreenTest {
     }
 
     @Test
+    fun chatsScreen_cardPreviewIsThreadMessage_opensThatThread() {
+        // Given - Alice's card preview is the newest message and it lives in a thread
+        val conversations =
+            listOf(
+                TestFactories
+                    .createConversation(peerHash = "alice_hash", peerName = "Alice")
+                    .copy(lastMessageThreadId = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)),
+            )
+        val threadHex = "0102030405060708"
+        val mockViewModel =
+            createMockChatsViewModel(
+                conversations = conversations,
+                threadsEnabled = true,
+                cardThreads = ChatCardThreadsUi(),
+            )
+        var clickedThread: Triple<String, String, String>? = null
+        var mainClicks = 0
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> mainClicks++ },
+                onThreadClick = { hash, name, threadIdHex ->
+                    clickedThread = Triple(hash, name, threadIdHex)
+                },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When
+        composeTestRule.onNodeWithText("Alice").performClick()
+
+        // Then - the destination matches the preview instead of always being Main
+        assertEquals(Triple("alice_hash", "Alice", threadHex), clickedThread)
+        assertEquals("a thread preview never routes to Main", 0, mainClicks)
+    }
+
+    @Test
+    fun chatsScreen_cardPreviewIsMainMessage_opensMain() {
+        // Given - threaded conversation whose newest message is in Main (no thread target)
+        val conversations =
+            listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel =
+            createMockChatsViewModel(
+                conversations = conversations,
+                threadsEnabled = true,
+                cardThreads = ChatCardThreadsUi(),
+            )
+        var mainHash: String? = null
+        var threadClicks = 0
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { hash, _ -> mainHash = hash },
+                onThreadClick = { _, _, _ -> threadClicks++ },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When
+        composeTestRule.onNodeWithText("Alice").performClick()
+
+        // Then
+        assertEquals("alice_hash", mainHash)
+        assertEquals("Main's message must open Main", 0, threadClicks)
+    }
+
+    @Test
     fun chatsScreen_syncButton_triggersSync() {
         // Given
         val mockViewModel =
@@ -1493,6 +1599,8 @@ class ChatsScreenTest {
         searchQuery: String = "",
         isSyncing: Boolean = false,
         isLoading: Boolean = false,
+        threadsEnabled: Boolean = false,
+        cardThreads: ChatCardThreadsUi = ChatCardThreadsUi(),
     ): ChatsViewModel {
         val mockViewModel = mockk<ChatsViewModel>(relaxed = true)
 
@@ -1521,9 +1629,9 @@ class ChatsScreenTest {
         every { mockViewModel.isContactSaved(any()) } returns MutableStateFlow(false)
 
         // Threads (P2) defaults: flag off, nothing expanded, empty bundle
-        every { mockViewModel.threadsEnabled } returns MutableStateFlow(false)
+        every { mockViewModel.threadsEnabled } returns MutableStateFlow(threadsEnabled)
         every { mockViewModel.expandedCards } returns MutableStateFlow(emptySet())
-        every { mockViewModel.cardThreads(any()) } returns MutableStateFlow(ChatCardThreadsUi())
+        every { mockViewModel.cardThreads(any()) } returns MutableStateFlow(cardThreads)
 
         return mockViewModel
     }

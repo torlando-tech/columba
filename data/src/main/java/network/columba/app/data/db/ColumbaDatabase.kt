@@ -75,7 +75,7 @@ import network.columba.app.data.db.entity.ThreadEntity
         PreferredPropagationNodeEntity::class,
         ThreadEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 // Room DB facade: one accessor per DAO; count grows with every new table, not complexity.
@@ -677,6 +677,36 @@ abstract class ColumbaDatabase : RoomDatabase() {
         }
 
         /**
+         * Record which thread owns each conversation's preview (`conversations.lastMessageThreadId`).
+         *
+         * The preview is whatever message saved last, which is not necessarily
+         * the newest one (an outgoing message can finish saving after a newer
+         * reply), so the chat list cannot re-derive the preview's thread from
+         * per-thread last-message timestamps — tapping a card opened a thread
+         * that did not contain the previewed message.
+         *
+         * Backfill: save order is unrecoverable for existing rows, so each
+         * conversation points at the thread of its newest message, and Main
+         * (NULL) is the answer when Main owns it.
+         */
+        val MIGRATION_13_14 =
+            object : Migration(13, 14) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `conversations` ADD COLUMN `lastMessageThreadId` BLOB")
+                    db.execSQL(
+                        """
+                        UPDATE conversations SET lastMessageThreadId = (
+                            SELECT m.threadId FROM messages m
+                            WHERE m.conversationHash = conversations.peerHash
+                                AND m.identityHash = conversations.identityHash
+                            ORDER BY COALESCE(m.receivedAt, m.timestamp) DESC LIMIT 1
+                        )
+                        """.trimIndent(),
+                    )
+                }
+            }
+
+        /**
          * Every supported migration route, including the two historical v11/v12 lineages.
          *
          * **Both** processes install this whole array: [DatabaseModule]
@@ -703,6 +733,7 @@ abstract class ColumbaDatabase : RoomDatabase() {
                 MIGRATION_11_12,
                 MIGRATION_11_13,
                 MIGRATION_12_13,
+                MIGRATION_13_14,
             )
 
         /**

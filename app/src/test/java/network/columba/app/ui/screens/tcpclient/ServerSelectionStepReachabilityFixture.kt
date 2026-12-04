@@ -137,7 +137,12 @@ abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarne
      * edge, only the deliberate `Spacer(100.dp)` (`ServerSelectionStep.kt:94`) plus the list's own 8 dp row
      * spacing may separate it from the end. Reading only what the axis reports would let a short row hide in
      * the part still visible below the reveal, and reading only the visible part would let one hide under the
-     * viewport, so the assertion is the sum — with both terms printed for attribution.
+     * viewport, so the assertion is the sum — with both terms printed for attribution. The band term is
+     * deliberately **not** clamped at zero: it goes negative exactly when the row's lower edge hangs below the
+     * band's foot, which is the part the axis term counts instead. Clamping it would make the sum depend on
+     * where `performScrollToIndex` stopped; in the short-landscape window, whose band is shorter than a row,
+     * the reveal does stop there, and the clamped terms measured 0 dp + 50 dp — a property of the reveal rather
+     * than of the step.
      */
     protected fun assertLastServerRowIsTheEndOfTheScrollableContent() {
         val label = "'${lastServerName()}' card"
@@ -147,23 +152,26 @@ abstract class ServerSelectionStepReachabilityFixture : ServerSelectionStepHarne
 
         assertWithinWindow(node)
         val bounds = node.getUnclippedBoundsInRoot()
-        val visibleBelowDp = (reachableBand().bottom - bounds.bottom).coerceAtLeast(0.dp)
+        val band = reachableBand()
+        val visibleBelowDp = band.bottom - bounds.bottom
         val hiddenBelowDp = remainingScrollDp(list)
         val belowRowDp = visibleBelowDp + hiddenBelowDp
+        val measurement =
+            "$visibleBelowDp between the row's bottom edge at ${bounds.bottom} and the foot of the band at " +
+                "${band.bottom} (negative: the row hangs below it) + $hiddenBelowDp still under the viewport " +
+                "(${axisText(list)}), band $band, row $bounds"
         assertTrue(
-            "after bringing $label into view, $belowRowDp of content lies below it ($visibleBelowDp between " +
-                "its bottom edge at ${bounds.bottom} and the foot of the band, $hiddenBelowDp still under the " +
-                "viewport, ${axisText(list)}): between this step's last server row and the end of the " +
-                "scrollable content only the ${SPACER_BELOW_ROWS.value}dp navigation clearance of " +
-                "`ServerSelectionStep.kt:94` and the ${ROW_SPACING.value}dp row spacing may lie, in this " +
-                "${windowWidthDp.value}x${windowHeightDp.value}dp window",
+            "after bringing $label into view, $belowRowDp of content lies below it ($measurement): between this " +
+                "step's last server row and the end of the scrollable content only the " +
+                "${SPACER_BELOW_ROWS.value}dp navigation clearance of `ServerSelectionStep.kt:94` and the " +
+                "${ROW_SPACING.value}dp row spacing may lie, in this ${windowWidthDp.value}x" +
+                "${windowHeightDp.value}dp window",
             belowRowDp <= MAX_TAIL_BELOW_LAST_ROW,
         )
         assertTrue(
-            "after bringing $label into view only $belowRowDp lies below it ($visibleBelowDp inside the band, " +
-                "$hiddenBelowDp under the viewport, ${axisText(list)}): the step reserves " +
-                "${SPACER_BELOW_ROWS.value}dp below its rows, so a smaller distance means that clearance is " +
-                "gone and the last row sits under the wizard's own bottom bar",
+            "after bringing $label into view only $belowRowDp of content lies below it ($measurement): the step " +
+                "reserves ${SPACER_BELOW_ROWS.value}dp below its rows, so a smaller distance means that " +
+                "clearance is gone and the last row sits under the wizard's own bottom bar",
             belowRowDp >= MIN_TAIL_BELOW_LAST_ROW,
         )
     }

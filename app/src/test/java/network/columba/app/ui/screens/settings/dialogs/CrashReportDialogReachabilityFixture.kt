@@ -333,10 +333,11 @@ abstract class CrashReportDialogReachabilityFixture {
     protected fun resText(id: Int): String = resources().getString(id)
 
     /** The exception row for [referenceReport]: package stripped by `CrashReportDialog.kt:47`. */
-    protected fun exceptionText(): String = "Exception: ${referenceReport().exceptionClass.substringAfterLast('.')}"
+    protected fun exceptionText(): String =
+        resources().getString(R.string.settings_crash_exception, referenceReport().exceptionClass.substringAfterLast('.'))
 
     /** The crash-time row for [referenceReport], with the zone this fixture pins to UTC. */
-    protected fun timeText(): String = "Time: 2024-01-18 15:32:15"
+    protected fun timeText(): String = resources().getString(R.string.settings_crash_time, CRASHED_AT)
 
     /** The report every runner renders: the same one layer A's golden is recorded from. */
     protected open fun referenceReport(): CrashReport = REFERENCE_REPORT
@@ -464,6 +465,9 @@ abstract class CrashReportDialogReachabilityFixture {
     private fun density(): Float = resources().displayMetrics.density
 
     companion object {
+        /** Wall-clock time of [REFERENCE_REPORT] in the dialog's own `yyyy-MM-dd HH:mm:ss` format, UTC. */
+        const val CRASHED_AT = "2024-01-18 15:32:15"
+
         val REFERENCE_REPORT =
             CrashReport(
                 timestamp = 1705591935000L,

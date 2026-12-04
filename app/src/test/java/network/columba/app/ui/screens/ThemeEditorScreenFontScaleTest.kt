@@ -25,9 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ThemeEditorScreenFontScaleTest : ThemeEditorScreenReachabilityFixture() {
-
-    /** Measured in this window by the tail-bound probe: 0.0dp below the last preview row. */
-    override val maxTailBelowLastRowDp = 0.dp + 8.dp
+    /** Measured in this window by the tail-bound probe: 60.0dp under the last preview row. */
+    override val maxTailBelowLastRowDp = 60.dp + 8.dp
 
     @Test
     fun largeFont_keepsThemeEditorScreenReachable() {

@@ -24,9 +24,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PropagationNodesScreenFontScaleTest : PropagationNodesScreenReachabilityFixture() {
-
-    /** Measured in this window by the tail-bound probe: 0.0dp below the last node's Remove action. */
-    override val maxTailBelowLastActionDp = 0.dp + 8.dp
+    /** Measured in this window by the tail-bound probe: 4.0dp under the last node's Remove action. */
+    override val maxTailBelowLastActionDp = 4.dp + 8.dp
 
     @Test
     fun largeFont_keepsPropagationNodesScreenReachable() {

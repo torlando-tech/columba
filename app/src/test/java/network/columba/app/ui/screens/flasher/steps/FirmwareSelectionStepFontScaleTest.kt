@@ -33,9 +33,8 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FirmwareSelectionStepFontScaleTest : FirmwareSelectionStepReachabilityFixture() {
-
-    /** Measured in this window by the tail-bound probe: 0.0dp below the provision button's label. */
-    override val maxTailBelowActionDp = 0.dp + 8.dp
+    /** Measured in this window by the tail-bound probe: 16.0dp under the provision button's label. */
+    override val maxTailBelowActionDp = 16.dp + 8.dp
 
     @Test
     fun largeFont_keepsTheHeadingsAndSourceChoicesWhole() {

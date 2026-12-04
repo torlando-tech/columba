@@ -116,11 +116,11 @@ abstract class FirmwareSelectionStepReachabilityFixture {
 
     /**
      * How far this variant's window may separate the step's last action from the end of the scrolled
-     * content: what [assertRestsAtTheEndOfTheContent] measures there on unmutated code, plus 8dp of
-     * slack. What legitimately sits under the provision button is the button's own bottom padding inside
-     * the card and the card's padding inside the step — and, at an enlarged font, how far the wrapped
-     * label's box falls short of the button's foot — so each variant states its own number rather than
-     * one shared worst case, which would be loose enough in the tighter window to hide a row there.
+     * content: what [assertRestsAtTheEndOfTheContent] measures there on unmutated code — 16.0dp in the
+     * phone window, 20.0dp in the short landscape one, the button's bottom padding inside the card plus
+     * the card's padding inside the step, which tracks how far the label's box falls short of the
+     * button's foot — plus 8dp of slack. Each variant declares its own number, the way the merged
+     * settings-card fixtures do, so a change in one window stays that variant's measurement.
      */
     protected abstract val maxTailBelowActionDp: Dp
 
@@ -339,9 +339,7 @@ abstract class FirmwareSelectionStepReachabilityFixture {
      * button — or leaving that button a screenful above the end of the step — passed every containment
      * assertion above, because those assertions are true of a control wherever it happens to sit.
      */
-    protected fun assertScrolledToTheTail(
-        controlText: String,
-    ) {
+    protected fun assertScrolledToTheTail(controlText: String) {
         assertRestsAtTheEndOfTheContent(
             composeRule.onNode(hasScrollAction()),
             composeRule.onNodeWithText(controlText, substring = false),
@@ -361,11 +359,13 @@ abstract class FirmwareSelectionStepReachabilityFixture {
      * ~750dp portrait and ~200dp short landscape) — reads `0` as soon as the reveal clamps at the end of
      * the range, so a row appended under the provision button was invisible there.
      *
-     * Both terms print separately, because they fail for different reasons: at the end of a completed
-     * reveal the axis term is `0` and anything added under the control shows up in the **in-band** term,
-     * so an in-band term over [maxBelowDp] says content really does lie between the action's bottom edge
-     * and the end of the step; a **non-zero axis term** says the reveal never finished and the action was
-     * measured mid-content.
+     * Both terms print separately, because which of them carries the distance says where the reveal
+     * stopped. `performScrollToNode` leaves the control's bottom edge on the foot of the viewport, so a
+     * measured run prints `0` in-band and carries the whole distance in the **axis** term — content
+     * under the action that the reveal has not scrolled through, which is exactly what the one-viewport
+     * bound discarded. Where the range clamps at its end the roles swap: the axis term goes to `0` and
+     * the **in-band** term carries it, as empty band between the action and the foot. The sum is the
+     * same distance at either stop, so one bound covers both, and a red run reads off the pair.
      *
      * The precondition is the axis's extent (`maxValue > 0`), never its mere presence: a step whose
      * content fits its viewport publishes an axis with zero extent (finding
@@ -421,7 +421,9 @@ abstract class FirmwareSelectionStepReachabilityFixture {
 
     /** Screen density: the axis and the clipped container rect are px, the bounds helper returns dp. */
     private fun density(): Float =
-        ApplicationProvider.getApplicationContext<Application>().resources.displayMetrics.density
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources.displayMetrics.density
 
     private fun scrollRange() =
         composeRule

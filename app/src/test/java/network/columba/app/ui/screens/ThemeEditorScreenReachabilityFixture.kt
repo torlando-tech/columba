@@ -65,11 +65,11 @@ abstract class ThemeEditorScreenReachabilityFixture {
 
     /**
      * How far this variant's window may separate the last preview row from the end of the scrolling
-     * body: what [assertRestsAtTheEndOfTheContent] measures there on unmutated code, plus 8dp of
-     * slack. What legitimately sits under the surface-variant swatch is the preview card's own inner
-     * padding and the body's bottom padding, but how much of the card the reveal has still to lift
-     * when it stops is a function of the window and the font scale, so each variant states its own
-     * number: one shared worst case would be loose enough in the tighter window to hide a row there.
+     * body: what [assertRestsAtTheEndOfTheContent] measures there on unmutated code — 60.0dp, the
+     * preview card's inner padding plus the body's own bottom padding — plus 8dp of slack. Both windows
+     * measure the same 60.0dp, yet each variant declares its own, the way the merged settings-card
+     * fixtures do: the distance is made of that window's insets, so one shared constant would report a
+     * layout change in one window as unexplained slack in the other's bound.
      */
     protected abstract val maxTailBelowLastRowDp: Dp
 
@@ -129,11 +129,14 @@ abstract class ThemeEditorScreenReachabilityFixture {
      * audit, ~750dp portrait) — reads `0` as soon as the last flick clamps at the end of the range,
      * so a row under the tail was invisible there.
      *
-     * Both terms print separately, because they fail for different reasons: at the end of a completed
-     * reveal the axis term is `0` and anything added under the control shows up in the **in-band**
-     * term, so an in-band term over [maxBelowDp] says content really does lie between the control's
-     * bottom edge and the end of the body; a **non-zero axis term** says the reveal never finished and
-     * the control was measured mid-content.
+     * Both terms print separately, because which of them carries the distance says where the reveal
+     * stopped. `performScrollTo` leaves the control's bottom edge on the foot of the viewport, so a
+     * measured run prints `0` in-band and carries the whole distance in the **axis** term — content
+     * under the control that the reveal has not scrolled through, which is exactly what the
+     * one-viewport bound discarded. Where the range clamps at its end the roles swap: the axis term
+     * goes to `0` and the **in-band** term carries it, as empty band between the control and the foot.
+     * The sum is the same distance at either stop, so one bound covers both, and a red run reads off
+     * the pair.
      *
      * The precondition is the axis's extent (`maxValue > 0`), never its mere presence: a body whose
      * content fits its viewport publishes an axis with zero extent (finding
@@ -179,7 +182,9 @@ abstract class ThemeEditorScreenReachabilityFixture {
 
     /** Screen density: the axis and the clipped container rect are px, the bounds helper returns dp. */
     private fun density(): Float =
-        ApplicationProvider.getApplicationContext<Application>().resources.displayMetrics.density
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources.displayMetrics.density
 
     /** The scroll container's `(offset, max)` in px, or null when it exposes no scroll range. */
     private fun SemanticsNode.scrollRange(): Pair<Float, Float>? {

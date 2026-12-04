@@ -24,9 +24,8 @@ import org.robolectric.annotation.Config
     qualifiers = "w640dp-h320dp-xhdpi",
 )
 class PropagationNodesScreenLandscapeTest : PropagationNodesScreenReachabilityFixture() {
-
-    /** Measured in this window by the tail-bound probe: 0.0dp below the last node's Remove action. */
-    override val maxTailBelowLastActionDp = 0.dp + 8.dp
+    /** Measured in this window by the tail-bound probe: 8.0dp under the last node's Remove action. */
+    override val maxTailBelowLastActionDp = 8.dp + 8.dp
 
     @Test
     fun shortLandscape_keepsPropagationNodesScreenReachable() {

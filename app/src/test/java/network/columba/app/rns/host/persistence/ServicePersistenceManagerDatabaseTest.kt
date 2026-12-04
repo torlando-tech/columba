@@ -111,9 +111,15 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
                     handedToManager.join()
                 } != null
             }
-        assertTrue("persistence launches must finish before the database and stubs go away", drained)
-        unmockkObject(ServiceDatabaseProvider)
-        clearAllMocks()
+        try {
+            assertTrue("persistence launches must finish before the database and stubs go away", drained)
+        } finally {
+            // The assert can fail, and what comes next is process-global state:
+            // mockkObject(ServiceDatabaseProvider) and these stubs have to come down even then, or
+            // the next class in the fork answers calls with the stubs this class installed.
+            unmockkObject(ServiceDatabaseProvider)
+            clearAllMocks()
+        }
     }
 
     // ========== persistAnnounce() Tests ==========

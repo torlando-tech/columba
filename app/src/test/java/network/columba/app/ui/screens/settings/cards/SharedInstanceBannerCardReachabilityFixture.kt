@@ -24,9 +24,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -48,16 +46,21 @@ import org.junit.Rule
  * the RPC key label, the field-and-Save row, and a trailing hint — so it is the settings card whose tail is
  * most likely to strand below a short band, and the one whose reachability claim matters most.
  *
- * Two windows, therefore two honest claims, stated separately rather than blended into one "reachable" verb:
+ * Two windows, and the card overflows both, so both runners make the same two claims and neither makes a
+ * first-paint one:
  *
- *  - [assertCardBodyVisibleAtRestWithoutScrolling] — the band is tall enough that the card's tail control
- *    must be operable *without scrolling anything*. It is only worth making because the band publishes no
- *    positive scroll extent, and that is measured first rather than assumed (finding
- *    `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`).
- *  - [assertEveryActionReachableByScrolling] + [assertLastContentRowRestsAtTheScrollEnd] — the short band,
- *    where the same content overflows: every control must be bringable whole into the band, and the card's
- *    last row (the RPC-key paste hint) must sit at the END of the scrollable content rather than still below
- *    it, so no row exists that no scroll position can show.
+ *  - [assertEveryActionReachableByScrolling] — every control must be bringable whole into the band, and the
+ *    band must first publish a positive scroll extent so a card that stopped overflowing cannot let the
+ *    checks pass by never moving.
+ *  - [assertLastContentRowRestsAtTheScrollEnd] — the card's last row (the RPC-key paste hint) must sit at the
+ *    END of the scrollable content rather than below it, so no row exists that no scroll position can show.
+ *
+ * Both windows really do overflow, measured rather than assumed: at 1x the card's own box is
+ * `416.5.dp` tall inside the 256 dp landscape band (`DpRect(left=0.0.dp, top=64.0.dp, right=640.0.dp,
+ * bottom=320.0.dp)`), and at 2x font the 411x891 window reports `ScrollAxisRange(value=0.0, maxValue=506.0px)`
+ * — 253 dp at that runner's density — of content under the viewport. A "visible without scrolling" claim
+ * would be false here, and (finding
+ * `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`) the axis is what says so.
  *
  * Every check is four-edge containment on `getUnclippedBoundsInRoot` against both the [reachableBand] (the
  * harness window narrowed to the scroll column's own box — a control that slips under the settings app bar
@@ -69,10 +72,14 @@ import org.junit.Rule
  * measures each child against the height left in the band, a control squeezed to a sliver still lies wholly
  * inside it, which is what the floor refuses.
  *
- * Scrolling is `performScrollToNode` plus the column's own `ScrollBy` semantics action, never injected
- * swipes (finding `robolectric-verticalscroll-scroll-execution.md`): the reveal can stop short, so
- * [scrollUntilInsideBand] closes the remaining distance in bounded steps, in the direction the measurement
- * says is short, with the sign convention calibrated rather than assumed (finding
+ * Scrolling is the column's own `ScrollBy` semantics action, fired in bounded steps by
+ * [scrollUntilInsideBand] with a sign convention calibrated rather than assumed — never injected swipes, which
+ * do not move a `verticalScroll` column under Robolectric (finding
+ * `robolectric-verticalscroll-scroll-execution.md`), and not `performScrollToNode`: this card's root carries
+ * the clickable and merges its descendants, so a label- or description-based matcher resolves to the CARD
+ * (`Semantics…: hasContentDescription("Collapse")` measured the card's own 416.5 dp box), and scrolling "to
+ * the card" moves nothing. Each control is therefore located in the UNMERGED semantics tree, where the card's
+ * merged config has not absorbed it (finding
  * `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`).
  *
  * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped in
@@ -168,19 +175,9 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
     }
 
     /**
-     * The first-paint contract: chevron plus every body control whole inside the band and the window, at the
-     * scroll position the user meets the card at — none. The band must publish no positive scroll extent for
-     * this to mean anything, and that is asserted first rather than assumed away.
-     */
-    protected fun assertCardBodyVisibleAtRestWithoutScrolling() {
-        assertNothingIsHiddenBelowTheFold()
-        forEveryControl { control -> assertControlAtRest(control) }
-    }
-
-    /**
-     * The overflow contract, used by the runner whose band is too short for the card: the column must
-     * publish a positive range (non-vacuity), then each control must arrive whole inside the band after
-     * `performScrollToNode` plus the closing `ScrollBy` flicks.
+     * The overflow contract, used by both runners: the column must publish a positive range — non-vacuity,
+     * since a card that no longer overflowed would make every flick a no-op that still "passes" — and then
+     * each control must arrive whole inside the band.
      */
     protected fun assertEveryActionReachableByScrolling() {
         val extent =
@@ -215,8 +212,6 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
         val label = resText(R.string.settings_shared_rpc_key_hint)
         row.assertExists("the RPC key hint row must be the card's last content row")
         val column = requireSingleScrollColumn()
-        column.performScrollToNode(hasText(label, substring = false))
-        composeRule.waitForIdle()
         scrollUntilInsideBand(column, row)
 
         assertWithinWindow(row)
@@ -272,40 +267,40 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
         )
     }
 
-    /** A touch surface of the card: how to find it, and what to call it in a failure. */
+    /** A touch surface of the card: what to call it in a failure, and its node in the unmerged tree. */
     private data class Control(
         val label: String,
-        val matcher: SemanticsMatcher,
         val node: SemanticsNodeInteraction,
     )
 
     /**
-     * Every operable surface of the expanded client-state card, in layout order. Each locator is asserted to
-     * match exactly one node by [composeRule.onNode] when the interaction is built, so a matcher that
-     * drifted onto the card's own clickable surface (which merges descendants and carries every label in the
-     * body) fails here rather than measuring the wrong box.
+     * Every operable surface of the expanded client-state card, in layout order, each located in the
+     * UNMERGED semantics tree. That is not a style choice: the card root merges descendants, so in the
+     * default (merged) tree the chevron's `ContentDescription` and the hint's `Text` are hoisted onto the
+     * card and the leaf nodes are gone, and every "control" measured that way is really the 416 dp card
+     * measured four times. The unmerged configs are own-properties only, and each locator below is therefore
+     * structural — role or action — rather than a label that the card also carries.
      */
     private fun forEveryControl(block: (Control) -> Unit) {
         listOf(
             Control(
                 "collapse chevron",
-                hasContentDescription(resText(R.string.collapsible_card_collapse)),
-                composeRule.onNodeWithContentDescription(resText(R.string.collapsible_card_collapse)),
+                composeRule.onNode(
+                    hasContentDescription(resText(R.string.collapsible_card_collapse)),
+                    useUnmergedTree = true,
+                ),
             ),
             Control(
                 "'${resText(R.string.settings_shared_use_own)}' switch",
-                switchMatcher(),
-                composeRule.onNode(switchMatcher()),
+                composeRule.onNode(switchMatcher(), useUnmergedTree = true),
             ),
             Control(
                 "RPC key field",
-                hasSetTextAction(),
-                composeRule.onNode(hasSetTextAction()),
+                composeRule.onNode(hasSetTextAction(), useUnmergedTree = true),
             ),
             Control(
                 "'${resText(R.string.settings_shared_save)}' button",
-                hasText(resText(R.string.settings_shared_save), substring = false),
-                composeRule.onNode(hasText(resText(R.string.settings_shared_save), substring = false)),
+                composeRule.onNode(buttonMatcher(), useUnmergedTree = true),
             ),
         ).forEach { control ->
             control.node.assertExists("${control.label} must be present in the expanded card")
@@ -315,8 +310,17 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
 
     private fun switchMatcher(): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
 
+    /**
+     * The Save button by role rather than by label: in the unmerged tree the label lives on the `Text` child,
+     * and the client state has exactly one button, so the role identifies the touch target itself.
+     */
+    private fun buttonMatcher(): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
     private fun lastContentRow(): SemanticsNodeInteraction =
-        composeRule.onNode(hasText(resText(R.string.settings_shared_rpc_key_hint), substring = false))
+        composeRule.onNode(
+            hasText(resText(R.string.settings_shared_rpc_key_hint), substring = false),
+            useUnmergedTree = true,
+        )
 
     @Composable
     private fun sharedInstanceBannerCard(wrapper: @Composable (@Composable () -> Unit) -> Unit) {
@@ -335,19 +339,9 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
         }
     }
 
-    /** Whole inside the band, whole inside the window, tall enough to press — at the rest position. */
-    private fun assertControlAtRest(control: Control) {
-        assertWithinWindow(control.node)
-        assertContainedInBand(control.node, control.label)
-        assertContainedInWindow(control.node, control.label)
-        assertOperableHeight(control.node, control.label)
-    }
-
-    /** Scroll [control] into the band, close any distance the reveal leaves, then measure it whole. */
+    /** Flick the column until [control] lies wholly in the band, then measure it whole. */
     private fun assertControlByScrolling(control: Control) {
         val column = requireSingleScrollColumn()
-        column.performScrollToNode(control.matcher)
-        composeRule.waitForIdle()
         scrollUntilInsideBand(column, control.node)
         assertWithinWindow(control.node)
         assertContainedInBand(control.node, control.label)
@@ -356,31 +350,15 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
     }
 
     /**
-     * The band publishes no positive scroll extent: everything the card holds is above the fold at rest.
-     * Read from the axis rather than from `assertIsDisplayed` on each label, because a `verticalScroll`
-     * column drops the axis entirely when its content fits, and "no axis" is the measurement that says so
-     * (finding `settings-card-may-fit-its-band-so-no-scroll-axis-is-published.md`).
-     */
-    private fun assertNothingIsHiddenBelowTheFold() {
-        val extent = scrollExtent()
-        val leftoverDp = if (extent == null) 0f else (extent.maxValue - extent.value) / density()
-        assertTrue(
-            "the column hosting the card still has ${leftoverDp}dp of content under the viewport " +
-                "(axis ${extent?.value ?: 0f} of ${extent?.maxValue ?: 0f}px) in this " +
-                "${windowWidthDp.value}x${windowHeightDp.value}dp window, so this variant can no longer " +
-                "claim the card's tail control is reachable without scrolling",
-            leftoverDp <= MAX_TAIL_BELOW_LAST_ROW_DP.value,
-        )
-    }
-
-    /**
-     * `performScrollToNode` reveals the target row and may stop short of the position the containment checks
-     * need (finding `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`). There is no
-     * `performScroll(DpOffset)` in compose-ui-test 1.11.2, so the remaining distance is closed the way a
-     * user's next flick closes it: fire the column's own `ScrollBy` semantics action until the control lies
-     * wholly inside [reachableBand]. Bounded by [MAX_SCROLL_STEPS] and stopped once the axis stops moving, so
-     * a control that no scroll position can bring inside still fails, on the containment assertions that
-     * follow, with the position it reached in the message.
+     * Bring [node] wholly inside [reachableBand] by firing the column's own `ScrollBy` semantics action, the
+     * way a user's next flick does: there is no `performScroll(DpOffset)` in compose-ui-test 1.11.2, and
+     * gesture injection does not move a `verticalScroll` column under Robolectric (finding
+     * `robolectric-verticalscroll-scroll-execution.md`). Each step measures rather than assumes: the
+     * direction is taken from where the node sits relative to the band, and the sign convention of the
+     * action itself is calibrated on the first flick that moves the axis (finding
+     * `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`). Bounded by
+     * [MAX_SCROLL_STEPS] and stopped once the axis stops moving, so a control that no scroll position can
+     * bring inside still fails, on the containment assertions that follow, with the position it reached.
      */
     private fun scrollUntilInsideBand(
         column: SemanticsNodeInteraction,

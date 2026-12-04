@@ -12,17 +12,18 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Layer C, short-landscape variant for [SharedInstanceBannerCard] (issue 132): a phone turned sideways leaves
  * 320 dp, and the band `SettingsScreen` gives a card inside it is that frame less the 64 dp app bar the
- * scrolling column starts below. That is far less than this card's client body, three bullets, toggle row,
- * hint, RPC-key label, field-and-Save row and trailing hint, so the column does publish a scroll range here
- * (the portrait variant proves the opposite for the same card, at 1x-style wrapping pressure).
+ * scrolling column starts below — measured
+ * `DpRect(left=0.0.dp, top=64.0.dp, right=640.0.dp, bottom=320.0.dp)`, i.e. 256 dp. The card's own box in
+ * that band measures 416.5 dp tall even at 1x font: client body, three bullets, toggle row, hint, RPC-key
+ * label, field-and-Save row and trailing hint do not fit, so the column does publish a scroll range here.
  *
- * So the claim here is the band's, not the first-paint one the portrait variant can afford: the column must
- * publish a positive scroll extent (otherwise the checks below would be measuring a card that never needed
- * scrolling), every control must arrive whole inside the band after `performScrollToNode` plus the closing
- * `ScrollBy` flicks, and the card's last row — the RPC-key paste hint — must sit at the END of the
- * scrollable content rather than still below it. With a viewport this short, "scrollable" and "reachable"
- * are far from the same claim, and the tail check is what keeps them apart: it is the only one that reddens
- * when a row appears under the last control, which no per-control containment check can see.
+ * So the claim here is the band's, and it is the same two-part claim the font-scale variant makes (its
+ * window overflows too, by 253 dp): the column must publish a positive scroll extent (otherwise the checks
+ * below would be measuring a card that never needed scrolling), every control must arrive whole inside the
+ * band after the measured `ScrollBy` flicks, and the card's last row — the RPC-key paste hint — must sit at
+ * the END of the scrollable content rather than still below it. With a viewport this short, "scrollable" and
+ * "reachable" are far from the same claim, and the tail check is what keeps them apart: it is the only one
+ * that reddens when a row appears under the last control, which no per-control containment check can see.
  *
  * The same rig as the portrait variant: the device shape comes from the qualifier, and the frame the
  * containment checks measure against is certified against the composition root by the fixture. This rig's

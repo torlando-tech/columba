@@ -1,0 +1,12 @@
+# expanded banner in the informational state (wasUsingSharedInstance true, shared instance offline, isUsingSharedInstance still true): 'Shared Instance No Longer Available' header plus the gone body and note, with no toggle row and no RPC key row — the informational branch wins over the client branch
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'columba-ui-harness-window'
+    |-Node
+      ContentDescription = '[Instance Mode, Collapse]'
+      Focused = 'false'
+      IsContainer = 'true'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+      Text = '[Shared Instance No Longer Available, The shared Reticulum instance (e.g., Sideband) is no longer available. Columba has automatically restarted with its own network interfaces., Your messages will continue to be sent and received. If the shared instance becomes available again, you can switch back to it from Settings.]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+      MergeDescendants = 'true'

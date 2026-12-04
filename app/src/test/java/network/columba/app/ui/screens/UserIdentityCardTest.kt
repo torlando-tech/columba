@@ -143,7 +143,8 @@ class UserIdentityCardTest {
         composeRule
             .onAllNodes(
                 SemanticsMatcher("Text contains \"$fragment\"") { node ->
-                    node.config[SemanticsProperties.Text].orEmpty().any { it.text.contains(fragment) }
+                    node.config.contains(SemanticsProperties.Text) &&
+                        node.config[SemanticsProperties.Text].any { it.text.contains(fragment) }
                 },
             ).fetchSemanticsNodes().size
 

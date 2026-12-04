@@ -13,22 +13,26 @@ a file named `<Name>Test.kt` must exist under TEST_SOURCE_ROOTS. The composables
 lack one today are frozen in the baseline file, so the set may only shrink: any composable
 outside the baseline with no test fails the check, and a baseline entry that has gained a
 test (or disappeared) also fails, because an unpruned baseline would let the same gap
-reopen unnoticed. Regenerate with `--write` — it can only shrink the list.
+reopen unnoticed. `--write` regenerates the file from the tree and refuses to add a name,
+so the only way to grow the baseline is to hand-edit it, where a reviewer can see it.
 
 Layer A (`<Name>SemanticsTest.kt`) and Layer C (`<Name>FontScaleTest.kt` /
 `<Name>LandscapeTest.kt`) deliberately do NOT satisfy the check: they pin the semantics
 tree and reachability, not the interaction contract.
 
-Scope limits, on purpose: only public composables (the harness plan's unit of work), only
-`private`/`internal`/`protected`/`@RestrictTo` are treated as non-public, and only
-exact `<Name>Test.kt` counts as a match.
+Scope limits, on purpose: only public composables are gated (the harness plan's unit of
+work; `private`/`internal`/`protected`/`@RestrictTo` count as non-public), only an exact
+`<Name>Test.kt` counts as a match, and that file is checked for existence only — how
+rigorous the test itself is stays the harness plan's job (its mutation-proof rule) and the
+reviewer's.
 
 Deterministic and offline: reads the checked-out tree only — no git, no network, no
 Gradle. Same result on any machine at any commit.
 
 Usage:
     check_layerb_coverage.py [--write] [--baseline PATH] [--root PATH] [--quiet]
-Exit: 0 = no new gaps, 1 = new gap or stale baseline entry, 2 = usage/IO error.
+Exit: 0 = no new gaps, 1 = new gap / stale baseline entry / a --write that would grow the
+baseline, 2 = usage or IO error.
 """
 
 import argparse
@@ -210,9 +214,23 @@ def main():
         return 2
 
     if args.write:
-        was = len(read_baseline(baseline_path))
+        frozen = read_baseline(baseline_path)
+        added = sorted({name for name, _ in gaps} - frozen)
+        if frozen and added:
+            shown = "\n  ".join(added[:20])
+            more = "" if len(added) <= 20 else f"\n  … and {len(added) - 20} more"
+            print(
+                f"Refusing to grow the baseline: {len(added)} composables would be added. A "
+                "baseline entry means 'shipped without a Layer-B test', so freezing a new miss "
+                f"here is the wrong fix — write the test. Offending names:\n  {shown}{more}",
+                file=sys.stderr,
+            )
+            return 1
         write_baseline(baseline_path, gaps)
-        print(f"Wrote {len(gaps)} gap name(s) to {args.baseline} (was {was}).")
+        print(
+            f"Wrote {len(gaps)} gap name(s) to {args.baseline} (was {len(frozen)}); "
+            "the baseline can only shrink."
+        )
         return 0
 
     frozen = read_baseline(baseline_path)

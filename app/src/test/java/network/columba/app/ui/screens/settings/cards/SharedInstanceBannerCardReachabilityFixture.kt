@@ -197,15 +197,22 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
 
     /**
      * The card's last content row — the RPC-key paste hint under the Save button — is the tail of the
-     * scrollable content: with it brought into view, only card and screen padding may still lie under the
-     * viewport. A row that grew below the hint (or a scroll that could not be finished) fails here even
-     * though every single containment check passed, because those only ask that a control fit once it is
-     * where the viewport rests.
+     * scrollable content: with it revealed, only padding may lie below it. A row that grew under the hint (or a
+     * scroll that could not be finished) fails here even though every single containment check passed, because
+     * those only ask that a control fit once it is where the viewport rests.
      *
-     * The published `ScrollAxisRange` is in pixels (the `verticalScroll` modifier publishes px offsets), so
-     * the axis is converted through the display density before it is compared with a dp bound. This column
-     * is a plain `verticalScroll`, not a lazy list, so every child has been measured and `maxValue` is exact
-     * rather than extrapolated.
+     * The distance is measured from the **row's own edge**, as the sum of two terms (finding
+     * `tail-check-must-measure-from-control-edge-not-viewport.md`): the part of the reachable band that lies
+     * under it, and the part the published axis says is still to come. Their sum is scroll-invariant — the
+     * reveal stops at the first flick that contains the row, so the leftover axis alone answers "how much is
+     * below the fold", not "how much is below the row", and a row short enough to hide in the difference passes
+     * it — and both terms are printed, because a large in-band term means this rig stopped short while a large
+     * axis term means content grew under the card's tail.
+     *
+     * The published `ScrollAxisRange` is in pixels (the `verticalScroll` modifier publishes px offsets), so the
+     * axis is converted through the display density before it is compared with a dp bound. This column is a
+     * plain `verticalScroll`, not a lazy list, so every child has been measured and `maxValue` is exact rather
+     * than extrapolated.
      */
     protected fun assertLastContentRowRestsAtTheScrollEnd() {
         val row = lastContentRow()
@@ -218,14 +225,17 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
         assertContainedInBand(row, label)
         assertContainedInWindow(row, label)
 
-        val axis = requireNotNull(scrollExtent()) { "the column hosting the card published no VerticalScrollAxisRange" }
-        val leftoverDp = (axis.maxValue - axis.value) / density()
+        val inBandBelow = (reachableBand().bottom - row.getUnclippedBoundsInRoot().bottom).coerceAtLeast(0.dp)
+        val axis =
+            requireNotNull(scrollExtent()) { "the column hosting the card published no VerticalScrollAxisRange" }
+        val hiddenBelow = ((axis.maxValue - axis.value) / density()).dp
         assertTrue(
-            "after scrolling to the '$label' row the column still reports ${leftoverDp}dp of content " +
-                "under the viewport (axis at ${axis.value} of ${axis.maxValue} px): at most " +
-                "${MAX_TAIL_BELOW_LAST_ROW_DP} of card and screen padding may remain below the " +
-                "deepest row in this ${windowWidthDp}x$windowHeightDp window",
-            leftoverDp <= MAX_TAIL_BELOW_LAST_ROW_DP.value,
+            "after scrolling to the '$label' row ${inBandBelow.value}dp of the reachable band and " +
+                "${hiddenBelow.value}dp of scrollable content lie below it (axis at ${axis.value} of " +
+                "${axis.maxValue} px): at most ${MAX_TAIL_BELOW_LAST_ROW_DP.value}dp of card inset and screen " +
+                "padding may remain below the card's deepest row in this " +
+                "${windowWidthDp.value}x${windowHeightDp.value}dp window",
+            inBandBelow + hiddenBelow <= MAX_TAIL_BELOW_LAST_ROW_DP,
         )
     }
 
@@ -579,10 +589,11 @@ abstract class SharedInstanceBannerCardReachabilityFixture {
         private const val MAX_SCROLL_STEPS = 80
 
         /**
-         * With the card's last row in view, only padding may still lie under the viewport: the card body's
-         * own 16 dp inset (`SharedInstanceBannerCard.kt:168`), this band's bottom pad (`SCREEN_PADDING_DP`,
-         * which the host composes too), and rounding from the axis' pixel units to dp. A stranded row is a
-         * whole row tall, so a bound this tight still reddens one.
+         * With the card's last row revealed, only padding may lie below it: the card body's own 16 dp inset
+         * (`SharedInstanceBannerCard.kt:168`), this band's bottom pad (`SCREEN_PADDING_DP`, which the host
+         * composes too), and rounding from the axis' pixel units to dp. A stranded row is a whole row tall, so a
+         * bound this tight still reddens one — and because both terms it bounds are measured from the row's own
+         * edge, the sum they form does not depend on where the reveal stopped.
          */
         private val MAX_TAIL_BELOW_LAST_ROW_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
 

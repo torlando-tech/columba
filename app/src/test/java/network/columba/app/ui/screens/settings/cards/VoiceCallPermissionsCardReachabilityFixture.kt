@@ -362,9 +362,11 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
      * layer-C failure must mean "this layout strands a control", never "compose-ui-test changed a
      * convention". A flick that moves the axis nothing is ambiguous, because that is also what a delta
      * clamped at the start or the end of the range looks like — measured here at scroll offset 0, where the
-     * wrong sign produced exactly zero movement and the loop gave up — so the opposite direction is tried
-     * once before the step counts as stalled, and two genuine stalls end the loop, leaving the containment
-     * assertions to fail with the position the control reached in the message.
+     * wrong sign produced exactly zero movement and the loop gave up — so the opposite direction is probed
+     * exactly once per control to read the sign. A flick that moves the control the wrong way is undone
+     * immediately and counts as a stall: without the undo the loop walks to the far end of the range and
+     * oscillates there, which turns a fast failure into minutes of flicking. Two stalls end the loop,
+     * leaving the containment assertions to fail with the position the control reached in the message.
      */
     private fun scrollUntilInsideBand(
         column: SemanticsNodeInteraction,
@@ -373,6 +375,7 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
         val stepPx = SCROLL_STEP_DP.value * density()
         var steps = 0
         var stalled = 0
+        var probed = false
         while (steps < MAX_SCROLL_STEPS) {
             val band = reachableBand()
             val bounds = node.getUnclippedBoundsInRoot()
@@ -380,18 +383,22 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                 return
             }
             val wanted = if (bounds.bottom > band.bottom) 1f else -1f
+            val before = scrollOffset() ?: 0f
             var moved = flick(column, wanted * advanceSign, stepPx)
             steps++
-            if (moved == 0f) {
+            if (moved == 0f && !probed) {
+                probed = true
                 moved = flick(column, -wanted * advanceSign, stepPx)
                 steps++
-                if (moved != 0f && (moved > 0f) == (wanted > 0f)) {
-                    advanceSign = -advanceSign
-                }
             }
             when {
                 moved == 0f -> stalled++
-                (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
+                (moved > 0f) != (wanted > 0f) -> {
+                    advanceSign = -advanceSign
+                    val landed = scrollOffset() ?: before
+                    flick(column, (before - landed) / stepPx, stepPx)
+                    stalled++
+                }
                 else -> stalled = 0
             }
             if (stalled >= 2) {

@@ -24,8 +24,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -109,9 +109,7 @@ abstract class PrivacyCardReachabilityFixture {
      * taller than either window, so the reachability claims below are about a real scroll rather than
      * about a card that happened to fit. [wrapper] lets a runner re-wrap it (the font-scale variant).
      */
-    protected fun renderFullestCard(
-        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
-    ) {
+    protected fun renderFullestCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
             ColumbaTheme {
                 Box(
@@ -328,7 +326,7 @@ abstract class PrivacyCardReachabilityFixture {
                 "($visibleBelowDp between its bottom edge at ${deepestBounds.bottom} and the foot of the " +
                 "band, $hiddenBelowDp still under the viewport): at most $MAX_TAIL_BELOW_DEEPEST_ROW of " +
                 "card and screen padding may separate the card's last row from the end of the scrollable " +
-                "content in this ${windowWidthDp}x${windowHeightDp} window",
+                "content in this $windowWidthDp x $windowHeightDp window",
             belowActionDp <= MAX_TAIL_BELOW_DEEPEST_ROW,
         )
     }

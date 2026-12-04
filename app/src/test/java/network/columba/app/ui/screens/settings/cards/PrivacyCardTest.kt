@@ -6,12 +6,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -166,18 +166,18 @@ class PrivacyCardTest {
     fun privacyCard_displaysCorrectSubtitle_whenEnabled() {
         setUpCard(blockUnknownSenders = true)
 
-        composeRule.onNodeWithText(
+        assertTextDisplayed(
             "Only contacts can message you. Messages from unknown senders are silently discarded.",
-        ).performScrollTo().assertIsDisplayed()
+        )
     }
 
     @Test
     fun privacyCard_displaysCorrectSubtitle_whenDisabled() {
         setUpCard(blockUnknownSenders = false)
 
-        composeRule.onNodeWithText(
+        assertTextDisplayed(
             "Anyone can send you messages, including unknown senders.",
-        ).performScrollTo().assertIsDisplayed()
+        )
     }
 
     // ========== Messages switch ==========
@@ -281,18 +281,14 @@ class PrivacyCardTest {
         setUpCard(isExpanded = true, allowCallsFromContactsOnly = false)
 
         composeRule.onNodeWithText("Calls from contacts only").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "Anyone can call you, including unknown callers.",
-        ).performScrollTo().assertIsDisplayed()
+        assertTextDisplayed("Anyone can call you, including unknown callers.")
     }
 
     @Test
     fun privacyCard_displaysCallsFromContactsOnly_onDescription() {
         setUpCard(isExpanded = true, allowCallsFromContactsOnly = true)
 
-        composeRule.onNodeWithText(
-            "Only contacts can call you. Other callers' link attempts are silently dropped.",
-        ).performScrollTo().assertIsDisplayed()
+        assertTextDisplayed("Only contacts can call you. Other callers' link attempts are silently dropped.")
     }
 
     // ========== Message privacy chooser ==========
@@ -482,8 +478,12 @@ class PrivacyCardTest {
         composeRule.waitForIdle()
     }
 
-    private fun levelRow(level: NotificationPrivacyLevel): SemanticsNodeInteraction =
-        composeRule.onNode(hasText(levelName(level), substring = false))
+    private fun levelRow(level: NotificationPrivacyLevel): SemanticsNodeInteraction = composeRule.onNode(hasText(levelName(level), substring = false))
+
+    /** Scrolls [text] into view and requires it rendered, without the wrapped-call dot-prefixes ktlint rejects. */
+    private fun assertTextDisplayed(text: String) {
+        composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    }
 
     private fun blockedUsersRow(): SemanticsNodeInteraction =
         composeRule.onNode(hasClickAction() and hasText(resText(R.string.settings_privacy_blocked_users), substring = false))

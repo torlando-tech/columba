@@ -313,8 +313,8 @@ abstract class ServerSelectionStepHarnessRig {
         /** Row index of the custom-entry card: the `items` block is preceded by one `item {}` block. */
         internal const val CUSTOM_ROW_INDEX = 0
 
-        /** Row index of the first community card, and of the last: the list ends with a spacing `item {}`. */
-        internal val FIRST_SERVER_ROW_INDEX = CUSTOM_ROW_INDEX + 1
+        /** Row index of the first community card: the `items` block is preceded by one `item {}` block. */
+        internal const val FIRST_SERVER_ROW_INDEX = CUSTOM_ROW_INDEX + 1
 
         internal val LAST_SERVER_ROW_INDEX = COMMUNITY_SERVERS.size
 

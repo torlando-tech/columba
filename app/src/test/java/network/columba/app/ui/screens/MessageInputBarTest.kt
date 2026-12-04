@@ -113,6 +113,23 @@ class MessageInputBarTest {
     }
 
     @Test
+    fun fileAttachmentMakesAnEmptyDraftSendable() {
+        val rec = Recorders()
+        render(
+            Draft(
+                messageText = "",
+                fileAttachments = listOf(attachment("log.txt", "text/plain")),
+                totalAttachmentBytes = PAYLOAD_BYTES,
+            ),
+            rec,
+        )
+
+        composeRule.onNodeWithContentDescription(SEND_LABEL).performClick()
+
+        assertEquals("A picked file is a sendable message on its own", 1, rec.sends)
+    }
+
+    @Test
     fun attachedImageMakesAnEmptyDraftSendableAndClearingItIsRouted() {
         val rec = Recorders()
         render(Draft(messageText = "", imageData = ByteArray(IMAGE_BYTE_SIZE)), rec)

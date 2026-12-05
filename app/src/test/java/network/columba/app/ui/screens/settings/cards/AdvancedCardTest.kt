@@ -8,9 +8,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -20,7 +17,6 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -60,12 +56,13 @@ import org.robolectric.annotation.Config
  * (finding `robolectric-verticalscroll-scroll-execution.md`), and the Robolectric window is a few hundred
  * dp tall against a card that runs past 1000.
  *
- * Crash reporting is not exercised: `BuildConfig.CRASH_REPORTING_AVAILABLE` is false in the flavour these
- * tests run in, so that switch is not composed at all; its absence is pinned by the layer-A goldens.
+ * Crash reporting is not exercised: `BuildConfig.CRASH_REPORTING_AVAILABLE` is false in the flavour the
+ * CI task runs in, so that switch is not composed there and its absence is pinned by the layer-A goldens.
+ * Where the gate is on it carries its own `testTag` too, so nothing here depends on which flavour built.
  *
- * Four of the five switches carry a `testTag`, which is the locator used here and in the goldens. The
- * Share Instance switch carries none, so it is found as the only untagged switch — asserted to be exactly
- * one, so the locator cannot quietly become "whichever switch comes first".
+ * Every switch the card composes carries a `testTag`, which is the locator used here and in the goldens —
+ * the Share Instance switch included, whose absence from that set made "the one untagged switch" ambiguous
+ * the moment the `sentry` flavour composed a second untagged one (#1231).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -495,27 +492,12 @@ class AdvancedCardTest {
     }
 
     /**
-     * The Share Instance switch, which the card gives no `testTag` (`AdvancedCard.kt:157-160`). Found as
-     * the only switch whose semantics carry no tag, and asserted to be the only one: a locator that would
-     * also match one of the four tagged switches would let these tests pass on the wrong control.
+     * The Share Instance switch, named by the `testTag` the card gives it (`AdvancedCard.kt:157-161`) like
+     * the other four. The card used to leave this switch untagged, so it had to be picked out as "the only
+     * switch with no tag" — a locator that stops resolving, rather than naming the wrong control, as soon
+     * as the flavour composes another untagged switch.
      */
-    private fun shareInstanceSwitch(): SemanticsNodeInteraction {
-        val switches = composeTestRule.onAllNodes(isToggleable())
-        val total = switches.fetchSemanticsNodes().size
-        val untagged =
-            (0 until total).filter { index ->
-                val config = switches[index].fetchSemanticsNode("switch $index").config
-                config.getOrNull(SemanticsProperties.Role) == Role.Switch &&
-                    !config.contains(SemanticsProperties.TestTag)
-            }
-        assertEquals(
-            "expected the card's $total switches to leave exactly one untagged (the Share Instance " +
-                "switch), found $untagged of $total",
-            1,
-            untagged.size,
-        )
-        return switches[untagged.first()]
-    }
+    private fun shareInstanceSwitch(): SemanticsNodeInteraction = composeTestRule.onNodeWithTag("share_instance_hosting_toggle")
 
     /** The inline Restart button: a clickable node whose whole label is the restart string. */
     private fun hasRestartLabel(): SemanticsMatcher = hasClickAction() and hasText(resText(R.string.settings_advanced_restart), substring = false)
@@ -540,6 +522,7 @@ class AdvancedCardTest {
         private val ALL_TOGGLE_TAGS =
             listOf(
                 "transport_node_toggle",
+                "share_instance_hosting_toggle",
                 "announce_filter_toggle",
                 "threads_enabled_toggle",
                 "auto_start_on_boot_toggle",

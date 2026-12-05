@@ -40,7 +40,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(
     sdk = [34],
     application = Application::class,
-    qualifiers = "w411dp-h891dp-xhdpi",
+    qualifiers = "w411dp-h947dp-xhdpi",
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FlashProgressStepFontScaleTest : FlashProgressStepReachabilityFixture() {

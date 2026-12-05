@@ -15,14 +15,14 @@ import org.robolectric.annotation.GraphicsMode
  * the viewport, or a header that has drifted into the scrolling band, means a device the user can
  * see but not choose. Device shape is pinned through the `@Config` qualifier per the harness
  * helper's Robolectric caveat; the frame the assertions measure against is the same 640x320,
- * established by the fixture's own `windowFrame` so both dimensions are stated by the test that
+ * established by the shared `withPhoneWindow` so both dimensions are stated by the test that
  * depends on them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [34],
     application = Application::class,
-    qualifiers = "w640dp-h320dp-xhdpi",
+    qualifiers = "w640dp-h368dp-xhdpi",
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeviceSelectionStepLandscapeTest : DeviceSelectionStepReachabilityFixture() {

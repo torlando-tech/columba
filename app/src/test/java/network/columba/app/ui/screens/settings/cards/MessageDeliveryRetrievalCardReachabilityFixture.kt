@@ -625,11 +625,6 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /** Every Material 3 `Switch` publishes this role; none of this card's other controls does. */
         private val SWITCH_ROLE_MATCHER = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)

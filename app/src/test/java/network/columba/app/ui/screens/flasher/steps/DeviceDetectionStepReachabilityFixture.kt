@@ -199,7 +199,6 @@ abstract class DeviceDetectionStepReachabilityFixture {
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
         /** Slack for the frame helper's own rounding when checking the window size. */
-        private val FRAME_TOLERANCE_DP = 1.dp
 
         /** A device the handshake read completely; only its board matters to these layouts. */
         private val T_BEAM_SUPREME =

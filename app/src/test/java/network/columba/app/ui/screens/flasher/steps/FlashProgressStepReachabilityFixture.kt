@@ -231,6 +231,5 @@ abstract class FlashProgressStepReachabilityFixture {
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
         /** Slack for the frame helper's own rounding when checking the window size. */
-        private val FRAME_TOLERANCE_DP = 1.dp
     }
 }

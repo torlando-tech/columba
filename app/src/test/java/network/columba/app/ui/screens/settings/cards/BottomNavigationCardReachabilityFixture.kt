@@ -621,11 +621,6 @@ abstract class BottomNavigationCardReachabilityFixture {
         tab: NavTab,
     ): String = resText(id, tabLabel(tab))
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * Height of the stand-in block above the card, in dp. A lower bound on what `SettingsScreen`

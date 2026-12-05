@@ -533,11 +533,6 @@ abstract class AdvancedCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * A backend that supports both gated sections, so the card renders its complete body.

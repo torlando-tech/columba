@@ -441,11 +441,6 @@ abstract class BatteryOptimizationCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * A `selectable` profile row: the role `Modifier.selectable` publishes plus the click action its

@@ -709,11 +709,6 @@ abstract class ThemeSelectionCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * A chip is any `FilterChip` node — the seam a user taps, carrying its click action and its

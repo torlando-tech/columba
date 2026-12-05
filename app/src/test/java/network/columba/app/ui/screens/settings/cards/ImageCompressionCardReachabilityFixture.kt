@@ -612,11 +612,6 @@ abstract class ImageCompressionCardReachabilityFixture {
             node.config.getOrNull(SemanticsProperties.Text)?.any { it.startsWith(prefix) } == true
         }
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * Height of the stand-in block above the card, in dp: a lower bound on what `SettingsScreen`

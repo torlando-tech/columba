@@ -496,11 +496,6 @@ abstract class AutoAnnounceCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id, *args)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /** `ScrollAxisRange(value=…, maxValue=…)` as the column publishes it in the semantics tree. */
         private val SCROLL_AXIS =

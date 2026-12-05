@@ -573,11 +573,6 @@ abstract class IdentityCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     /**
      * A plain row of [ROW_UNDER_CARD_DP] for [renderExpandedCard]'s `belowCard` slot: the stand-in for a row
      * this card grew under its deepest control. Deliberately unlabelled — it is content, not a control, and

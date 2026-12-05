@@ -647,11 +647,6 @@ abstract class TcpClientWizardScreenReachabilityFixture {
 
     private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * Community servers past the fixture's two. The list is a boundary value the step asks its seam

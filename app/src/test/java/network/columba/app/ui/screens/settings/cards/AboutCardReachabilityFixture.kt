@@ -417,11 +417,6 @@ abstract class AboutCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id, *args)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /** A device with every protocol probed, so the card renders its complete body. */
         private val SYSTEM_INFO =

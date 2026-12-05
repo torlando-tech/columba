@@ -529,11 +529,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
 
     protected fun resText(id: Int): String = harnessResText(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     /** The `ScrollAxisRange` the band publishes, in pixels. */
     private data class ScrollExtent(
         val value: Float,

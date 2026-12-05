@@ -650,11 +650,6 @@ abstract class LocationSharingCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * An interval chip: `FilterChip` puts its `selectable` state on the same node its `onClick`

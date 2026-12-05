@@ -420,11 +420,6 @@ abstract class NotificationSettingsCardReachabilityFixture {
             .getApplicationContext<Application>()
             .resources.displayMetrics.density
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     /** The `ScrollAxisRange` the band publishes, in pixels. */
     private data class ScrollExtent(
         val value: Float,

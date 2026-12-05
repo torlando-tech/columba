@@ -22,8 +22,8 @@ import org.robolectric.annotation.GraphicsMode
  * scrolling, and each enlarged control still has to arrive whole inside it.
  *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and
- * measures against a frame [LocationSharingCardReachabilityFixture.assertFrameIsWindow] certifies equals
- * the composition root — the whole 411x891 dp screen. This rig launches its activity through
+ * measures against a frame [network.columba.app.test.assertHarnessWindowFitsViewport] certifies
+ * against the composition root — the whole 411x891 dp screen. This rig launches its activity through
  * `createAndroidComposeRule`, whose window carries no status/navigation band, so the claim here is the
  * full screen height rather than the 835 dp a `createComposeRule` rig reports for the same qualifier; the
  * assertion measures what the harness really shows either way, and the 64 dp app bar the band starts

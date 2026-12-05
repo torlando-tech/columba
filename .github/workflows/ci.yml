@@ -288,7 +288,13 @@ jobs:
     name: Kotlin Tests (Shard ${{ matrix.shard }}/4)
     needs: [lint, validate-wrapper]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 25, not 20 (issue 159). The ceiling covers the post-job Gradle-home save as well as
+    # the test steps, and a congested runner stretches the shard itself: run 47356905678
+    # measured `Run app unit tests (shard 0)` at 14m19s (the 43-run baseline max is
+    # 11m04s) plus a 2m06s Sentry step — both `BUILD SUCCESSFUL` — and then cancelled the
+    # job at 20m04s with the 252 MB cache save still at 73%. That is the flake registry's
+    # shard-0-at-the-ceiling family: no failing test behind it, just budget.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -369,21 +375,13 @@ jobs:
             sleep 15
           done
 
-      - name: Run MessagingScreenTest in an isolated fork
-        # In a shard fork the class fails CI-only with every Paging-backed test stuck on the
-        # empty state, even after the main looper is drained (see #1296); running it alone in a
-        # fresh JVM passes deterministically.
-        # -PtestResultsSuffix keeps this run's results and reports in their own directories, so
-        # the shard invocation in the next step cannot replace them and both sets are uploaded.
-        if: matrix.shard == 0
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
-
       - name: Run app unit tests (shard ${{ matrix.shard }})
         # Build cache enabled for faster incremental builds
         # AIDL and JaCoCo caching issues are handled by clean steps above
         # Shared behavior runs on noSentry; the privacy adapter is checked by the
         # `Sentry Privacy and Memory Diagnostics` job, never inside a shard.
-        # MessagingScreenTest is excluded here: it runs in its own JVM in the step above.
+        # MessagingScreenTest is excluded here: it runs alone in the `MessagingScreenTest
+        # (isolated JVM)` job below, so it costs this shard no part of its budget (issue 159).
         run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest --stacktrace --max-workers=4
 
       - name: Upload unit test results
@@ -422,6 +420,111 @@ jobs:
           path: |
             **/build/reports/jacoco/
           retention-days: 7
+
+  messaging-isolated-tests:
+    name: MessagingScreenTest (isolated JVM)
+    needs: [lint, validate-wrapper]
+    runs-on: ubuntu-latest
+    # Own job, own budget (issue 159). This used to be the first step of "Kotlin Tests
+    # (Shard 0/4)", where it cost 4m23s median / 5m51s max — about 80% of which is the app
+    # and unit-test compile any fresh-JVM invocation pays before it can run one class
+    # (measured in run 47356905678: 4m33s of compile against 41s of MessagingScreenTest) —
+    # and shard 0 was the job running out of its ceiling: 20m25s cancelled, 19m10s p90,
+    # 16m13s median across 43 runs. Out here no shard pays for it, and this job's own
+    # worst case so far is 5m53s of Gradle inside an 8m19s job, so the 25-minute ceiling
+    # is headroom for a cold Gradle User Home rather than a number to defend.
+    # The setup steps below mirror the shard jobs' steps rather than a shared composite:
+    # every job in this file spells out its own checkout/toolchain/cache, and the
+    # isolated run needs the same Gradle User Home and Robolectric cache discipline it
+    # had when it lived inside a shard.
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: false
+          # Same discipline as the shards: the post step saves on failure too and cache
+          # entries are immutable, so prune before every save — and never fall back to
+          # another job's Gradle User Home. This job's own home replays its :app compile
+          # outputs from run to run.
+          cache-cleanup: always
+          gradle-home-cache-strict-match: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Cache Robolectric Android SDKs
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          # Keyed exactly like the shard jobs' entry, so the android-all jars are already
+          # uploaded for the SHA under review.
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
+      - name: Resolve dependencies (with retry)
+        # The isolated invocation used to ride on the shard job's warm-up; keep it here so
+        # a transient Maven error stays distinguishable from a test failure.
+        run: |
+          for attempt in 1 2 3; do
+            echo "Dependency resolution attempt $attempt/3..."
+            if ./gradlew :app:dependencies --configuration noSentryKotlinBackendDebugUnitTestRuntimeClasspath -q 2>/dev/null; then
+              echo "Dependencies resolved successfully."
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to resolve dependencies after 3 attempts"
+              exit 1
+            fi
+            echo "::warning::Dependency resolution failed (attempt $attempt), retrying in 15s..."
+            sleep 15
+          done
+
+      - name: Run MessagingScreenTest in an isolated JVM
+        # Why it is alone: in a shard fork the class fails CI-only with every Paging-backed
+        # test stuck on the empty state, even after the main looper is drained (see #1296);
+        # in a fresh JVM it passes deterministically.
+        # -PtestResultsSuffix keeps the results and reports in directories named for this
+        # run instead of the bare task-name directory, so the artifacts below cannot be
+        # confused with — or replaced by — a shard's results.
+        # Step budget inside the job budget: a hung Robolectric fork or a wedged Kotlin
+        # daemon fails this step and names itself, instead of being swept into the job
+        # timeout as an unattributable `cancelled`.
+        timeout-minutes: 20
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
+
+      - name: Upload isolated MessagingScreenTest results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: messaging-isolated-test-results
+          path: |
+            **/build/test-results/test*-messaging-isolated/*.xml
+          retention-days: 7
+
+      - name: Upload isolated MessagingScreenTest reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: messaging-isolated-test-reports
+          path: |
+            **/build/reports/tests/messaging-isolated/
+          retention-days: 7
+
 
   sentry-privacy-tests:
     name: Sentry Privacy and Memory Diagnostics

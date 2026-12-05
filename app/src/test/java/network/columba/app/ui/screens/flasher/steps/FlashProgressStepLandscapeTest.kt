@@ -51,7 +51,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(
     sdk = [34],
     application = Application::class,
-    qualifiers = "w640dp-h320dp-xhdpi",
+    qualifiers = "w640dp-h368dp-xhdpi",
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FlashProgressStepLandscapeTest : FlashProgressStepReachabilityFixture() {

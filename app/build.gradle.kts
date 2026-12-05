@@ -397,10 +397,10 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = "2048m"
-                // CI runs one class twice in the same job (sharded run plus an isolated run of a
-                // class that cannot share a fork). A second invocation of the same Test task
-                // replaces its results and reports, so the isolated run passes this suffix and
-                // writes to separate result/report directories instead of clobbering the shard.
+                // CI also runs some classes apart from the shards, in a job of their own, because
+                // they cannot share a fork with the rest (see ci.yml). This suffix names those
+                // runs' result and report directories, so they are never mistaken for — or
+                // replaced by — a shard's results written by the same Test task.
                 val testTask = it
                 project
                     .findProperty("testResultsSuffix")

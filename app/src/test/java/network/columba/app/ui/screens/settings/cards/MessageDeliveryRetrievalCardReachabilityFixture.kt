@@ -3,7 +3,6 @@ package network.columba.app.ui.screens.settings.cards
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -21,7 +20,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,8 +30,11 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
+import network.columba.app.test.HARNESS_WINDOW_TAG
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.ui.theme.ColumbaTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,14 +80,15 @@ import kotlin.math.abs
  * switches and six identically-shaped chips. Non-vacuity is measured first: the band must publish a positive
  * scroll range, which is also what reddens a card that cannot be scrolled at all.
  *
- * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped in a
- * `fillMaxSize` box carrying the reserved harness window tag, so the box the containment checks measure against
- * is *the* window the rule shows — [assertFrameIsWindow] proves that box measures the width and height the
- * runner claims and that its bounds coincide with the composition root. `ComposeUiHarness.withWindowHeightDp`
- * is not used: it pins the width at 640 dp, and the extra width over a real phone (411 dp) removes exactly the
- * wrapping pressure that makes a 2x-font row too tall for the band. The band itself carries [BAND_TAG] rather
- * than being located by `hasScrollAction()` alone, because this card's manual-relay form contains two
- * `OutlinedTextField`s and the checks must not have to guess which scrollable node is the page.
+ * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped in the
+ * shared `ComposeUiHarness.withPhoneWindow` frame at the width and height the runner declares, so the box the
+ * containment checks measure against is *the* window the rule shows —
+ * [network.columba.app.test.assertHarnessWindowFitsViewport] certifies that frame before any reachability claim.
+ * `withPhoneWindow` is called with both dimensions rather than through `withWindowHeightDp`: it pins the width at
+ * 640 dp, and the extra width over a real phone (411 dp) removes exactly the wrapping pressure that makes a
+ * 2x-font row too tall for the band. The band itself carries [BAND_TAG] rather than being located by
+ * `hasScrollAction()` alone, because this card's manual-relay form contains two `OutlinedTextField`s and the
+ * checks must not have to guess which scrollable node is the page.
  *
  * The runners are `MessageDeliveryRetrievalCardFontScaleTest` and
  * `MessageDeliveryRetrievalCardLandscapeTest` — one class per file so CI's filename-based shard discovery
@@ -109,7 +111,7 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
     protected fun renderExpandedCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
             ColumbaTheme {
-                Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
+                withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
                     // The host's band, modifier for modifier: `SettingsScreen` lays its cards out in
                     // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
                     // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between them
@@ -159,34 +161,9 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
             }
         }
         composeRule.waitForIdle()
-        assertFrameIsWindow()
-    }
-
-    /**
-     * The measured window, before any reachability claim: the tagged frame must be present exactly once, must
-     * measure the size this variant states, and must coincide with the composition root.
-     *
-     * Without this the containment assertions below could measure a box its parent coerced to another size — or
-     * a box taller than the window the rule actually shows — in which case an action stranded off-screen would
-     * still lie "inside the window".
-     */
-    private fun assertFrameIsWindow() {
-        val frame = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
-        val root = composeRule.onNode(isRoot()).getUnclippedBoundsInRoot()
-        assertTrue(
-            "the harness window measured ${(frame.right - frame.left)}x${frame.bottom - frame.top}, " +
-                "not the ${windowWidthDp}x$windowHeightDp this variant claims (root $root): the " +
-                "reachability numbers below would describe a different screen than the qualifier asks for",
-            dpNear(frame.right - frame.left, windowWidthDp) &&
-                dpNear(frame.bottom - frame.top, windowHeightDp),
-        )
-        assertTrue(
-            "the harness window $frame does not coincide with the composition root $root, so " +
-                "assertions against it are not assertions about the window the rule shows",
-            dpNear(frame.left, root.left) &&
-                dpNear(frame.top, root.top) &&
-                dpNear(frame.right, root.right) &&
-                dpNear(frame.bottom, root.bottom),
+        composeRule.assertHarnessWindowFitsViewport(
+            windowWidthDp.value.toInt(),
+            windowHeightDp.value.toInt(),
         )
     }
 
@@ -648,11 +625,6 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /** Every Material 3 `Switch` publishes this role; none of this card's other controls does. */
         private val SWITCH_ROLE_MATCHER = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
@@ -735,8 +707,5 @@ abstract class MessageDeliveryRetrievalCardReachabilityFixture {
 
         /** This rig's own tag on the scrolling column, so [requireBand] cannot land on a text field. */
         private const val BAND_TAG = "columba-ui-harness-band"
-
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
     }
 }

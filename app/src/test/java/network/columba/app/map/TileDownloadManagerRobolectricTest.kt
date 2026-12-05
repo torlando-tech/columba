@@ -59,124 +59,105 @@ class TileDownloadManagerRobolectricTest {
         testOutputDir.deleteRecursively()
     }
 
+    /**
+     * Runs [block] with `MBTilesWriter`'s constructor mocked, and releases the mock even when
+     * [block] fails.
+     *
+     * `mockkConstructor` instruments the class for the whole JVM and `clearAllMocks()` in
+     * [tearDown] does not undo constructor mocking, so a test that fails between its mock and
+     * its unmock would leave every `MBTilesWriter` constructed later in the same fork -- ten
+     * classes' worth under `forkEvery(10)` -- answering as a mock instead of writing tiles.
+     */
+    private fun <T> withMockedTileWriterConstructor(block: () -> T): T {
+        mockkConstructor(MBTilesWriter::class)
+        try {
+            return block()
+        } finally {
+            unmockkConstructor(MBTilesWriter::class)
+        }
+    }
+
     // ========== RMSP Download Tests ==========
 
     @Test
     fun `downloadRegion with RMSP source returns file on success`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_test.mbtiles")
-            val tileData = createMockRmspTileData(listOf(Triple(10, 163, 395)))
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_test.mbtiles")
+                val tileData = createMockRmspTileData(listOf(Triple(10, 163, 395)))
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> tileData }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> tileData }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
 
-            mockkConstructor(MBTilesWriter::class)
+                val manager = TileDownloadManager(context, source)
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 1,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
 
-            val manager = TileDownloadManager(context, source)
-            val result =
-                manager.downloadRegion(
-                    centerLat = 37.7749,
-                    centerLon = -122.4194,
-                    radiusKm = 1,
-                    minZoom = 10,
-                    maxZoom = 10,
-                    name = "Test Region",
-                    outputFile = outputFile,
-                )
+                advanceUntilIdle()
 
-            advanceUntilIdle()
-
-            assertNotNull(result)
-            assertEquals(outputFile, result)
-
-            unmockkConstructor(MBTilesWriter::class)
+                assertNotNull(result)
+                assertEquals(outputFile, result)
+            }
         }
 
     @Test
     fun `downloadRegion with RMSP source returns null when no tiles received`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_empty.mbtiles")
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_empty.mbtiles")
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> null }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> null }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
 
-            mockkConstructor(MBTilesWriter::class)
+                val manager = TileDownloadManager(context, source)
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 1,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
 
-            val manager = TileDownloadManager(context, source)
-            val result =
-                manager.downloadRegion(
-                    centerLat = 37.7749,
-                    centerLon = -122.4194,
-                    radiusKm = 1,
-                    minZoom = 10,
-                    maxZoom = 10,
-                    name = "Test Region",
-                    outputFile = outputFile,
-                )
+                advanceUntilIdle()
 
-            advanceUntilIdle()
-
-            assertNull(result)
-
-            unmockkConstructor(MBTilesWriter::class)
+                assertNull(result)
+            }
         }
 
     @Test
     fun `downloadRegion with RMSP source deduplicates tiles`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_dedup.mbtiles")
-            // Create data with duplicate tiles
-            val duplicateTileData =
-                createMockRmspTileData(
-                    listOf(
-                        Triple(10, 163, 395),
-                        Triple(10, 163, 395), // Duplicate
-                        Triple(10, 164, 395),
-                    ),
-                )
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_dedup.mbtiles")
+                // Create data with duplicate tiles
+                val duplicateTileData =
+                    createMockRmspTileData(
+                        listOf(
+                            Triple(10, 163, 395),
+                            Triple(10, 163, 395), // Duplicate
+                            Triple(10, 164, 395),
+                        ),
+                    )
 
-            var fetchCount = 0
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
-                fetchCount++
-                duplicateTileData
-            }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+                var fetchCount = 0
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
+                    fetchCount++
+                    duplicateTileData
+                }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
 
-            mockkConstructor(MBTilesWriter::class)
-
-            val manager = TileDownloadManager(context, source)
-            manager.downloadRegion(
-                centerLat = 37.7749,
-                centerLon = -122.4194,
-                radiusKm = 1,
-                minZoom = 10,
-                maxZoom = 10,
-                name = "Test Region",
-                outputFile = outputFile,
-            )
-
-            advanceUntilIdle()
-
-            // Verify fetchTiles was called (at least once for each geohash)
-            assertTrue(fetchCount > 0)
-
-            unmockkConstructor(MBTilesWriter::class)
-        }
-
-    @Test
-    fun `downloadRegion with RMSP source handles empty tile data gracefully`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_empty_data.mbtiles")
-
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
-                ByteArray(0) // Empty data
-            }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
-
-            mockkConstructor(MBTilesWriter::class)
-
-            val manager = TileDownloadManager(context, source)
-            val result =
+                val manager = TileDownloadManager(context, source)
                 manager.downloadRegion(
                     centerLat = 37.7749,
                     centerLon = -122.4194,
@@ -187,70 +168,97 @@ class TileDownloadManagerRobolectricTest {
                     outputFile = outputFile,
                 )
 
-            advanceUntilIdle()
+                advanceUntilIdle()
 
-            // Should return null because no tiles were received
-            assertNull(result)
+                // Verify fetchTiles was called (at least once for each geohash)
+                assertTrue(fetchCount > 0)
+            }
+        }
 
-            unmockkConstructor(MBTilesWriter::class)
+    @Test
+    fun `downloadRegion with RMSP source handles empty tile data gracefully`() =
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_empty_data.mbtiles")
+
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
+                    ByteArray(0) // Empty data
+                }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+
+                val manager = TileDownloadManager(context, source)
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 1,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
+
+                advanceUntilIdle()
+
+                // Should return null because no tiles were received
+                assertNull(result)
+            }
         }
 
     // ========== Progress Callback Tests ==========
 
     @Test
     fun `downloadRegion with RMSP updates progress status through lifecycle`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_progress.mbtiles")
-            val tileData = createMockRmspTileData(listOf(Triple(10, 163, 395)))
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_progress.mbtiles")
+                val tileData = createMockRmspTileData(listOf(Triple(10, 163, 395)))
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> tileData }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> tileData }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
 
-            mockkConstructor(MBTilesWriter::class)
+                val manager = TileDownloadManager(context, source)
+                val observedStatuses = mutableListOf<TileDownloadManager.DownloadProgress.Status>()
+                val collectorReady = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-            val manager = TileDownloadManager(context, source)
-            val observedStatuses = mutableListOf<TileDownloadManager.DownloadProgress.Status>()
-            val collectorReady = kotlinx.coroutines.CompletableDeferred<Unit>()
-
-            // Collect progress updates
-            val collectJob =
-                launch {
-                    manager.progress
-                        .onStart { collectorReady.complete(Unit) }
-                        .collect { progress ->
-                            if (progress.status !in observedStatuses) {
-                                observedStatuses.add(progress.status)
+                // Collect progress updates
+                val collectJob =
+                    launch {
+                        manager.progress
+                            .onStart { collectorReady.complete(Unit) }
+                            .collect { progress ->
+                                if (progress.status !in observedStatuses) {
+                                    observedStatuses.add(progress.status)
+                                }
                             }
-                        }
-                }
+                    }
 
-            // Wait for collector to actually be subscribed before starting download
-            collectorReady.await()
+                // Wait for collector to actually be subscribed before starting download
+                collectorReady.await()
 
-            manager.downloadRegion(
-                centerLat = 37.7749,
-                centerLon = -122.4194,
-                radiusKm = 1,
-                minZoom = 10,
-                maxZoom = 10,
-                name = "Test Region",
-                outputFile = outputFile,
-            )
+                manager.downloadRegion(
+                    centerLat = 37.7749,
+                    centerLon = -122.4194,
+                    radiusKm = 1,
+                    minZoom = 10,
+                    maxZoom = 10,
+                    name = "Test Region",
+                    outputFile = outputFile,
+                )
 
-            advanceUntilIdle()
-            collectJob.cancel()
+                advanceUntilIdle()
+                collectJob.cancel()
 
-            // Verify we went through expected status progression
-            assertTrue(
-                "Should include CALCULATING status",
-                observedStatuses.contains(TileDownloadManager.DownloadProgress.Status.CALCULATING),
-            )
-            assertTrue(
-                "Should include DOWNLOADING status",
-                observedStatuses.contains(TileDownloadManager.DownloadProgress.Status.DOWNLOADING),
-            )
-
-            unmockkConstructor(MBTilesWriter::class)
+                // Verify we went through expected status progression
+                assertTrue(
+                    "Should include CALCULATING status",
+                    observedStatuses.contains(TileDownloadManager.DownloadProgress.Status.CALCULATING),
+                )
+                assertTrue(
+                    "Should include DOWNLOADING status",
+                    observedStatuses.contains(TileDownloadManager.DownloadProgress.Status.DOWNLOADING),
+                )
+            }
         }
 
     // ========== Cancellation Tests ==========
@@ -306,18 +314,51 @@ class TileDownloadManagerRobolectricTest {
 
     @Test
     fun `downloadRegion with RMSP sets ERROR status on exception`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_error.mbtiles")
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_error.mbtiles")
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
-                throw java.io.IOException("Simulated RMSP error")
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
+                    throw java.io.IOException("Simulated RMSP error")
+                }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+
+                val manager = TileDownloadManager(context, source)
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 1,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
+
+                advanceUntilIdle()
+
+                assertNull(result)
+                assertEquals(
+                    TileDownloadManager.DownloadProgress.Status.ERROR,
+                    manager.progress.value.status,
+                )
+                assertNotNull(manager.progress.value.errorMessage)
             }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+        }
 
-            mockkConstructor(MBTilesWriter::class)
+    @Test
+    fun `error message is captured in progress state`() =
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_error_msg.mbtiles")
+                val expectedErrorMessage = "Custom RMSP fetch error"
 
-            val manager = TileDownloadManager(context, source)
-            val result =
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
+                    throw java.io.IOException(expectedErrorMessage)
+                }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+
+                val manager = TileDownloadManager(context, source)
                 manager.downloadRegion(
                     centerLat = 37.7749,
                     centerLon = -122.4194,
@@ -328,47 +369,10 @@ class TileDownloadManagerRobolectricTest {
                     outputFile = outputFile,
                 )
 
-            advanceUntilIdle()
+                advanceUntilIdle()
 
-            assertNull(result)
-            assertEquals(
-                TileDownloadManager.DownloadProgress.Status.ERROR,
-                manager.progress.value.status,
-            )
-            assertNotNull(manager.progress.value.errorMessage)
-
-            unmockkConstructor(MBTilesWriter::class)
-        }
-
-    @Test
-    fun `error message is captured in progress state`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_error_msg.mbtiles")
-            val expectedErrorMessage = "Custom RMSP fetch error"
-
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
-                throw java.io.IOException(expectedErrorMessage)
+                assertEquals(UiMessage.Raw(expectedErrorMessage), manager.progress.value.errorMessage)
             }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
-
-            mockkConstructor(MBTilesWriter::class)
-
-            val manager = TileDownloadManager(context, source)
-            manager.downloadRegion(
-                centerLat = 37.7749,
-                centerLon = -122.4194,
-                radiusKm = 1,
-                minZoom = 10,
-                maxZoom = 10,
-                name = "Test Region",
-                outputFile = outputFile,
-            )
-
-            advanceUntilIdle()
-
-            assertEquals(UiMessage.Raw(expectedErrorMessage), manager.progress.value.errorMessage)
-
-            unmockkConstructor(MBTilesWriter::class)
         }
 
     // ========== Estimate Download Tests ==========
@@ -468,73 +472,69 @@ class TileDownloadManagerRobolectricTest {
 
     @Test
     fun `RMSP tile data with insufficient header bytes is handled`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_short_header.mbtiles")
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_short_header.mbtiles")
 
-            // Only 2 bytes - less than the 4-byte tile count header
-            val shortData = ByteArray(2) { 0 }
+                // Only 2 bytes - less than the 4-byte tile count header
+                val shortData = ByteArray(2) { 0 }
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> shortData }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> shortData }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
 
-            mockkConstructor(MBTilesWriter::class)
+                val manager = TileDownloadManager(context, source)
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 1,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
 
-            val manager = TileDownloadManager(context, source)
-            val result =
-                manager.downloadRegion(
-                    centerLat = 37.7749,
-                    centerLon = -122.4194,
-                    radiusKm = 1,
-                    minZoom = 10,
-                    maxZoom = 10,
-                    name = "Test Region",
-                    outputFile = outputFile,
-                )
+                advanceUntilIdle()
 
-            advanceUntilIdle()
-
-            // Should return null because no valid tiles were unpacked
-            assertNull(result)
-
-            unmockkConstructor(MBTilesWriter::class)
+                // Should return null because no valid tiles were unpacked
+                assertNull(result)
+            }
         }
 
     @Test
     fun `RMSP tile data with truncated tile entry is handled`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_truncated.mbtiles")
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_truncated.mbtiles")
 
-            // Create data with tile count=1 but truncated tile entry
-            val buffer = ByteBuffer.allocate(10).order(ByteOrder.BIG_ENDIAN)
-            buffer.putInt(1) // tile count = 1
-            buffer.put(10.toByte()) // z
-            buffer.putInt(163) // x (incomplete - missing y, size, data)
+                // Create data with tile count=1 but truncated tile entry
+                val buffer = ByteBuffer.allocate(10).order(ByteOrder.BIG_ENDIAN)
+                buffer.putInt(1) // tile count = 1
+                buffer.put(10.toByte()) // z
+                buffer.putInt(163) // x (incomplete - missing y, size, data)
 
-            val truncatedData = buffer.array()
+                val truncatedData = buffer.array()
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> truncatedData }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ -> truncatedData }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
 
-            mockkConstructor(MBTilesWriter::class)
+                val manager = TileDownloadManager(context, source)
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 1,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
 
-            val manager = TileDownloadManager(context, source)
-            val result =
-                manager.downloadRegion(
-                    centerLat = 37.7749,
-                    centerLon = -122.4194,
-                    radiusKm = 1,
-                    minZoom = 10,
-                    maxZoom = 10,
-                    name = "Test Region",
-                    outputFile = outputFile,
-                )
+                advanceUntilIdle()
 
-            advanceUntilIdle()
-
-            // Should return null because tile was truncated
-            assertNull(result)
-
-            unmockkConstructor(MBTilesWriter::class)
+                // Should return null because tile was truncated
+                assertNull(result)
+            }
         }
 
     // ========== RMSP Tile Validation Tests ==========
@@ -660,76 +660,72 @@ class TileDownloadManagerRobolectricTest {
 
     @Test
     fun `RMSP uses appropriate geohash precision for small radius`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_precision_small.mbtiles")
-            val observedGeohashes = mutableListOf<String>()
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_precision_small.mbtiles")
+                val observedGeohashes = mutableListOf<String>()
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { geohash, _ ->
-                observedGeohashes.add(geohash)
-                createMockRmspTileData(listOf(Triple(10, 163, 395)))
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { geohash, _ ->
+                    observedGeohashes.add(geohash)
+                    createMockRmspTileData(listOf(Triple(10, 163, 395)))
+                }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+
+                val manager = TileDownloadManager(context, source)
+                manager.downloadRegion(
+                    centerLat = 37.7749,
+                    centerLon = -122.4194,
+                    radiusKm = 3, // Small radius - should use precision 5
+                    minZoom = 10,
+                    maxZoom = 10,
+                    name = "Test Region",
+                    outputFile = outputFile,
+                )
+
+                advanceUntilIdle()
+
+                // Verify geohashes have precision 5 (5 characters)
+                assertTrue("Should have observed geohashes", observedGeohashes.isNotEmpty())
+                assertTrue(
+                    "Geohashes should have precision 5 for small radius",
+                    observedGeohashes.all { it.length == 5 },
+                )
             }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
-
-            mockkConstructor(MBTilesWriter::class)
-
-            val manager = TileDownloadManager(context, source)
-            manager.downloadRegion(
-                centerLat = 37.7749,
-                centerLon = -122.4194,
-                radiusKm = 3, // Small radius - should use precision 5
-                minZoom = 10,
-                maxZoom = 10,
-                name = "Test Region",
-                outputFile = outputFile,
-            )
-
-            advanceUntilIdle()
-
-            // Verify geohashes have precision 5 (5 characters)
-            assertTrue("Should have observed geohashes", observedGeohashes.isNotEmpty())
-            assertTrue(
-                "Geohashes should have precision 5 for small radius",
-                observedGeohashes.all { it.length == 5 },
-            )
-
-            unmockkConstructor(MBTilesWriter::class)
         }
 
     @Test
     fun `RMSP uses appropriate geohash precision for large radius`() =
-        runTest {
-            val outputFile = File(testOutputDir, "rmsp_precision_large.mbtiles")
-            val observedGeohashes = mutableListOf<String>()
+        withMockedTileWriterConstructor {
+            runTest {
+                val outputFile = File(testOutputDir, "rmsp_precision_large.mbtiles")
+                val observedGeohashes = mutableListOf<String>()
 
-            val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { geohash, _ ->
-                observedGeohashes.add(geohash)
-                createMockRmspTileData(listOf(Triple(10, 163, 395)))
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { geohash, _ ->
+                    observedGeohashes.add(geohash)
+                    createMockRmspTileData(listOf(Triple(10, 163, 395)))
+                }
+                val source = TileSource.Rmsp("test_server_hash", fetchTiles)
+
+                val manager = TileDownloadManager(context, source)
+                manager.downloadRegion(
+                    centerLat = 37.7749,
+                    centerLon = -122.4194,
+                    radiusKm = 100, // Large radius - should use precision 3 (~150km cells)
+                    minZoom = 10,
+                    maxZoom = 10,
+                    name = "Test Region",
+                    outputFile = outputFile,
+                )
+
+                advanceUntilIdle()
+
+                // Verify geohashes have precision 3 (3 characters) - precision 2 is too coarse (~630km)
+                assertTrue("Should have observed geohashes", observedGeohashes.isNotEmpty())
+                assertTrue(
+                    "Geohashes should have precision 3 for large radius",
+                    observedGeohashes.all { it.length == 3 },
+                )
             }
-            val source = TileSource.Rmsp("test_server_hash", fetchTiles)
-
-            mockkConstructor(MBTilesWriter::class)
-
-            val manager = TileDownloadManager(context, source)
-            manager.downloadRegion(
-                centerLat = 37.7749,
-                centerLon = -122.4194,
-                radiusKm = 100, // Large radius - should use precision 3 (~150km cells)
-                minZoom = 10,
-                maxZoom = 10,
-                name = "Test Region",
-                outputFile = outputFile,
-            )
-
-            advanceUntilIdle()
-
-            // Verify geohashes have precision 3 (3 characters) - precision 2 is too coarse (~630km)
-            assertTrue("Should have observed geohashes", observedGeohashes.isNotEmpty())
-            assertTrue(
-                "Geohashes should have precision 3 for large radius",
-                observedGeohashes.all { it.length == 3 },
-            )
-
-            unmockkConstructor(MBTilesWriter::class)
         }
 
     // ========== Helper Functions ==========

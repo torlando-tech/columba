@@ -30,7 +30,6 @@ NotificationTypesCard
 OfflineMapRegionCard
 PendingContactBottomSheet
 QualityOptionRow
-RNodeFlasherScreen
 ReactionModeOverlay
 RecommendedChip
 SharedInstanceHostCard

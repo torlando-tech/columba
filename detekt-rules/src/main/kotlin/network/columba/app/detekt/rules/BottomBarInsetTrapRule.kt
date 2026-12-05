@@ -49,8 +49,17 @@ class BottomBarInsetTrapRule(
             debt = Debt.FIVE_MINS,
         )
 
+    private var testSource = false
+
+    override fun visitKtFile(file: org.jetbrains.kotlin.psi.KtFile) {
+        val path = file.virtualFilePath.replace('\\', '/')
+        testSource = "/src/test/" in path || "/src/androidTest/" in path
+        super.visitKtFile(file)
+    }
+
     override fun visitDotQualifiedExpression(expression: KtDotQualifiedExpression) {
         super.visitDotQualifiedExpression(expression)
+        if (testSource) return
         if (expression.text == "NavigationBarDefaults.windowInsets" ||
             expression.text.endsWith(".NavigationBarDefaults.windowInsets")
         ) {
@@ -69,6 +78,7 @@ class BottomBarInsetTrapRule(
 
     override fun visitBinaryExpression(expression: KtBinaryExpression) {
         super.visitBinaryExpression(expression)
+        if (testSource) return
         if (expression.operationToken != KtTokens.MINUS) return
         val left = expression.left?.text.orEmpty()
         val right = expression.right?.text.orEmpty()
@@ -88,6 +98,7 @@ class BottomBarInsetTrapRule(
 
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
+        if (testSource) return
         val callee = expression.calleeExpression?.text.orEmpty()
         if (callee != "padding" && callee != "PaddingValues" &&
             !callee.endsWith(".padding") && !callee.endsWith(".PaddingValues")

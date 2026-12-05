@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.clearAllMocks
+import io.mockk.every
 import io.mockk.mockkConstructor
 import io.mockk.unmockkConstructor
 import kotlinx.coroutines.Dispatchers
@@ -140,7 +141,9 @@ class TileDownloadManagerRobolectricTest {
         withMockedTileWriterConstructor {
             runTest {
                 val outputFile = File(testOutputDir, "rmsp_dedup.mbtiles")
-                // Create data with duplicate tiles
+                // A 3 km radius is covered by several precision-5 geohash cells, and every one of
+                // them answers with this same 3-entry payload, two of which share (10, 163, 395):
+                // duplicates therefore arrive inside one payload AND across fetches.
                 val duplicateTileData =
                     createMockRmspTileData(
                         listOf(
@@ -150,28 +153,66 @@ class TileDownloadManagerRobolectricTest {
                         ),
                     )
 
-                var fetchCount = 0
-                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { _, _ ->
-                    fetchCount++
+                val requestedGeohashes = mutableListOf<String>()
+                val requestedZoomRanges = mutableListOf<List<Int>>()
+                val fetchTiles: suspend (String, List<Int>) -> ByteArray? = { geohash, zoomRange ->
+                    requestedGeohashes += geohash
+                    requestedZoomRanges += zoomRange
                     duplicateTileData
                 }
                 val source = TileSource.Rmsp("test_server_hash", fetchTiles)
 
+                // Count what reaches the writer instead of letting it insert rows: `writeTile`
+                // upserts on (zoom_level, tile_column, tile_row), so the finished MBTiles file
+                // holds the same two rows whether or not the manager de-duplicated. Only the
+                // write calls reveal the filtering, so this stubs that one method (open/close
+                // and the SQLite schema stay real) and records its arguments.
+                val writtenCoords = mutableListOf<Triple<Int, Int, Int>>()
+                val writtenPayloads = mutableListOf<ByteArray>()
+                every { anyConstructed<MBTilesWriter>().writeTile(any(), any(), any(), any()) } answers {
+                    writtenCoords += Triple(firstArg<Int>(), secondArg<Int>(), thirdArg<Int>())
+                    writtenPayloads += lastArg<ByteArray>().copyOf()
+                }
+
                 val manager = TileDownloadManager(context, source)
-                manager.downloadRegion(
-                    centerLat = 37.7749,
-                    centerLon = -122.4194,
-                    radiusKm = 1,
-                    minZoom = 10,
-                    maxZoom = 10,
-                    name = "Test Region",
-                    outputFile = outputFile,
-                )
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 3,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
 
                 advanceUntilIdle()
 
-                // Verify fetchTiles was called (at least once for each geohash)
-                assertTrue(fetchCount > 0)
+                assertEquals(outputFile, result)
+                assertTrue(
+                    "Several geohash cells must be requested so cross-fetch duplicates exist, got $requestedGeohashes",
+                    requestedGeohashes.size > 1,
+                )
+                assertEquals(
+                    "Every geohash cell must be requested once with the configured zoom range",
+                    List(requestedGeohashes.size) { listOf(10, 10) },
+                    requestedZoomRanges,
+                )
+                assertEquals(
+                    "Only the two unique tiles, in unpack order, each written exactly once",
+                    listOf(Triple(10, 163, 395), Triple(10, 164, 395)),
+                    writtenCoords,
+                )
+                assertTrue(
+                    "The ${requestedGeohashes.size * 3} unpacked entries must be filtered down to " +
+                        "${writtenCoords.size} writes",
+                    writtenCoords.size < requestedGeohashes.size * 3,
+                )
+                assertEquals(
+                    "Each unique tile must reach the writer with the exact payload bytes it was served",
+                    listOf(mockPbfTilePayload.toList(), mockPbfTilePayload.toList()),
+                    writtenPayloads.map { it.toList() },
+                )
             }
         }
 
@@ -236,20 +277,23 @@ class TileDownloadManagerRobolectricTest {
                 // Wait for collector to actually be subscribed before starting download
                 collectorReady.await()
 
-                manager.downloadRegion(
-                    centerLat = 37.7749,
-                    centerLon = -122.4194,
-                    radiusKm = 1,
-                    minZoom = 10,
-                    maxZoom = 10,
-                    name = "Test Region",
-                    outputFile = outputFile,
-                )
+                val result =
+                    manager.downloadRegion(
+                        centerLat = 37.7749,
+                        centerLon = -122.4194,
+                        radiusKm = 1,
+                        minZoom = 10,
+                        maxZoom = 10,
+                        name = "Test Region",
+                        outputFile = outputFile,
+                    )
 
                 advanceUntilIdle()
                 collectJob.cancel()
 
-                // Verify we went through expected status progression
+                // Verify the status progression, and that it actually terminates: COMPLETE must be
+                // reached and reported both by the collector and by the StateFlow, and the final
+                // progress record must describe a completed, error-free download.
                 assertTrue(
                     "Should include CALCULATING status",
                     observedStatuses.contains(TileDownloadManager.DownloadProgress.Status.CALCULATING),
@@ -258,6 +302,27 @@ class TileDownloadManagerRobolectricTest {
                     "Should include DOWNLOADING status",
                     observedStatuses.contains(TileDownloadManager.DownloadProgress.Status.DOWNLOADING),
                 )
+                assertTrue(
+                    "Should reach COMPLETE status",
+                    observedStatuses.contains(TileDownloadManager.DownloadProgress.Status.COMPLETE),
+                )
+                assertEquals(
+                    "The completed download must return its output file",
+                    outputFile,
+                    result,
+                )
+                val terminal = manager.progress.value
+                assertEquals(
+                    "Terminal progress status",
+                    TileDownloadManager.DownloadProgress.Status.COMPLETE,
+                    terminal.status,
+                )
+                assertEquals("Terminal totalTiles", 1, terminal.totalTiles)
+                assertEquals("Terminal downloadedTiles", 1, terminal.downloadedTiles)
+                assertEquals("Terminal failedTiles", 0, terminal.failedTiles)
+                assertEquals("Terminal bytesDownloaded", 100L, terminal.bytesDownloaded)
+                assertEquals("Terminal currentZoom", 10, terminal.currentZoom)
+                assertNull("A completed download must carry no error message", terminal.errorMessage)
             }
         }
 
@@ -730,13 +795,16 @@ class TileDownloadManagerRobolectricTest {
 
     // ========== Helper Functions ==========
 
+    /** The mock PBF bytes [createMockRmspTileData] packs into every tile entry. */
+    private val mockPbfTilePayload = ByteArray(100) { it.toByte() }
+
     /**
      * Creates mock RMSP tile data in the expected format.
      * Format: tile_count (u32), followed by tile_entries
      * Each tile_entry: z (u8), x (u32), y (u32), size (u32), data (bytes)
      */
     private fun createMockRmspTileData(tiles: List<Triple<Int, Int, Int>>): ByteArray {
-        val tileDataContent = ByteArray(100) { it.toByte() } // Mock PBF data
+        val tileDataContent = mockPbfTilePayload
 
         // Calculate buffer size: 4 (count) + tiles * (1 + 4 + 4 + 4 + dataSize)
         val entrySize = 1 + 4 + 4 + 4 + tileDataContent.size

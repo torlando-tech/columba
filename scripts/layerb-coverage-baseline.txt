@@ -12,21 +12,14 @@
 #
 # One name per line (the composable, not the file: the test name derives from it, so
 # moving or splitting the source file never re-opens a closed gap).
-AddContactBottomSheet
 ColumbaTheme
-EditNicknameDialog
 ErrorMessage
 ExperimentalChip
-FullEmojiPickerDialog
 InfoMessage
 InterfaceTypeIcon
 InterfaceTypeSelector
-ManualEntryDialog
-OfflineMapRegionCard
-PendingContactBottomSheet
 QualityOptionRow
 RNodeFlasherScreen
-ReactionModeOverlay
 RecommendedChip
 SpawnedPeerCard
 StatusCard

@@ -1,15 +1,8 @@
 package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
-import android.content.res.Configuration
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -30,8 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.rns.host.usb.UsbDeviceInfo
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.snapshotTree
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,9 +46,10 @@ import org.junit.rules.RuleChain
  * selects them.
 
  * Both variants pin the frame they are laid out in at *both* dimensions — 411x800 dp at 2x font
- * (a phone in portrait) and 640x320 dp (the same phone turned sideways) — because the shared
- * `withWindowHeightDp` helper fixes the width at 640 and would give the portrait variant more
- * horizontal room than any phone, which is exactly what hides font-scale stranding.
+ * (a phone in portrait) and 640x320 dp (the same phone turned sideways) — drawn by the shared
+ * [network.columba.app.test.withPhoneWindow], which takes both dimensions; `withWindowHeightDp` fixes
+ * the width at 640 and would give the portrait variant more horizontal room than any phone, which is
+ * exactly what hides font-scale stranding.
  *
  * The two contracts:
  *
@@ -104,7 +101,7 @@ abstract class DeviceSelectionStepReachabilityFixture {
     ) {
         composeRule.setContent {
             MaterialTheme {
-                windowFrame(windowWidthDp, windowHeightDp) {
+                withPhoneWindow(windowWidthDp, windowHeightDp) {
                     wrapper {
                         DeviceSelectionStep(
                             devices = CANDIDATES,
@@ -120,35 +117,7 @@ abstract class DeviceSelectionStepReachabilityFixture {
             }
         }
         composeRule.waitForIdle()
-    }
-
-    /**
-     * The window these variants are laid out in and measured against: exactly
-     * `[windowWidthDp] x [windowHeightDp]`, forced through `requiredSize` and republished as
-     * `LocalConfiguration` so size-branched code sees the same frame it is being tested against.
-     *
-     * `ComposeUiHarness.withWindowHeightDp` is deliberately not used: it pins the frame width to its
-     * private `HARNESS_WINDOW_WIDTH_DP = 640`, the short-and-wide landscape shape. A portrait
-     * font-scale variant rendered through it would get 56% more width than a phone, and the wrapping
-     * pressure that makes a 2x-font device card too tall for the viewport would be measured away.
-     * `ComposeUiHarness.kt` is Phase-0-owned (§0.1), so the frame is rebuilt here at both dimensions
-     * and marked with the reserved window tag, which keeps the containment assertions below — and the
-     * shared `assertWithinWindow` — measuring this one box.
-     */
-    @Composable
-    private fun windowFrame(
-        widthDp: Int,
-        heightDp: Int,
-        content: @Composable () -> Unit,
-    ) {
-        val windowConfiguration =
-            Configuration(LocalConfiguration.current).apply {
-                screenWidthDp = widthDp
-                screenHeightDp = heightDp
-            }
-        Box(modifier = Modifier.requiredSize(widthDp.dp, heightDp.dp).testTag(HARNESS_WINDOW_TAG)) {
-            CompositionLocalProvider(LocalConfiguration provides windowConfiguration, content = content)
-        }
+        composeRule.assertHarnessWindowFitsViewport(windowWidthDp, windowHeightDp)
     }
 
     protected fun assertActionsReachable() {
@@ -228,7 +197,7 @@ abstract class DeviceSelectionStepReachabilityFixture {
     }
 
     /**
-     * Bounds of the [windowFrame] established above — the only window these variants measure
+     * Bounds of the [network.columba.app.test.withPhoneWindow] frame established above — the only window these variants measure
      * against. It marks that frame with a reserved tag whose constant is private in
      * `ComposeUiHarness.kt` — a Phase-0-owned file (§0.1) this task may not edit — so the reserved
      * value is repeated here. If the two ever drift, the lookup fails with "Expected exactly 1 node
@@ -463,7 +432,5 @@ abstract class DeviceSelectionStepReachabilityFixture {
          */
         private const val AT_SCROLL_END_TOLERANCE_PX = 2f
 
-        /** `ComposeUiHarness`'s reserved window-frame tag; see `harnessWindowBounds`. */
-        private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
     }
 }

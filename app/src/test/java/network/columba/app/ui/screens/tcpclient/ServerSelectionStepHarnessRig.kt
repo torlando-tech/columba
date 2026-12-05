@@ -5,19 +5,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,9 +30,12 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.TcpCommunityServer
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
 import network.columba.app.test.WithFontScale
+import network.columba.app.test.assertHarnessWindowFitsViewport
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.ui.components.WizardBottomBar
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.viewmodel.TcpClientWizardStep
@@ -53,12 +53,11 @@ import org.junit.rules.RuleChain
  * user never has — an action pushed under the bottom bar would still pass — so the harness frame reproduces
  * that chrome with the production `WizardBottomBar` and the same `TopAppBar`, and each runner pins the
  * device shape with its own `@Config` qualifier.
- *
- * The frame itself is a `requiredSize` box carrying the reserved harness window tag, never a `fillMaxSize`
- * box, which reports whatever the host handed out. [assertFrameIsWindow] proves that box measures the width
- * and height the runner states and that it coincides with the composition root, so every number the
- * reachability claims print describes the window the rule actually shows (the root of a
- * `w411dp-h891dp` run measures 411x835 dp, 56 dp shorter than the qualifier asks for).
+ * The frame itself is the shared [network.columba.app.test.withPhoneWindow] at the size the runner states,
+ * never a `fillMaxSize` box, which reports whatever the host handed out. [assertFrameIsWindow] runs the
+ * shared `assertHarnessWindowFitsViewport` on it, so every number the reachability claims print describes
+ * the window the rule actually shows (the root of a `w411dp-h891dp` run measures 411x835 dp, 56 dp shorter
+ * than the qualifier asks for, which is why the portrait runner states 835).
  *
  * The ViewModel is a strict mock: the step reads exactly `state` and `getCommunityServers()` and calls
  * exactly `selectServer(server)` / `enableCustomMode()`, so those four are the only seams stubbed, by
@@ -140,27 +139,16 @@ abstract class ServerSelectionStepHarnessRig {
     }
 
     /**
-     * The measured window, before any reachability claim: the tagged frame must be present exactly once,
-     * must measure the size this variant states, and must coincide with the composition root. Without this
-     * the containment checks below could measure a box its parent coerced to another size — or a box taller
-     * than the window the rule shows — and a control stranded off-screen would still lie "inside the window".
+     * The measured window, before any reachability claim: the shared harness certification that the
+     * [withPhoneWindow] frame measures the size this variant states and lies wholly inside the viewport
+     * the rule shows. Without it the containment checks below could measure a box its parent coerced to
+     * another size — or a box taller than the window the rule shows — and a control stranded off-screen
+     * would still lie "inside the window".
      */
     protected fun assertFrameIsWindow() {
-        val frame = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
-        val root = composeRule.onNode(isRoot()).getUnclippedBoundsInRoot()
-        assertTrue(
-            "the harness window measured ${(frame.right - frame.left)}x${frame.bottom - frame.top}, not the " +
-                "${windowWidthDp}x$windowHeightDp this variant claims (root $root): the reachability numbers " +
-                "below would describe a different screen than the qualifier asks for",
-            dpNear(frame.right - frame.left, windowWidthDp) && dpNear(frame.bottom - frame.top, windowHeightDp),
-        )
-        assertTrue(
-            "the harness window $frame does not coincide with the composition root $root, so assertions " +
-                "against it are not assertions about the window the rule shows",
-            dpNear(frame.left, root.left) &&
-                dpNear(frame.top, root.top) &&
-                dpNear(frame.right, root.right) &&
-                dpNear(frame.bottom, root.bottom),
+        composeRule.assertHarnessWindowFitsViewport(
+            windowWidthDp.value.toInt(),
+            windowHeightDp.value.toInt(),
         )
     }
 
@@ -261,9 +249,7 @@ abstract class ServerSelectionStepHarnessRig {
         // `darkTheme` pinned rather than inherited from the host: the goldens and the measured boxes must not
         // depend on which system skin the machine running the build happens to report.
         ColumbaTheme(darkTheme = false) {
-            Box(modifier = Modifier.requiredSize(windowWidthDp, windowHeightDp).testTag(HARNESS_WINDOW_TAG)) {
-                content()
-            }
+            withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt(), content = content)
         }
     }
 
@@ -315,9 +301,6 @@ abstract class ServerSelectionStepHarnessRig {
         internal const val FIRST_SERVER_ROW_INDEX = CUSTOM_ROW_INDEX + 1
 
         internal val LAST_SERVER_ROW_INDEX = COMMUNITY_SERVERS.size
-
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        internal const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
 
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         internal val CONTAINMENT_TOLERANCE_DP = 0.5.dp

@@ -1,0 +1,42 @@
+# Layer-B coverage ratchet baseline: public composables under
+# app/src/main/java/network/columba/app/ui/ that have no `<Name>Test.kt`.
+#
+# CI job `Code Quality` (step `Check Layer-B coverage ratchet`, running
+# scripts/check_layerb_coverage.py) fails when a public composable outside this list
+# has no Layer-B test, so this list may only SHRINK. Adding a name here to get a green
+# check is the wrong fix: write the test instead (harness plan §1 Layer B — render the
+# real composable, assert the callbacks fire with the right arguments).
+#
+# After a test lands, shrink this file and commit it:
+#     python3 scripts/check_layerb_coverage.py --write
+#
+# One name per line (the composable, not the file: the test name derives from it, so
+# moving or splitting the source file never re-opens a closed gap).
+AddContactBottomSheet
+ColumbaTheme
+CustomSettingsCard
+EditNicknameDialog
+ErrorMessage
+ExperimentalChip
+FullEmojiPickerDialog
+InfoMessage
+InterfaceTypeIcon
+InterfaceTypeSelector
+ManualEntryDialog
+MasterNotificationToggleCard
+MessagePrivacyCard
+NotificationTypeItem
+NotificationTypesCard
+OfflineMapRegionCard
+PendingContactBottomSheet
+QualityOptionRow
+RNodeFlasherScreen
+ReactionModeOverlay
+RecommendedChip
+SharedInstanceHostCard
+SpawnedPeerCard
+StatusCard
+StorageSummaryCard
+SwipeableMessageBubble
+TestActionsCard
+UserIdentityCard

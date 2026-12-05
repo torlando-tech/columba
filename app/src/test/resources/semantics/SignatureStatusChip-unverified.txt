@@ -1,0 +1,9 @@
+# status = UNVERIFIED (warning chip, label 'Signature not verified', no Error semantics)
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+   Text = '[Signature not verified]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'

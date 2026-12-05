@@ -2,11 +2,18 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.AnnotatedString
 import network.columba.app.test.RegisterComponentActivityRule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -251,6 +258,112 @@ class ColorPickerDialogTest {
         assertTrue("Confirmed color should not be null", confirmedColor != null)
     }
 
+    // ========== Preset & Hex Input State Contract Tests ==========
+    //
+    // The tests above pin that the dialog renders and that its buttons call
+    // back. Nothing pinned the component's actual data flow: that a preset
+    // swatch moves all three sliders and the preview hex, that a typed hex is
+    // parsed into the color handed to onConfirm, and that the "do not rewrite
+    // the field while the user types" guard holds.
+
+    @Test
+    fun colorPickerDialog_clickingYellowPreset_slidersHexAndConfirmFollowThePreset() {
+        var confirmed: Color? = null
+
+        composeTestRule.setContent {
+            ColorPickerDialog(
+                initialColor = Color(0xFF2196F3),
+                onConfirm = { confirmed = it },
+                onDismiss = {},
+            )
+        }
+
+        presetAt(YELLOW_PRESET).performClick()
+        composeTestRule.waitForIdle()
+
+        // The readouts are the preset's HSL constants verbatim (hue 54,
+        // saturation 1.0, lightness 0.62); the preview hex is those constants
+        // put back through ColorUtils, which lands on #FFEC3D rather than the
+        // swatch's own #FFEB3B — the preset list stores approximations.
+        composeTestRule.onNodeWithText("54°").assertExists()
+        composeTestRule.onNodeWithText("100%").assertExists()
+        composeTestRule.onNodeWithText("62%").assertExists()
+        composeTestRule.onNode(editableValue("#FFEC3D")).assertExists()
+
+        composeTestRule.onNodeWithText("Confirm").performClick()
+        assertEquals(Color(0xFFFFEC3D), confirmed)
+    }
+
+    @Test
+    fun colorPickerDialog_typingValidHex_keepsTypedTextAndConfirmsParsedColor() {
+        var confirmed: Color? = null
+
+        composeTestRule.setContent {
+            ColorPickerDialog(
+                initialColor = Color(0xFF2196F3),
+                onConfirm = { confirmed = it },
+                onDismiss = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("Hex Color").performTextReplacement("#4caf50")
+        composeTestRule.waitForIdle()
+
+        // The readout proves the hex was parsed into the HSL state (green is
+        // hue 122.4, truncated to 122 for display) ...
+        composeTestRule.onNodeWithText("122°").assertExists()
+        // ... and the field still holding exactly what was typed proves
+        // isEditingHex suppresses the slider->hex sync effect while the user is
+        // typing. The input is deliberately lowercase: the suppressed sync would
+        // have written argbToHex's uppercase "#4CAF50", so an uppercase input
+        // could not distinguish "kept my text" from "overwritten by the sync".
+        composeTestRule.onNode(editableValue("#4caf50")).assertExists()
+
+        composeTestRule.onNodeWithText("Confirm").performClick()
+        assertEquals(Color(0xFF4CAF50), confirmed)
+    }
+
+    @Test
+    fun colorPickerDialog_typingUnparsableHex_leavesConfirmedColorAtInitialValue() {
+        var confirmed: Color? = null
+        var dismissed = false
+
+        composeTestRule.setContent {
+            ColorPickerDialog(
+                initialColor = Color(0xFF2196F3),
+                onConfirm = { confirmed = it },
+                onDismiss = { dismissed = true },
+            )
+        }
+
+        composeTestRule.onNodeWithText("Hex Color").performTextReplacement("not-a-color")
+        composeTestRule.waitForIdle()
+
+        // ThemeColorGenerator.hexToArgb rejects the string, so the HSL state
+        // must be untouched: still the initial blue's 206 degrees.
+        composeTestRule.onNodeWithText("206°").assertExists()
+        composeTestRule.onNode(editableValue("not-a-color")).assertExists()
+
+        composeTestRule.onNodeWithText("Confirm").performClick()
+        assertEquals(Color(0xFF2196F3), confirmed)
+        assertTrue("Confirm must still dismiss after unparsable input", dismissed)
+    }
+
+    /**
+     * The [index]th preset swatch. Presets are the dialog's only clickable nodes
+     * that carry no text — the text field and both buttons do — and the row
+     * composes them in ROYGBIV-plus-black/white order. Asserting the count first
+     * means an index can never silently point at a different widget.
+     */
+    private fun presetAt(index: Int) =
+        composeTestRule
+            .onAllNodes(hasClickAction() and SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assertCountEquals(PRESET_COUNT)[index]
+
+    /** Matches a node whose editable value is exactly [value]. */
+    private fun editableValue(value: String) =
+        SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(value))
+
     // ========== Preset Display Tests ==========
     // Note: We can't directly test preset colors visually in unit tests,
     // but we verify the dialog functions correctly with various initial colors
@@ -292,5 +405,11 @@ class ColorPickerDialogTest {
         }
 
         composeTestRule.onNodeWithText("Hue").assertIsDisplayed()
+    }
+
+    private companion object {
+        const val PRESET_COUNT = 9
+
+        const val YELLOW_PRESET = 2
     }
 }

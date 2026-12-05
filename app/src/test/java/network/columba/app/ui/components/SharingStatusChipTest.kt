@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -107,5 +108,24 @@ class SharingStatusChipTest {
         }
 
         composeTestRule.onNodeWithText("Sharing with 100 people").assertIsDisplayed()
+    }
+
+    @Test
+    fun `sharingStatusChip body click does not stop sharing`() {
+        var stopCalled = false
+
+        composeTestRule.setContent {
+            SharingStatusChip(
+                sharingWithCount = 2,
+                onStopAllClick = { stopCalled = true },
+            )
+        }
+
+        // The chip body's onClick is a deliberate no-op (management sheet is a
+        // future affordance); stopping all shares must only come from the X.
+        composeTestRule.onNodeWithText("Sharing with 2 people").performClick()
+        composeTestRule.waitForIdle()
+
+        assertFalse(stopCalled)
     }
 }

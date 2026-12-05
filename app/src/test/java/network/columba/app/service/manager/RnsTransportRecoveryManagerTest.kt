@@ -9,6 +9,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -135,6 +136,14 @@ class RnsTransportRecoveryManagerTest {
 
     @After
     fun tearDown() {
+        // applicationScope = testScope (setup) is a TestScope no runTest ever enters, so nothing
+        // retires it, and a failure under it is parked in the fork-global exception collector for
+        // the next runTest in the fork to be blamed for. No test calls start() today, so nothing
+        // is in flight yet - but start() collects the transport flow and scheduleChecks launches
+        // an unbounded `while (true) { delay() }` poll into exactly that scope. Stop the manager
+        // and cancel the scope before unmockkStatic/clearAllMocks remove what they call.
+        manager.stop()
+        testScope.cancel()
         Dispatchers.resetMain()
         unmockkStatic(SystemClock::class)
         clearAllMocks()

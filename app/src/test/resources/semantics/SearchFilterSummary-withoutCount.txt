@@ -1,0 +1,12 @@
+# query 'nomad' while the count is unavailable: chip only, no count text
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   ContentDescription = '[Clear search]'
+   Focused = 'false'
+   Role = 'Checkbox'
+   Selected = 'false'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+   Text = '[Filtering: "nomad"]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'

@@ -5,8 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,7 +21,9 @@ import network.columba.app.ui.model.ChatCardThreadsUi
 import network.columba.app.ui.model.ThreadMainRowUi
 import network.columba.app.ui.model.ThreadRowUi
 import network.columba.app.ui.model.ThreadSheetUiState
+import network.columba.app.viewmodel.CallHistoryNavigation
 import network.columba.app.viewmodel.ChatsViewModel
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -1110,6 +1115,374 @@ class ChatsScreenTest {
         // Then - both star states should be displayed
         composeTestRule.onNodeWithContentDescription("Remove from contacts").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Save to contacts").assertIsDisplayed()
+    }
+
+    // ========== Callback Contract Tests (extraction harness layer B) ==========
+    //
+    // The screen-level contract of the callbacks `ChatsScreen` receives but the tests above
+    // never drive from the screen: the context-menu navigations, the block confirmation flow,
+    // the QR sheet, the voice segment's new-call affordances, the call-history navigation the
+    // view model pushes, and the thread row of an expanded card.
+
+    @Test
+    fun chatsScreen_viewPeerDetailsMenuItem_callsOnViewPeerDetails() {
+        // Given - one conversation, screen-level details callback
+        var viewedPeerHash: String? = null
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = { viewedPeerHash = it },
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When - the card's context menu opens and View Peer Details is chosen
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("View Peer Details").performClick()
+
+        // Then - the screen navigates to that peer, not to the first card
+        assertEquals("alice_hash", viewedPeerHash)
+    }
+
+    @Test
+    fun chatsScreen_locateOnMapMenuItem_callsOnLocateOnMap() {
+        // Given - a contact the view model knows a location for
+        var locatedPeerHash: String? = null
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        coEvery { mockViewModel.getContactLocation("alice_hash") } returns Pair(35.1, -97.4)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                onLocateOnMap = { locatedPeerHash = it },
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Locate on Map").performClick()
+
+        // Then
+        assertEquals("alice_hash", locatedPeerHash)
+    }
+
+    @Test
+    fun chatsScreen_contactWithoutLocation_hidesLocateOnMapItem() {
+        // Given - the guarded path: the view model knows no position for this contact
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        coEvery { mockViewModel.getContactLocation(any()) } returns null
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                onLocateOnMap = { },
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When/Then - the menu opens without the map entry (and the rest of it is intact)
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("View Peer Details").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Locate on Map").assertDoesNotExist()
+    }
+
+    @Test
+    fun chatsScreen_blockFlow_confirmBlocksThatPeer() {
+        // Given - long-press -> Block User puts the screen's block dialog up
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Block User").performClick()
+
+        // When - the confirmation names the peer and both options are left off
+        composeTestRule.onNodeWithText("Block Alice?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Block").performClick()
+
+        // Then - the dialog hands the peer on, with the unchecked options
+        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", false, false) }
+    }
+
+    @Test
+    fun chatsScreen_blockFlow_deleteOptionChecked_blocksConversationToo() {
+        // Given - the block dialog opened through the screen, not rendered on its own
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Block User").performClick()
+
+        // When - "Also delete conversation and messages" is ticked. The labels are not
+        // clickable, so the checkbox is the control, and asserting it flipped keeps the
+        // verification below from passing on a dialog nobody changed.
+        val options = composeTestRule.onAllNodes(isToggleable())
+        options[0].performClick()
+        options[0].assertIsOn()
+        composeTestRule.onNodeWithText("Block").performClick()
+
+        // Then - the choice survives the screen's dialog wiring, not just the dialog itself
+        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", true, false) }
+    }
+
+    @Test
+    fun chatsScreen_blockFlow_blackholeOptionChecked_passesBlackholeAndNotesDeferral() {
+        // Given - the same dialog, second option
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Block User").performClick()
+
+        // When - only "Also blackhole" is ticked
+        val options = composeTestRule.onAllNodes(isToggleable())
+        options[1].performClick()
+        options[1].assertIsOn()
+
+        // Blackholing is announced as deferred while transport is down: the identity is not
+        // silenced now, it is silenced whenever transport comes back.
+        composeTestRule
+            .onNodeWithText(
+                "Transport is currently disabled. This identity will be blackholed " +
+                    "whenever transport is later enabled.",
+            ).assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Block").performClick()
+
+        // Then - exactly the option the user chose reaches the view model
+        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", false, true) }
+    }
+
+    @Test
+    fun chatsScreen_blockFlow_cancelDoesNotBlock() {
+        // Given - the guarded path: backing out of the confirmation
+        val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
+        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+        composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Block User").performClick()
+
+        // When
+        composeTestRule.onNodeWithText("Cancel").performClick()
+
+        // Then - nothing was blocked, and the dialog is gone
+        verify(exactly = 0) { mockViewModel.blockUser(any(), any(), any(), any(), any()) }
+        composeTestRule.onNodeWithText("Block Alice?").assertDoesNotExist()
+    }
+
+    @Test
+    fun chatsScreen_qrSheetScanOption_callsOnNavigateToQrScanner() {
+        // Given - the QR button in the top bar
+        var scannerOpened = false
+        val mockViewModel = createMockChatsViewModel()
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                onNavigateToQrScanner = { scannerOpened = true },
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When - the top-bar QR button, then the sheet's scan option
+        composeTestRule.onNodeWithContentDescription("QR Code").performClick()
+        composeTestRule.onNodeWithText("Scan QR Code").performClick()
+
+        // Then
+        assertTrue("the sheet's scan option must drive the scanner navigation", scannerOpened)
+    }
+
+    @Test
+    fun chatsScreen_voiceSegment_fabAndTopBarButtonBothStartANewCall() {
+        // Given - the voice view, which offers manual destination entry twice over
+        var newCallClicks = 0
+        val mockViewModel = createMockChatsViewModel()
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onNewCallClick = { newCallClicks++ },
+                voiceOnly = true,
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When/Then - the top bar button and the overlaid FAB are both live, not decoration
+        val affordances = composeTestRule.onAllNodesWithContentDescription("New call")
+        affordances.assertCountEquals(2)
+        affordances[0].performClick()
+        affordances[1].performClick()
+        assertEquals(2, newCallClicks)
+    }
+
+    @Test
+    fun chatsScreen_callHistoryNavigationDetails_callsOnCallHistoryClick() {
+        // Given - the view model pushes a finished call's details destination
+        val navigation = MutableSharedFlow<CallHistoryNavigation>(replay = 1)
+        navigation.tryEmit(CallHistoryNavigation.Details("attempt-7"))
+        var openedAttemptId: String? = null
+        val mockViewModel = createMockChatsViewModel()
+        every { mockViewModel.callHistoryNavigation } returns navigation
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onCallHistoryClick = { openedAttemptId = it },
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When/Then
+        composeTestRule.waitUntil(5_000) { openedAttemptId != null }
+        assertEquals("attempt-7", openedAttemptId)
+    }
+
+    @Test
+    fun chatsScreen_callHistoryNavigationActiveCall_callsOnActiveCallHistoryClick() {
+        // Given - an in-progress call needs its identity pair and profile handed over too
+        val navigation = MutableSharedFlow<CallHistoryNavigation>(replay = 1)
+        navigation.tryEmit(
+            CallHistoryNavigation.ActiveCall(
+                callAttemptId = "attempt-9",
+                localIdentityHash = "local_hash",
+                remoteIdentityHash = "remote_hash",
+                profileCode = 3,
+            ),
+        )
+        var attempt: String? = null
+        var local: String? = null
+        var remote: String? = null
+        var profile: Int? = null
+        val mockViewModel = createMockChatsViewModel()
+        every { mockViewModel.callHistoryNavigation } returns navigation
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onActiveCallHistoryClick = { callAttemptId, localIdentityHash, remoteIdentityHash, profileCode ->
+                    attempt = callAttemptId
+                    local = localIdentityHash
+                    remote = remoteIdentityHash
+                    profile = profileCode
+                },
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When/Then - no argument is dropped on the way out
+        composeTestRule.waitUntil(5_000) { attempt != null }
+        assertEquals("attempt-9", attempt)
+        assertEquals("local_hash", local)
+        assertEquals("remote_hash", remote)
+        assertEquals(3, profile)
+    }
+
+    @Test
+    fun chatsScreen_expandedCardThreadRow_callsOnThreadClick() {
+        // Given - threads on, this card expanded, one thread under the peer
+        val conversation = TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice")
+        val threadsUi =
+            ChatCardThreadsUi(
+                sheet =
+                    ThreadSheetUiState(
+                        active =
+                            listOf(
+                                ThreadRowUi(
+                                    threadIdHex = "02000000000000000000000000000002",
+                                    title = "Trip",
+                                    autoTitle = null,
+                                    preview = "latest in thread",
+                                    timestamp = 1_000L,
+                                    unreadCount = 0,
+                                ),
+                            ),
+                    ),
+            )
+        var tappedPeer: String? = null
+        var tappedName: String? = null
+        var tappedThread: String? = null
+        val mockViewModel = createMockChatsViewModel(conversations = listOf(conversation))
+        every { mockViewModel.threadsEnabled } returns MutableStateFlow(true)
+        every { mockViewModel.expandedCards } returns MutableStateFlow(setOf("alice_hash"))
+        every { mockViewModel.cardThreads("alice_hash") } returns MutableStateFlow(threadsUi)
+
+        composeTestRule.setContent {
+            ChatsScreen(
+                onChatClick = { _, _ -> },
+                onViewPeerDetails = {},
+                onThreadClick = { peerHash, peerName, threadIdHex ->
+                    tappedPeer = peerHash
+                    tappedName = peerName
+                    tappedThread = threadIdHex
+                },
+                viewModel = mockViewModel,
+                settingsViewModel = createMockSettingsViewModel(),
+                debugViewModel = createMockDebugViewModel(),
+            )
+        }
+
+        // When - the thread row inside the expanded card is tapped
+        composeTestRule.onNodeWithText("Trip").performClick()
+
+        // Then - the thread id travels with the peer it belongs to
+        assertEquals("alice_hash", tappedPeer)
+        assertEquals("Alice", tappedName)
+        assertEquals("02000000000000000000000000000002", tappedThread)
     }
 
     // ========== Test Helpers ==========

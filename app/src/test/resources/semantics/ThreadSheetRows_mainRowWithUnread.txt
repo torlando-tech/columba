@@ -1,0 +1,9 @@
+# pinned Main row with a preview, a two-minute-old message and 2 unread
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   ContentDescription = '[2 unread]'
+   Focused = 'false'
+   Text = '[Main, hello from main, 2m]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'

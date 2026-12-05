@@ -1,0 +1,14 @@
+# empty route list (platform reported no output devices)
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsTraversalGroup = 'true'
+   Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+   Actions = [ScrollBy, ScrollByOffset]
+    |-Node
+    | Text = '[Audio output]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+      Text = '[Choose where call audio plays]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -1603,6 +1603,161 @@ def _lxmf_delivery_callback(message):
         RNS.log(f"event_bridge: lxmf delivery translation failed: {e}", RNS.LOG_ERROR)
 
 
+# ----------------------------------------------------------------------------
+# Bounded execution of RNS deferred announce-handler callbacks.
+#
+# The O(1) hand-off above keeps each RNS callback thread short-lived, but RNS
+# 1.6.1 still *creates* one OS thread per announce per matching handler:
+# `Transport.inbound()` appends a `threading.Thread(target=job)` to
+# `Transport.pending_callbacks`, and `Transport.jobloop()` then `.start()`s
+# every queued thread at once. An announce burst therefore still spikes the
+# process thread count. On low-end devices that's enough to make an unrelated
+# `pthread_create` fail (Sentry COLUMBA-DP: a Dispatchers.Default worker spawn
+# in BleAdvertiser.startRefreshJob; also COLUMBA-DB/EM/EF).
+#
+# `pending_callbacks` is only fed by announce-handler dispatch, so we replace
+# it with a list whose `append()` hands the callback's target to a fixed pool
+# of worker threads. No RNS source is modified; RNS still drains the list
+# with `while Transport.pending_callbacks: ...pop(0).start()`, which simply
+# finds it empty. The pool has several workers so one slow handler (e.g.
+# LXMF propagation auto-peering) cannot stall delivery announces, and a bounded
+# queue so a wedged handler cannot turn thread exhaustion into heap exhaustion.
+_CALLBACK_WORKERS = 4
+_CALLBACK_QUEUE_MAXSIZE = 4096
+_CALLBACK_DROP_LOG_INTERVAL_S = 10.0
+
+_callback_queue = queue.Queue(maxsize=_CALLBACK_QUEUE_MAXSIZE)
+_callback_workers_started = False
+_callback_workers_lock = threading.Lock()
+_callback_dropped = 0
+_callback_drop_logged_at = 0.0
+
+
+def _callback_worker():
+    """Runs deferred RNS announce-handler callbacks. Daemon, never exits."""
+    while True:
+        target, args, kwargs = _callback_queue.get()
+        try:
+            target(*args, **kwargs)
+        except Exception as e:  # noqa: BLE001 — worker must survive one bad callback
+            RNS.log(f"event_bridge: deferred RNS callback failed: {e}", RNS.LOG_ERROR)
+            try:
+                RNS.trace_exception(e)
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            _callback_queue.task_done()
+
+
+def _ensure_callback_workers():
+    global _callback_workers_started
+    with _callback_workers_lock:
+        if _callback_workers_started:
+            return
+        for i in range(_CALLBACK_WORKERS):
+            threading.Thread(
+                target=_callback_worker,
+                name=f"columba-rns-callback-{i}",
+                daemon=True,
+            ).start()
+        _callback_workers_started = True
+
+
+def _submit_deferred_callback(target, args=(), kwargs=None):
+    """Queue a callback for the worker pool. Returns False if it was shed."""
+    global _callback_dropped, _callback_drop_logged_at
+    _ensure_callback_workers()
+    try:
+        _callback_queue.put_nowait((target, tuple(args or ()), dict(kwargs or {})))
+        return True
+    except queue.Full:
+        _callback_dropped += 1
+        import time as _time
+
+        now = _time.monotonic()
+        if now - _callback_drop_logged_at >= _CALLBACK_DROP_LOG_INTERVAL_S:
+            _callback_drop_logged_at = now
+            RNS.log(
+                "event_bridge: deferred RNS callback queue full "
+                f"(size={_CALLBACK_QUEUE_MAXSIZE}), dropped {_callback_dropped} "
+                "announce callback(s) so far",
+                RNS.LOG_WARNING,
+            )
+        return False
+
+
+class _PooledCallbackList(list):
+    """Drop-in for `RNS.Transport.pending_callbacks` that never holds threads.
+
+    Unstarted `threading.Thread` objects are unwrapped and their target runs
+    on the bounded worker pool; any other callable is submitted as-is. The
+    list itself stays empty, so RNS's jobloop launches nothing.
+    """
+
+    def append(self, item):
+        if isinstance(item, threading.Thread) and not item.is_alive():
+            target = getattr(item, "_target", None)
+            if target is not None:
+                _submit_deferred_callback(
+                    target,
+                    getattr(item, "_args", ()),
+                    getattr(item, "_kwargs", None),
+                )
+                return
+        if callable(item) and not isinstance(item, threading.Thread):
+            _submit_deferred_callback(item)
+            return
+        # Unknown shape: keep upstream behaviour.
+        super().append(item)
+
+
+_install_pending_callbacks_lock = threading.Lock()
+
+
+def _install_pooled_pending_callbacks(transport):
+    """Swap Transport.pending_callbacks for the pooled list (idempotent).
+
+    Handover order matters because RNS's jobloop may be draining the old list
+    concurrently (`while Transport.pending_callbacks: ...pop(0).start()`):
+    the pooled list is published *first*, so new appends never land in the
+    old list. The leftover entries are then claimed one at a time with the
+    atomic `list.pop(0)`. Each entry is taken exactly once, either by us
+    (and run on the pool) or by the jobloop (and started as a thread), so no
+    callback can run twice.
+    """
+    if transport is None:
+        return
+    try:
+        with _install_pending_callbacks_lock:
+            current = getattr(transport, "pending_callbacks", None)
+            if current is None or isinstance(current, _PooledCallbackList):
+                return
+            pooled = _PooledCallbackList()
+            transport.pending_callbacks = pooled
+            while True:
+                try:
+                    item = current.pop(0)
+                except IndexError:
+                    break
+                pooled.append(item)
+    except Exception as e:  # noqa: BLE001 — never block backend start on this
+        RNS.log(
+            f"event_bridge: couldn't install pooled RNS callback dispatch: {e}",
+            RNS.LOG_WARNING,
+        )
+
+
+def _reset_deferred_callbacks():
+    """Discard deferred callbacks queued against a stopped stack."""
+    while True:
+        try:
+            _callback_queue.get_nowait()
+        except queue.Empty:
+            return
+        else:
+            _callback_queue.task_done()
+
+
 def register_callbacks(
     rns_transport,
     lxmf_router,
@@ -1632,6 +1787,10 @@ def register_callbacks(
     # One handler per tracked aspect — RNS only delivers announces whose
     # embedded name hash matches the handler's aspect_filter, so unrelated
     # traffic never enters the dispatch queue at all.
+    # Run RNS's per-announce handler callbacks on a bounded worker pool
+    # instead of one fresh OS thread each (COLUMBA-DP / columba#1228).
+    _install_pooled_pending_callbacks(getattr(RNS, "Transport", None))
+
     _announce_handlers = [_AnnounceHandler(aspect) for aspect in _KNOWN_ASPECTS]
     for handler in _announce_handlers:
         RNS.Transport.register_announce_handler(handler)
@@ -1652,6 +1811,7 @@ def deregister_callbacks():
     """Tear-down counterpart to register_callbacks(). Best-effort."""
     global _announce_handlers, _lxmf_router
     _reset_announce_dispatch()
+    _reset_deferred_callbacks()
     if _rns_transport is not None:
         for handler in _announce_handlers:
             try:

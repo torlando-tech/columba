@@ -1,0 +1,6 @@
+# collapsed; both rows = All (no filter restricting the view)
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RectangleShape'

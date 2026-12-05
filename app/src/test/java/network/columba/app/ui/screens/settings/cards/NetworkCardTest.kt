@@ -4,9 +4,14 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -385,4 +390,190 @@ class NetworkCardTest {
         // Then
         assertEquals("Callback should be called exactly once", 1, clickCount)
     }
+
+    // ========== Issue 127: seams the tests above never touched ==========
+
+    /**
+     * `onBleConnections` (`NetworkCard.kt:45`, invoked at `:117`) is the card's third route and had no test
+     * at all: the node is located by its clickable box rather than by a text match, because the label inside
+     * the row is a different, non-clickable node and tapping that would prove nothing about the button.
+     */
+    @Test
+    fun bleConnectionsButton_routesTheBleScreenOnceAndTouchesNothingElse() {
+        var bleClicks = 0
+        var statusClicks = 0
+        var interfaceClicks = 0
+        renderCard(
+            onViewStatus = { statusClicks++ },
+            onManageInterfaces = { interfaceClicks++ },
+            onBleConnections = { bleClicks++ },
+        )
+
+        clickableRowWith(resText(R.string.settings_network_ble_connections)).performClick()
+
+        assertEquals("onBleConnections should be called exactly once", 1, bleClicks)
+        assertEquals("the BLE action must not also open the status route", 0, statusClicks)
+        assertEquals("the BLE action must not also open the interface route", 0, interfaceClicks)
+    }
+
+    /**
+     * The shared-instance guard (`NetworkCard.kt:51`) reaches the interface button alone:
+     * `NetworkCard.kt:104` passes `enabled = !interfacesDisabled` only there, while the status and BLE
+     * actions (`:83-98`, `:116-127`) carry no such argument. An extraction that hoisted the guard onto the
+     * body, or applied it to the wrong button, is caught here and nowhere else.
+     */
+    @Test
+    fun bleConnectionsButton_staysEnabled_whenInterfaceManagementIsDisabled() {
+        renderCard(isSharedInstance = true, sharedInstanceOnline = true)
+
+        clickableRowWith(resText(R.string.settings_network_manage_interfaces)).assertIsNotEnabled()
+        clickableRowWith(resText(R.string.settings_network_ble_connections)).assertIsDisplayed().assertIsEnabled()
+    }
+
+    // ========== Expansion requests ==========
+
+    /** The chevron is the card's only expansion affordance that is always painted; it sends the toggled value. */
+    @Test
+    fun expandedCard_collapseChevronRequestsCollapse() {
+        val requests = mutableListOf<Boolean>()
+        renderCard(isExpanded = true, onExpandedChange = { requests += it })
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.collapsible_card_collapse))
+            .assertIsDisplayed()
+            .performClick()
+
+        assertEquals(listOf(false), requests)
+    }
+
+    @Test
+    fun collapsedCard_expandChevronRequestsExpansion() {
+        val requests = mutableListOf<Boolean>()
+        renderCard(isExpanded = false, onExpandedChange = { requests += it })
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.collapsible_card_expand))
+            .assertIsDisplayed()
+            .performClick()
+
+        assertEquals(listOf(true), requests)
+    }
+
+    /** The whole icon-plus-title row is clickable in `CollapsibleSettingsCard.kt:85-91`, not only the chevron. */
+    @Test
+    fun expandedCard_headerTitleRowClickRequestsCollapse() {
+        val requests = mutableListOf<Boolean>()
+        renderCard(isExpanded = true, onExpandedChange = { requests += it })
+
+        clickableRowWith(resText(R.string.settings_network_title)).performClick()
+
+        assertEquals(listOf(false), requests)
+    }
+
+    /**
+     * The opening half of the same affordance: a header row that always sent `false` would pass
+     * [expandedCard_headerTitleRowClickRequestsCollapse], both chevron tests and every golden, and a
+     * collapsed card could then never be opened from the row a user reads as the tap target.
+     */
+    @Test
+    fun collapsedCard_headerTitleRowClickRequestsExpansion() {
+        val requests = mutableListOf<Boolean>()
+        renderCard(isExpanded = false, onExpandedChange = { requests += it })
+
+        clickableRowWith(resText(R.string.settings_network_title)).performClick()
+
+        assertEquals(listOf(true), requests)
+    }
+
+    // ========== Guarded path: collapsed ==========
+
+    /**
+     * Collapsed, the body lives in an `AnimatedVisibility` that is not composed
+     * (`CollapsibleSettingsCard.kt:136-145`), so all three routes are absent from the tree rather than
+     * hidden behind it. Absence — not `assertIsNotDisplayed` — is what pins that the guard is the card's own
+     * expansion state and not a paint-time clip an extraction could drop.
+     */
+    @Test
+    fun collapsedCard_doesNotComposeItsDescriptionsOrAnyAction() {
+        renderCard(isExpanded = false)
+
+        composeTestRule.onNodeWithText(resText(R.string.settings_network_title)).assertIsDisplayed()
+        listOf(
+            resText(R.string.settings_network_status_description),
+            resText(R.string.settings_network_interfaces_description),
+            resText(R.string.settings_network_view_status),
+            resText(R.string.settings_network_manage_interfaces),
+            resText(R.string.settings_network_ble_connections),
+        ).forEach { text -> composeTestRule.onNodeWithText(text).assertDoesNotExist() }
+    }
+
+    /**
+     * The descriptions are copy, not affordances: tapping one must open no route and toggle nothing. This is
+     * the seam an extraction breaks by wrapping the card body in the header's `clickable`.
+     */
+    @Test
+    fun expandedCard_tappingADescriptionFiresNoCallback() {
+        var statusClicks = 0
+        var manageClicks = 0
+        var bleClicks = 0
+        val requests = mutableListOf<Boolean>()
+        renderCard(
+            onExpandedChange = { requests += it },
+            onViewStatus = { statusClicks++ },
+            onManageInterfaces = { manageClicks++ },
+            onBleConnections = { bleClicks++ },
+        )
+
+        // Both descriptions, because the interfaces copy sits directly above the button whose route the
+        // finding is about: wrapping the card body in the header's `clickable` is what makes a paragraph
+        // pressable, and only the second tap catches a variant that does it to the interface block.
+        listOf(
+            resText(R.string.settings_network_status_description),
+            resText(R.string.settings_network_interfaces_description),
+        ).forEach { text ->
+            composeTestRule.onNodeWithText(text).assertIsDisplayed().performClick()
+            assertEquals(0, statusClicks)
+            assertEquals(0, manageClicks)
+            assertEquals(0, bleClicks)
+        }
+        assertEquals(emptyList<Boolean>(), requests)
+    }
+
+    // ========== Rig for the assertions above ==========
+
+    /**
+     * Renders the card with every seam defaulted, so a test names only the parameters its claim needs. The
+     * strings the new assertions locate are resolved from resources instead of copied, which is what keeps
+     * them honest against the values the layer-A goldens recorded.
+     */
+    private fun renderCard(
+        isExpanded: Boolean = true,
+        onExpandedChange: (Boolean) -> Unit = {},
+        onViewStatus: () -> Unit = {},
+        onManageInterfaces: () -> Unit = {},
+        onBleConnections: () -> Unit = {},
+        isSharedInstance: Boolean = false,
+        sharedInstanceOnline: Boolean = true,
+    ) {
+        composeTestRule.setContent {
+            NetworkCard(
+                isExpanded = isExpanded,
+                onExpandedChange = onExpandedChange,
+                onViewStatus = onViewStatus,
+                onManageInterfaces = onManageInterfaces,
+                onBleConnections = onBleConnections,
+                isSharedInstance = isSharedInstance,
+                sharedInstanceOnline = sharedInstanceOnline,
+            )
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    /** The clickable node whose merged label is [label]; the label node itself is not clickable. */
+    private fun clickableRowWith(label: String) = composeTestRule.onNode(hasClickAction() and hasText(label, substring = false))
+
+    private fun resText(id: Int): String =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .getString(id)
 }

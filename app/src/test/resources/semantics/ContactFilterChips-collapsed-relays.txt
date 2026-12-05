@@ -1,0 +1,13 @@
+# collapsed row with only NodeType.PROPAGATION_NODE selected
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RectangleShape'
+    |-Node
+       |-Node
+         ContentDescription = '[Active filters: Relays. Tap to edit.]'
+         Focused = 'false'
+         Text = '[Filtering: , Relays]'
+         Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+         MergeDescendants = 'true'

@@ -2,11 +2,14 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.model.ThreadPillUi
 import org.junit.Rule
@@ -82,6 +85,47 @@ class ThreadPillTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Switch thread: Main").performClick()
+        assert(clicks == 1)
+    }
+
+    @Test
+    fun `untitled thread with unread folds the fallback label into the unread description`() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                ThreadPill(
+                    pill = ThreadPillUi(isMain = false, title = null, unreadCount = 4),
+                    onClick = {},
+                )
+            }
+        }
+
+        composeTestRule
+            .onNodeWithContentDescription("Switch thread: New thread, 4 unread")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping the unread pill on its leading dot runs the click callback`() {
+        var clicks = 0
+        composeTestRule.setContent {
+            MaterialTheme {
+                ThreadPill(
+                    pill = ThreadPillUi(isMain = false, title = "Trip planning", unreadCount = 3),
+                    onClick = { clicks++ },
+                )
+            }
+        }
+
+        // The unread variant renders the extra leading dot: AssistChip's 16dp
+        // content padding plus the 8dp icon, so the dot occupies x = 16..24dp of
+        // the pill's bounds. Tap on the dot itself — a dot that intercepted taps
+        // would leave `clicks` at 0, which is what this pins.
+        composeTestRule
+            .onNodeWithContentDescription("Switch thread: Trip planning, 3 unread")
+            .performTouchInput {
+                down(Offset(20.dp.toPx(), center.y))
+                up()
+            }
         assert(clicks == 1)
     }
 }

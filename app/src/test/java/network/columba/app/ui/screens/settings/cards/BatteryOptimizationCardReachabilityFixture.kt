@@ -1,0 +1,500 @@
+package network.columba.app.ui.screens.settings.cards
+
+import android.app.Application
+import android.content.Context
+import android.os.PowerManager
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
+import network.columba.app.rns.api.BackendCapabilities
+import network.columba.app.rns.api.model.BatteryProfile
+import network.columba.app.test.HARNESS_WINDOW_TAG
+import network.columba.app.test.assertHarnessWindowFitsViewport
+import network.columba.app.test.assertWithinWindow
+import network.columba.app.test.snapshotTree
+import network.columba.app.test.withPhoneWindow
+import network.columba.app.ui.components.LocalCapabilities
+import network.columba.app.ui.theme.ColumbaTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.robolectric.Shadows.shadowOf
+import network.columba.app.rns.api.R as RnsApiR
+
+/**
+ * Shared wiring for the layer-C variants of [BatteryOptimizationCard] (issue 119).
+ *
+ * The card is one non-lazy `Column` (`BatteryOptimizationCard.kt:126-283`) with no scroll container of
+ * its own; in the app it sits in the Settings screen's scrolling column
+ * (`SettingsScreen.kt:325-332`), and that is the shape rendered here, band modifiers included. So the
+ * reachability contract is the band's: every control the card exposes must be bringable whole into the
+ * window, and the deepest one must be the tail of the scrollable content rather than something still
+ * hidden below it.
+ *
+ * The controls are the card's whole touch surface. The header chevron collapses it; the three
+ * `selectable` profile rows drive `onBatteryProfileChange`; `Request Exemption` and `Open Battery
+ * Settings Manually` are the restricted branch's pair, and `View Battery Settings` is the exempted
+ * branch's single action. The layer-A goldens preserve their labels as text and nothing else about them,
+ * so their geometry is pinned here and only here.
+ *
+ * Every check is containment on `getUnclippedBoundsInRoot` against the [reachableBand] (the harness
+ * window narrowed to the scroll column's own box) and against the window: clipped bounds report a
+ * half-cut row as exactly the band that happens to be visible, so an action that cannot be operated whole
+ * would pass on them (finding `assert-within-window-only-requires-overlap.md`; the shared
+ * `assertWithinWindow` accepts any overlap and `ComposeUiHarness.kt` is Phase-0-owned, so the strict
+ * version lives here — both run). Because a `Column` measures each child against the height left in the
+ * band, a control squeezed to a sliver still lies wholly inside it, so each action additionally carries a
+ * measured height floor.
+ *
+ * Scrolling is `performScrollToNode` plus the column's own `ScrollBy` semantics action, never injected
+ * swipes (finding `robolectric-verticalscroll-scroll-execution.md`): `performScrollToNode` reveals the
+ * target and stops short — measured on the sibling settings cards — so [scrollUntilInsideBand] closes the
+ * remaining distance in bounded steps, in the direction the measurement says is short, with the sign
+ * convention calibrated rather than assumed. Non-vacuity is measured first: the column must publish a
+ * positive scroll range, which is also what reddens a card that cannot be scrolled at all.
+ *
+ * **Window:** the device shape comes from each runner's `@Config` qualifier and the composition is wrapped in the
+ * shared `ComposeUiHarness.withPhoneWindow` frame at the width and height the runner declares, so the box the
+ * containment checks measure against is *the* window the rule shows —
+ * [network.columba.app.test.assertHarnessWindowFitsViewport] certifies that frame before any reachability claim.
+ * `withPhoneWindow` is called with both dimensions rather than through `withWindowHeightDp`: it pins the width at
+ * 640 dp, and the extra width over a real phone (411 dp) removes exactly the wrapping pressure that makes a
+ * 2x-font row too tall for the band.
+ *
+ * The OS exemption is driven through Robolectric's `PowerManager` shadow, like the layer-A and layer-B
+ * classes — which is why the rule is `createAndroidComposeRule<ComponentActivity>`: the shadow must be
+ * set on the `PowerManager` instance the card will read through `LocalContext.current`.
+ *
+ * The runners are `BatteryOptimizationCardFontScaleTest` and `BatteryOptimizationCardLandscapeTest` —
+ * one class per file so CI's filename-based shard discovery selects them.
+ */
+abstract class BatteryOptimizationCardReachabilityFixture {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    /** Width of the window this variant renders in, as the runner's device qualifier sets it. */
+    protected abstract val windowWidthDp: Dp
+
+    /** Height of the window this variant renders in, as the same qualifier yields it. */
+    protected abstract val windowHeightDp: Dp
+
+    /**
+     * Render the expanded card inside the band the app actually gives it, then certify the window.
+     *
+     * [wrapper] lets a runner re-wrap the card (the font-scale variant does). [exempted] selects the
+     * branch, because the two branches have different deepest actions and therefore different tails.
+     */
+    protected fun renderExpandedCard(
+        exempted: Boolean = false,
+        wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
+    ) {
+        setExemption(exempted)
+        composeRule.setContent {
+            ColumbaTheme {
+                withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
+                    // The host's band, modifier for modifier: `SettingsScreen` lays its cards out in
+                    // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
+                    // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between
+                    // them (`SettingsScreen.kt:325-332`), and that `paddingValues` is the 64 dp
+                    // `TopAppBar` (`SettingsScreen.kt:302-315`). Left out, this rig would hand the card a
+                    // band 64 dp taller than the user's, so a control could pass here and be stranded on
+                    // the real page.
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(top = TOP_BAR_HEIGHT_DP)
+                                .verticalScroll(rememberScrollState())
+                                .padding(SCREEN_PADDING_DP),
+                        verticalArrangement = Arrangement.spacedBy(CARD_SPACING_DP),
+                    ) {
+                        CompositionLocalProvider(LocalCapabilities provides KOTLIN_CAPS) {
+                            wrapper {
+                                BatteryOptimizationCard(
+                                    isExpanded = true,
+                                    onExpandedChange = {},
+                                    batteryProfile = BatteryProfile.BALANCED,
+                                    onBatteryProfileChange = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.assertHarnessWindowFitsViewport(
+            windowWidthDp.value.toInt(),
+            windowHeightDp.value.toInt(),
+        )
+    }
+
+    /** The collapse chevron: the card-chrome control that must never need a scroll. */
+    protected fun assertCollapseChevronStaysInsideWindow() {
+        val chevron =
+            composeRule.onNodeWithContentDescription(
+                resText(R.string.collapsible_card_collapse),
+                useUnmergedTree = true,
+            )
+        chevron.assertExists("the expanded card must offer a collapse action")
+        assertWithinWindow(chevron)
+        assertContainedInBand(chevron, "collapse chevron")
+        assertContainedInWindow(chevron, "collapse chevron")
+        assertOperableHeight(chevron, "collapse chevron")
+    }
+
+    /** The three profile rows, each scrolled to and measured: they drive `onBatteryProfileChange`. */
+    protected fun assertProfilePickerRowsReachable() {
+        listOf(
+            RnsApiR.string.battery_profile_maximum_name,
+            RnsApiR.string.battery_profile_balanced_name,
+            RnsApiR.string.battery_profile_performance_name,
+        ).forEach { id ->
+            val label = resText(id)
+            val matcher = SELECTABLE_ROW and hasText(label, substring = false)
+            assertActionReachable(matcher, composeRule.onNode(matcher), "'$label' profile row")
+        }
+    }
+
+    /** The restricted branch's pair: `Request Exemption` above `Open Battery Settings Manually`. */
+    protected fun assertExemptionButtonsReachable() {
+        assertButtonReachable(resText(R.string.settings_battery_request_exemption))
+        assertButtonReachable(resText(R.string.settings_battery_open_manual))
+    }
+
+    /** `View Battery Settings`, the exempted branch's only action and therefore its tail. */
+    protected fun assertViewSettingsButtonReachable() {
+        assertButtonReachable(resText(R.string.settings_battery_view_settings))
+    }
+
+    /**
+     * The restricted branch's deepest control is the tail of the scrollable content: with it brought into
+     * view, only card and screen padding may still lie under the viewport. A row that grew below the last
+     * action — or a scroll that could not be finished — fails here even though every single containment
+     * check above passed, because those only ask that the row fit once it is where the viewport is.
+     *
+     * The published `ScrollAxisRange` is in pixels (the `verticalScroll` modifier publishes px offsets),
+     * so the axis is converted through the display density before it is compared with a dp bound.
+     */
+    protected fun assertManualSettingsRestsAtTheScrollEnd() {
+        assertDeepestActionRestsAtTheScrollEnd(resText(R.string.settings_battery_open_manual))
+    }
+
+    /** The same tail claim for the exempted branch, whose deepest action is `View Battery Settings`. */
+    protected fun assertViewSettingsRestsAtTheScrollEnd() {
+        assertDeepestActionRestsAtTheScrollEnd(resText(R.string.settings_battery_view_settings))
+    }
+
+    private fun assertDeepestActionRestsAtTheScrollEnd(label: String) {
+        val column = requireSingleScrollColumn()
+        val button = composeRule.onNode(hasClickAction() and hasText(label, substring = false))
+        column.performScrollToNode(hasText(label, substring = false))
+        composeRule.waitForIdle()
+        scrollUntilInsideBand(column, button)
+
+        assertWithinWindow(button)
+        assertContainedInBand(button, label)
+        assertContainedInWindow(button, label)
+        assertOperableHeight(button, label)
+
+        val axis =
+            requireNotNull(SCROLL_AXIS.find(column.snapshotTree())) {
+                "the column hosting the card published no VerticalScrollAxisRange"
+            }
+        val value = axis.groupValues[1].toFloat()
+        val maxValue = axis.groupValues[2].toFloat()
+        val leftoverDp = (maxValue - value) / density()
+        assertTrue(
+            "after scrolling to '$label' the column still reports ${leftoverDp}dp of content under the " +
+                "viewport (axis at $value of $maxValue px): at most " +
+                "${MAX_TAIL_BELOW_DEEPEST_ACTION_DP} of card and screen padding may remain below its " +
+                "deepest action in this ${windowWidthDp}x$windowHeightDp window",
+            leftoverDp <= MAX_TAIL_BELOW_DEEPEST_ACTION_DP.value,
+        )
+    }
+
+    private fun assertButtonReachable(label: String) {
+        val matcher = hasClickAction() and hasText(label, substring = false)
+        assertActionReachable(matcher, composeRule.onNode(matcher), "'$label' button")
+    }
+
+    /**
+     * Scroll the card band to [matcher], close any distance the reveal leaves, then require the found
+     * node whole inside the reachable band, whole inside the window, and tall enough to press. The shared
+     * [assertWithinWindow] runs too: it is what the plan prescribes, and it catches overflow on the
+     * clipped bounds the containment checks skip.
+     */
+    private fun assertActionReachable(
+        matcher: SemanticsMatcher,
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) {
+        val column = requireSingleScrollColumn()
+        val extent =
+            SCROLL_AXIS
+                .find(column.snapshotTree())
+                ?.groupValues
+                ?.get(2)
+                ?.toFloatOrNull()
+        assertTrue(
+            "the column holding the card publishes no positive scroll range (got $extent) in this " +
+                "${windowWidthDp}x$windowHeightDp window, so the '$label' checks below would prove " +
+                "nothing about reachability",
+            extent != null && extent > 0f,
+        )
+
+        column.performScrollToNode(matcher)
+        composeRule.waitForIdle()
+        scrollUntilInsideBand(column, node)
+        assertWithinWindow(node)
+        assertContainedInBand(node, label)
+        assertContainedInWindow(node, label)
+        assertOperableHeight(node, label)
+    }
+
+    /**
+     * `performScrollToNode` reveals the target row and stops — measured on the sibling settings cards, a
+     * switch there still straddled the foot of the 272 dp band by 6.5 dp after it, the shape issue 115
+     * recorded (`compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`). There is no
+     * `performScroll(DpOffset)` in compose-ui-test 1.11.2, so the remaining distance is closed the way a
+     * user's next flick closes it: fire the column's own `ScrollBy` semantics action until the control lies
+     * wholly inside [reachableBand]. Bounded by [MAX_SCROLL_STEPS] and stopped once the axis stops moving,
+     * so a control that no scroll position can bring inside still fails, on the containment assertions
+     * that follow, with the position it reached in the message.
+     */
+    private fun scrollUntilInsideBand(
+        column: SemanticsNodeInteraction,
+        node: SemanticsNodeInteraction,
+    ) {
+        val stepPx = SCROLL_STEP_DP.value * density()
+        var steps = 0
+        var stalled = 0
+        while (steps < MAX_SCROLL_STEPS) {
+            val band = reachableBand()
+            val bounds = node.getUnclippedBoundsInRoot()
+            if (containedBy(band, bounds)) {
+                return
+            }
+            val wanted = if (bounds.bottom > band.bottom) 1f else -1f
+            val before = scrollOffset() ?: 0f
+            column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, wanted * advanceSign * stepPx) }
+            composeRule.waitForIdle()
+            steps++
+            val moved = (scrollOffset() ?: 0f) - before
+            when {
+                moved == 0f -> stalled++
+                (moved > 0f) != (wanted > 0f) -> advanceSign = -advanceSign
+                else -> stalled = 0
+            }
+            if (stalled >= 2) {
+                return
+            }
+        }
+    }
+
+    /**
+     * The band scrolled content can actually rest in: the tagged window narrowed to the scroll column's
+     * own box. A row that slips behind the column's top edge — under the settings app bar in this rig — is
+     * neither readable nor pressable, and the window alone cannot see that.
+     */
+    private fun reachableBand(): DpRect {
+        val window = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
+        val scroller = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        return DpRect(
+            left = maxOf(window.left, scroller.left),
+            top = maxOf(window.top, scroller.top),
+            right = minOf(window.right, scroller.right),
+            bottom = minOf(window.bottom, scroller.bottom),
+        )
+    }
+
+    /** The column's current offset in px, or null when it publishes no vertical scroll axis. */
+    private fun scrollOffset(): Float? {
+        val config =
+            composeRule
+                .onNode(hasScrollAction())
+                .fetchSemanticsNode("scroll column")
+                .config
+        // `SemanticsConfiguration` has `get`/`contains` but no `getOrNull`, and reading a key it does
+        // not publish throws — which would turn "this column cannot scroll" into a confusing crash.
+        return if (config.contains(AXIS_KEY)) config[AXIS_KEY].value() else null
+    }
+
+    /**
+     * `+1` when a positive `ScrollBy` delta advances the column toward its end, `-1` when this version
+     * reads the delta as the gesture instead (whose positive direction moves content back). Calibrated on
+     * the first flick that moves the axis rather than assumed: a layer-C failure must mean "this layout
+     * strands a control", never "compose-ui-test changed a sign convention".
+     */
+    private var advanceSign = -1f
+
+    private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
+        val columns = composeRule.onAllNodes(hasScrollAction())
+        val found = columns.fetchSemanticsNodes().size
+        assertTrue(
+            "expected exactly one scrolling column around the card, found $found: the containment " +
+                "checks below would not know which viewport to measure against",
+            found == 1,
+        )
+        return columns[0]
+    }
+
+    /** The node's full measured box, wholly inside the reachable band — operable whole. */
+    private fun assertContainedInBand(
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) = assertContained(node, reachableBand(), label, "reachable band")
+
+    /**
+     * The node's full measured box, wholly inside the harness window on all four edges. The shared
+     * [assertWithinWindow] accepts any overlap, so the strict version lives here and both run.
+     */
+    private fun assertContainedInWindow(
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) = assertContained(node, composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot(), label, "window")
+
+    private fun assertContained(
+        node: SemanticsNodeInteraction,
+        container: DpRect,
+        label: String,
+        containerName: String,
+    ) {
+        val bounds = node.getUnclippedBoundsInRoot()
+        assertTrue(
+            "'$label' is ${(bounds.bottom - bounds.top).value}dp tall inside a " +
+                "${(container.bottom - container.top).value}dp $containerName: at $bounds it is not " +
+                "wholly inside $container, so this action cannot be operated whole in this " +
+                "${windowWidthDp.value}x${windowHeightDp.value}dp window",
+            containedBy(container, bounds),
+        )
+    }
+
+    private fun containedBy(
+        container: DpRect,
+        bounds: DpRect,
+    ): Boolean =
+        bounds.left >= container.left - CONTAINMENT_TOLERANCE_DP &&
+            bounds.top >= container.top - CONTAINMENT_TOLERANCE_DP &&
+            bounds.right <= container.right + CONTAINMENT_TOLERANCE_DP &&
+            bounds.bottom <= container.bottom + CONTAINMENT_TOLERANCE_DP
+
+    /**
+     * The action's own height, measured: [MIN_OPERABLE_HEIGHT_DP] or more. Containment alone is not
+     * enough — once the rows above have consumed the band, `Column` measures the next child against the
+     * height left, and a button squeezed that way still sits wholly inside the window with nothing of it
+     * left to press.
+     */
+    private fun assertOperableHeight(
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) {
+        val bounds = node.getUnclippedBoundsInRoot()
+        val height = bounds.bottom - bounds.top
+        assertTrue(
+            "'$label' measures ${height.value}dp tall at $bounds in this ${windowWidthDp.value}x" +
+                "${windowHeightDp.value}dp window: under $MIN_OPERABLE_HEIGHT_DP there is nothing to " +
+                "press, even though a squeezed box still lies wholly inside the window",
+            height >= MIN_OPERABLE_HEIGHT_DP,
+        )
+    }
+
+    /** Install the exemption on the host activity's own `PowerManager`, before composition. */
+    private fun setExemption(exempted: Boolean) {
+        val powerManager = composeRule.activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        shadowOf(powerManager).setIgnoringBatteryOptimizations(composeRule.activity.packageName, exempted)
+    }
+
+    /** Display density, for reading the pixel-valued scroll axis beside dp bounds. */
+    private fun density(): Float =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .resources.displayMetrics.density
+
+    protected fun resText(id: Int): String =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .getString(id)
+
+    companion object {
+        /**
+         * A `selectable` profile row: the role `Modifier.selectable` publishes plus the click action its
+         * `onClick` adds — the same seam layer B clicks, and not the presentational `RadioButton` inside
+         * the row, which has no action of its own.
+         */
+        private val SELECTABLE_ROW: SemanticsMatcher =
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and hasClickAction()
+
+        /** A kotlin-backend capability snapshot, so the picker the checks measure actually renders. */
+        private val KOTLIN_CAPS: BackendCapabilities =
+            BackendCapabilities.UNKNOWN.copy(
+                performance =
+                    BackendCapabilities.UNKNOWN.performance.copy(
+                        batteryProfileTuning = BackendCapabilities.Support.FULL,
+                    ),
+            )
+
+        /** `ScrollAxisRange(value=…, maxValue=…)` as the column publishes it in the semantics tree. */
+        private val SCROLL_AXIS =
+            Regex(
+                """VerticalScrollAxisRange = 'ScrollAxisRange\(value=([0-9.]+), maxValue=([0-9.]+)""",
+            )
+
+        /** The scroll axis the column publishes once it is scrollable (`ScrollAxisRange`). */
+        private val AXIS_KEY = SemanticsProperties.VerticalScrollAxisRange
+
+        /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
+        private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
+
+        /** Well under every control's natural 24-48 dp, well above a squeezed row's zero. */
+        private val MIN_OPERABLE_HEIGHT_DP = 20.dp
+
+        /** `SettingsScreen`'s `TopAppBar` height: the card band starts below it, not at the window top. */
+        private val TOP_BAR_HEIGHT_DP = 64.dp
+
+        /** `SettingsScreen`'s inner padding around the card column (`SettingsScreen.kt:331`). */
+        private val SCREEN_PADDING_DP = 16.dp
+
+        /** `SettingsScreen`'s `Arrangement.spacedBy(16.dp)` between cards. */
+        private val CARD_SPACING_DP = 16.dp
+
+        /** Flick size for [scrollUntilInsideBand], in dp of the runner's density. */
+        private val SCROLL_STEP_DP = 48.dp
+
+        /** Cap on [scrollUntilInsideBand]: more than this card needs at any tested window size. */
+        private const val MAX_SCROLL_STEPS = 40
+
+        /**
+         * With the card's deepest action scrolled into view, only padding may still lie under the
+         * viewport: the card body's own 16 dp inset (`BatteryOptimizationCard.kt:132`), this band's bottom
+         * pad (`SCREEN_PADDING_DP`, which the host composes too), and rounding from the axis' pixel units
+         * to dp. A stranded control is a whole row tall, so a bound this tight still reddens one.
+         */
+        private val MAX_TAIL_BELOW_DEEPEST_ACTION_DP = 16.dp + SCREEN_PADDING_DP + 8.dp
+    }
+}

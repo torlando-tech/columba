@@ -1,0 +1,10 @@
+Printing with useUnmergedTree = 'false'
+Node, Tag: 'micron-selection-container'
+Focused = 'false'
+Actions = [RequestFocus]
+ |-Node
+ | Text = '[Page above the partial]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=0.0, range=0.0..0.0, steps=0)'
+   MergeDescendants = 'true'

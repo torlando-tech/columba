@@ -1,0 +1,9 @@
+# percent = 10 (glyph 'battery-alert' + label '10%')
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[󰂃]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   Text = '[10%]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

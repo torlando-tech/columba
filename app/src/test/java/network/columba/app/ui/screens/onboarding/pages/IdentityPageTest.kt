@@ -3,9 +3,11 @@ package network.columba.app.ui.screens.onboarding.pages
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import network.columba.app.test.RegisterComponentActivityRule
@@ -63,6 +65,17 @@ class IdentityPageTest {
                 onContinue = onContinue,
             )
         }
+    }
+
+    // ========== IME action (the guarded Done path on the field) ==========
+
+    @Test
+    fun identityPage_imeDone_triggersContinueCallback() {
+        setUpIdentityPage(displayName = "Alice")
+
+        composeTestRule.onNode(hasSetTextAction()).performImeAction()
+
+        assertTrue("IME Done must route through the page's onContinue", continueClicked)
     }
 
     // ========== Category A: Title and Description Display Tests ==========

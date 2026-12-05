@@ -1,0 +1,10 @@
+# Main target: label 'Main', click label 'Switch thread: Main', trailing chevron, no leading unread dot
+Printing with useUnmergedTree = 'false'
+Node
+ContentDescription = '[Switch thread: Main]'
+Focused = 'false'
+Role = 'Button'
+Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+Text = '[Main]'
+Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+MergeDescendants = 'true'

@@ -2,19 +2,22 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import network.columba.app.data.model.CallHistoryRecord
+import network.columba.app.test.CallDetailsTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.CallDetailsState
 import network.columba.app.viewmodel.BlockLookupState
+import network.columba.app.viewmodel.CallDetailsState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -142,30 +145,140 @@ class CallDetailsScreenTest {
         composeRule.onNodeWithText("Call again").assertDoesNotExist()
     }
 
-    private fun record() =
-        CallHistoryRecord(
-            callAttemptId = "attempt-details",
-            localIdentityHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            remoteIdentityHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            direction = "OUTGOING",
-            peerDisplayNameSnapshot = "Snapshot",
-            codecProfileCode = 2,
-            attemptedAt = 1_000L,
-            ringingAt = 2_000L,
-            connectedAt = 3_000L,
-            endedAt = 63_000L,
-            outcome = "CONNECTED_ENDED",
-            inferredEnding = false,
-            failureReason = null,
-            displayName = "Alice",
-            currentDestinationHash = "cccccccccccccccccccccccccccccccc",
-        )
+    @Test
+    fun `top bar back arrow is the screen's only exit`() {
+        var backed = false
+        composeRule.setContent {
+            CallDetailsContent(
+                state = callReadyState(),
+                onBack = { backed = true },
+                onCallAgain = { _, _ -> },
+                onViewPeer = {},
+                onToggleBlocked = {},
+                onDelete = {},
+            )
+        }
 
-    private fun callReadyState() =
-        CallDetailsState(
-            record = record(),
-            isLoading = false,
-            blockState = BlockLookupState.UNBLOCKED,
-            canStartCall = true,
-        )
+        composeRule.onNodeWithContentDescription("Navigate up").performClick()
+
+        assertTrue("the bar's navigation icon must route to onBack", backed)
+    }
+
+    @Test
+    fun `delete action in the bar routes to the delete callback`() {
+        var deleted = false
+        composeRule.setContent {
+            CallDetailsContent(
+                state = callReadyState(),
+                onBack = {},
+                onCallAgain = { _, _ -> },
+                onViewPeer = {},
+                onToggleBlocked = {},
+                onDelete = { deleted = true },
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Delete call record").performClick()
+
+        assertTrue("the delete action must open the screen's own confirmation", deleted)
+    }
+
+    @Test
+    fun `delete action is withheld while the attempt is unfinished`() {
+        composeRule.setContent {
+            CallDetailsContent(
+                state = callReadyState().copy(record = record(endedAt = null)),
+                onBack = {},
+                onCallAgain = { _, _ -> },
+                onViewPeer = {},
+                onToggleBlocked = {},
+                onDelete = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Navigate up").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Delete call record").assertDoesNotExist()
+    }
+
+    @Test
+    fun `block action routes to the toggle callback for a matched identity`() {
+        var toggled = false
+        composeRule.setContent {
+            CallDetailsContent(
+                state = callReadyState(),
+                onBack = {},
+                onCallAgain = { _, _ -> },
+                onViewPeer = {},
+                onToggleBlocked = { toggled = true },
+                onDelete = {},
+            )
+        }
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Block peer"))
+        composeRule.onNodeWithText("Block peer").performClick()
+
+        assertTrue("an unblocked, identity-matched peer must be blockable", toggled)
+    }
+
+    @Test
+    fun `block action is disabled when the local identity no longer matches`() {
+        composeRule.setContent {
+            CallDetailsContent(
+                state = callReadyState().copy(localIdentityMatches = false),
+                onBack = {},
+                onCallAgain = { _, _ -> },
+                onViewPeer = {},
+                onToggleBlocked = {},
+                onDelete = {},
+            )
+        }
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Block peer"))
+        composeRule.onNodeWithText("Block peer").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `block action is disabled while block authority is unknown`() {
+        composeRule.setContent {
+            CallDetailsContent(
+                state = callReadyState().copy(blockState = BlockLookupState.LOADING),
+                onBack = {},
+                onCallAgain = { _, _ -> },
+                onViewPeer = {},
+                onToggleBlocked = {},
+                onDelete = {},
+            )
+        }
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Block peer"))
+        composeRule.onNodeWithText("Block peer").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `block action offers the reverse operation once blocked`() {
+        composeRule.setContent {
+            CallDetailsContent(
+                state = callReadyState().copy(blockState = BlockLookupState.BLOCKED),
+                onBack = {},
+                onCallAgain = { _, _ -> },
+                onViewPeer = {},
+                onToggleBlocked = {},
+                onDelete = {},
+            )
+        }
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Unblock peer"))
+        composeRule.onNodeWithText("Unblock peer").assertIsEnabled()
+        composeRule.onNodeWithText("Block peer").assertDoesNotExist()
+    }
+
+    private fun record(
+        endedAt: Long? = 63_000L,
+        currentDestinationHash: String? = CallDetailsTestFixtures.DESTINATION_HASH,
+    ) = CallDetailsTestFixtures.record(
+        endedAt = endedAt,
+        currentDestinationHash = currentDestinationHash,
+    )
+
+    private fun callReadyState() = CallDetailsTestFixtures.state()
 }

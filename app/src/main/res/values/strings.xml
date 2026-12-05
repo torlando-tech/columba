@@ -2868,11 +2868,11 @@
     <string name="settings_location_precision_precise">Precise</string>
     <string name="settings_location_precision_precise_desc">Exact GPS location</string>
     <string name="settings_location_precision_neighborhood">Neighborhood</string>
-    <string name="settings_location_precision_neighborhood_desc">~100m radius</string>
+    <string name="settings_location_precision_neighborhood_desc">~1km radius</string>
     <string name="settings_location_precision_city">City</string>
-    <string name="settings_location_precision_city_desc">~1km radius</string>
+    <string name="settings_location_precision_city_desc">~10km radius</string>
     <string name="settings_location_precision_region">Region</string>
-    <string name="settings_location_precision_region_desc">~10km radius</string>
+    <string name="settings_location_precision_region_desc">~100km radius</string>
     <string name="settings_location_until_stopped">Until stopped</string>
     <string name="settings_location_expiring">Expiring...</string>
     <string name="settings_location_remaining_hm">%1$dh %2$dm remaining</string>

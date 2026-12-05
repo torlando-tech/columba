@@ -229,6 +229,59 @@ class PropagationNodeReorderListTest {
         assertEquals(listOf("alpha", "beta", "gamma"), items.map { it.destinationHash })
     }
 
+    // ---- Compose: per-row "Set active now" callback + active-row guard ----
+
+    @Test
+    fun activeRowHidesSetActiveNowAndShowsCurrentRelayIndicator() {
+        // The "Set active now" action and the "Current relay" indicator are mutually
+        // exclusive per row: only an inactive row is actionable, only the active row
+        // shows the indicator. This guards the `if (!row.isActive)` render branch.
+        val rows =
+            listOf(
+                PropagationNodeRow("alpha", "Alpha", "ANY", isActive = true),
+                PropagationNodeRow("beta", "Beta", "ANY", isActive = false),
+            )
+        composeRule.setContent {
+            PropagationNodeReorderList(
+                items = rows,
+                onReorder = {},
+                onRestrictionChange = { _, _ -> },
+                onRemove = {},
+                onSetActiveNow = {},
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("prop_node_setactive_beta").assertIsDisplayed()
+        composeRule.onNodeWithTag("prop_node_setactive_alpha").assertDoesNotExist()
+        composeRule.onAllNodesWithContentDescription("Current relay").assertCountEquals(1)
+    }
+
+    @Test
+    fun tappingSetActiveFiresCallbackWithThatRowHash() {
+        var setActiveFor: String? = null
+        val rows =
+            listOf(
+                PropagationNodeRow("alpha", "Alpha", "ANY"),
+                PropagationNodeRow("beta", "Beta", "ANY"),
+            )
+        composeRule.setContent {
+            PropagationNodeReorderList(
+                items = rows,
+                onReorder = {},
+                onRestrictionChange = { _, _ -> },
+                onRemove = {},
+                onSetActiveNow = { hash -> setActiveFor = hash },
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("prop_node_setactive_beta").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("beta", setActiveFor)
+    }
+
     private fun dragHandleToAdjacentRow(destinationHash: String, directionDown: Boolean) {
         // Measure the real row pitch (center-to-center distance between adjacent rows, in px)
         // from the rendered handles, so the synthetic drag crosses exactly one row boundary

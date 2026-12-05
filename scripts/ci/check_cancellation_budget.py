@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Freeze the CancellationException-swallow backlog; fail when it grows.
+
+Greptile's #1 recurring P1 in this repo is cancellation/lifecycle: a
+`catch (e: Exception)` or `runCatching` inside a suspend/coroutine scope that
+swallows `CancellationException` keeps work alive (or reports failure) after the
+scope is cancelled. 335 catch sites and 140 runCatching-in-scope uses existed
+on `github/main` 2026-11-30; with all production source sets (main, build
+types, flavors) it is 342 / 146 (measured 2026-12-01).
+
+This is a ratchet, not a detekt rule: the heuristic below is deliberately
+conservative (it only counts, never auto-fails a specific line as "fixed"), so it
+can land without a 300-entry baseline. The budget must only go DOWN — when a
+cleanup lands, lower the constant in the same commit. A real
+`CancellationRethrow` detekt rule can replace this once the backlog is small.
+
+Fix shape: `if (e is CancellationException) throw e` before the error handling,
+or catch only the specific exception types the call can throw.
+"""
+
+import os
+import pathlib
+import re
+import sys
+
+MODULES = [
+    "app",
+    "data",
+    "domain",
+    "rns-api",
+    "rns-host",
+    "rns-ipc",
+    "rns-stats",
+    "rns-backend-kt",
+    "rns-backend-py",
+]
+
+CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "342"))
+RUNCATCHING_BUDGET = int(os.environ.get("RUNCATCHING_BUDGET", "146"))
+
+CATCH = re.compile(r"catch \(\s*(\w+)\s*:\s*(Exception|Throwable)\s*\)")
+SCOPE = re.compile(r"suspend fun |\blaunch\s*[({]|\basync\s*[({]")
+RUN_CATCHING = re.compile(r"\brunCatching\b")
+LOOKAHEAD = 14
+
+
+def kt_files(base="."):
+    """Kotlin files of every production source set.
+
+    Covers `main`, build-type sets (`debug`) and flavor sets
+    (`sentry`/`noSentry`, `kotlinBackend`/`pythonBackend`) - flavor code
+    ships and carries the same cancellation hazards. Unit and instrumented
+    test sets (`test*`, `androidTest*`) are excluded.
+    """
+    for module in MODULES:
+        src = pathlib.Path(base, module, "src")
+        if not src.is_dir():
+            continue
+        for source_set in sorted(p for p in src.iterdir() if p.is_dir()):
+            name = source_set.name
+            if name.startswith("test") or name.startswith("androidTest"):
+                continue
+            for dirpath, _dirnames, filenames in os.walk(source_set):
+                if "/build" in dirpath or "/generated" in dirpath:
+                    continue
+                for fname in filenames:
+                    if fname.endswith(".kt"):
+                        yield pathlib.Path(dirpath, fname)
+
+
+def scopes(lines):
+    """Return (start, end) line ranges of suspend fun / launch / async blocks."""
+    depth = []
+    d = 0
+    for line in lines:
+        d += line.count("{") - line.count("}")
+        depth.append(d)
+
+    spans = []
+    for i, line in enumerate(lines):
+        if not SCOPE.search(line) or "{" not in line:
+            continue
+        base = depth[i] - 1
+        end = next((j for j in range(i, len(lines)) if depth[j] == base), len(lines) - 1)
+        spans.append((i, end))
+    return spans
+
+
+def analyze(lines):
+    """Count (swallowed catches, runCatching calls) inside coroutine scopes."""
+    spans = scopes(lines)
+    if not spans:
+        return 0, 0
+
+    def in_scope(idx):
+        return any(a <= idx <= b for a, b in spans)
+
+    catches = 0
+    for i, line in enumerate(lines):
+        if CATCH.search(line) and in_scope(i):
+            window = "\n".join(lines[i : i + LOOKAHEAD])
+            if "CancellationException" not in window and not re.search(r"\bthrow\b", window):
+                catches += 1
+
+    run_catching = sum(
+        1 for i, line in enumerate(lines) if RUN_CATCHING.search(line) and in_scope(i)
+    )
+    return catches, run_catching
+
+
+def within_budget(catches, run_catching, catch_budget=CATCH_BUDGET, run_catching_budget=RUNCATCHING_BUDGET):
+    return catches <= catch_budget and run_catching <= run_catching_budget
+
+
+def main() -> int:
+    catches = 0
+    run_catching = 0
+    catch_hotspots = []
+
+    for path in kt_files():
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        file_catches, file_run_catching = analyze(lines)
+        catches += file_catches
+        run_catching += file_run_catching
+        if file_catches + file_run_catching:
+            catch_hotspots.append((file_catches + file_run_catching, str(path)))
+
+    print(f"cancellation-swallow catch sites: {catches} (budget {CATCH_BUDGET})")
+    print(f"runCatching in coroutine scopes: {run_catching} (budget {RUNCATCHING_BUDGET})")
+    print("worst files:")
+    for hits, path in sorted(catch_hotspots, reverse=True)[:8]:
+        print(f"  {hits:3d} {path}")
+
+    if not within_budget(catches, run_catching):
+        print("::error::Cancellation-swallow backlog grew past the frozen budget")
+        print("Rethrow CancellationException (or catch specific types) in new coroutine code.")
+        return 1
+
+    print("✓ cancellation-swallow budget OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -160,4 +160,52 @@ class CallAudioRouteSheetTest {
 
         composeTestRule.onNodeWithText(resText(R.string.call_audio_unknown_device)).assertExists()
     }
+
+    @Test
+    fun `tapping the route that is already active still reports its device id`() {
+        var selectedDeviceId: Int? = null
+        composeTestRule.setContent {
+            MaterialTheme {
+                CallAudioRouteSheetContent(
+                    routes = listOf(earpiece, speaker, headset),
+                    onRouteSelected = { selectedDeviceId = it },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("callAudioRoute-2").performClick()
+
+        assertEquals(2, selectedDeviceId)
+    }
+
+    @Test
+    fun `call control labels each device class with that class name`() {
+        val labelled =
+            listOf(
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO to resText(R.string.call_audio_bluetooth),
+                AudioDeviceInfo.TYPE_BLE_HEADSET to resText(R.string.call_audio_bluetooth),
+                AudioDeviceInfo.TYPE_BLE_SPEAKER to resText(R.string.call_audio_bluetooth),
+                AudioDeviceInfo.TYPE_HEARING_AID to resText(R.string.call_audio_hearing_aid),
+                AudioDeviceInfo.TYPE_WIRED_HEADSET to resText(R.string.call_audio_wired),
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES to resText(R.string.call_audio_wired),
+                AudioDeviceInfo.TYPE_USB_HEADSET to resText(R.string.call_audio_usb),
+                AudioDeviceInfo.TYPE_USB_DEVICE to resText(R.string.call_audio_usb),
+                // A2DP is not a call route, so it has no short name and keeps the product name.
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP to headset.name,
+            )
+        val routes = labelled.mapIndexed { index, (type, _) -> headset.copy(deviceId = 100 + index, type = type) }
+        composeTestRule.setContent {
+            MaterialTheme {
+                routes.forEach { route -> Text("${route.deviceId} ${callAudioRouteShortLabel(route)}") }
+            }
+        }
+
+        // Keyed by device id: two classes swapping labels fails the row it belongs
+        // to, which per-label totals would not catch.
+        labelled.forEachIndexed { index, (_, expected) ->
+            composeTestRule
+                .onNodeWithText("${routes[index].deviceId} $expected")
+                .assertIsDisplayed()
+        }
+    }
 }

@@ -1,11 +1,18 @@
 package network.columba.app.ui.screens.rnode
 
+import android.Manifest
 import android.app.Application
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import network.columba.app.data.model.BluetoothType
 import network.columba.app.data.model.DiscoveredRNode
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.rns.host.ble.util.BlePermissionManager
+import network.columba.app.test.RecordingActivityResultRegistry
+import network.columba.app.test.RecordingActivityResultRegistryOwner
 import network.columba.app.viewmodel.RNodeConnectionType
 import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.viewmodel.RNodeWizardViewModel
@@ -14,8 +21,13 @@ import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1035,5 +1047,158 @@ class DeviceDiscoveryStepTest {
         // Then - should show pairing card with PIN
         composeTestRule.onNodeWithText("PIN Code:").assertIsDisplayed()
         composeTestRule.onNodeWithText("9876").assertIsDisplayed()
+    }
+
+    // ========== Transport choice and the Bluetooth permission gate (harness layer B) ==========
+    //
+    // Every test above sets `connectionType` in the state it hands the step, so none covers the row
+    // the user taps to choose a transport, nor the branch this step owns rather than delegates:
+    // entering Bluetooth mode without the runtime permissions raises a disclosure instead of
+    // scanning, and answering it sends the request to the system instead of starting the scan.
+
+    @After
+    fun unmockPermissions() {
+        unmockkObject(BlePermissionManager)
+    }
+
+    @Test
+    fun connectionChip_selectingUsb_asksTheViewModelToSwitchTransport() {
+        // Given - the TCP form is showing, and transport state belongs to the view model
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val state = RNodeWizardState(connectionType = RNodeConnectionType.TCP_WIFI)
+        every { mockViewModel.state } returns MutableStateFlow(state)
+        every { mockViewModel.setConnectionType(any()) } just Runs
+
+        // When
+        composeTestRule.setContent { DeviceDiscoveryStep(viewModel = mockViewModel) }
+        composeTestRule.onNodeWithText("USB").performClick()
+
+        // Then - the chip reports the choice; it does not change the screen by itself
+        verify(exactly = 1) { mockViewModel.setConnectionType(RNodeConnectionType.USB_SERIAL) }
+        composeTestRule.onNodeWithText("Test Connection").assertIsDisplayed()
+    }
+
+    @Test
+    fun bluetoothMode_withoutPermissions_raisesDisclosure_insteadOfScanning() {
+        // Given - Bluetooth transport entered without the runtime permissions
+        denyBluetoothPermissions()
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val state = RNodeWizardState(connectionType = RNodeConnectionType.BLUETOOTH)
+        every { mockViewModel.state } returns MutableStateFlow(state)
+        every { mockViewModel.startDeviceScan() } just Runs
+
+        // When
+        composeTestRule.setContent { DeviceDiscoveryStep(viewModel = mockViewModel) }
+        composeTestRule.waitForIdle()
+
+        // Then - the user is told why Bluetooth is wanted before any system prompt, and nothing
+        // starts radiating first
+        composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertIsDisplayed()
+        verify(exactly = 0) { mockViewModel.startDeviceScan() }
+    }
+
+    @Test
+    fun bluetoothMode_withPermissions_startsScanOnEntry() {
+        // Given - the same transport with the permissions already held: nothing to explain
+        grantBluetoothPermissions()
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val state =
+            RNodeWizardState(
+                connectionType = RNodeConnectionType.BLUETOOTH,
+                isScanning = true,
+            )
+        every { mockViewModel.state } returns MutableStateFlow(state)
+        every { mockViewModel.startDeviceScan() } just Runs
+
+        // When
+        composeTestRule.setContent { DeviceDiscoveryStep(viewModel = mockViewModel) }
+        composeTestRule.waitForIdle()
+
+        // Then
+        verify(exactly = 1) { mockViewModel.startDeviceScan() }
+        composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
+    }
+
+    @Test
+    fun permissionDisclosure_grant_requestsRuntimePermissions_withoutScanningYet() {
+        // Given - the disclosure summoned by entering Bluetooth mode unpermitted
+        denyBluetoothPermissions()
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val state = RNodeWizardState(connectionType = RNodeConnectionType.BLUETOOTH)
+        every { mockViewModel.state } returns MutableStateFlow(state)
+        every { mockViewModel.startDeviceScan() } just Runs
+        val launches = RecordingActivityResultRegistry()
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides
+                    RecordingActivityResultRegistryOwner(launches),
+            ) {
+                DeviceDiscoveryStep(viewModel = mockViewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        composeTestRule.onNodeWithText("Grant Permissions").performClick()
+        composeTestRule.waitForIdle()
+
+        // Then - the request reaches the system with what Android 12+ needs to scan, and the scan
+        // waits for the answer instead of starting on the tap
+        assertTrue(
+            "the disclosure should request multiple permissions",
+            launches.launchedContract is ActivityResultContracts.RequestMultiplePermissions,
+        )
+        assertArrayEquals(
+            "the disclosure should request the Android 12+ Bluetooth scanning permissions",
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT),
+            launches.launchedInput as? Array<String>,
+        )
+        verify(exactly = 0) { mockViewModel.startDeviceScan() }
+    }
+
+    @Test
+    fun permissionDisclosure_notNow_dismisses_withoutRequestingAnything() {
+        // Given - the same disclosure, and a user who declines it
+        denyBluetoothPermissions()
+        val mockViewModel = mockk<RNodeWizardViewModel>()
+        val state = RNodeWizardState(connectionType = RNodeConnectionType.BLUETOOTH)
+        every { mockViewModel.state } returns MutableStateFlow(state)
+        every { mockViewModel.startDeviceScan() } just Runs
+        val launches = RecordingActivityResultRegistry()
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides
+                    RecordingActivityResultRegistryOwner(launches),
+            ) {
+                DeviceDiscoveryStep(viewModel = mockViewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        composeTestRule.onNodeWithText("Not Now").performClick()
+        composeTestRule.waitForIdle()
+
+        // Then - declining closes the sheet and sends nothing to the system
+        composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
+        assertNull(
+            "declining the disclosure must not request permissions",
+            launches.launchedContract,
+        )
+        verify(exactly = 0) { mockViewModel.startDeviceScan() }
+    }
+
+    // ========== Permission state helpers ==========
+
+    private fun grantBluetoothPermissions() {
+        mockkObject(BlePermissionManager)
+        every { BlePermissionManager.hasAllPermissions(any()) } returns true
+    }
+
+    private fun denyBluetoothPermissions() {
+        mockkObject(BlePermissionManager)
+        every { BlePermissionManager.hasAllPermissions(any()) } returns false
     }
 }

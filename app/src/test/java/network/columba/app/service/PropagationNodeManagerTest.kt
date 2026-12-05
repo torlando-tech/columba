@@ -30,6 +30,7 @@ import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -208,8 +209,17 @@ class PropagationNodeManagerTest {
         if (::manager.isInitialized) {
             manager.stop()
         }
-        // Allow any pending coroutines to complete before resetting Main
-        Thread.sleep(100)
+        // `scope = testScope.backgroundScope` (setup): this TestScope is built in @Before and no
+        // runTest ever enters it, so nothing owns it. stop() only cancels the jobs the manager
+        // tracked; its stateIn collectors and any untracked launch stay in that backgroundScope,
+        // and a failure raised in a TestScope nobody entered goes straight to the fork-global
+        // exception collector, to be blamed on whichever runTest starts next. Cancel it here,
+        // while the stubs those coroutines call are still in place.
+        testScope.backgroundScope.cancel()
+        // No wait needed: PropagationNodeManager dispatches only through the injected
+        // testDispatcher (no Dispatchers.IO/Default in the class), so the Thread.sleep(100) that
+        // used to sit here let nothing run - these coroutines only move when the scheduler is
+        // advanced, and nothing advances it after the test returns.
         Dispatchers.resetMain()
         clearAllMocks()
     }

@@ -2,14 +2,14 @@ package network.columba.app.detekt.dump
 
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 /**
- * End-to-end dump output for the sink-equivalence gate: the diff must reflect
- * displayed text only, never file presence, so ordinary file adds/deletes
- * cannot fail the gate.
+ * End-to-end dump output for the sink-equivalence gate: the inventory must
+ * reflect displayed text only — never file presence, file boundaries, source
+ * order, or parameter indirection — so ordinary UI refactorings diff empty and
+ * only real rendered-string changes fail the gate.
  */
 class DumpMainTest {
     @TempDir
@@ -27,19 +27,136 @@ class DumpMainTest {
     }
 
     @Test
-    fun `file without text emits no heading`() {
+    fun `file without text emits empty inventory`() {
         val src = root.resolve("a/src/main").apply { mkdirs() }
         src.resolve("Plain.kt").writeText("package p\n\nfun plain() = 1")
         assertEquals("", dumpMain("a/src/main/Plain.kt"))
     }
 
     @Test
-    fun `file with text emits heading and entry`() {
+    fun `entries are bare sorted values without file headers`() {
         val src = root.resolve("a/src/main").apply { mkdirs() }
-        src.resolve("Ui.kt").writeText("package p\n\nfun ui() { Text(\"Save\") }")
-        val dump = dumpMain("a/src/main/Ui.kt")
-        assertTrue(dump.startsWith("### a/src/main/Ui.kt"), dump)
-        assertTrue(dump.contains("| Save"), dump)
+        src.resolve("Ui.kt").writeText("package p\n\nfun ui() {\n    Text(\"zzz\")\n    Text(\"aaa\")\n}")
+        assertEquals("aaa\nzzz\n", dumpMain("a/src/main/Ui.kt"))
+    }
+
+    @Test
+    fun `extracting a shared composable dumps identically`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        // Base: the text is inline at the sink.
+        src.resolve("Screen.kt").writeText("package p\n\nfun s() {\n    Text(\"Hello\")\n}")
+        val base = dumpMain("a/src/main/Screen.kt", "a/src/main/PermSheet.kt")
+        // Head: the sink moved into a shared composable; the forwarding site
+        // passes the value through a named parameter.
+        src.resolve("Screen.kt").writeText("package p\n\nfun s() {\n    PermSheet(title = \"Hello\")\n}")
+        src.resolve("PermSheet.kt").writeText(
+            "package p\n\nfun PermSheet(title: String) {\n    Text(title)\n}",
+        )
+        val head = dumpMain("a/src/main/Screen.kt", "a/src/main/PermSheet.kt")
+        assertEquals(base, head)
+    }
+
+    @Test
+    fun `reordered sinks dump identically`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        src.resolve("Ui.kt").writeText("package p\n\nfun ui() {\n    Text(\"one\")\n    Text(\"two\")\n}")
+        val base = dumpMain("a/src/main/Ui.kt")
+        src.resolve("Ui.kt").writeText("package p\n\nfun ui() {\n    Text(\"two\")\n    Text(\"one\")\n}")
+        assertEquals(base, dumpMain("a/src/main/Ui.kt"))
+    }
+
+    @Test
+    fun `changed string value changes the inventory`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        src.resolve("Ui.kt").writeText("package p\n\nfun ui() {\n    Text(\"Hello\")\n}")
+        val base = dumpMain("a/src/main/Ui.kt")
+        src.resolve("Ui.kt").writeText("package p\n\nfun ui() {\n    Text(\"Goodbye\")\n}")
+        val head = dumpMain("a/src/main/Ui.kt")
+        assertEquals("Goodbye\n", head)
+        org.junit.jupiter.api.Assertions.assertNotEquals(base, head)
+    }
+
+    @Test
+    fun `opaque slots are dropped and resolvable duplicates stay counted`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        // `x` is a function parameter (unresolvable for the dumper), the
+        // literal renders twice.
+        src.resolve("Ui.kt").writeText(
+            "package p\n\nfun ui(x: String) {\n    Text(x)\n    Text(\"dup\")\n    Text(\"dup\")\n}",
+        )
+        assertEquals("dup\ndup\n", dumpMain("a/src/main/Ui.kt"))
+    }
+
+    @Test
+    fun `shared composable counts one entry per use site`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        // Base: two inline sinks render "Hello" twice.
+        src.resolve("Screen.kt").writeText(
+            "package p\n\nfun s1() {\n    Text(\"Hello\")\n}\n\nfun s2() {\n    Text(\"Hello\")\n}",
+        )
+        val base = dumpMain("a/src/main/Screen.kt", "a/src/main/Greeting.kt")
+        // Head: both call sites forward to one shared composable whose body
+        // holds the sink once — the inventory must expand to one entry per use.
+        src.resolve("Screen.kt").writeText(
+            "package p\n\nfun s1() {\n    Greeting()\n}\n\nfun s2() {\n    Greeting()\n}",
+        )
+        src.resolve("Greeting.kt").writeText("package p\n\nfun Greeting() {\n    Text(\"Hello\")\n}")
+        val head = dumpMain("a/src/main/Screen.kt", "a/src/main/Greeting.kt")
+        assertEquals("Hello\nHello\n", head)
+        assertEquals(base, head)
+    }
+
+    @Test
+    fun `same-name helpers count per definition`() {
+        val srcA = root.resolve("a/src/main").apply { mkdirs() }
+        val srcB = root.resolve("b/src/main").apply { mkdirs() }
+        srcA.resolve("AGreeting.kt").writeText(
+            "package p\n\nfun Greeting() {\n    Text(\"Hello\")\n}\n\nfun ca() {\n    Greeting()\n}",
+        )
+        srcB.resolve("BGreeting.kt").writeText(
+            "package p\n\nfun Greeting() {\n    Text(\"Hi\")\n}\n\nfun cb() {\n    Greeting()\n}",
+        )
+        val base = dumpMain("a/src/main/AGreeting.kt", "b/src/main/BGreeting.kt")
+        // Renaming one definition and its call is text-neutral: counts are
+        // resolved per definition, not shared across same-name helpers.
+        srcA.resolve("AGreeting.kt").writeText(
+            "package p\n\nfun Welcome() {\n    Text(\"Hello\")\n}\n\nfun ca() {\n    Welcome()\n}",
+        )
+        val head = dumpMain("a/src/main/AGreeting.kt", "b/src/main/BGreeting.kt")
+        assertEquals("Hello\nHi\n", head)
+        assertEquals(base, head)
+    }
+
+    @Test
+    fun `nested shared composables carry the caller count`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        src.resolve("Screen.kt").writeText(
+            "package p\n\nfun screen() {\n    Text(\"Hello\")\n    Text(\"Hello\")\n}",
+        )
+        val base = dumpMain("a/src/main/Screen.kt", "a/src/main/Wrapper.kt", "a/src/main/Greeting.kt")
+        // Two-level extraction: screen renders the shared text twice through
+        // Wrapper -> Greeting; the use count flows through the chain.
+        src.resolve("Screen.kt").writeText(
+            "package p\n\nfun screen() {\n    Wrapper()\n    Wrapper()\n}",
+        )
+        src.resolve("Wrapper.kt").writeText("package p\n\nfun Wrapper() {\n    Greeting()\n}")
+        src.resolve("Greeting.kt").writeText("package p\n\nfun Greeting() {\n    Text(\"Hello\")\n}")
+        val head = dumpMain("a/src/main/Screen.kt", "a/src/main/Wrapper.kt", "a/src/main/Greeting.kt")
+        assertEquals("Hello\nHello\n", head)
+        assertEquals(base, head)
+    }
+
+    @Test
+    fun `extracting a sink out of a shared helper is count-neutral`() {
+        val src = root.resolve("a/src/main").apply { mkdirs() }
+        src.resolve("Screen.kt").writeText("package p\n\nfun screen() {\n    Wrapper()\n    Wrapper()\n}")
+        src.resolve("Wrapper.kt").writeText("package p\n\nfun Wrapper() {\n    Text(\"Hello\")\n}")
+        val base = dumpMain("a/src/main/Screen.kt", "a/src/main/Wrapper.kt", "a/src/main/Greeting.kt")
+        src.resolve("Wrapper.kt").writeText("package p\n\nfun Wrapper() {\n    Greeting()\n}")
+        src.resolve("Greeting.kt").writeText("package p\n\nfun Greeting() {\n    Text(\"Hello\")\n}")
+        val head = dumpMain("a/src/main/Screen.kt", "a/src/main/Wrapper.kt", "a/src/main/Greeting.kt")
+        assertEquals("Hello\nHello\n", head)
+        assertEquals(base, head)
     }
 
     @Test

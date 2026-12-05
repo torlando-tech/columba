@@ -1,39 +1,89 @@
 package network.columba.app.ui.screens.offlinemaps
 
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.viewmodel.OfflineMapsState
+import network.columba.app.viewmodel.OfflineMapsViewModel
+import network.columba.app.viewmodel.UiMessage
+import network.columba.app.viewmodel.UpdateCheckResult
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Unit tests for OfflineMapsScreen UI components.
+ * Layer B for `OfflineMapsScreen` and its cards
+ * (`.scratch/ui-extraction-harness/plan-harness.md` §1).
  *
- * Tests cover:
+ * Component half:
  * - EmptyOfflineMapsState display
  * - StorageSummaryCard display
  * - OfflineMapRegionCard for various statuses
  * - StatusChip rendering for all status types
- * - Delete dialog interactions
+ * - Delete / update dialog interactions and their guarded paths
+ *
+ * Screen half (issue 115): [OfflineMapsScreen] over its real seam — `viewModel.state` plus the
+ * three navigation callbacks. It pins which affordance fires which callback with which argument
+ * (the back arrow, the download FAB, per-region delete / star / update-check / update-now routed
+ * to *that* region and never to its neighbour), which state suppresses which affordance
+ * (`isDeleting` disables every delete action, `isImporting` replaces the top-bar import action with
+ * a spinner), and that `state.errorMessage` reaches the user as a snackbar that the screen then
+ * consumes with `clearError()`.
+ *
+ * The ViewModel is a strict `mockk` stubbed only on what this screen calls, so a call the screen
+ * has no business making fails the test that made it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+// Robolectric's default 320dp-wide host window leaves the second region card below the fold, where
+// a tap silently no-ops, and this class pins the screen-level interaction contract. The short-window
+// shapes are layer C's contract (`OfflineMapsScreenFontScaleTest` / `…LandscapeTest`).
+@Config(
+    sdk = [34],
+    qualifiers = "w411dp-h891dp",
+    application = Application::class,
+)
 class OfflineMapsScreenTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
+
+    /** The Compose test host: the picker request goes to it, and the answer comes back from it. */
+    private lateinit var hostActivity: Activity
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
@@ -740,6 +790,335 @@ class OfflineMapsScreenTest {
         composeTestRule.onNodeWithText(resText(R.string.about_check_for_updates), useUnmergedTree = true).assertDoesNotExist()
     }
 
+    // ========== OfflineMapsScreen-level contract (issue 115, layer B) ==========
+
+    @Test
+    fun screen_backArrow_click_firesOnNavigateBackOnce() {
+        var backClicks = 0
+        renderScreen(state = twoRegionState(), onNavigateBack = { backClicks++ })
+
+        composeTestRule.onNodeWithContentDescription(resText(R.string.back)).performClick()
+
+        assertEquals(1, backClicks)
+    }
+
+    @Test
+    fun screen_downloadFab_click_firesOnNavigateToDownloadOnce() {
+        var downloads = 0
+        renderScreen(state = twoRegionState(), onNavigateToDownload = { downloads++ })
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_download_new_region_content_description))
+            .performClick()
+
+        assertEquals(1, downloads)
+    }
+
+    @Test
+    fun screen_twoRegions_rendersStorageSummaryAndOneCardEach() {
+        renderScreen(state = twoRegionState(totalStorageBytes = 230L * 1024 * 1024L))
+
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_total_storage)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("230 MB").assertIsDisplayed()
+        composeTestRule.onNodeWithText(twoRegionState().regions.size.toString()).assertIsDisplayed()
+        composeTestRule.onNodeWithText(alphaRegion.name).assertIsDisplayed()
+        composeTestRule.onNodeWithText(betaRegion.name).assertIsDisplayed()
+        composeTestRule
+            .onAllNodesWithContentDescription(resText(R.string.delete))
+            .assertCountEquals(2)
+    }
+
+    @Test
+    fun screen_deleteConfirmOnSecondCard_deletesThatRegionOnly() {
+        val viewModel = renderScreen(twoRegionState())
+
+        composeTestRule
+            .onAllNodesWithContentDescription(resText(R.string.delete))[1]
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_delete_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.delete), useUnmergedTree = true).performClick()
+
+        verify(exactly = 1) { viewModel.deleteRegion(betaRegion) }
+        verify(exactly = 0) { viewModel.deleteRegion(alphaRegion) }
+        // the row list belongs to the repository: with `state` pinned the deleted card must still
+        // render, so the screen cannot be quietly dropping rows itself
+        composeTestRule.onNodeWithText(betaRegion.name).assertIsDisplayed()
+    }
+
+    @Test
+    fun screen_isDeleting_everyDeleteActionDisabledAndNothingDeleted() {
+        val viewModel = renderScreen(twoRegionState().copy(isDeleting = true))
+
+        val deleteActions = composeTestRule.onAllNodesWithContentDescription(resText(R.string.delete))
+        deleteActions[0].assertIsNotEnabled()
+        deleteActions[1].assertIsNotEnabled()
+        deleteActions[1].performClick()
+
+        verify(exactly = 0) { viewModel.deleteRegion(any()) }
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_delete_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun screen_starOnNonDefaultRegion_setsThatRegionDefault() {
+        val viewModel = renderScreen(twoRegionState())
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_map_set_default))
+            .performClick()
+
+        verify(exactly = 1) { viewModel.setDefaultRegion(betaRegion.id) }
+        verify(exactly = 0) { viewModel.clearDefaultRegion() }
+        // the star is state-driven: with the pinned flow it must not repaint itself filled
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_map_set_default))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun screen_starOnDefaultRegion_clearsDefaultRegion() {
+        val viewModel = renderScreen(twoRegionState())
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_map_remove_default))
+            .performClick()
+
+        verify(exactly = 1) { viewModel.clearDefaultRegion() }
+        verify(exactly = 0) { viewModel.setDefaultRegion(any()) }
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_map_remove_default))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun screen_checkForUpdatesOnSecondCard_firesForThatRegionOnly() {
+        val viewModel = renderScreen(twoRegionState())
+
+        composeTestRule
+            .onAllNodesWithText(resText(R.string.about_check_for_updates))[1]
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        verify(exactly = 1) { viewModel.checkForUpdates(betaRegion) }
+        verify(exactly = 0) { viewModel.checkForUpdates(alphaRegion) }
+        // no optimistic "Checking…": the update block is a function of state, which the pinned
+        // flow has not republished, so both cards still offer the plain action
+        val checkActions =
+            composeTestRule.onAllNodesWithText(resText(R.string.about_check_for_updates))
+        checkActions[0].assertIsDisplayed()
+        checkActions[1].assertIsDisplayed()
+    }
+
+    @Test
+    fun screen_updateNowConfirm_navigatesToThatRegionId() {
+        val updateForBeta =
+            UpdateCheckResult(
+                regionId = betaRegion.id,
+                currentVersion = betaRegion.tileVersion,
+                latestVersion = "20260107_001002_pt",
+                isChecking = false,
+            )
+        val navigated = mutableListOf<Long>()
+        renderScreen(
+            state = twoRegionState().copy(updateCheckResults = mapOf(betaRegion.id to updateForBeta)),
+            onNavigateToUpdate = { navigated.add(it) },
+        )
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.offline_maps_update_now), substring = false)
+            .performClick()
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_update_title)).assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(resText(R.string.iface_cfg_update), useUnmergedTree = true)
+            .performClick()
+
+        assertEquals(listOf(betaRegion.id), navigated)
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_update_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun screen_isImporting_topBarImportActionReplacedAndDisabled() {
+        renderScreen(twoRegionState().copy(isImporting = true))
+
+        // the icon (and its label) is swapped for the spinner, so the action carries no description
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_import_content_description))
+            .assertDoesNotExist()
+        // …and the control that replaced it is the one disabled control on the screen, sitting in
+        // the top bar above the first content row
+        val disabled =
+            composeTestRule.onAllNodes(
+                SemanticsMatcher("publishes Disabled") { it.config.contains(SemanticsProperties.Disabled) },
+            )
+        disabled.assertCountEquals(1)
+        val actionBottom = disabled[0].getUnclippedBoundsInRoot().bottom
+        val firstContentTop =
+            composeTestRule
+                .onNodeWithText(resText(R.string.offline_maps_total_storage))
+                .getUnclippedBoundsInRoot()
+                .top
+        assertTrue(
+            "the disabled control sits at bottom=$actionBottom while the first content row starts at " +
+                "top=$firstContentTop; the import action in the top bar is the control that must be " +
+                "inert while an import runs",
+            actionBottom <= firstContentTop,
+        )
+    }
+
+    @Test
+    fun screen_notImporting_importActionEnabledWithItsIcon() {
+        renderScreen(twoRegionState())
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_import_content_description))
+            .assertIsDisplayed()
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun screen_importAction_launchesTheDocumentPickerAndImportsThePickedUri() {
+        val viewModel = renderScreen(twoRegionState())
+        val picked = Uri.parse("content://downloads/public_downloads/42")
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_import_content_description))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        val request = shadowOf(hostActivity).peekNextStartedActivityForResult()
+        assertNotNull("the enabled import action must hand a picker request to the host", request)
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request!!.intent.action)
+        assertArrayEquals(
+            arrayOf("application/octet-stream", "*/*"),
+            request.intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES),
+        )
+
+        shadowOf(hostActivity)
+            .callOnActivityResult(request.requestCode, Activity.RESULT_OK, Intent().setData(picked))
+        composeTestRule.waitForIdle()
+
+        // the uri the picker answered with is the uri handed to the import, not some other one
+        verify(exactly = 1) { viewModel.importMbtilesFile(picked) }
+    }
+
+    @Test
+    fun screen_importCancelled_launchesThePickerButImportsNothing() {
+        val viewModel = renderScreen(twoRegionState())
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_import_content_description))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        val request = shadowOf(hostActivity).peekNextStartedActivityForResult()
+        assertNotNull(request)
+        shadowOf(hostActivity)
+            .callOnActivityResult(request!!.requestCode, Activity.RESULT_CANCELED, null)
+        composeTestRule.waitForIdle()
+
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.intent.action)
+        verify(exactly = 0) { viewModel.importMbtilesFile(any()) }
+    }
+
+    @Test
+    fun screen_loadingState_rendersNeitherEmptyStateNorStorageSummary() {
+        renderScreen(OfflineMapsState(regions = emptyList(), totalStorageBytes = 0L, isLoading = true))
+
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_empty_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_total_storage)).assertDoesNotExist()
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_download_new_region_content_description))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun screen_emptyState_showsEmptyCopyAndKeepsDownloadFab() {
+        renderScreen(OfflineMapsState(regions = emptyList(), isLoading = false))
+
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_empty_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.offline_maps_empty_hint)).assertIsDisplayed()
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.offline_maps_download_new_region_content_description))
+            .assertIsDisplayed()
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun screen_errorMessage_shownInSnackbarThenClearedFromViewModel() {
+        val error = UiMessage.Raw("The tile cache is out of disk space")
+        // The snackbar's auto-dismiss is a `delay`; with the clock advancing the message would be
+        // gone before it could be asserted, so the frame clock is pumped by hand (plan §2.1 note 5).
+        composeTestRule.mainClock.autoAdvance = false
+        val viewModel = renderScreen(twoRegionState().copy(errorMessage = error), settle = false)
+        repeat(5) { composeTestRule.mainClock.advanceTimeByFrame() }
+
+        composeTestRule.onNodeWithText(error.text).assertExists()
+        verify(exactly = 0) { viewModel.clearError() }
+
+        // past the Short (4s) auto-dismiss the screen must consume the message, or the next
+        // recomposition would re-show a stale error
+        composeTestRule.mainClock.advanceTimeBy(4_500L)
+        repeat(5) { composeTestRule.mainClock.advanceTimeByFrame() }
+
+        verify(exactly = 1) { viewModel.clearError() }
+        composeTestRule.onNodeWithText(error.text).assertDoesNotExist()
+    }
+
+    private val alphaRegion: OfflineMapRegion =
+        createTestRegion(
+            id = 1L,
+            name = "Cascade Range",
+            tileVersion = "20251103_000000_pt",
+            isDefault = true,
+            completedAt = null,
+        )
+
+    private val betaRegion: OfflineMapRegion =
+        createTestRegion(
+            id = 2L,
+            name = "Deschutes Basin",
+            tileVersion = "20260107_001001_pt",
+            isDefault = false,
+            completedAt = null,
+        )
+
+    private fun twoRegionState(totalStorageBytes: Long = 230L * 1024 * 1024L): OfflineMapsState =
+        OfflineMapsState(
+            regions = listOf(alphaRegion, betaRegion),
+            totalStorageBytes = totalStorageBytes,
+            isLoading = false,
+        )
+
+    private fun renderScreen(
+        state: OfflineMapsState,
+        onNavigateBack: () -> Unit = {},
+        onNavigateToDownload: () -> Unit = {},
+        onNavigateToUpdate: (Long) -> Unit = {},
+        settle: Boolean = true,
+    ): OfflineMapsViewModel {
+        val viewModel = mockk<OfflineMapsViewModel>()
+        every { viewModel.state } returns MutableStateFlow(state)
+        every { viewModel.deleteRegion(any()) } just Runs
+        every { viewModel.checkForUpdates(any()) } just Runs
+        every { viewModel.setDefaultRegion(any()) } just Runs
+        every { viewModel.clearDefaultRegion() } just Runs
+        every { viewModel.clearError() } just Runs
+        every { viewModel.importMbtilesFile(any()) } just Runs
+        composeTestRule.setContent {
+            hostActivity = LocalContext.current as Activity
+            MaterialTheme {
+                OfflineMapsScreen(
+                    onNavigateBack = onNavigateBack,
+                    onNavigateToDownload = onNavigateToDownload,
+                    onNavigateToUpdate = onNavigateToUpdate,
+                    viewModel = viewModel,
+                )
+            }
+        }
+        if (settle) {
+            composeTestRule.waitForIdle()
+        }
+        return viewModel
+    }
+
     // ========== Helper Functions ==========
 
     @Suppress("LongParameterList")
@@ -757,6 +1136,7 @@ class OfflineMapsScreenTest {
         errorMessage: String? = null,
         completedAt: Long? = System.currentTimeMillis(),
         tileVersion: String? = null,
+        isDefault: Boolean = false,
     ): OfflineMapRegion =
         OfflineMapRegion(
             id = id,
@@ -776,5 +1156,6 @@ class OfflineMapsScreenTest {
             completedAt = completedAt,
             source = OfflineMapRegion.Source.HTTP,
             tileVersion = tileVersion,
+            isDefault = isDefault,
         )
 }

@@ -17,6 +17,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * UI tests for QuickShareLocationBottomSheet.
@@ -228,5 +229,26 @@ class QuickShareLocationBottomSheetTest {
         composeTestRule.onNodeWithText("Start Sharing").performClick()
 
         assertTrue(callbackInvoked)
+    }
+
+    @Test
+    fun `quickShareLocationBottomSheet back press invokes onDismiss`() {
+        var dismissed = false
+
+        composeTestRule.setContent {
+            QuickShareLocationBottomSheet(
+                contactName = "Alice",
+                onDismiss = { dismissed = true },
+                onStartSharing = {},
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            )
+        }
+
+        // The sheet runs in its own window, so back is dispatched to the dialog
+        // hosting it, not to the activity.
+        ShadowDialog.getLatestDialog().onBackPressed()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Back press must route to onDismiss; the sheet wrapper dropped the callback", dismissed)
     }
 }

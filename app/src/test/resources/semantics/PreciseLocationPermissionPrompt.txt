@@ -1,0 +1,75 @@
+# State: PreciseLocationPermissionPrompt(locationSharingEnabled = true, radius = 0, enabled = true, dismissed = false) with ACCESS_FINE_LOCATION denied: the precise-location bottom sheet is open with the precise title, rationale, 'Not Now' and 'Enable Precise Location'
+
+Printing with useUnmergedTree = 'false'
+Node
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   [IsDialog]
+    |-Node
+      IsTraversalGroup = 'true'
+       |-Node
+       | ContentDescription = '[Close sheet]'
+       | TraversalIndex = '1.0'
+       | Actions = [OnClick]
+       | MergeDescendants = 'true'
+       |-Node
+         IsContainer = 'true'
+         PaneTitle = 'Bottom Sheet'
+         Shape = 'RoundedCornerShape(topStart = CornerSize(size = 28.0.dp), topEnd = CornerSize(size = 28.0.dp), bottomEnd = CornerSize(size = 0.0.dp), bottomStart = CornerSize(size = 0.0.dp))'
+         TraversalIndex = '0.0'
+          |-Node
+             |-Node
+             | Actions = [OnLongClick]
+             | MergeDescendants = 'true'
+             |  |-Node
+             |    ContentDescription = '[Drag handle]'
+             |    Focused = 'true'
+             |    IsContainer = 'true'
+             |    Actions = [Dismiss, Expand, OnClick, RequestFocus]
+             |    MergeDescendants = 'true'
+             |-Node
+               IsTraversalGroup = 'true'
+               Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+               VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+               Actions = [ScrollBy, ScrollByOffset]
+                |-Node
+                | Text = '[Precise Location]'
+                | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+                |-Node
+                | Text = '[Columba collects your precise location to share accurate positions with the contacts or group host you choose.
+
+Without precise access, shared positions are approximate and can be off by a kilometre or more. You can still use Columba with approximate location.
+
+The same Location permission also enables the map, distance to contacts, Location Sharing, Group Tracker, and offline-map setup. Each feature explains its use when you enable it.]'
+                | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+                |-Node
+                | Focused = 'false'
+                | Role = 'Button'
+                | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+                | Text = '[Not Now]'
+                | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+                | MergeDescendants = 'true'
+                |-Node
+                  Focused = 'false'
+                  Role = 'Button'
+                  Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+                  Text = '[Enable Precise Location]'
+                  Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+                  MergeDescendants = 'true'
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   [IsPopup]
+    |-Node
+      LiveRegion = 'Assertive'
+      PaneTitle = 'tooltip'
+       |-Node
+          |-Node
+            IsContainer = 'true'
+            Shape = 'RoundedCornerShape(topStart = CornerSize(size = 4.0.dp), topEnd = CornerSize(size = 4.0.dp), bottomEnd = CornerSize(size = 4.0.dp), bottomStart = CornerSize(size = 4.0.dp))'
+             |-Node
+               Text = '[Drag handle]'
+               Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -3,9 +3,11 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -473,6 +475,98 @@ class MapScreenTest {
 
         composeTestRule.onNodeWithText("Use for RNode").performClick()
         assertTrue(useClicked)
+    }
+
+    // ========== HarnessW1R1a: NoMapSourceOverlay (never covered before) ==========
+
+    private val overlayContext get() = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun renderNoMapSourceOverlay(
+        reason: String = "Offline maps do not cover this area",
+        onEnableHttp: () -> Unit = {},
+        onNavigateToOfflineMaps: () -> Unit = {},
+        onDismiss: () -> Unit = {},
+    ) {
+        composeTestRule.setContent {
+            NoMapSourceOverlay(
+                reason = reason,
+                onEnableHttp = onEnableHttp,
+                onNavigateToOfflineMaps = onNavigateToOfflineMaps,
+                onDismiss = onDismiss,
+            )
+        }
+    }
+
+    @Test
+    fun `noMapSourceOverlay renders title and the reason passed in`() {
+        renderNoMapSourceOverlay(reason = "HTTP tiles are disabled in settings")
+
+        composeTestRule
+            .onNodeWithText(overlayContext.getString(R.string.map_no_source_title))
+            .assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("HTTP tiles are disabled in settings")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `noMapSourceOverlay enable-http fires only its own callback`() {
+        var http = 0
+        var navigate = 0
+        var dismiss = 0
+        renderNoMapSourceOverlay(
+            onEnableHttp = { http++ },
+            onNavigateToOfflineMaps = { navigate++ },
+            onDismiss = { dismiss++ },
+        )
+
+        composeTestRule
+            .onNodeWithText(overlayContext.getString(R.string.map_enable_http))
+            .performClick()
+
+        assertEquals(1, http)
+        assertEquals(0, navigate)
+        assertEquals(0, dismiss)
+    }
+
+    @Test
+    fun `noMapSourceOverlay offline-maps button fires only navigation`() {
+        var http = 0
+        var navigate = 0
+        var dismiss = 0
+        renderNoMapSourceOverlay(
+            onEnableHttp = { http++ },
+            onNavigateToOfflineMaps = { navigate++ },
+            onDismiss = { dismiss++ },
+        )
+
+        composeTestRule
+            .onNodeWithText(overlayContext.getString(R.string.map_download_offline_first))
+            .performClick()
+
+        assertEquals(1, navigate)
+        assertEquals(0, http)
+        assertEquals(0, dismiss)
+    }
+
+    @Test
+    fun `noMapSourceOverlay dismiss icon fires only the dismiss callback`() {
+        var http = 0
+        var navigate = 0
+        var dismiss = 0
+        renderNoMapSourceOverlay(
+            onEnableHttp = { http++ },
+            onNavigateToOfflineMaps = { navigate++ },
+            onDismiss = { dismiss++ },
+        )
+
+        composeTestRule
+            .onNodeWithContentDescription(overlayContext.getString(R.string.map_dismiss))
+            .performClick()
+
+        assertEquals(1, dismiss)
+        assertEquals(0, http)
+        assertEquals(0, navigate)
     }
 }
 

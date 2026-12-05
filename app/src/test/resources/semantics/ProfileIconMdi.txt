@@ -1,0 +1,10 @@
+# State: ProfileIcon(iconName='account', fg='FFFFFF', bg='1E88E5', size=48.dp): a Box carrying the 'Profile icon' content description, wrapping the MDI glyph
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   ContentDescription = '[Profile icon]'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |-Node
+      Text = '[󰀄]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

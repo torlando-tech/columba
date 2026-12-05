@@ -18,6 +18,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -209,6 +210,10 @@ class InterfaceConfigManagerTest {
 
     @After
     fun tearDown() {
+        // applicationScope handed to the manager is this TestScope's backgroundScope, which
+        // no runTest owns. Cancel it before the stubs are dropped so nothing launched there
+        // can outlive the class and be pinned on a later runTest in the same fork.
+        testScope.backgroundScope.cancel()
         Dispatchers.resetMain()
         unmockkObject(ReticulumConfigSnapshot)
         clearAllMocks()

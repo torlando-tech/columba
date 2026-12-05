@@ -1,0 +1,18 @@
+# Received bubble with 5s audio probed, playback idle: title, 'Play voice message' action, '0:00 of 0:05' progress line, waveform range 0
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[Voice message]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+ | ContentDescription = '[Play voice message]'
+ | Focused = 'false'
+ | Role = 'Button'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ | Actions = [OnClick, RequestFocus]
+ | MergeDescendants = 'true'
+ |-Node
+ | ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=0.0, range=0.0..1.0, steps=0)'
+ |-Node
+   Text = '[0:00 of 0:05]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import network.columba.app.domain.model.SignatureStatus
 import network.columba.app.test.MessageDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.model.MessageUi
@@ -877,5 +878,200 @@ class MessageDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText("Received Via").assertDoesNotExist()
+    }
+
+    // ========== Received Branch Tests (harness extension, issue 083) ==========
+    //
+    // Everything below renders only for isFromMe == false: the dual timestamp cards, the
+    // sender-clock note, the signature card, and the metric cards (interface, RSSI, SNR)
+    // that the propagation-fetched case relies on. None of this was covered before.
+
+    private fun renderMessage(message: network.columba.app.ui.model.MessageUi) {
+        val mockViewModel = createMockViewModel()
+        every { mockViewModel.message } returns MutableStateFlow(message)
+        composeTestRule.setContent {
+            MaterialTheme {
+                MessageDetailScreen(
+                    messageId = "test-id",
+                    onBackClick = {},
+                    viewModel = mockViewModel,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `received message shows Received card and sender-claimed card`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    isFromMe = false,
+                    status = "received",
+                    receivedAt = MessageDetailTestFixtures.TEST_TIMESTAMP + 60_000L,
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Received").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sent by Sender").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Status").assertDoesNotExist()
+    }
+
+    @Test
+    fun `received message flags sender clock skew when timestamps differ`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    isFromMe = false,
+                    status = "received",
+                    receivedAt = MessageDetailTestFixtures.TEST_TIMESTAMP + 60_000L,
+                ),
+            ),
+        )
+
+        composeTestRule
+            .onNodeWithText("Sender's local time (may differ from yours)")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `received message hides clock-skew note when claimed time equals received time`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    isFromMe = false,
+                    status = "received",
+                    receivedAt = MessageDetailTestFixtures.TEST_TIMESTAMP,
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Sent by Sender").performScrollTo().assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("Sender's local time (may differ from yours)")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `received message with unknown sender key renders signature card`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    isFromMe = false,
+                    status = "received",
+                    signatureStatus = SignatureStatus.SOURCE_UNKNOWN,
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Signature").performScrollTo().assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("Sender identity unknown")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `received message without signature status renders no signature card`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(isFromMe = false, status = "received"),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Signature").assertDoesNotExist()
+    }
+
+    @Test
+    fun `propagation-fetched received message still renders delivery method card`() {
+        // Hop count, interface and signal metrics are all null for propagation fetches; the
+        // method card is the only content below the two timestamps and must not be skipped.
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    isFromMe = false,
+                    status = "received",
+                    deliveryMethod = "propagated",
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Delivery Method").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Propagated").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `received message with rssi renders signal strength card with band`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    isFromMe = false,
+                    status = "received",
+                    receivedRssi = -65,
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Signal Strength").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Good (-65 dBm)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `received message with snr renders signal quality card`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    isFromMe = false,
+                    status = "received",
+                    receivedSnr = 2.5f,
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Signal Quality").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Fair (2.5 dB)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `received message without signal metrics renders no signal cards`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(isFromMe = false, status = "received"),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Signal Strength").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Signal Quality").assertDoesNotExist()
+    }
+
+    @Test
+    fun `sent message with interface renders sent-via card`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    status = "delivered",
+                    deliveryMethod = "direct",
+                    sentInterface = "AutoInterface",
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Sent Via").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("AutoInterface").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `sent message without interface renders no sent-via card`() {
+        renderMessage(
+            MessageDetailTestFixtures.createMessageUi(
+                MessageDetailTestFixtures.MessageConfig(
+                    status = "delivered",
+                    deliveryMethod = "direct",
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Sent Via").assertDoesNotExist()
     }
 }

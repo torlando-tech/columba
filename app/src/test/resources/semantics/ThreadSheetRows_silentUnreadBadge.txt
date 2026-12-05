@@ -1,0 +1,6 @@
+# badge for 2 unread messages with the announcement suppressed (the in-row variant)
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+   ClearAndSetSemantics = 'true'

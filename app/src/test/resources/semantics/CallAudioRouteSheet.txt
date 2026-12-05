@@ -1,0 +1,35 @@
+# three routes (earpiece 1, active builtin speaker 2, named Bluetooth SCO headset 42)
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsTraversalGroup = 'true'
+   Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+   Actions = [ScrollBy, ScrollByOffset]
+    |-Node
+    | Text = '[Audio output]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Text = '[Choose where call audio plays]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node, Tag: 'callAudioRoute-1'
+    | Focused = 'false'
+    | Role = 'RadioButton'
+    | Selected = 'false'
+    | Text = '[Earpiece]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node, Tag: 'callAudioRoute-2'
+    | Focused = 'false'
+    | Role = 'RadioButton'
+    | Selected = 'true'
+    | Text = '[Speaker]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node, Tag: 'callAudioRoute-42'
+      Focused = 'false'
+      Role = 'RadioButton'
+      Selected = 'false'
+      Text = '[Galaxy Buds Pro]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+      MergeDescendants = 'true'

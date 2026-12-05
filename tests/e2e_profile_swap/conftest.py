@@ -91,10 +91,20 @@ class Adb:
         return p.stdout + p.stderr
 
     def broadcast(self, action: str, extra: list[str] | None = None) -> str:
-        args = ["shell", "am", "broadcast", "-n", RECEIVER, "-a", action]
-        for token in (extra or []):
-            args.append(token)
-        return self.raw(*args, timeout=20)
+        toks = " ".join(extra or [])
+        # Bound the delivery wait ON-DEVICE: `am broadcast` blocks the adb
+        # call while AMS cold-starts a force-stopped target process, and a
+        # python-backend debug cold start (20-30s) exceeds any sane host cap -
+        # 2026-12-01 CI: both suite tests ERRORed here on RESTART_SERVICE while
+        # the restart itself was fine. toybox `timeout` kills only the am
+        # CLIENT; AMS keeps the enqueued broadcast, so a slow delivery surfaces
+        # as a missing logcat reply inside the caller's own windows (which is
+        # what this suite asserts on), never as a host-side TimeoutExpired
+        # that aborts the test with an unrelated message.
+        return self.shell(
+            f"timeout 12 am broadcast -n {RECEIVER} -a {action} {toks}".rstrip(),
+            timeout=25,
+        )
 
     def logcat(self, clear: bool = False) -> str:
         args = ["logcat", "-d", "-s", f"{LOGCAT_TAG}:V", "*:S"]
@@ -274,7 +284,40 @@ class Device:
         return last
 
     def restart_service(self) -> None:
+        """Fire the Restart path and wait once for its delivery ack.
+
+        TestController logs `service_restart applied=…` once per delivered
+        broadcast (TestController.kt:987; COLUMBA_TEST tag). The ack can
+        legitimately need 30-40s: AMS may have to cold-start the force-stopped
+        app before the receiver runs at all. WAIT IN A SINGLE WINDOW - a
+        resend could deliver a second RESTART_SERVICE while the first is
+        still applying, and each delivery starts its own
+        `applyInterfaceChanges()` coroutine (overlapping restarts). Distinguishes
+        "Restart never arrived" (this assertion) from "Restart arrived but did
+        not recover" (the caller's wait_live_state assertion) - it does not
+        widen any recovery window.
+        """
+        ack = "service_restart"
+        self.a.logcat(clear=True)
         self.a.broadcast("network.columba.test.RESTART_SERVICE")
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            time.sleep(1.0)
+            if ack in self.a.logcat():
+                return
+        # Attributable, but not accusatory: the ack can also be merely late
+        # (cold start + applyInterfaceChanges beyond this window), so the
+        # failure carries the process state and the receiver's own last lines.
+        pid = self.a.shell(f"pidof '{APP_ID}'").strip()
+        lines = self.a.logcat().strip().splitlines()
+        tail = " | ".join(lines[-3:]) if lines else "<none>"
+        raise AssertionError(
+            f"no `service_restart` ack within 60s of RESTART_SERVICE "
+            f"(app pid={pid or 'NOT RUNNING'}; last {LOGCAT_TAG} lines: {tail}) - "
+            "either the broadcast was never delivered (dead process / "
+            "receiver not registered) or delivery+apply exceeded the 60s "
+            "window; re-check `adb logcat -s COLUMBA_TEST` for a late ack"
+        )
 
     # --- transport / process lifecycle (the identity-swap trigger) ---
     def trigger_profile_swap(self) -> str:

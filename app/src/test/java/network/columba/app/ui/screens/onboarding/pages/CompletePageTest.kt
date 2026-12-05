@@ -1,21 +1,28 @@
 package network.columba.app.ui.screens.onboarding.pages
 
 import android.app.Application
+import android.content.Intent
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -29,6 +36,11 @@ import org.robolectric.annotation.Config
 class CompletePageTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
+
+    private val isButtonNode = SemanticsMatcher("Role is Button") { node ->
+        node.config.contains(SemanticsProperties.Role) &&
+            node.config[SemanticsProperties.Role] == Role.Button
+    }
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
@@ -792,5 +804,93 @@ class CompletePageTest {
         composeTestRule.onNodeWithText("Local WiFi").assertIsDisplayed()
         composeTestRule.onNodeWithText("Enabled").assertIsDisplayed()
         composeTestRule.onNodeWithText("Unrestricted").assertIsDisplayed()
+    }
+
+    @Test
+    fun startMessagingButton_saving_disablesButtonAndIgnoresClick() {
+        // Given - saving in flight: the spinner replaces every primary label
+        var callbackTriggered = false
+        composeTestRule.setContent {
+            CompletePage(
+                displayName = "Test User",
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO),
+                notificationsEnabled = true,
+                batteryOptimizationExempt = true,
+                isSaving = true,
+                onStartMessaging = { callbackTriggered = true },
+            )
+        }
+
+        // Then - no label renders; the primary button (index 1: QR button is 0)
+        // exists without one, is disabled, and its click is swallowed
+        composeTestRule.onNodeWithText("Start Messaging").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Configure LoRa Radio").assertDoesNotExist()
+        composeTestRule
+            .onAllNodes(isButtonNode)[1]
+            .performScrollTo()
+            .assertIsNotEnabled()
+            .performClick()
+        assertFalse("the start callback must not fire while saving", callbackTriggered)
+    }
+
+    @Test
+    fun qrDialog_opensOnButtonClick_andShareStartsChooserWithPayload() {
+        // Given
+        composeTestRule.setContent {
+            CompletePage(
+                displayName = "Test User",
+                selectedInterfaces = setOf(OnboardingInterfaceType.AUTO),
+                notificationsEnabled = true,
+                batteryOptimizationExempt = true,
+                isSaving = false,
+                onStartMessaging = {},
+                qrCodeData = "lxst://test-identity-hash",
+            )
+        }
+
+        // When - open the QR dialog and tap Share Identity (share sits below the
+        // dialog's own fold: scroll it in first, Wave-1 idiom)
+        composeTestRule.onNodeWithText("Show QR Code").performScrollTo().performClick()
+        val shareButton = composeTestRule.onNodeWithText("Share Identity")
+        shareButton.performScrollTo().assertIsDisplayed()
+        shareButton.performClick()
+
+        // Then - a chooser wraps a text/plain SEND carrying the QR payload.
+        // startActivity is called on the composition host activity, so the intent
+        // lands on its shadow, not the application shadow.
+        val hostActivity =
+            androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                .first() as android.app.Activity
+        val started = shadowOf(hostActivity).nextStartedActivity
+        assertEquals(Intent.ACTION_CHOOSER, started.action)
+        val inner = started.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        assertEquals(Intent.ACTION_SEND, inner.action)
+        assertEquals("text/plain", inner.type)
+        assertTrue(inner.getStringExtra(Intent.EXTRA_TEXT)!!.contains("lxst://test-identity-hash"))
+    }
+
+    @Test
+    fun qrDialog_backPress_dismisses() {
+        // Given
+        composeTestRule.setContent {
+            CompletePage(
+                displayName = "Test User",
+                selectedInterfaces = emptySet(),
+                notificationsEnabled = true,
+                batteryOptimizationExempt = true,
+                isSaving = false,
+                onStartMessaging = {},
+                qrCodeData = "lxst://test-identity-hash",
+            )
+        }
+        composeTestRule.onNodeWithText("Show QR Code").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Share Identity").performScrollTo().assertIsDisplayed()
+
+        // When - system back on the dialog (Wave-1 idiom: no visible back button)
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed()
+
+        // Then
+        composeTestRule.onNodeWithText("Share Identity").assertDoesNotExist()
     }
 }

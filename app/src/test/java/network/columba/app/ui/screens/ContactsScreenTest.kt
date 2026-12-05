@@ -3,6 +3,7 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -24,8 +25,10 @@ import network.columba.app.test.TestFactories
 import network.columba.app.viewmodel.AddContactResult
 import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.ContactGroups
+import network.columba.app.viewmodel.ContactsState
 import network.columba.app.viewmodel.ContactsViewModel
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -1554,6 +1557,555 @@ class ContactsScreenTest {
         // Both filters dropped -> the genuine "no contacts" state takes over.
         composeTestRule.onNodeWithText("No contacts yet").assertIsDisplayed()
         composeTestRule.onNodeWithText("No contacts match your filters").assertDoesNotExist()
+    }
+
+    // ========== Harness Layer B additions (plan §1): screen-level wiring ==========
+    //
+    // The component tests above mount dialogs/sheets/menus directly and fire their callback
+    // parameters; none of them renders ContactsScreen itself. They cannot see the screen's own
+    // wiring - which entry point opens which sheet, which view-model call each dialog confirm
+    // must make, and the guarded branches that only exist inside ContactsScreen (pending /
+    // unresolved click routing, the relay-removal dialog, the deep-link decode outcomes).
+
+    @Test
+    fun contactsScreen_addEntryPoints_openAddContactSheet() {
+        val mockViewModel = createMockContactsViewModel()
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        // My Contacts offers two entry points: the top-bar icon and the FAB.
+        composeTestRule.onAllNodesWithContentDescription("Add contact").assertCountEquals(2)
+        composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Scan QR Code").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Manual Entry").assertIsDisplayed()
+    }
+
+    @Test
+    fun contactsScreen_fabAddEntry_opensAddContactSheet() {
+        val mockViewModel = createMockContactsViewModel()
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        // The FAB carries its own onClick, independent of the top-bar action: it must
+        // open the same sheet on its own, not by proxy of the first entry point.
+        composeTestRule.onAllNodesWithContentDescription("Add contact")[1].performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Scan QR Code").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Manual Entry").assertIsDisplayed()
+    }
+
+    @Test
+    fun contactsScreen_sheetScanQr_navigatesToScannerAndClosesSheet() {
+        var scanned = false
+        val mockViewModel = createMockContactsViewModel()
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                onNavigateToQrScanner = { scanned = true },
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Scan QR Code").performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue("the sheet's Scan option must drive onNavigateToQrScanner", scanned)
+        composeTestRule.onNodeWithText("Scan QR Code").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_sheetManualEntry_opensManualEntryDialog() {
+        val mockViewModel = createMockContactsViewModel()
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Manual Entry").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Identity or Address").assertIsDisplayed()
+    }
+
+    private fun openManualEntryDialog() {
+        composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Manual Entry").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun contactsScreen_manualEntrySuccess_addsContactAndClosesDialog() {
+        val mockViewModel = createMockContactsViewModel()
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        openManualEntryDialog()
+
+        composeTestRule.onNodeWithText("Identity or Address").performTextInput("0123456789abcdef0123456789abcdef")
+        composeTestRule.onNodeWithText("Add").performClick()
+        composeTestRule.waitForIdle()
+
+        coVerify(exactly = 1) { mockViewModel.addContactFromInput("0123456789abcdef0123456789abcdef", null) }
+        composeTestRule.onNodeWithText("Identity or Address").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_manualEntryAlreadyExists_showsNamedConflictDialog() {
+        val existing = TestFactories.createEnrichedContact(displayName = "Alice")
+        val mockViewModel = createMockContactsViewModel()
+        coEvery { mockViewModel.addContactFromInput(any(), any()) } returns
+            AddContactResult.AlreadyExists(existing)
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        openManualEntryDialog()
+
+        composeTestRule.onNodeWithText("Identity or Address").performTextInput("0123456789abcdef0123456789abcdef")
+        composeTestRule.onNodeWithText("Add").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Contact Already Added").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText("already in your contacts list as \"Alice\"", substring = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("OK").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Contact Already Added").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_manualEntryPendingIdentity_closesDialog() {
+        val mockViewModel = createMockContactsViewModel()
+        coEvery { mockViewModel.addContactFromInput(any(), any()) } returns AddContactResult.PendingIdentity
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        openManualEntryDialog()
+
+        composeTestRule.onNodeWithText("Identity or Address").performTextInput("0123456789abcdef0123456789abcdef")
+        composeTestRule.onNodeWithText("Add").performClick()
+        composeTestRule.waitForIdle()
+
+        coVerify(exactly = 1) { mockViewModel.addContactFromInput(any(), any()) }
+        composeTestRule.onNodeWithText("Identity or Address").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_deepLinkNewContact_confirmsAndAddsViaQrCodePath() {
+        var processed = false
+        val mockViewModel = createMockContactsViewModel()
+        coEvery { mockViewModel.decodeQrCode("lxma://abcd1234:0011") } returns
+            Pair("abcd1234", byteArrayOf(0x00, 0x11))
+        coEvery { mockViewModel.checkContactExists("abcd1234") } returns null
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                pendingDeepLinkContact = "lxma://abcd1234:0011",
+                onDeepLinkContactProcessed = { processed = true },
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Add Contact?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Add Contact").performClick()
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) { mockViewModel.addContactFromQrCode("lxma://abcd1234:0011", null) }
+        assertTrue("a handled deep link must be reported processed", processed)
+        composeTestRule.onNodeWithText("Add Contact?").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_deepLinkExistingContact_showsConflictAndProcesses() {
+        var processed = false
+        val existing = TestFactories.createEnrichedContact(displayName = "Bob")
+        val mockViewModel = createMockContactsViewModel()
+        coEvery { mockViewModel.decodeQrCode("lxma://abcd1234:0011") } returns
+            Pair("abcd1234", byteArrayOf(0x00, 0x11))
+        coEvery { mockViewModel.checkContactExists("abcd1234") } returns existing
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                pendingDeepLinkContact = "lxma://abcd1234:0011",
+                onDeepLinkContactProcessed = { processed = true },
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Contact Already Added").assertIsDisplayed()
+        assertTrue("an already-imported deep link must still be consumed", processed)
+    }
+
+    @Test
+    fun contactsScreen_deepLinkUndecodable_processesWithoutAnyDialog() {
+        var processed = false
+        val mockViewModel = createMockContactsViewModel() // decodeQrCode defaults to null
+
+        composeTestRule.setContent {
+            ContactsScreen(
+                pendingDeepLinkContact = "lxma://garbage",
+                onDeepLinkContactProcessed = { processed = true },
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        assertTrue("an undecodable deep link must still be consumed, never re-delivered", processed)
+        composeTestRule.onNodeWithText("Contact Already Added").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Add Contact?").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_pendingContactClick_opensSheetAndRetryReRunsSearch() {
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts =
+                    ContactGroups(
+                        null,
+                        emptyList(),
+                        listOf(
+                            TestFactories.createEnrichedContact(
+                                destinationHash = "pend1",
+                                displayName = "Pending Person",
+                                status = ContactStatus.PENDING_IDENTITY,
+                            ),
+                        ),
+                    ),
+            )
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        // A pending contact must not open a conversation - it has no identity yet.
+        composeTestRule.onNodeWithText("Pending Person").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Searching for Identity").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Search Again Now").performClick()
+
+        verify(exactly = 1) { mockViewModel.retryIdentityResolution("pend1") }
+    }
+
+    @Test
+    fun contactsScreen_pendingSheetRemove_deletesThatContact() {
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts =
+                    ContactGroups(
+                        null,
+                        emptyList(),
+                        listOf(
+                            TestFactories.createEnrichedContact(
+                                destinationHash = "pend1",
+                                displayName = "Pending Person",
+                                status = ContactStatus.PENDING_IDENTITY,
+                            ),
+                        ),
+                    ),
+            )
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Pending Person").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Remove Contact").performClick()
+
+        verify(exactly = 1) { mockViewModel.deleteContact("pend1") }
+
+        composeTestRule.waitForIdle()
+        // The sheet is the screen's own reaction to the destructive action: it must close.
+        composeTestRule.onNodeWithText("Searching for Identity").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_unresolvedContactClick_opensNotFoundSheet() {
+        val unresolved =
+            TestFactories.createEnrichedContact(
+                destinationHash = "pend1",
+                displayName = "Pending Person",
+                status = ContactStatus.UNRESOLVED,
+            )
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts = ContactGroups(null, emptyList(), listOf(unresolved)),
+            )
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Pending Person").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Identity Not Found").assertIsDisplayed()
+    }
+
+    private fun renderWithRelayAndActive(): ContactsViewModel {
+        val relay =
+            TestFactories.createEnrichedContact(
+                destinationHash = "relay1",
+                displayName = "My Relay",
+                isMyRelay = true,
+            )
+        val active =
+            TestFactories.createEnrichedContact(
+                destinationHash = "test_hash",
+                displayName = "Test Contact",
+            )
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts = ContactGroups(relay, emptyList(), listOf(active)),
+            )
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+        return mockViewModel
+    }
+
+    @Test
+    fun contactsScreen_relayUnsetRemoveWithAutoselect_callsUnsetAndAutoSelects() {
+        val mockViewModel = renderWithRelayAndActive()
+
+        composeTestRule.onNodeWithText("My Relay").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Unset as Relay").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Unset as Your Relay?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Remove & Auto-Select New").performClick()
+
+        verify(exactly = 1) { mockViewModel.unsetRelayAndDelete("relay1", autoSelectNew = true) }
+    }
+
+    @Test
+    fun contactsScreen_relayUnsetRemoveOnly_keepsAutoSelectOff() {
+        val mockViewModel = renderWithRelayAndActive()
+
+        composeTestRule.onNodeWithText("My Relay").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Unset as Relay").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Remove Only").performClick()
+
+        verify(exactly = 1) { mockViewModel.unsetRelayAndDelete("relay1", autoSelectNew = false) }
+
+        composeTestRule.waitForIdle()
+        // Both dialog paths must close it - the choice is not just recorded.
+        composeTestRule.onNodeWithText("Remove & Auto-Select New").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_removeFromMenu_deletesContactViaVm() {
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts =
+                    ContactGroups(
+                        null,
+                        emptyList(),
+                        listOf(
+                            TestFactories.createEnrichedContact(
+                                destinationHash = "test_hash",
+                                displayName = "Test Contact",
+                            ),
+                        ),
+                    ),
+            )
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Remove from Contacts").performClick()
+
+        verify(exactly = 1) { mockViewModel.deleteContact("test_hash") }
+
+        composeTestRule.waitForIdle()
+        // The context menu closes behind the destructive action.
+        composeTestRule.onNodeWithText("Remove from Contacts").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactsScreen_viewPeerDetails_navigatesWithThatContactHash() {
+        var openedHash: String? = null
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts =
+                    ContactGroups(
+                        null,
+                        emptyList(),
+                        listOf(
+                            TestFactories.createEnrichedContact(
+                                destinationHash = "test_hash",
+                                displayName = "Test Contact",
+                            ),
+                        ),
+                    ),
+            )
+        composeTestRule.setContent {
+            ContactsScreen(
+                onViewPeerDetails = { openedHash = it },
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("View Peer Details").performClick()
+
+        assertEquals("test_hash", openedHash)
+    }
+
+    @Test
+    fun contactsScreen_editNicknameFlow_savesThroughViewModel() {
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts =
+                    ContactGroups(
+                        null,
+                        emptyList(),
+                        listOf(
+                            TestFactories.createEnrichedContact(
+                                destinationHash = "test_hash",
+                                displayName = "Test Contact",
+                            ),
+                        ),
+                    ),
+            )
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Nickname").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Contact: test_hash", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Nickname").performTextInput("Alice")
+        composeTestRule.onNodeWithText("Save").performClick()
+
+        verify(exactly = 1) { mockViewModel.updateNickname("test_hash", "Alice") }
+    }
+
+    @Test
+    fun contactsScreen_pinIcon_togglesPinOnThatContact() {
+        val mockViewModel =
+            createMockContactsViewModel(
+                groupedContacts =
+                    ContactGroups(
+                        null,
+                        emptyList(),
+                        listOf(
+                            TestFactories.createEnrichedContact(
+                                destinationHash = "test_hash",
+                                displayName = "Test Contact",
+                            ),
+                        ),
+                    ),
+            )
+        // Bind the mock's state to a live flow so the row's section can actually move:
+        // clicking the star must route through togglePin AND the UI must follow the state.
+        val stateFlow =
+            MutableStateFlow(
+                ContactsState(
+                    groupedContacts =
+                        ContactGroups(
+                            null,
+                            emptyList(),
+                            listOf(
+                                TestFactories.createEnrichedContact(
+                                    destinationHash = "test_hash",
+                                    displayName = "Test Contact",
+                                ),
+                            ),
+                        ),
+                ),
+            )
+        every { mockViewModel.contactsState } returns stateFlow
+        every { mockViewModel.togglePin("test_hash") } answers {
+            val groups = stateFlow.value.groupedContacts
+            val target = groups.all.first { it.destinationHash == "test_hash" }
+            stateFlow.value =
+                ContactsState(
+                    groups.copy(
+                        pinned = listOf(target.copy(isPinned = true)) + groups.pinned,
+                        all = groups.all.filterNot { it.destinationHash == "test_hash" },
+                    ),
+                )
+        }
+        composeTestRule.setContent {
+            ContactsScreen(
+                viewModel = mockViewModel,
+                announceViewModel = createMockAnnounceStreamViewModel(),
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Pin").performClick()
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) { mockViewModel.togglePin("test_hash") }
+        composeTestRule.onNodeWithText("PINNED").assertIsDisplayed()
     }
 
     // ========== Test Helpers ==========

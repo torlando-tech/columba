@@ -1,21 +1,27 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.data.model.ConnectionType
+import network.columba.app.rns.host.ble.util.BlePermissionManager
 import network.columba.app.test.BleTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.waitForNodeWithTag
 import network.columba.app.test.waitForNodeWithText
 import network.columba.app.test.waitForTextCount
+import network.columba.app.viewmodel.BleConnectionsErrorReason
 import network.columba.app.viewmodel.BleConnectionsUiState
 import network.columba.app.viewmodel.BleConnectionsViewModel
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Rule
@@ -23,6 +29,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -805,4 +812,254 @@ class BleConnectionStatusScreenTest {
         // The last item might not be visible without scrolling
         composeTestRule.onNodeWithText("RNS-Peer19").assertDoesNotExist()
     }
+
+    // ========== BluetoothDisabled branch (issue 068 layer-B gap audit) ==========
+
+    @Test
+    fun bluetoothDisabledState_displaysTurnOnActionAndExplanation() {
+        // Given
+        val mockViewModel = createMockViewModel(BleConnectionsUiState.BluetoothDisabled)
+
+        // When
+        composeTestRule.setContent {
+            BleConnectionStatusScreen(
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then
+        composeTestRule.onNodeWithText(resText(R.string.identity_bluetooth_off)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.ble_status_turn_on_bluetooth_hint)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.identity_turn_on)).assertIsDisplayed()
+        // The explanation card hangs below the fold of the small Robolectric
+        // viewport, and this branch is a fixed centered Box (nothing scrolls),
+        // so pin that it renders at all.
+        composeTestRule.onNodeWithText(resText(R.string.ble_status_enable_bt_description)).assertExists()
+    }
+
+    @Test
+    fun bluetoothDisabledState_turnOnClickWithGrantedPermissions_requestsEnableIntentFromViewModel() {
+        // Given - required runtime permissions granted, so the click path goes
+        // straight to the ViewModel instead of the permission bottom sheet.
+        grantBluetoothPermissions()
+        val mockViewModel = createMockViewModel(BleConnectionsUiState.BluetoothDisabled)
+        every { mockViewModel.getEnableBluetoothIntent() } returns Intent(ACTION_ENABLE_BLUETOOTH)
+
+        composeTestRule.setContent {
+            BleConnectionStatusScreen(
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        composeTestRule.onNodeWithText(resText(R.string.identity_turn_on)).performClick()
+
+        // Then
+        // The permission sheet must not have opened when permissions are granted.
+        composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertDoesNotExist()
+        verify(exactly = 1) { mockViewModel.getEnableBluetoothIntent() }
+        // The launcher must actually fire — with the very Intent the VM handed back.
+        val launched =
+            shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivityForResult
+        assertNotNull("the enable-Bluetooth launcher must have fired", launched)
+        assertEquals(ACTION_ENABLE_BLUETOOTH, launched?.intent?.action)
+    }
+
+    @Test
+    fun bluetoothDisabledState_turnOnClickWithMissingPermissions_opensPermissionSheetWithoutConsultingViewModel() {
+        // Given - runtime permissions are denied by default under Robolectric,
+        // so the guarded path must route to the permission sheet, not to the VM.
+        val mockViewModel = createMockViewModel(BleConnectionsUiState.BluetoothDisabled)
+
+        composeTestRule.setContent {
+            BleConnectionStatusScreen(
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        composeTestRule.onNodeWithText(resText(R.string.identity_turn_on)).performClick()
+
+        // Then
+        composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertIsDisplayed()
+        verify(exactly = 0) { mockViewModel.getEnableBluetoothIntent() }
+    }
+
+    // ========== PermissionsRequired branch ==========
+
+    @Test
+    fun permissionsRequiredState_displaysPermissionDeniedCard() {
+        // Given
+        val mockViewModel = createMockViewModel(BleConnectionsUiState.PermissionsRequired)
+
+        // When
+        composeTestRule.setContent {
+            BleConnectionStatusScreen(
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - the card renders, and nothing from the disabled branch leaks in.
+        composeTestRule.onNodeWithText(resText(R.string.perm_denied_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.perm_denied_default_message)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.identity_turn_on)).assertDoesNotExist()
+    }
+
+    // ========== Error reason fallback ==========
+
+    @Test
+    fun errorState_withoutDetail_displaysReasonFallbackMessage() {
+        // Given - detail == null must fall back to the reason's message resource.
+        val errorState = BleConnectionsUiState.Error(detail = null, reason = BleConnectionsErrorReason.UNKNOWN)
+        val mockViewModel = createMockViewModel(errorState)
+
+        // When
+        composeTestRule.setContent {
+            BleConnectionStatusScreen(
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then
+        composeTestRule.onNodeWithText(resText(R.string.ble_status_error_loading)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(resText(R.string.error_unknown)).assertIsDisplayed()
+    }
+
+    // ========== Periodic refresh lifecycle ==========
+
+    @Test
+    fun screenComposition_startsPeriodicRefresh_andViewModelSwapTearsDownPreviousRefresh() {
+        // Given - two ViewModel instances stand in for leaving and re-entering
+        // the screen; the screen's DisposableEffect is keyed on the ViewModel.
+        val firstViewModel = createMockViewModel(BleConnectionsUiState.Loading)
+        val secondViewModel = createMockViewModel(BleConnectionsUiState.Loading)
+        val activeViewModel = mutableStateOf<BleConnectionsViewModel>(firstViewModel)
+
+        // When - the screen is composed
+        composeTestRule.setContent {
+            BleConnectionStatusScreen(
+                onBackClick = {},
+                viewModel = activeViewModel.value,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then
+        verify(exactly = 1) { firstViewModel.startPeriodicRefresh() }
+        verify(exactly = 0) { firstViewModel.stopPeriodicRefresh() }
+
+        // When - the screen recomposes with a different ViewModel instance
+        composeTestRule.runOnIdle { activeViewModel.value = secondViewModel }
+        composeTestRule.waitForIdle()
+
+        // Then - the disposed screen's refresh loop is torn down and the
+        // second ViewModel's state is what renders now.
+        composeTestRule.onNodeWithText(resText(R.string.identity_loading_connections)).assertIsDisplayed()
+        verify(exactly = 1) { firstViewModel.stopPeriodicRefresh() }
+        verify(exactly = 1) { secondViewModel.startPeriodicRefresh() }
+    }
+
+    // ========== Empty-state settings action ==========
+
+    @Test
+    fun successState_emptyList_openSettingsWithGrantedPermissions_requestsSettingsIntentFromViewModel() {
+        // Given
+        grantBluetoothPermissions()
+        val emptyState =
+            BleConnectionsUiState.Success(
+                connections = emptyList(),
+                totalConnections = 0,
+                centralConnections = 0,
+                peripheralConnections = 0,
+            )
+        val mockViewModel = createMockViewModel(emptyState)
+        every { mockViewModel.getBluetoothSettingsIntent() } returns Intent(ACTION_BLUETOOTH_SETTINGS)
+
+        composeTestRule.setContent {
+            BleConnectionStatusScreen(
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // When
+        composeTestRule.onNodeWithText(resText(R.string.identity_bluetooth_settings)).performClick()
+
+        // Then
+        // The permission sheet must not have opened when permissions are granted.
+        composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertDoesNotExist()
+        verify(exactly = 1) { mockViewModel.getBluetoothSettingsIntent() }
+        // The settings activity must really be started — with the VM's Intent.
+        val started = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertNotNull("the Bluetooth settings activity must be started", started)
+        assertEquals(ACTION_BLUETOOTH_SETTINGS, started?.action)
+    }
+
+    // ========== SummaryCard values ==========
+
+    @Test
+    fun summaryCard_displaysEachCounterWithItsLabel() {
+        // When
+        composeTestRule.setContent {
+            SummaryCard(
+                totalConnections = 5,
+                centralConnections = 3,
+                peripheralConnections = 2,
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Then - each counter value must sit in its OWN SummaryItem column,
+        // above its own label: a swapped pair fails even though every text
+        // still exists somewhere on screen.
+        composeTestRule.onNodeWithTag("summary_card").assertIsDisplayed()
+        assertValueInItsLabelsColumn("5", R.string.identity_total)
+        assertValueInItsLabelsColumn("3", R.string.identity_central)
+        assertValueInItsLabelsColumn("2", R.string.identity_peripheral)
+    }
+
+    /** Robolectric denies runtime permissions by default; grant what the BLE flow checks. */
+    private fun grantBluetoothPermissions() {
+        shadowOf(ApplicationProvider.getApplicationContext<Application>())
+            .grantPermissions(*BlePermissionManager.getRequiredPermissions().toTypedArray())
+    }
+
+    /**
+     * The counter [value] and the string of [labelRes] must share one
+     * `SummaryItem` column: the value centered above the label, not merely
+     * present elsewhere in the card.
+     */
+    private fun assertValueInItsLabelsColumn(
+        value: String,
+        labelRes: Int,
+    ) {
+        val label = resText(labelRes)
+        val valueBounds = composeTestRule.onNodeWithText(value).fetchSemanticsNode("summary value $value").boundsInRoot
+        val labelBounds = composeTestRule.onNodeWithText(label).fetchSemanticsNode("summary label $label").boundsInRoot
+        val valueCenterX = (valueBounds.left + valueBounds.right) / 2f
+        val labelCenterX = (labelBounds.left + labelBounds.right) / 2f
+        assertTrue(
+            "$value is not centered above $label (x $valueCenterX vs $labelCenterX; " +
+                "bounds $valueBounds / $labelBounds)",
+            kotlin.math.abs(valueCenterX - labelCenterX) <= labelBounds.width / 2f,
+        )
+        assertTrue(
+            "$value must render above $label (bounds $valueBounds / $labelBounds)",
+            valueBounds.bottom <= labelBounds.top,
+        )
+    }
 }
+
+private const val ACTION_ENABLE_BLUETOOTH = "network.columba.test.ACTION_ENABLE_BLUETOOTH"
+private const val ACTION_BLUETOOTH_SETTINGS = "network.columba.test.ACTION_BLUETOOTH_SETTINGS"

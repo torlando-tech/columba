@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import network.columba.app.data.config.InterfaceConfigCodec
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.test.RegisterComponentActivityRule
@@ -159,5 +160,66 @@ class InterfaceConfigImportDialogTest {
             "TCP server",
             InterfaceConfig.TCPServer(name = "S", listenIp = "0.0.0.0", listenPort = 4242).importTypeLabel(),
         )
+    }
+
+    @Test
+    fun `toggling a row reports that row's index`() {
+        val toggled = mutableListOf<Int>()
+        composeRule.setContent {
+            MaterialTheme {
+                InterfaceConfigImportDialog(
+                    state =
+                        InterfaceImportViewModel.State(
+                            isOpen = true,
+                            text = "[[x]]",
+                            items =
+                                listOf(
+                                    item(tcp),
+                                    item(
+                                        InterfaceConfig.TCPServer(
+                                            name = "Home Listener",
+                                            enabled = true,
+                                            listenIp = "0.0.0.0",
+                                            listenPort = 4242,
+                                        ),
+                                    ),
+                                ),
+                        ),
+                    onDismiss = {},
+                    onTextChange = {},
+                    onToggle = { index -> toggled += index },
+                    onImport = {},
+                )
+            }
+        }
+
+        // The index is what selects the interface, so an off-by-one here silently
+        // includes or excludes the wrong config on import.
+        composeRule.onNodeWithText("Home Listener").performScrollTo().performClick()
+
+        assertEquals(listOf(1), toggled)
+    }
+
+    @Test
+    fun `typing in the field reports the text and cancel dismisses`() {
+        var reported = ""
+        var dismissed = false
+        composeRule.setContent {
+            MaterialTheme {
+                InterfaceConfigImportDialog(
+                    state = InterfaceImportViewModel.State(isOpen = true),
+                    onDismiss = { dismissed = true },
+                    onTextChange = { reported = it },
+                    onToggle = {},
+                    onImport = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Interface config").performTextInput("[[My Node]]")
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        assertEquals("[[My Node]]", reported)
+        assertTrue(dismissed)
     }
 }

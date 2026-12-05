@@ -1,0 +1,19 @@
+# Title 'Public Key Hash', monospace hash value, copy IconButton with content description 'Copy'
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[Public Key Hash]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+    |-Node
+    | Text = '[0123456789abcdef0123456789abcdef]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+      ContentDescription = '[Copy]'
+      Focused = 'false'
+      Role = 'Button'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+      Actions = [OnClick, RequestFocus]
+      MergeDescendants = 'true'

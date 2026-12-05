@@ -457,9 +457,9 @@ private enum class PrecisionPreset(
     @StringRes val descriptionRes: Int,
 ) {
     PRECISE(0, R.string.settings_location_precision_precise, R.string.settings_location_precision_precise_desc),
-    NEIGHBORHOOD(100, R.string.settings_location_precision_neighborhood, R.string.settings_location_precision_neighborhood_desc),
-    CITY(1000, R.string.settings_location_precision_city, R.string.settings_location_precision_city_desc),
-    REGION(10000, R.string.settings_location_precision_region, R.string.settings_location_precision_region_desc),
+    NEIGHBORHOOD(1000, R.string.settings_location_precision_neighborhood, R.string.settings_location_precision_neighborhood_desc),
+    CITY(10000, R.string.settings_location_precision_city, R.string.settings_location_precision_city_desc),
+    REGION(100000, R.string.settings_location_precision_region, R.string.settings_location_precision_region_desc),
 }
 
 @OptIn(ExperimentalLayoutApi::class)

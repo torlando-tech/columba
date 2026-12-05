@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.viewmodel.ChatsSegment
 import network.columba.app.viewmodel.VoiceHistoryState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -236,6 +237,67 @@ class VoiceHistoryContentTest {
         listOf("CONNECTED_ENDED", "DECLINED_LOCAL", "BUSY_REMOTE", "CANCELLED_LOCAL", "NOT_CONNECTED").forEach {
             assertEquals(CallOutcomeSeverity.NEUTRAL, callOutcomeSeverity(it, isActiveCall = false))
         }
+    }
+
+    @Test
+    fun `error state retry button invokes the retry callback`() {
+        var retried = false
+        composeRule.setContent {
+            VoiceHistoryContent(
+                state = VoiceHistoryState(records = emptyList(), isLoading = false, hasError = true),
+                onRecordClick = {},
+                onRetry = { retried = true },
+            )
+        }
+        composeRule.onNodeWithText("Retry").performClick()
+        assertTrue("tapping Retry in the full-screen error state must call onRetry", retried)
+    }
+
+    @Test
+    fun `retry banner above retained records invokes the retry callback`() {
+        var retried = false
+        composeRule.setContent {
+            VoiceHistoryContent(
+                state =
+                    VoiceHistoryState(
+                        records = listOf(record("attempt-banner", "Alice", outcome = "CONNECTED_ENDED")),
+                        isLoading = false,
+                        hasError = true,
+                    ),
+                onRecordClick = {},
+                onRetry = { retried = true },
+            )
+        }
+        // The records stay visible; only a banner carrying its own Retry is added on top.
+        composeRule.onNode(hasContentDescription("Alice", substring = true)).assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").performClick()
+        assertTrue("the inline error banner above retained records must expose a working retry", retried)
+    }
+
+    @Test
+    fun `no-search-results clear action invokes the clear callback`() {
+        var cleared = false
+        composeRule.setContent {
+            VoiceHistoryContent(
+                state = VoiceHistoryState(records = emptyList(), isLoading = false),
+                onRecordClick = {},
+                searchQuery = "zzz",
+                onClearSearch = { cleared = true },
+            )
+        }
+        composeRule.onNodeWithText("No calls match \"zzz\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Clear search").performClick()
+        assertTrue("clearing a no-results search must call onClearSearch", cleared)
+    }
+
+    @Test
+    fun `chats segment selector reports the tapped segment`() {
+        var tapped: ChatsSegment? = null
+        composeRule.setContent {
+            ChatsSegmentSelector(selected = ChatsSegment.TEXT, onSelected = { tapped = it })
+        }
+        composeRule.onNodeWithText("Voice").performClick()
+        assertEquals(ChatsSegment.VOICE, tapped)
     }
 
     private fun record(

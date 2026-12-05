@@ -29,9 +29,10 @@ import org.robolectric.annotation.Config
 
 /**
  * UI tests for the threads sheet (threads-spec §5.2-§5.4): rows, search,
- * pinned footer sections, swipe-to-archive, selection mode and the
- * rename/reset dialog. Interactions are asserted through the sheet's
- * callbacks — the sheet itself owns no thread data.
+ * pinned footer sections, swipe-to-archive, selection mode and the delete confirmation.
+ * Interactions are asserted through the sheet's callbacks — the sheet itself owns no thread
+ * data. The rename dialog's paths live in [ThreadSheetRenameFlowTest], on the default device
+ * shape: this class pins a phone window, and the rename dialog never reaches idle there.
  *
  * Back-to-collapse behaviour is covered on device by
  * `maestro/threads/07-selection-mode.yaml`; Robolectric has no real
@@ -54,6 +55,10 @@ class ThreadSheetTest {
     private val markedRead = mutableListOf<String>()
     private val opened = mutableListOf<String>()
     private val deleted = mutableListOf<String>()
+    private val reopened = mutableListOf<String>()
+    private var dismissCount = 0
+    private var mainClickCount = 0
+    private var createCount = 0
 
     @Before
     fun setUp() {
@@ -63,6 +68,10 @@ class ThreadSheetTest {
         markedRead.clear()
         opened.clear()
         deleted.clear()
+        reopened.clear()
+        dismissCount = 0
+        mainClickCount = 0
+        createCount = 0
     }
 
     private fun row(
@@ -100,15 +109,15 @@ class ThreadSheetTest {
             MaterialTheme {
                 ThreadSheet(
                     state = sheetState,
-                    onDismiss = {},
+                    onDismiss = { dismissCount++ },
                     onThreadClick = { opened += it },
-                    onMainClick = {},
-                    onCreateThread = {},
+                    onMainClick = { mainClickCount++ },
+                    onCreateThread = { createCount++ },
                     onRename = { id, title -> renames += id to title },
                     onMarkRead = { markedRead += it },
                     onArchive = { archivedCalls += it },
                     onUnarchive = { unarchivedCalls += it },
-                    onReopenThread = {},
+                    onReopenThread = { reopened += it },
                     onDelete = { deleted += it },
                 )
             }
@@ -269,5 +278,158 @@ class ThreadSheetTest {
         composeTestRule.waitForIdle()
 
         assertEquals(listOf("01"), markedRead)
+    }
+
+    @Test
+    fun `tapping a thread row opens it and closes the sheet`() {
+        setSheet()
+
+        composeTestRule.onNodeWithText("Trip planning").performClick()
+
+        assertEquals(listOf("01"), opened)
+        assertEquals(1, dismissCount)
+    }
+
+    @Test
+    fun `tapping the Main row opens Main and closes the sheet`() {
+        setSheet()
+
+        composeTestRule.onNodeWithText("Main").performClick()
+
+        assertEquals(1, mainClickCount)
+        assertEquals(1, dismissCount)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `header close button closes the sheet`() {
+        setSheet()
+
+        composeTestRule.onNodeWithContentDescription("Close threads").performClick()
+
+        assertEquals(1, dismissCount)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `new-thread button creates a thread without closing the sheet`() {
+        setSheet()
+
+        composeTestRule.onNodeWithContentDescription("+ New").performClick()
+
+        assertEquals(1, createCount)
+        assertEquals(0, dismissCount)
+    }
+
+    @Test
+    fun `clearing the query restores the unfiltered list`() {
+        setSheet()
+        composeTestRule.onNodeWithText("Search threads").performTextReplacement("aleph")
+        composeTestRule.onNodeWithText("Trip planning").assertDoesNotExist()
+
+        composeTestRule.onNodeWithContentDescription("Clear search").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Trip planning").assertIsDisplayed()
+    }
+
+    @Test
+    fun `undo re-opens the thread that was open when it was archived`() {
+        // state() opens on thread 01, so undoing its archive must re-target it.
+        setSheet()
+
+        composeTestRule.onNodeWithText("Trip planning").performTouchInput { swipeLeft() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Undo").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf(listOf("01")), unarchivedCalls)
+        assertEquals(listOf("01"), reopened)
+    }
+
+    @Test
+    fun `undo does not re-open a thread when the host has no open target`() {
+        setSheet(state().copy(openTargetKnown = false))
+
+        composeTestRule.onNodeWithText("Trip planning").performTouchInput { swipeLeft() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Undo").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf(listOf("01")), unarchivedCalls)
+        assertTrue(reopened.isEmpty())
+    }
+
+    @Test
+    fun `row menu delete asks for confirmation before deleting`() {
+        setSheet()
+
+        composeTestRule.onAllNodesWithContentDescription("Thread actions")[0].performClick()
+        composeTestRule.onNodeWithText("Delete").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Delete thread?").assertIsDisplayed()
+        assertTrue(deleted.isEmpty())
+
+        composeTestRule.onNodeWithText("Cancel").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Delete thread?").assertDoesNotExist()
+        assertTrue(deleted.isEmpty())
+    }
+
+    @Test
+    fun `confirming the delete dialog deletes the thread`() {
+        setSheet()
+
+        composeTestRule.onAllNodesWithContentDescription("Thread actions")[0].performClick()
+        composeTestRule.onNodeWithText("Delete").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_000L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Delete").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf("01"), deleted)
+    }
+
+    @Test
+    fun `selection bar archives the whole batch in one call`() {
+        setSheet()
+
+        composeTestRule.onNodeWithText("Trip planning").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("Build notes").performClick()
+        composeTestRule.onNodeWithText("2 selected").assertIsDisplayed()
+
+        composeTestRule.onNodeWithContentDescription("Archive").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf(listOf("01", "02")), archivedCalls)
+        composeTestRule.onNodeWithText("2 threads", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `selection overflow marks the selected unread thread read`() {
+        setSheet()
+
+        composeTestRule.onNodeWithText("Trip planning").performTouchInput { longClick() }
+        composeTestRule.onNodeWithContentDescription("Thread actions").performClick()
+        composeTestRule.onNodeWithText("Mark read").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf("01"), markedRead)
+        composeTestRule.onNodeWithText("1 selected").assertDoesNotExist()
+    }
+
+    @Test
+    fun `selection overflow omits mark-read for an already read thread`() {
+        setSheet(state(active = listOf(row("05", "Quiet thread", unread = 0))))
+
+        composeTestRule.onNodeWithText("Quiet thread").performTouchInput { longClick() }
+        composeTestRule.onNodeWithContentDescription("Thread actions").performClick()
+
+        composeTestRule.onNodeWithText("Rename").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Mark read").assertDoesNotExist()
     }
 }

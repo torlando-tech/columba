@@ -11,6 +11,7 @@ import network.columba.app.data.model.ImageCompressionPreset
 import network.columba.app.service.ConversationLinkManager
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -18,6 +19,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * UI tests for ImageQualitySelectionDialog composable.
@@ -397,5 +399,32 @@ class ImageQualitySelectionDialogTest {
         // Should still display quality options
         composeTestRule.onNodeWithText("Low").assertIsDisplayed()
         composeTestRule.onNodeWithText("Medium").assertIsDisplayed()
+    }
+
+    @Test
+    fun dialog_callsOnDismiss_whenBackPressDismisses() {
+        var dismissCalled = false
+        var selectCalled = false
+
+        composeTestRule.setContent {
+            ImageQualitySelectionDialog(
+                recommendedPreset = ImageCompressionPreset.MEDIUM,
+                linkState = null,
+                transferTimeEstimates = emptyMap(),
+                onSelect = { selectCalled = true },
+                onDismiss = { dismissCalled = true },
+            )
+        }
+
+        // The dialog's own dismiss request (back / scrim tap) is a second path to
+        // onDismiss, distinct from the Cancel button, so drive the dialog window
+        // directly rather than the button.
+        val dialog = ShadowDialog.getLatestDialog()
+        assertTrue("Expected a dialog window to dismiss", dialog != null)
+        dialog!!.onBackPressed()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Dismissing the dialog should call onDismiss", dismissCalled)
+        assertFalse("Dismissing the dialog should not select a preset", selectCalled)
     }
 }

@@ -1,15 +1,22 @@
 package network.columba.app.ui.components
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.util.validation.ValidationConstants
 import network.columba.app.viewmodel.InterfaceConfigState
 import network.columba.app.viewmodel.UiMessage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -327,5 +334,69 @@ class InterfaceConfigDialogTest {
         }
 
         composeTestRule.onNodeWithText("8080").assertIsDisplayed()
+    }
+
+    // ========== Dialog input guards ==========
+
+    @Test
+    fun `interface name longer than the cap is never reported`() {
+        // Hoisted like a real caller so the field's own value tracks what the dialog
+        // reports: the guard has to be what stops an over-long name, not a caller that
+        // happens to drop it.
+        var reported = ""
+        composeTestRule.setContent {
+            var state by remember { mutableStateOf(InterfaceConfigState()) }
+            InterfaceConfigDialog(
+                configState = state,
+                isEditing = false,
+                onDismiss = {},
+                onSave = {},
+                onConfigUpdate = {
+                    state = it
+                    reported = it.name
+                },
+            )
+        }
+
+        val max = ValidationConstants.MAX_INTERFACE_NAME_LENGTH
+        composeTestRule
+            .onNodeWithText("Interface Name")
+            .performTextInput("a".repeat(max))
+
+        assertEquals("a".repeat(max), reported)
+        composeTestRule.onNodeWithText("$max/$max").assertIsDisplayed()
+
+        // One character past the cap: the update is swallowed, so the field keeps its
+        // 50-character value instead of accepting 51.
+        composeTestRule.onNodeWithText("Interface Name").performTextInput("x")
+
+        assertEquals("a".repeat(max), reported)
+        composeTestRule.onNodeWithText("$max/$max").assertIsDisplayed()
+    }
+
+    @Test
+    fun `target host strips scheme and whitespace before reporting`() {
+        var reported = ""
+        composeTestRule.setContent {
+            var state by remember { mutableStateOf(InterfaceConfigState(type = "TCPClient")) }
+            InterfaceConfigDialog(
+                configState = state,
+                isEditing = false,
+                onDismiss = {},
+                onSave = {},
+                onConfigUpdate = {
+                    state = it
+                    reported = it.targetHost
+                },
+            )
+        }
+
+        composeTestRule
+            .onNodeWithText("Target Host *")
+            .performTextInput("  https://relay.example ")
+
+        // Only a bare hostname is a valid target: the dialog strips the scheme it would
+        // otherwise hand to the backend and trims the whitespace the user cannot see.
+        assertEquals("relay.example", reported)
     }
 }

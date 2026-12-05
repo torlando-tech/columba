@@ -5,15 +5,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.test.AutoAnnounceTestFixtures
 import network.columba.app.test.AutoAnnounceTestFixtures.CardConfig
 import network.columba.app.test.RegisterComponentActivityRule
@@ -48,22 +55,27 @@ class AutoAnnounceCardTest {
     private var toggleChanged: Boolean? = null
     private var intervalChanged: Int? = null
     private var manualAnnounceCalled = false
+    private var expandedChanged: Boolean? = null
 
     @Before
     fun resetCallbackTrackers() {
         toggleChanged = null
         intervalChanged = null
         manualAnnounceCalled = false
+        expandedChanged = null
     }
 
     // ========== Setup Helper ==========
 
-    private fun setUpCardWithConfig(config: CardConfig) {
+    private fun setUpCardWithConfig(
+        config: CardConfig,
+        isExpanded: Boolean = true,
+    ) {
         composeTestRule.setContent {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 AutoAnnounceCard(
-                    isExpanded = true,
-                    onExpandedChange = {},
+                    isExpanded = isExpanded,
+                    onExpandedChange = { expandedChanged = it },
                     enabled = config.enabled,
                     intervalHours = config.intervalHours,
                     lastAnnounceTime = config.lastAnnounceTime,
@@ -568,4 +580,104 @@ class AutoAnnounceCardTest {
             .performScrollTo()
             .assertIsDisplayed()
     }
+
+    // ========== Layer B extension (issue 118): callbacks and guards the tests above never fire ==========
+
+    @Test
+    fun toggle_enabledSwitchClick_invokesOnToggleWithFalse() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState())
+
+        composeTestRule.onNode(isToggleable()).performClick()
+
+        assertEquals(false, toggleChanged)
+    }
+
+    @Test
+    fun toggle_disabledSwitchClick_invokesOnToggleWithTrue() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.disabledState())
+
+        composeTestRule.onNode(isToggleable()).performClick()
+
+        assertEquals(true, toggleChanged)
+    }
+
+    @Test
+    fun collapse_expandedCardChevronClick_invokesOnExpandedChangeWithFalse() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState())
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.collapsible_card_collapse))
+            .performClick()
+
+        assertEquals(false, expandedChanged)
+    }
+
+    @Test
+    fun expand_collapsedCardChevronClick_invokesOnExpandedChangeWithTrue() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState(), isExpanded = false)
+
+        composeTestRule
+            .onNodeWithContentDescription(resText(R.string.collapsible_card_expand))
+            .performClick()
+
+        assertEquals(true, expandedChanged)
+    }
+
+    @Test
+    fun intervalChips_nonPresetInterval_customChipCarriesItsHoursAndIsSelected() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.customInterval2hState())
+
+        val label = resText(R.string.settings_announce_custom_value, 2)
+        composeTestRule.onNodeWithText(label, substring = false)
+            .performScrollTo()
+            .assertIsSelected()
+        composeTestRule.onNodeWithText(resText(R.string.settings_announce_custom), substring = false)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun customIntervalDialog_thirdDigitAndLetter_areRefusedAsWholeEdits() {
+        setUpCardWithConfig(AutoAnnounceTestFixtures.enabledState())
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.settings_announce_custom), substring = false)
+            .performScrollTo()
+            .performClick()
+
+        val field = composeTestRule.onNode(hasSetTextAction())
+        field.performTextClearance()
+        field.performTextInput("7")
+        assertEquals("7", editableHours())
+        // A letter while the value is one digit: the candidate `7a` sits inside the two-character bound,
+        // so only the `isDigit()` half of `AutoAnnounceCard.kt:353-357` can refuse it.
+        field.performTextInput("a")
+        assertEquals("7", editableHours())
+        field.performTextInput("3")
+        assertEquals("73", editableHours())
+        // A third digit: the candidate `735` is all digits, so only the two-character half can refuse it
+        // — and a refusal leaves the field exactly as it was rather than truncating to what would fit.
+        field.performTextInput("5")
+        assertEquals("73", editableHours())
+    }
+
+    /**
+     * The hours field's current value, read from the `EditableText` semantics the field publishes — the
+     * repo's own idiom for asserting a text field's state (`MyIdentityScreenTest.kt:157`).
+     * `assertTextEquals` cannot be used here: the field's label ("Hours") is merged into the same node's
+     * text list, so a combined-text assertion describes the label, not the typed value.
+     */
+    private fun editableHours(): String =
+        composeTestRule
+            .onNode(hasSetTextAction())
+            .fetchSemanticsNode("the custom-interval hours field")
+            .config[SemanticsProperties.EditableText]
+            .text
+
+    private fun resText(
+        id: Int,
+        vararg args: Any,
+    ): String =
+        ApplicationProvider
+            .getApplicationContext<Application>()
+            .getString(id, *args)
 }

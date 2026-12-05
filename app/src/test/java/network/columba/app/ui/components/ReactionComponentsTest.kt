@@ -974,4 +974,199 @@ class ReactionComponentsTest {
         // The context menu is still fully on screen.
         assertContextMenuOnScreen()
     }
+
+    // ========== InlineReactionBar / MessageActionBar / SelectableTextDialog callbacks ==========
+    //
+    // This file covered the two picker dialogs, the display row and the overlay's
+    // layout maths, but no test had ever rendered InlineReactionBar,
+    // MessageActionBar or SelectableTextDialog, so none of their callbacks — the
+    // reason those composables exist — were pinned.
+
+    @Test
+    fun `InlineReactionBar reports the tapped emoji`() {
+        var selectedEmoji: String? = null
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                InlineReactionBar(
+                    onReactionSelected = { selectedEmoji = it },
+                    onShowFullPicker = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("\u2764\uFE0F").performClick()
+        assertEquals("❤️", selectedEmoji)
+    }
+
+    @Test
+    fun `InlineReactionBar more-emojis button requests the full picker`() {
+        var fullPickerRequested = false
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                InlineReactionBar(
+                    onReactionSelected = {},
+                    onShowFullPicker = { fullPickerRequested = true },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithContentDescription("More emojis").performClick()
+        assertTrue("The + button must request the full emoji picker", fullPickerRequested)
+    }
+
+    @Test
+    fun `MessageActionBar reply and copy fire their own callbacks`() {
+        var replied = false
+        var copied = false
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                MessageActionBar(
+                    onReactionSelected = {},
+                    onShowFullPicker = {},
+                    onReply = { replied = true },
+                    onCopy = { copied = true },
+                    onViewDetails = {},
+                )
+            }
+        }
+
+        // Each callback is checked right after its own click, and the sibling is
+        // checked for NOT having fired: clicking both buttons and then asserting
+        // both flags would still pass if the two were wired to each other's actions.
+        composeTestRule.onNodeWithText("Reply").performClick()
+        assertTrue("Reply must call onReply", replied)
+        assertFalse("Reply must not call onCopy", copied)
+
+        composeTestRule.onNodeWithText("Copy").performClick()
+        assertTrue("Copy must call onCopy", copied)
+    }
+
+    @Test
+    fun `MessageActionBar retry and details fire when their callbacks are provided`() {
+        var retried = false
+        var detailsOpened = false
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                MessageActionBar(
+                    onReactionSelected = {},
+                    onShowFullPicker = {},
+                    onReply = {},
+                    onCopy = {},
+                    onViewDetails = { detailsOpened = true },
+                    onRetry = { retried = true },
+                )
+            }
+        }
+
+        // Same per-click discipline as the reply/copy test: a swap of the two
+        // callbacks must not slip through.
+        composeTestRule.onNodeWithText("Retry").performClick()
+        assertTrue("A failed message's Retry must call onRetry", retried)
+        assertFalse("Retry must not call onViewDetails", detailsOpened)
+
+        composeTestRule.onNodeWithText("Details").performClick()
+        assertTrue("Details must call onViewDetails", detailsOpened)
+    }
+
+    @Test
+    fun `MessageActionBar hides retry and details when their callbacks are null`() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                MessageActionBar(
+                    onReactionSelected = {},
+                    onShowFullPicker = {},
+                    onReply = {},
+                    onCopy = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Details").assertDoesNotExist()
+        // The always-present actions are still there, so the absence above is a
+        // guard, not the row failing to render.
+        composeTestRule.onNodeWithText("Reply").assertExists()
+    }
+
+    @Test
+    fun `SelectableTextDialog done button dismisses`() {
+        var dismissed = false
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                SelectableTextDialog(
+                    text = "Standing by at the relay node.",
+                    onDismiss = { dismissed = true },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Done").performClick()
+        assertTrue("Done must dismiss the selectable-text dialog", dismissed)
+    }
+
+    @Test
+    fun `ReactionModeOverlay shows the select-text action only for selectable content`() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                ReactionModeOverlay(
+                    messageId = "msg-1",
+                    isFromMe = false,
+                    isFailed = false,
+                    messageX = 40f,
+                    messageY = 300f,
+                    messageWidth = 600,
+                    messageHeight = 200,
+                    messageContent = "Standing by at the relay node.",
+                    onReactionSelected = {},
+                    onShowFullPicker = {},
+                    onReply = {},
+                    onCopy = {},
+                    onSelectText = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        // The overlay's action buttons expose their label as a button content
+        // description, not as visible Text, so the matcher has to be the
+        // accessibility one.
+        composeTestRule.onNodeWithContentDescription("Select text").assertExists()
+    }
+
+    @Test
+    fun `ReactionModeOverlay hides the select-text action when the callback is null`() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                ReactionModeOverlay(
+                    messageId = "msg-2",
+                    isFromMe = false,
+                    isFailed = false,
+                    messageX = 40f,
+                    messageY = 300f,
+                    messageWidth = 600,
+                    messageHeight = 200,
+                    messageContent = "Standing by at the relay node.",
+                    onReactionSelected = {},
+                    onShowFullPicker = {},
+                    onReply = {},
+                    onCopy = {},
+                    onSelectText = null,
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        // The bar itself is rendered, so this absence is the guard on onSelectText.
+        composeTestRule.onNodeWithContentDescription("Copy").assertExists()
+        composeTestRule.onNodeWithContentDescription("Select text").assertDoesNotExist()
+    }
 }

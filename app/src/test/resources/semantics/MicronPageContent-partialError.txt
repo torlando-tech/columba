@@ -1,0 +1,10 @@
+Printing with useUnmergedTree = 'false'
+Node, Tag: 'micron-selection-container'
+Focused = 'false'
+Actions = [RequestFocus]
+ |-Node
+ | Text = '[Page above the partial]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   Text = '[Failed to load partial]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

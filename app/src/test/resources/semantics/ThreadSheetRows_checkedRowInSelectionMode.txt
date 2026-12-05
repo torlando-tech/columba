@@ -1,0 +1,20 @@
+# selection mode with this row checked: checkbox on, no overflow menu, no swipe action
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Shape = 'RectangleShape'
+ | ClearAndSetSemantics = 'true'
+ |-Node
+   Focused = 'false'
+   Shape = 'RectangleShape'
+   Text = '[Trip planning, 2 unread · 7m, 7m]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnLongClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'
+    |-Node
+      ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+      FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+      Focused = 'false'
+      Role = 'Checkbox'
+      ToggleableState = 'On'
+      Actions = [OnClick, OnFillData, RequestFocus]
+      MergeDescendants = 'true'

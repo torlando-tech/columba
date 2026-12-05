@@ -7,6 +7,8 @@ import network.columba.app.data.model.EnrichedContact
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.Conversation
+import network.columba.app.data.repository.CustomThemeData
+import network.columba.app.data.repository.ThemeColorSet
 import network.columba.app.service.RelayInfo
 
 /**
@@ -214,4 +216,54 @@ object TestFactories {
                 unreadCount = i,
             )
         }
+
+    /**
+     * One palette reused for both modes: callers build a [CustomThemeData] to render a screen, and the
+     * screens read these values back out as swatches rather than resolving a Material scheme.
+     */
+    val TEST_THEME_COLORS =
+        ThemeColorSet(
+            primary = 0xFF6200EE.toInt(),
+            onPrimary = 0xFFFFFFFF.toInt(),
+            primaryContainer = 0xFF3700B3.toInt(),
+            onPrimaryContainer = 0xFFFFFFFF.toInt(),
+            secondary = 0xFF03DAC6.toInt(),
+            onSecondary = 0xFF000000.toInt(),
+            secondaryContainer = 0xFF018786.toInt(),
+            onSecondaryContainer = 0xFFFFFFFF.toInt(),
+            tertiary = 0xFFCF6679.toInt(),
+            onTertiary = 0xFF000000.toInt(),
+            tertiaryContainer = 0xFFB00020.toInt(),
+            onTertiaryContainer = 0xFFFFFFFF.toInt(),
+            error = 0xFFB00020.toInt(),
+            onError = 0xFFFFFFFF.toInt(),
+            errorContainer = 0xFFF9DEDC.toInt(),
+            onErrorContainer = 0xFF410E0B.toInt(),
+            background = 0xFFFFFFFF.toInt(),
+            onBackground = 0xFF000000.toInt(),
+            surface = 0xFFFFFFFF.toInt(),
+            onSurface = 0xFF000000.toInt(),
+            surfaceVariant = 0xFFF5F5F5.toInt(),
+            onSurfaceVariant = 0xFF666666.toInt(),
+            outline = 0xFF999999.toInt(),
+            outlineVariant = 0xFFCCCCCC.toInt(),
+        )
+
+    fun createCustomTheme(
+        id: Long = 1L,
+        name: String = "Test Theme",
+        description: String = "Test theme description",
+    ) = CustomThemeData(
+        id = id,
+        name = name,
+        description = description,
+        seedPrimary = 0xFF6200EE.toInt(),
+        seedSecondary = 0xFF03DAC6.toInt(),
+        seedTertiary = 0xFFB00020.toInt(),
+        lightColors = TEST_THEME_COLORS,
+        darkColors = TEST_THEME_COLORS,
+        baseTheme = null,
+        createdTimestamp = 1000L,
+        modifiedTimestamp = 2000L,
+    )
 }

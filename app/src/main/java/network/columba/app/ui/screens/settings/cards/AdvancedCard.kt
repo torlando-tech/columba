@@ -157,6 +157,7 @@ fun AdvancedCard(
                 Switch(
                     checked = shareInstanceHostingEnabled,
                     onCheckedChange = onShareInstanceHostingToggle,
+                    modifier = Modifier.testTag("share_instance_hosting_toggle"),
                 )
             }
             Text(
@@ -331,6 +332,7 @@ fun AdvancedCard(
                 Switch(
                     checked = crashReportingEnabled,
                     onCheckedChange = onCrashReportingToggle,
+                    modifier = Modifier.testTag("crash_reporting_toggle"),
                 )
             }
             Text(

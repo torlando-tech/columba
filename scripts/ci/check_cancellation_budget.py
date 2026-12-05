@@ -91,27 +91,45 @@ def scopes(lines):
         spans.append((i, end))
     return spans
 
-def _catch_blocks(text):
-    """Brace-matched catch blocks, grouped into catch chains.
+def _blank_out(m):
+    return re.sub(r"\S", " ", m.group(0))
 
-    Two blocks share a chain only when nothing but whitespace separates the
-    previous block's closing brace from the next `catch` keyword. Any text in
-    between (typically a new `try`) starts a new chain — a CE rethrow cannot
-    vouch for a general catch that belongs to a different try.
+
+def _catch_blocks(text):
+    """Brace-matched catch blocks grouped into per-`try` catch chains.
+
+    Comments are blanked first so they never split anything. Two blocks join
+    a chain when, at the same brace depth, nothing but whitespace/comments
+    separates the previous block's closing brace from the next `catch`
+    keyword. Nested catches (deeper) cannot break a chain; any code in
+    between (a new `try`) starts one — a CE rethrow vouches for its own try
+    only.
     """
+    stripped = re.sub(r"/\*.*?\*/", _blank_out, text, flags=re.S)
+    stripped = re.sub(r"//[^\n]*", _blank_out, stripped)
+
+    depth = 0
+    pos = 0
+    depth_of = {}
+    for m in CATCH_HEAD.finditer(stripped):
+        seg = stripped[pos : m.start()]
+        depth += seg.count("{") - seg.count("}")
+        depth_of[m.start()] = depth
+        pos = m.start()
+
     blocks = []
-    for m in CATCH_HEAD.finditer(text):
-        j = text.find("{", m.end() - 1)
-        if j < 0 or text[m.end() : j].strip():
+    for m in CATCH_HEAD.finditer(stripped):
+        j = stripped.find("{", m.end() - 1)
+        if j < 0 or stripped[m.end() : j].strip():
             continue
-        depth, k = 1, j + 1
-        n = len(text)
-        while k < n and depth:
-            ch = text[k]
+        d, k = 1, j + 1
+        n = len(stripped)
+        while k < n and d:
+            ch = stripped[k]
             if ch == "{":
-                depth += 1
+                d += 1
             elif ch == "}":
-                depth -= 1
+                d -= 1
             k += 1
         blocks.append(
             {
@@ -119,15 +137,20 @@ def _catch_blocks(text):
                 "type": m.group("type"),
                 "body": text[j + 1 : k - 1],
                 "end": k,
+                "depth": depth_of[m.start()],
             }
         )
+
+    last_at: dict[int, dict] = {}
     cid = -1
-    for i, b in enumerate(blocks):
-        if i and not text[blocks[i - 1]["end"] : b["kw"]].strip():
-            b["chain"] = blocks[i - 1]["chain"]
+    for b in blocks:
+        prev = last_at.get(b["depth"])
+        if prev is not None and not stripped[prev["end"] : b["kw"]].strip():
+            b["chain"] = prev["chain"]
         else:
             cid += 1
             b["chain"] = cid
+        last_at[b["depth"]] = b
     return blocks
 
 

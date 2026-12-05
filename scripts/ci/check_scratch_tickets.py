@@ -7,8 +7,9 @@ root (`python3 scripts/ci/check_scratch_tickets.py`); CI cannot check .scratch
 (it is untracked), so pre-PR local runs are the gate.
 
 Hard errors (fail the run):
-- Each ticket has at most one `Status:` line in its first 15 lines, and when
-  present its value is one of the canonical triage roles / wayfinding states.
+- Each ticket has at most one `Status:` line in its first 15 lines; its first
+  word is one of the canonical triage roles / wayfinding states (a trailing
+  annotation after the token is free-form).
 - `Blocked by:` lists `NN` numbers (comma-separated) or an explicit
   none-marker (`—`, `-`, `none`).
 - Ticket files in `issues/` are named `NN-<slug>.md` and numbering starts at
@@ -40,7 +41,7 @@ VALID_STATUS = {
 }
 
 TICKET_NAME = re.compile(r"^(\d{2,3})-[A-Za-z0-9._-]+\.md$")
-STATUS_ANY = re.compile(r"^Status:\s*(.*?)\s*$")
+STATUS_ANY = re.compile(r"^Status:\s*(\S+)")
 BLOCKED_LINE = re.compile(r"^Blocked by:\s*(.+)$")
 BLOCKED_NONE = re.compile(r"^(?:—|none|n/?a|-[\s(]|-$)", re.I)
 
@@ -77,7 +78,7 @@ def check_feature(issues_dir: pathlib.Path) -> tuple[list[str], list[str]]:
 
         for l in head:
             b = BLOCKED_LINE.match(l)
-            if b and not BLOCKED_NONE.match(b.group(1).strip()) and not re.fullmatch(
+            if b and not BLOCKED_NONE.fullmatch(b.group(1).strip()) and not re.fullmatch(
                 r"\d{2,3}(?:\s*,\s*\d{2,3})*", b.group(1).strip()
             ):
                 errors.append(

@@ -214,6 +214,37 @@ class CancellationChainTest(unittest.TestCase):
         ]
         self.assertEqual(cancel.analyze(lines), (1, 0))
 
+    def test_comment_between_sibling_catches_keeps_chain(self):
+        lines = [
+            "fun start() = launch {",
+            "  try {",
+            "    poll()",
+            "  } catch (e: CancellationException) {",
+            "    throw e",
+            "  }",
+            "  // business failures are reported to the UI",
+            "  catch (e: Exception) {",
+            "    log(e)",
+            "  }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
+    def test_nested_catch_inside_ce_block_does_not_split_chain(self):
+        lines = [
+            "fun start() = launch {",
+            "  try {",
+            "    poll()",
+            "  } catch (e: CancellationException) {",
+            "    try { trace() } catch (t: IllegalStateException) { }",
+            "    throw e",
+            "  } catch (e: Exception) {",
+            "    log(e)",
+            "  }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
 
 class ScratchTicketsTest(unittest.TestCase):
     def _issues(self, tmp, files):
@@ -227,7 +258,16 @@ class ScratchTicketsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d = self._issues(tmp, {"01-x.md": "# t\nStatus: ready for agent\n"})
             errors, warnings = scratch.check_feature(d)
-            self.assertTrue(any("ready for agent" in m for m in errors))
+            self.assertTrue(any("'ready'" in m for m in errors))
+            self.assertEqual(warnings, [])
+
+    def test_status_annotation_after_token_is_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._issues(
+                tmp, {"01-x.md": "# t\nStatus: done (Wave, 2026-12-05) — notes\n"}
+            )
+            errors, warnings = scratch.check_feature(d)
+            self.assertEqual(errors, [])
             self.assertEqual(warnings, [])
 
     def test_second_malformed_status_causes_duplicate_error(self):
@@ -258,6 +298,17 @@ class ScratchTicketsTest(unittest.TestCase):
             self.assertEqual(errors, [])
             self.assertTrue(any("no `Status:`" in w for w in warnings))
 
+    def test_blocker_words_are_not_none_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._issues(
+                tmp,
+                {
+                    "01-a.md": "# a\nStatus: open\nBlocked by: name\n",
+                    "02-b.md": "# b\nStatus: open\nBlocked by: none, 12\n",
+                },
+            )
+            errors, _ = scratch.check_feature(d)
+            self.assertEqual(len([e for e in errors if "Blocked by" in e]), 2)
 
 class PinsTest(unittest.TestCase):
     TOML = 'reticulumKt = "v1.2.3"\nlxmfKt = "v1.0.0"\nlxstKt = "v0.1.0"\n'

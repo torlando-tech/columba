@@ -18,10 +18,11 @@ import org.robolectric.annotation.GraphicsMode
  * match. These two classes are that pair with a name that resolves; they are the row the screen repeats
  * (`InterfaceManagementScreen.kt:384-411` is the only production caller), under the same contract.
  *
- * 2x type inflates every line of the card — name, type label, target line, status, plus the optional
- * restriction chip — so the enable switch, the row's only primary action, travels further down a card
- * that itself sits in a scrolling list. In a 411x891dp window (a Pixel-class phone's viewport, not the
- * 640dp-wide frame [network.columba.app.test.withWindowHeightDp] forces, where sideways squeeze is
+ * 2x type inflates every line of the card — name, type label, target line, status, plus the restriction
+ * chip both measured rows carry — so the enable switch, the row's only primary action, travels further
+ * down a card that itself sits in a scrolling list. In a 411x891dp window (a Pixel-class phone's
+ * viewport, not the 640dp-wide frame [network.columba.app.test.withWindowHeightDp] forces, where
+ * sideways squeeze is
  * invisible) the class asserts the list really overflows the frame, that the first card's switch is
  * inside the window with no scrolling, and that the last card's switch is inside after
  * `performScrollToIndex` and still delivers its callback.

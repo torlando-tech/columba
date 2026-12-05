@@ -1,6 +1,8 @@
 package network.columba.app.ui.screens
 
+import android.app.Application
 import android.bluetooth.BluetoothAdapter
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +24,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import network.columba.app.R
 import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.rns.host.manager.CurrentTransport
 import network.columba.app.test.HARNESS_WINDOW_TAG
@@ -55,20 +59,29 @@ import org.junit.rules.RuleChain
  * 3. after `performScrollToIndex` the last row and its switch are wholly inside the window, and
  *    tapping that switch still reaches `onToggle` — visible-but-dead is not reachable.
  *
+ * Both measured rows carry a network-restriction chip — row 1 an allowed one (its `wifi_only`
+ * restriction matches the fixture's [CurrentTransport.WIFI_LIKE] transport), the last row a paused one
+ * (`cellular_only`, which that transport excludes) — because the chip line is the growth an interface
+ * card picks up with no change to its status text. Each chip's own label is asserted to sit inside its
+ * row and inside the window, so the class cannot quietly regress to measuring chip-less cards.
+ *
  * Measured on unmodified production in these two frames (xhdpi, `@GraphicsMode(NATIVE)`, unclipped dp):
  *
  * ```
  *                     411x891 phone frame          640x320 landscape band
  * card at 1x          8 … 104 (h 96)               8 … 104 (h 96)
- * card at 2x          8 … 150 (h 142)              8 … 150 (h 142)
+ *  … with chip line   8 … 124 (h 116)              8 … 124 (h 116)
+ * card at 2x          8 … 146 (h 138)              8 … 146 (h 138)
+ *  … with chip line   8 … 190 (h 182)              8 … 190 (h 182)
  * rows composed at 1x all 8 — nothing to reach     3 of 8
- * rows composed at 2x 7 of 8                       3 of 8
- * switch (row 1) at 2x  y 77 … 109                 y 77 … 109
+ * rows composed at 2x 6 of 8                       2 of 8
+ * switch (row 1) at 2x  y  99 … 131                y  99 … 131
+ * chip   (row 1) at 2x  y 138 … 170                y 138 … 170
  * ```
  *
  * The 1x phone frame is why [MIN_COMPOSED_ROWS] and the count in [assertListOverflowsTheFrame] exist:
- * eight cards of 96dp + 8dp spacing end at 824dp inside an 891dp window, so a large-font-only claim
- * there would be asserting about a list that never scrolls.
+ * the six plain cards, the two carrying a chip line, and their 8dp spacing end at 872dp inside an 891dp
+ * window, so a reachability claim there would be about a list that never scrolls.
  *
  * Containment is unclipped and strict, not the shared `assertWithinWindow` overlap test, which a node
  * sharing one pixel with the frame satisfies (finding
@@ -140,12 +153,20 @@ abstract class InterfaceCardReachabilityFixture {
         composeRule.assertHarnessWindowFitsViewport(widthDp, heightDp)
     }
 
-    /** The three-part reachability contract, in order. */
+    /** The reachability contract, in order: overflow proof, both ends of the list, live control. */
     protected fun assertRowsReachable() {
         assertListOverflowsTheFrame()
+        assertWhollyInWindow(
+            chipInRow(FIRST_CARD, resText(R.string.interface_restriction_wifi_only)),
+            "the first row's restriction chip, unscrolled",
+        )
         assertWhollyInWindow(switchInRow(FIRST_CARD), "the first row's enable switch, unscrolled")
         composeRule.onNode(hasScrollAction()).performScrollToIndex(CARD_COUNT - 1)
         assertWhollyInWindow(rowNode(LAST_CARD), "the last row after scrolling to it")
+        assertWhollyInWindow(
+            chipInRow(LAST_CARD, resText(R.string.interface_restriction_cellular_only_paused)),
+            "the last row's restriction chip, after scrolling to it",
+        )
         val lastSwitch = switchInRow(LAST_CARD)
         assertWhollyInWindow(lastSwitch, "the last row's enable switch after scrolling to it")
         // A switch that is merely inside the window but cannot be hit is not reachable.
@@ -233,6 +254,34 @@ abstract class InterfaceCardReachabilityFixture {
         return switches[index]
     }
 
+    /**
+     * The restriction chip carrying [label] inside row [rowLabel], found in the unmerged tree for the
+     * same reason as the switch — and asserted to exist, because the chip line is the growth that
+     * strands an enable switch: measuring plain chip-less cards here would characterize a card shape
+     * these classes do not describe.
+     */
+    private fun chipInRow(
+        rowLabel: String,
+        label: String,
+    ): SemanticsNodeInteraction {
+        val band = rowNode(rowLabel).fetchSemanticsNode("row $rowLabel").boundsInRoot
+        val chips = composeRule.onAllNodes(hasText(label, substring = false), useUnmergedTree = true)
+        val index =
+            chips
+                .fetchSemanticsNodes()
+                .indexOfFirst { it.boundsInRoot.top >= band.top && it.boundsInRoot.bottom <= band.bottom }
+        assertTrue(
+            "no '$label' chip rendered inside row '$rowLabel' ($band): the reachability numbers below " +
+                "would be measured on a card without the restriction line",
+            index >= 0,
+        )
+        return chips[index]
+    }
+
+    protected fun resText(
+        @StringRes id: Int,
+    ): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+
     companion object {
         /** Tag on the list itself: its bounds are the viewport the overflow check measures. */
         private const val VIEWPORT_TAG = "interface-card-reachability-viewport"
@@ -260,14 +309,28 @@ abstract class InterfaceCardReachabilityFixture {
         /** Slack for the px→dp rounding of two independently computed edges. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
+        /**
+         * The two rows the contract measures — first and last — carry a network-restriction chip, so the
+         * shape being characterized is the taller one: row 1's restriction matches the fixture's
+         * [CurrentTransport.WIFI_LIKE] transport and renders the info-tone chip, row [CARD_COUNT]'s is
+         * excluded by it and renders the `… · paused` chip. The rest stay unrestricted, which is what
+         * the composed-row count reads as ordinary card height.
+         */
         val CARDS: List<InterfaceEntity> =
             (1..CARD_COUNT).map { index ->
+                // Allowed for a Wi-Fi transport / Blocked by it, in the values `NetworkRestriction` stores.
+                val restriction =
+                    when (index) {
+                        1 -> """"network_restriction":"wifi_only","""
+                        CARD_COUNT -> """"network_restriction":"cellular_only","""
+                        else -> ""
+                    }
                 InterfaceEntity(
                     id = index.toLong(),
                     name = "Interface $index",
                     type = "TCPClient",
                     enabled = true,
-                    configJson = """{"target_host":"10.0.0.$index","target_port":4242}""",
+                    configJson = "{$restriction\"target_host\":\"10.0.0.$index\",\"target_port\":4242}",
                 )
             }
     }

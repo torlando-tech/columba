@@ -1,16 +1,13 @@
 package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,7 +18,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -34,11 +30,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import network.columba.app.BuildConfig
 import network.columba.app.R
 import network.columba.app.rns.api.BackendCapabilities
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.theme.ColumbaTheme
 import org.junit.Assert.assertEquals
@@ -61,8 +61,9 @@ import org.junit.rules.RuleChain
  * `BackendCapabilities.UNKNOWN`, which hides the Share Instance and Filter Announces sections
  * entirely (finding `harness-wave3-hiltviewmodel-in-body-and-capability-gates.md`), so the rig
  * republishes both flags: without that, five of these checks would silently measure a card the app
- * never shows a capable backend to. Crash reporting is not among them — `BuildConfig.CRASH_REPORTING_AVAILABLE`
- * is false in the flavour these tests run in, so that switch is not composed at all here.
+ * never shows a capable backend to. Crash reporting is a seventh switch in the `sentry` flavour only
+ * (`BuildConfig.CRASH_REPORTING_AVAILABLE`), so nothing here counts switches: each control is named by
+ * the `testTag` the card gives it, which is the same node in either flavour.
  *
  * Every geometric check is containment on `getUnclippedBoundsInRoot`: clipped bounds report a row that
  * straddles the band's foot as exactly the sliver visible, so an action that cannot be operated whole
@@ -73,15 +74,15 @@ import org.junit.rules.RuleChain
  * Because a `Column` measures each child against the height left in the band, a control squeezed to a
  * sliver still lies wholly inside the window, so each control additionally carries a height floor.
  *
- * **Window:** each runner pins the device shape with its `@Config` qualifier, and the composition is
- * wrapped in a `fillMaxSize` box carrying the reserved harness window tag, so the box the containment
- * checks measure against is *the* window the rule shows — [assertFrameIsWindow] proves it measures the
- * width and height the runner claims and that it coincides with the composition root.
- * `ComposeUiHarness.withWindowHeightDp` is deliberately not used: it pins the width at 640 dp, and the
- * extra width over a real phone (411 dp) removes exactly the wrapping pressure that makes a 2x-font
- * section taller than the band. The scroll container's band is asserted separately from the window
- * even though the two coincide in this rig (there is no top bar here), because that is the shape the
- * card is being extracted into — `SettingsScreen`'s list starts under its app bar.
+ * **Window:** each runner pins the device shape with its `@Config` qualifier, and the composition is wrapped in
+ * the shared `ComposeUiHarness.withPhoneWindow` frame at the width and height the runner declares, so the box the
+ * containment checks measure against is *the* window the rule shows —
+ * [network.columba.app.test.assertHarnessWindowFitsViewport] certifies that frame before any reachability claim.
+ * `withPhoneWindow` is called with both dimensions rather than through `withWindowHeightDp`: it pins the width at
+ * 640 dp, and the extra width over a real phone (411 dp) removes exactly the wrapping pressure that makes a
+ * 2x-font section taller than the band. The scroll container's band is asserted separately from the window even
+ * though the two coincide in this rig (there is no top bar here), because that is the shape the card is being
+ * extracted into — `SettingsScreen`'s list starts under its app bar.
  *
  * The runners are `AdvancedCardFontScaleTest` and `AdvancedCardLandscapeTest` — one class per file so
  * CI's filename-based shard discovery selects them.
@@ -130,7 +131,7 @@ abstract class AdvancedCardReachabilityFixture {
         composeRule.setContent {
             ColumbaTheme {
                 CompositionLocalProvider(LocalCapabilities provides CAPABLE_BACKEND) {
-                    Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
+                    withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
                         Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                             wrapper {
                                 AdvancedCard(
@@ -158,31 +159,9 @@ abstract class AdvancedCardReachabilityFixture {
             }
         }
         composeRule.waitForIdle()
-        assertFrameIsWindow()
-    }
-
-    /**
-     * The measured window, before any reachability claim: the tagged frame must measure the size this
-     * variant states and coincide with the composition root. Without this, the containment assertions
-     * below could measure a box its parent coerced to another size — or a box taller than the window
-     * the rule actually shows — and an action stranded off-screen would still lie "inside the window".
-     */
-    private fun assertFrameIsWindow() {
-        val frame = composeRule.onNodeWithTag(HARNESS_WINDOW_TAG).getUnclippedBoundsInRoot()
-        val root = composeRule.onNode(isRoot()).getUnclippedBoundsInRoot()
-        assertTrue(
-            "the harness window measured ${(frame.right - frame.left)}x${frame.bottom - frame.top}, " +
-                "not the ${windowWidthDp}x$windowHeightDp this variant claims (root $root): the " +
-                "reachability numbers below would describe a different screen than the qualifier asks for",
-            dpNear(frame.right - frame.left, windowWidthDp) && dpNear(frame.bottom - frame.top, windowHeightDp),
-        )
-        assertTrue(
-            "the harness window $frame does not coincide with the composition root $root, so " +
-                "assertions against it are not assertions about the window the rule shows",
-            dpNear(frame.left, root.left) &&
-                dpNear(frame.top, root.top) &&
-                dpNear(frame.right, root.right) &&
-                dpNear(frame.bottom, root.bottom),
+        composeRule.assertHarnessWindowFitsViewport(
+            windowWidthDp.value.toInt(),
+            windowHeightDp.value.toInt(),
         )
     }
 
@@ -196,7 +175,7 @@ abstract class AdvancedCardReachabilityFixture {
     }
 
     /**
-     * The four tagged switches, each whole inside the band after scrolling. Their `testTag` is the card's
+     * Four of the card's switches, each whole inside the band after scrolling. Their `testTag` is the card's
      * own locator (and the golden's), so it is also what proves the node scrolled to is the node asserted.
      */
     protected fun assertTaggedSwitchesReachable() {
@@ -215,15 +194,16 @@ abstract class AdvancedCardReachabilityFixture {
     }
 
     /**
-     * The Share Instance switch, which the card gives no `testTag`. It is found as the only toggle whose
-     * semantics carry no tag — asserted to be exactly one, so the locator cannot quietly become "whichever
-     * switch happens to be first".
+     * The Share Instance switch, named by its `testTag` like every other switch on the card
+     * ([assertEverySwitchIsTagged] holds that). Locating it as "the switch with no tag" — what this did
+     * until the `sentry` flavour's Crash Reports switch made two of them untagged — cannot name the
+     * control it matched, and reddens for a reason that has nothing to do with layout.
      */
     protected fun assertShareInstanceSwitchReachable() {
-        val untagged = untaggedToggle()
+        assertEverySwitchIsTagged()
         assertControlReachable(
             rowLabel = resText(R.string.settings_advanced_share_title),
-            node = untagged,
+            node = composeRule.onNodeWithTag("share_instance_hosting_toggle"),
             label = "Share Instance switch",
         )
     }
@@ -454,23 +434,38 @@ abstract class AdvancedCardReachabilityFixture {
      */
     private var advanceSign = -1f
 
-    /** The single toggle the card renders without a `testTag`; exactly one must exist. */
-    private fun untaggedToggle(): SemanticsNodeInteraction {
+    /**
+     * The switches this build composes are exactly the locators the harness knows, and every one of them
+     * carries a tag. That replaces the old "exactly one switch is untagged" count, which identified Share
+     * Instance by elimination and reddened the moment the `sentry` flavour composed a second untagged
+     * switch (Crash Reports). Both halves matter: the tag rule is what forces a new switch to get a
+     * locator, and the set rule is what tells a run — in either flavour — that a switch it never names has
+     * appeared or gone away, which is a change to what the reachability checks below are claiming.
+     */
+    private fun assertEverySwitchIsTagged() {
         val toggles = composeRule.onAllNodes(isToggleable())
-        val total = toggles.fetchSemanticsNodes().size
-        val untaggedIndices =
-            (0 until total).filter { index ->
-                val config = toggles[index].fetchSemanticsNode("toggle $index").config
-                config[SemanticsProperties.Role] == Role.Switch && !config.contains(SemanticsProperties.TestTag)
-            }
+        val switches =
+            (0 until toggles.fetchSemanticsNodes().size)
+                .map { index -> toggles[index].fetchSemanticsNode("switch $index").config }
+                .filter { it[SemanticsProperties.Role] == Role.Switch }
+        val untagged = switches.count { !it.contains(SemanticsProperties.TestTag) }
         assertEquals(
-            "expected the card's $total switches to leave exactly one untagged (the Share Instance " +
-                "switch), found $untaggedIndices of $total",
-            1,
-            untaggedIndices.size,
+            "every switch the card composes must carry a testTag, so the harness names it instead of " +
+                "identifying it by elimination; $untagged of ${switches.size} have none",
+            0,
+            untagged,
         )
-        return toggles[untaggedIndices.first()]
+        assertEquals(
+            "the switches this build composes are not the ones the harness knows, so the reachability " +
+                "checks below would describe a card the app does not show",
+            expectedSwitchTags(),
+            switches.map { it[SemanticsProperties.TestTag] }.sorted(),
+        )
     }
+
+    /** The locators this build must compose: the rig's five switches, plus Crash Reports where the flavour adds it. */
+    private fun expectedSwitchTags(): List<String> =
+        (ALWAYS_COMPOSED_SWITCH_TAGS + if (BuildConfig.CRASH_REPORTING_AVAILABLE) listOf(CRASH_REPORTING_SWITCH_TAG) else emptyList()).sorted()
 
     private fun requireSingleScrollColumn(): SemanticsNodeInteraction {
         val columns = composeRule.onAllNodes(hasScrollAction())
@@ -556,11 +551,6 @@ abstract class AdvancedCardReachabilityFixture {
             .getApplicationContext<Application>()
             .getString(id)
 
-    private fun dpNear(
-        actual: Dp,
-        expected: Dp,
-    ): Boolean = kotlin.math.abs((actual - expected).value) <= CONTAINMENT_TOLERANCE_DP.value
-
     companion object {
         /**
          * A backend that supports both gated sections, so the card renders its complete body.
@@ -587,8 +577,21 @@ abstract class AdvancedCardReachabilityFixture {
         /** Well under every control's natural 32-48 dp, well above a squeezed row's zero. */
         private val MIN_OPERABLE_HEIGHT_DP = 20.dp
 
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        private const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
+        /**
+         * The switches layer C's rig always renders, by locator: the four
+         * [assertTaggedSwitchesReachable] scrolls to, plus Share Instance.
+         */
+        private val ALWAYS_COMPOSED_SWITCH_TAGS =
+            listOf(
+                "transport_node_toggle",
+                "share_instance_hosting_toggle",
+                "announce_filter_toggle",
+                "threads_enabled_toggle",
+                "auto_start_on_boot_toggle",
+            )
+
+        /** The Crash Reports switch, composed only where `BuildConfig.CRASH_REPORTING_AVAILABLE` is on. */
+        private const val CRASH_REPORTING_SWITCH_TAG = "crash_reporting_toggle"
 
         /**
          * One flick's distance: 48 dp of the density the layer-C runners pin (xhdpi), comfortably larger

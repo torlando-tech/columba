@@ -31,7 +31,8 @@ import org.robolectric.annotation.GraphicsMode
  * runner measures 59.0 dp and 27.0 dp for the same chip at 1x, and the floors sit between that and zero.
  *
  * The window is the rule's own: the fixture pins the device shape through the qualifier below and measures
- * against a frame `assertFrameIsWindow` proves equals the composition root, i.e. 835 dp of the 891 dp
+ * against a frame `network.columba.app.test.assertHarnessWindowFitsViewport` certifies inside the
+ * viewport — 835 dp of the 891 dp
  * screen height — the 56 dp difference is the status and navigation bar band, which this test theme does
  * not draw under.
  *

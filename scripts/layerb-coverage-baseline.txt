@@ -13,37 +13,23 @@
 # One name per line (the composable, not the file: the test name derives from it, so
 # moving or splitting the source file never re-opens a closed gap).
 AddContactBottomSheet
-AndroidBLEFields
-AutoInterfaceFields
 ColumbaTheme
-DiscoveryScopeSelector
 EditNicknameDialog
 ErrorMessage
 ExperimentalChip
 FullEmojiPickerDialog
-HashSection
-IdentityDetailsDialog
 InfoMessage
-InfoRow
 InterfaceTypeIcon
 InterfaceTypeSelector
 ManualEntryDialog
-NetworkRestrictionSelector
 OfflineMapRegionCard
-PathInfoSection
 PendingContactBottomSheet
 QualityOptionRow
-RNodeFields
 RNodeFlasherScreen
 ReactionModeOverlay
 RecommendedChip
 SpawnedPeerCard
 StatusCard
-SummaryCard
-SummaryItem
-SummaryRow
 SwipeableMessageBubble
-TCPClientFields
-TCPServerFields
 TestActionsCard
 UserIdentityCard

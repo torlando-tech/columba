@@ -75,6 +75,7 @@ class RNodeFlasherScreenTest {
     private val queries = mutableListOf<String>()
     private var goBackAllows = true
     private var firmwareGateAllows = false
+    private var deviceGateAllows = false
 
     @Test
     fun topBarTitle_namesTheCurrentStepAndNoOtherStep() {
@@ -350,6 +351,70 @@ class RNodeFlasherScreenTest {
         )
     }
 
+    @Test
+    fun continueAction_isDisabled_whenLoading() {
+        deviceGateAllows = true
+        render(state = stateAt(FlasherStep.DEVICE_SELECTION).copy(isLoading = true))
+
+        assertEquals(
+            "a loading screen must not offer an enabled Continue, even when the gate allows it",
+            1,
+            composeRule.countText(resText(R.string.flasher_btn_continue)),
+        )
+        composeRule.onNodeWithText(resText(R.string.flasher_btn_continue)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun continueAction_isDisabled_whenDetecting() {
+        deviceGateAllows = true
+        render(state = stateAt(FlasherStep.DEVICE_SELECTION).copy(isDetecting = true))
+
+        composeRule.onNodeWithText(resText(R.string.flasher_btn_continue)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun continueAction_isDisabled_whenDownloadingFirmware() {
+        deviceGateAllows = true
+        render(state = stateAt(FlasherStep.DEVICE_SELECTION).copy(isDownloadingFirmware = true))
+
+        composeRule.onNodeWithText(resText(R.string.flasher_btn_continue)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun hardwareBackOnTheFirstStep_leavesTheFlasher() {
+        val fellThrough = armBackFallthroughSentinel()
+        var navigated = false
+        render(state = stateAt(FlasherStep.DEVICE_SELECTION), onNavigateBack = { navigated = true })
+
+        hostActivity().onBackPressedDispatcher.onBackPressed()
+
+        assertTrue("system back on the first step must leave the flasher", navigated)
+        assertFalse("the screen must intercept the back press", fellThrough[0])
+    }
+
+    @Test
+    fun hardwareBackOnAStepWithBack_stepsBackWhenTheViewModelAllowsIt() {
+        var navigated = false
+        render(state = stateAt(FlasherStep.FIRMWARE_SELECTION), onNavigateBack = { navigated = true })
+
+        hostActivity().onBackPressedDispatcher.onBackPressed()
+
+        assertEquals(listOf("goToPreviousStep"), calls)
+        assertFalse("stepping back inside the wizard must not also leave it", navigated)
+    }
+
+    @Test
+    fun hardwareBackOnAStepWithBack_leavesTheFlasherWhenTheViewModelBlocksSteppingBack() {
+        goBackAllows = false
+        var navigated = false
+        render(state = stateAt(FlasherStep.FIRMWARE_SELECTION), onNavigateBack = { navigated = true })
+
+        hostActivity().onBackPressedDispatcher.onBackPressed()
+
+        assertTrue("blocked step-back must leave the flasher", navigated)
+        assertEquals("a blocked step-back must fire no action", emptyList<String>(), calls)
+    }
+
     private fun render(
         state: FlasherUiState = FlasherUiState(),
         onNavigateBack: () -> Unit = {},
@@ -391,7 +456,7 @@ class RNodeFlasherScreenTest {
         }
         every { viewModel.canProceedFromDeviceSelection() } answers {
             queries += "canProceedFromDeviceSelection"
-            false
+            deviceGateAllows
         }
         every { viewModel.canProceedFromDetection() } answers {
             queries += "canProceedFromDetection"

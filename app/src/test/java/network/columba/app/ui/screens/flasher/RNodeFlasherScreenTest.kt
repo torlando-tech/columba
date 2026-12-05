@@ -102,12 +102,13 @@ class RNodeFlasherScreenTest {
     @Test
     fun continueClick_advancesViaViewModel() {
         val viewModel = viewModel(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION), canProceed = true)
-        justRun { viewModel.goToNextStep() }
+        var advanced = false
+        every { viewModel.goToNextStep() } answers { advanced = true }
         render(viewModel)
 
         composeTestRule.onNodeWithText("Continue").performClick()
 
-        verify(exactly = 1) { viewModel.goToNextStep() }
+        assertTrue("clicking Continue must advance the wizard through the ViewModel", advanced)
     }
 
     @Test

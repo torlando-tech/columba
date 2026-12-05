@@ -38,6 +38,9 @@ class FlasherStepIndicatorLandscapeTest : FlasherStepIndicatorReachabilityFixtur
         circleNumbers.forEach { assertWholeInWindow(it, SMALL_MIN_HEIGHT_DP, SMALL_DIGIT_MIN_WIDTH_DP) }
         stepLabels.forEach { assertWholeInWindow(it, SMALL_MIN_HEIGHT_DP, LABEL_MIN_WIDTH_DP) }
         assertLeftToRightWithoutOverlap(stepLabels)
+        stepLabels.zip(circleNumbers).forEach { (label, circle) ->
+            assertCircleCentredOverItsLabel(circle, label)
+        }
     }
 
     @Test
@@ -46,6 +49,9 @@ class FlasherStepIndicatorLandscapeTest : FlasherStepIndicatorReachabilityFixtur
         circleNumbers.forEach { assertWholeInWindow(it, LARGE_MIN_HEIGHT_DP, LARGE_DIGIT_MIN_WIDTH_DP) }
         stepLabels.forEach { assertWholeInWindow(it, LARGE_MIN_HEIGHT_DP, LABEL_MIN_WIDTH_DP) }
         assertLeftToRightWithoutOverlap(stepLabels)
+        stepLabels.zip(circleNumbers).forEach { (label, circle) ->
+            assertCircleCentredOverItsLabel(circle, label)
+        }
     }
 
     companion object {

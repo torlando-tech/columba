@@ -52,6 +52,7 @@ class FlasherStepIndicatorFontScaleTest : FlasherStepIndicatorReachabilityFixtur
                     "row no longer reads as the caption of the circle above it",
                 labelRect.top >= circleRect.bottom,
             )
+            assertCircleCentredOverItsLabel(circle, label)
         }
     }
 

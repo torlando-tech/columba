@@ -121,6 +121,23 @@ abstract class FlasherStepIndicatorReachabilityFixture {
         )
     }
 
+    /**
+     * Fails unless [circle]'s horizontal centre falls inside [label]'s column: the circles and the labels
+     * are laid out as two separate `Row`s, so re-ordering or re-weighting the circles alone leaves every
+     * containment, floor and label-order check green while the captions stop describing the circles above
+     * them.
+     */
+    protected fun assertCircleCentredOverItsLabel(circle: String, label: String) {
+        val circleRect = boundsOf(circle)
+        val labelRect = boundsOf(label)
+        val centre = (circleRect.left + circleRect.right) / 2
+        assertTrue(
+            "the centre of circle '$circle' ($centre) is outside the column of its label '$label' " +
+                "($labelRect)",
+            centre >= labelRect.left && centre <= labelRect.right,
+        )
+    }
+
     /** Left edges strictly increasing, and no node overlapping its neighbour's column. */
     protected fun assertLeftToRightWithoutOverlap(labels: List<String>) {
         val rects = labels.map { it to boundsOf(it) }

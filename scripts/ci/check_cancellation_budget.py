@@ -91,8 +91,56 @@ def scopes(lines):
         spans.append((i, end))
     return spans
 
-def _blank_out(m):
-    return re.sub(r"\S", " ", m.group(0))
+def _blank_comments(text):
+    """Length-preserving comment blanking that respects string/char literals
+    (a `//` inside "https://…" must not blank the code that follows it)."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            if text.startswith('"""', i):
+                j = text.find('"""', i + 3)
+                j = n if j < 0 else j + 3
+            else:
+                j = i + 1
+                while j < n:
+                    if text[j] == "\\":
+                        j += 2
+                    elif text[j] == '"':
+                        j += 1
+                        break
+                    else:
+                        j += 1
+            out.append(text[i:j])
+            i = j
+        elif ch == "'":
+            j = i + 1
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                elif text[j] == "'":
+                    j += 1
+                    break
+                else:
+                    j += 1
+            out.append(text[i:j])
+            i = j
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"\S", " ", text[i:j]))
+            i = j
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 def _catch_blocks(text):
@@ -105,8 +153,7 @@ def _catch_blocks(text):
     between (a new `try`) starts one — a CE rethrow vouches for its own try
     only.
     """
-    stripped = re.sub(r"/\*.*?\*/", _blank_out, text, flags=re.S)
-    stripped = re.sub(r"//[^\n]*", _blank_out, stripped)
+    stripped = _blank_comments(text)
 
     depth = 0
     pos = 0

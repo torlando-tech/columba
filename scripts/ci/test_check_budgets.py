@@ -214,6 +214,30 @@ class CancellationChainTest(unittest.TestCase):
         ]
         self.assertEqual(cancel.analyze(lines), (1, 0))
 
+    def test_url_in_string_does_not_hide_swallowing_catch(self):
+        lines = [
+            "suspend fun fetch() {",
+            '  try { get("https://example.com/x") } catch (e: Exception) { log(e) }',
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_comment_with_url_after_code_still_blanks(self):
+        lines = [
+            "suspend fun fetch() {",
+            '  try {',
+            "    get(url)",
+            "  } catch (e: CancellationException) {",
+            "    throw e",
+            "  }",
+            "  // see https://example.com/docs",
+            "  catch (e: Exception) {",
+            "    log(e)",
+            "  }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
     def test_comment_between_sibling_catches_keeps_chain(self):
         lines = [
             "fun start() = launch {",

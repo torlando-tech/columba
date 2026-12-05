@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,25 +62,31 @@ class AppUnlockViewModel
          */
         fun refreshProtection() {
             viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
-                    _protection.value =
-                        if (activeHash == null) {
-                            IdentityProtection.NOT_PROTECTED
-                        } else if (identityRepository.requiresPassword(activeHash)) {
-                            IdentityProtection.PROTECTED
-                        } else {
-                            IdentityProtection.NOT_PROTECTED
-                        }
-                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Leave LOADING (no unlock path offered) rather than crash or
-                    // guess; the lock screen refreshes on the next composition.
-                    android.util.Log.e("AppUnlockVM", "Reading identity protection failed", e)
-                }
+                readProtection()?.let { _protection.value = it }
             }
         }
+
+        /**
+         * Read whether the active identity's key needs its password, or null when
+         * the read failed. The caller then keeps the previous state, so a broken
+         * read leaves the lock screen offering no unlock path (LOADING) rather
+         * than guessing; it refreshes on the next composition. Cancellation is
+         * rethrown so a scope that is going away never writes state.
+         */
+        private suspend fun readProtection(): IdentityProtection? =
+            try {
+                val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
+                when {
+                    activeHash == null -> IdentityProtection.NOT_PROTECTED
+                    identityRepository.requiresPassword(activeHash) -> IdentityProtection.PROTECTED
+                    else -> IdentityProtection.NOT_PROTECTED
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("AppUnlockVM", "Reading identity protection failed", e)
+                null
+            }
 
         /**
          * Verify the identity password against the encrypted key. On success:
@@ -95,11 +102,7 @@ class AppUnlockViewModel
          */
         suspend fun unlockWithPassword(password: CharArray): Boolean {
             val activeHash = identityRepository.getActiveIdentitySync()?.identityHash ?: return false
-            // Fail closed on a failed protection read: treat as protected and let
-            // the decrypt verdict decide (a wrong password then simply fails).
-            val protected = runCatching { identityRepository.requiresPassword(activeHash) }
-                .getOrDefault(true)
-            if (!protected) return false
+            if (!requiresPasswordOrProtected(activeHash)) return false
             val ok = identityRepository.getDecryptedKeyData(activeHash, password).isSuccess
             if (ok) {
                 appLockController.markPasswordUnlocked(activeHash)
@@ -108,6 +111,23 @@ class AppUnlockViewModel
             }
             return ok
         }
+
+        /**
+         * Whether the active identity's key is password-wrapped, failing closed to
+         * true when the read itself fails: a wrong password then just fails to
+         * decrypt instead of unlocking through an unreadable flag. Cancellation is
+         * rethrown — swallowing it (as `runCatching` did here) let a cancelled
+         * unlock carry on and report a verdict.
+         */
+        private suspend fun requiresPasswordOrProtected(identityHash: String): Boolean =
+            try {
+                identityRepository.requiresPassword(identityHash)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("AppUnlockVM", "Reading identity protection failed", e)
+                true
+            }
 
         /**
          * Dismiss the lock screen after a successful device-credential

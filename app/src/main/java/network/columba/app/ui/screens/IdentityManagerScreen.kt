@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,9 +73,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import network.columba.app.R
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.util.launchSafely
@@ -115,6 +121,8 @@ fun IdentityManagerScreen(
     var showImportTypeDialog by remember { mutableStateOf(false) }
     var showBackupImportDialog by remember { mutableStateOf(false) }
     var selectedBackupUri by remember { mutableStateOf<Uri?>(null) }
+    var showPasswordProtectionDialog by remember { mutableStateOf<LocalIdentityEntity?>(null) }
+    var showExportPasswordDialog by remember { mutableStateOf<IdentityManagerUiState.ExportAuthRequired?>(null) }
 
     // File picker for raw identity import
     val importLauncher =
@@ -190,6 +198,22 @@ fun IdentityManagerScreen(
                 showExportTextDialog = state.base32String
                 viewModel.resetUiState()
             }
+            is IdentityManagerUiState.ExportAuthRequired -> {
+                if (state.needsPassword) {
+                    // Password-protected identity: ask for the identity password.
+                    showExportPasswordDialog = state
+                } else {
+                    // Everything else: device credential (biometric or PIN).
+                    val activity = context as? FragmentActivity
+                    val granted =
+                        activity != null && runExportCredentialPrompt(activity)
+                    if (granted) {
+                        viewModel.continueExport(state.identityHash, state.filePath, state.asText, null)
+                    } else {
+                        viewModel.resetUiState()
+                    }
+                }
+            }
             else -> {}
         }
     }
@@ -248,10 +272,11 @@ fun IdentityManagerScreen(
                     activeIdentity = activeIdentity,
                     onSwitchClick = { showSwitchDialog = it },
                     onRenameClick = { showRenameDialog = it },
-                    onExportFileClick = { viewModel.exportIdentity(it.identityHash, it.filePath) },
+                    onExportFileClick = { viewModel.requestExport(it.identityHash, it.filePath, asText = false) },
                     onExportTextClick = {
-                        viewModel.exportIdentityAsText(it.identityHash, it.filePath)
+                        viewModel.requestExport(it.identityHash, it.filePath, asText = true)
                     },
+                    onPasswordProtectionClick = { showPasswordProtectionDialog = it },
                     onDeleteClick = { showDeleteDialog = it },
                 )
             }
@@ -356,6 +381,39 @@ fun IdentityManagerScreen(
         ExportTextDialog(
             base32String = base32String,
             onDismiss = { showExportTextDialog = null },
+        )
+    }
+
+    showPasswordProtectionDialog?.let { identity ->
+        PasswordProtectionDialog(
+            identityHash = identity.identityHash,
+            isProtected = { viewModel.isIdentityPasswordProtected(it) },
+            onDismiss = { showPasswordProtectionDialog = null },
+            onSet = { password ->
+                viewModel.setPasswordProtection(identity.identityHash, password)
+                showPasswordProtectionDialog = null
+            },
+            onChange = { old, new ->
+                viewModel.changeProtectionPassword(identity.identityHash, old, new)
+                showPasswordProtectionDialog = null
+            },
+            onRemove = { old ->
+                viewModel.removePasswordProtection(identity.identityHash, old)
+                showPasswordProtectionDialog = null
+            },
+        )
+    }
+
+    showExportPasswordDialog?.let { auth ->
+        ExportPasswordDialog(
+            onDismiss = {
+                showExportPasswordDialog = null
+                viewModel.resetUiState()
+            },
+            onConfirm = { password ->
+                viewModel.continueExport(auth.identityHash, auth.filePath, auth.asText, password)
+                showExportPasswordDialog = null
+            },
         )
     }
 
@@ -496,6 +554,7 @@ private fun IdentityList(
     onRenameClick: (LocalIdentityEntity) -> Unit,
     onExportFileClick: (LocalIdentityEntity) -> Unit,
     onExportTextClick: (LocalIdentityEntity) -> Unit,
+    onPasswordProtectionClick: (LocalIdentityEntity) -> Unit,
     onDeleteClick: (LocalIdentityEntity) -> Unit,
 ) {
     LazyColumn(
@@ -518,6 +577,7 @@ private fun IdentityList(
                 onRenameClick = { onRenameClick(identity) },
                 onExportFileClick = { onExportFileClick(identity) },
                 onExportTextClick = { onExportTextClick(identity) },
+                onPasswordProtectionClick = { onPasswordProtectionClick(identity) },
                 onDeleteClick = { onDeleteClick(identity) },
             )
         }
@@ -533,6 +593,7 @@ private fun IdentityCard(
     onRenameClick: () -> Unit,
     onExportFileClick: () -> Unit,
     onExportTextClick: () -> Unit,
+    onPasswordProtectionClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -630,6 +691,14 @@ private fun IdentityCard(
                             onExportTextClick()
                         },
                         leadingIcon = { Icon(Icons.Default.TextSnippet, null) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.identity_password_protection_title)) },
+                        onClick = {
+                            showMenu = false
+                            onPasswordProtectionClick()
+                        },
+                        leadingIcon = { Icon(Icons.Default.Key, null) },
                     )
                     if (!isActive) {
                         DropdownMenuItem(
@@ -876,6 +945,238 @@ private fun ExportTextDialog(
         },
     )
 }
+
+/**
+ * Password protection management dialog for one identity. Shows the set form
+ * for unprotected identities and the change/remove form for protected ones.
+ */
+@Composable
+private fun PasswordProtectionDialog(
+    identityHash: String,
+    isProtected: suspend (String) -> Boolean,
+    onDismiss: () -> Unit,
+    onSet: (CharArray) -> Unit,
+    onChange: (CharArray, CharArray) -> Unit,
+    onRemove: (CharArray) -> Unit,
+) {
+    var protected by remember { mutableStateOf<Boolean?>(null) }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    // Confirmation for the change form; separate from [confirmPassword] so the
+    // set and change forms validate independently.
+    var changeConfirmPassword by remember { mutableStateOf("") }
+    var currentPassword by remember { mutableStateOf("") }
+    var removePassword by remember { mutableStateOf("") }
+
+    LaunchedEffect(identityHash) {
+        protected = isProtected(identityHash)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Key, null) },
+        title = { Text(stringResource(R.string.identity_password_protection_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (protected) {
+                    null -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    false -> {
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_new)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = { confirmPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_confirm)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    true -> {
+                        Text(
+                            stringResource(R.string.identity_password_change),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        OutlinedTextField(
+                            value = currentPassword,
+                            onValueChange = { currentPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_old)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_new)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = changeConfirmPassword,
+                            onValueChange = { changeConfirmPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_confirm)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            stringResource(R.string.identity_password_remove),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        OutlinedTextField(
+                            value = removePassword,
+                            onValueChange = { removePassword = it },
+                            label = { Text(stringResource(R.string.identity_password_old)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            stringResource(R.string.identity_password_no_recovery_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (protected) {
+                false -> {
+                    TextButton(
+                        onClick = { onSet(newPassword.toCharArray()) },
+                        enabled = newPassword.isNotBlank() && newPassword == confirmPassword,
+                    ) {
+                        Text(stringResource(R.string.identity_password_set))
+                    }
+                }
+                true -> {
+                    TextButton(
+                        onClick = { onChange(currentPassword.toCharArray(), newPassword.toCharArray()) },
+                        enabled =
+                            currentPassword.isNotBlank() &&
+                                newPassword.isNotBlank() &&
+                                newPassword == changeConfirmPassword,
+                    ) {
+                        Text(stringResource(R.string.identity_password_change))
+                    }
+                }
+                null -> {}
+            }
+        },
+        dismissButton = {
+            if (protected == true) {
+                TextButton(
+                    onClick = { onRemove(removePassword.toCharArray()) },
+                    enabled = removePassword.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.identity_password_remove))
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.identity_cancel_action))
+                }
+            }
+        },
+    )
+}
+
+/**
+ * Password prompt shown before exporting a password-protected identity.
+ * The supplied password is verified against the encrypted key; a wrong one
+ * surfaces as an error snackbar from the ViewModel.
+ */
+@Composable
+private fun ExportPasswordDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Key, null) },
+        title = { Text(stringResource(R.string.export_auth_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.export_auth_password_body))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.identity_password_old)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password.toCharArray()) },
+                enabled = password.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.identity_export_as_file))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.identity_cancel_action))
+            }
+        },
+    )
+}
+
+/**
+ * Device-credential gate for exporting an unprotected identity. Suspends until
+ * the user authenticates (true) or cancels/fails (false).
+ */
+private suspend fun runExportCredentialPrompt(activity: FragmentActivity): Boolean =
+    suspendCancellableCoroutine { continuation ->
+        var resumed = false
+        val prompt =
+            BiometricPrompt(
+                activity,
+                ContextCompat.getMainExecutor(activity),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        if (!resumed) {
+                            resumed = true
+                            continuation.resume(true, null)
+                        }
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        if (!resumed) {
+                            resumed = true
+                            continuation.resume(false, null)
+                        }
+                    }
+                },
+            )
+        val info =
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle(activity.getString(R.string.export_auth_biometric_title))
+                .setSubtitle(activity.getString(R.string.export_auth_biometric_subtitle))
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                )
+                .build()
+        prompt.authenticate(info)
+    }
 
 /**
  * Dialog to choose import type: raw identity file, Sideband backup, or paste key.

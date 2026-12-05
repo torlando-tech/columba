@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.columba.app.R
+import network.columba.app.data.crypto.WrongPasswordException
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.rns.api.RnsCore
@@ -386,24 +387,73 @@ class IdentityManagerViewModel
         }
 
         /**
-         * Export an identity to a shareable file.
+         * Entry point for identity export ("Export as File" / "Copy key as text").
+         *
+         * Emits [IdentityManagerUiState.ExportAuthRequired] carrying `needsPassword`:
+         * the screen shows the password dialog for password-protected identities,
+         * or runs the device-credential BiometricPrompt for everything else, then
+         * calls [continueExport]. Exports are never allowed to run without one of
+         * the two auth paths.
          */
-        fun exportIdentity(
+        fun requestExport(
             identityHash: String,
             filePath: String,
+            asText: Boolean,
+        ) {
+            viewModelScope.launch {
+                try {
+                    val needsPassword = identityRepository.requiresPassword(identityHash)
+                    _uiState.value =
+                        IdentityManagerUiState.ExportAuthRequired(
+                            identityHash = identityHash,
+                            filePath = filePath,
+                            asText = asText,
+                            needsPassword = needsPassword,
+                        )
+                } catch (e: Exception) {
+                    _uiState.value =
+                        IdentityManagerUiState.Error(
+                            e.toUiMessage(R.string.error_unknown),
+                        )
+                }
+            }
+        }
+
+        /**
+         * Continue an export after the auth gate: the password came from the
+         * password dialog, or [password] is null for the device-credential path.
+         *
+         * Clears any cached decrypted key first so the supplied password is
+         * actually verified against the encrypted blob instead of hitting the
+         * in-memory cache, then proceeds with the former export bodies.
+         */
+        fun continueExport(
+            identityHash: String,
+            filePath: String,
+            asText: Boolean,
+            password: CharArray?,
         ) {
             viewModelScope.launch {
                 try {
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_exporting))
 
+                    identityRepository.clearCachedKey(identityHash)
+
                     // Decrypt the Keystore-wrapped key, hand it to the native
                     // protocol which just writes it to the user-chosen scratch
                     // path. No plaintext file touches reticulum/identities/.
                     val keyData =
-                        identityKeyProvider.getDecryptedKeyData(identityHash).getOrElse { error ->
+                        identityKeyProvider.getDecryptedKeyData(identityHash, password).getOrElse { error ->
                             _uiState.value =
                                 IdentityManagerUiState.Error(
-                                    UiMessage.Text(R.string.identity_decrypt_key_failed, listOf(error.message ?: "null")),
+                                    if (error is WrongPasswordException) {
+                                        UiMessage.Text(R.string.identity_password_wrong)
+                                    } else {
+                                        UiMessage.Text(
+                                            R.string.identity_decrypt_key_failed,
+                                            listOf(error.message ?: "null"),
+                                        )
+                                    },
                                 )
                             return@launch
                         }
@@ -414,22 +464,28 @@ class IdentityManagerViewModel
                         return@launch
                     }
 
-                    // Create shareable URI
-                    identityRepository
-                        .exportIdentity(identityHash, fileData)
-                        .onSuccess { uri ->
-                            _exportedIdentityUri = uri
-                            _uiState.value = IdentityManagerUiState.ExportReady(uri)
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_create_shareable_failed),
-                                )
-                        }
+                    if (asText) {
+                        _uiState.value = IdentityManagerUiState.ExportTextReady(Base32.encode(fileData))
+                    } else {
+                        // Create shareable URI
+                        identityRepository
+                            .exportIdentity(identityHash, fileData)
+                            .onSuccess { uri ->
+                                _exportedIdentityUri = uri
+                                _uiState.value = IdentityManagerUiState.ExportReady(uri)
+                            }.onFailure { e ->
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        e.toUiMessage(R.string.identity_create_shareable_failed),
+                                    )
+                            }
+                    }
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(
-                            e.toUiMessage(R.string.identity_export_failed),
+                            e.toUiMessage(
+                                if (asText) R.string.identity_export_text_failed else R.string.identity_export_failed,
+                            ),
                         )
                 }
             }
@@ -526,42 +582,100 @@ class IdentityManagerViewModel
         }
 
         /**
-         * Export an identity as a Base32 text string for sharing with Sideband.
+         * Whether the identity is password-protected. Used by the password
+         * protection dialog to pick between the set form and the change/remove form.
          */
-        fun exportIdentityAsText(
+        suspend fun isIdentityPasswordProtected(identityHash: String): Boolean =
+            identityRepository.requiresPassword(identityHash)
+
+        /**
+         * Enable password protection on an identity.
+         */
+        fun setPasswordProtection(
             identityHash: String,
-            filePath: String,
+            password: CharArray,
         ) {
             viewModelScope.launch {
                 try {
-                    _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_exporting))
-
-                    val keyData =
-                        identityKeyProvider.getDecryptedKeyData(identityHash).getOrElse { error ->
+                    identityRepository
+                        .enablePasswordProtection(identityHash, password)
+                        .onSuccess {
+                            _uiState.value =
+                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_password_set_done))
+                        }.onFailure { e ->
                             _uiState.value =
                                 IdentityManagerUiState.Error(
-                                    UiMessage.Text(R.string.identity_decrypt_key_failed, listOf(error.message ?: "null")),
+                                    if (e is WrongPasswordException) {
+                                        UiMessage.Text(R.string.identity_password_wrong)
+                                    } else {
+                                        e.toUiMessage(R.string.error_unknown)
+                                    },
                                 )
-                            return@launch
                         }
-                    val fileData =
-                        withContext(Dispatchers.IO) {
-                            rnsCore.exportIdentityFile(keyData, filePath)
+                } finally {
+                    password.fill(' ')
+                }
+            }
+        }
+
+        /**
+         * Change the password on a password-protected identity.
+         */
+        fun changeProtectionPassword(
+            identityHash: String,
+            oldPassword: CharArray,
+            newPassword: CharArray,
+        ) {
+            viewModelScope.launch {
+                try {
+                    identityRepository
+                        .changeIdentityPassword(identityHash, oldPassword, newPassword)
+                        .onSuccess {
+                            _uiState.value =
+                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_password_changed_done))
+                        }.onFailure { e ->
+                            _uiState.value =
+                                IdentityManagerUiState.Error(
+                                    if (e is WrongPasswordException) {
+                                        UiMessage.Text(R.string.identity_password_wrong)
+                                    } else {
+                                        e.toUiMessage(R.string.error_unknown)
+                                    },
+                                )
                         }
+                } finally {
+                    oldPassword.fill(' ')
+                    newPassword.fill(' ')
+                }
+            }
+        }
 
-                    if (fileData.isEmpty()) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_export_failed))
-                        return@launch
-                    }
-
-                    val base32String = Base32.encode(fileData)
-                    _uiState.value = IdentityManagerUiState.ExportTextReady(base32String)
-                } catch (e: Exception) {
-                    _uiState.value =
-                        IdentityManagerUiState.Error(
-                            e.toUiMessage(R.string.identity_export_text_failed),
-                        )
+        /**
+         * Remove password protection from an identity.
+         */
+        fun removePasswordProtection(
+            identityHash: String,
+            oldPassword: CharArray,
+        ) {
+            viewModelScope.launch {
+                try {
+                    identityRepository
+                        .disablePasswordProtection(identityHash, oldPassword)
+                        .onSuccess {
+                            _uiState.value =
+                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_password_removed_done))
+                        }.onFailure { e ->
+                            _uiState.value =
+                                IdentityManagerUiState.Error(
+                                    if (e is WrongPasswordException) {
+                                        UiMessage.Text(R.string.identity_password_wrong)
+                                    } else {
+                                        e.toUiMessage(R.string.error_unknown)
+                                    },
+                                )
+                        }
+                } finally {
+                    oldPassword.fill(' ')
                 }
             }
         }
@@ -754,6 +868,18 @@ sealed class IdentityManagerUiState {
 
     data class ExportTextReady(
         val base32String: String,
+    ) : IdentityManagerUiState()
+
+    /**
+     * Export requested but not yet authorized. The screen either shows the
+     * password dialog ([needsPassword] = true) or runs the device-credential
+     * BiometricPrompt, then calls back into `continueExport`.
+     */
+    data class ExportAuthRequired(
+        val identityHash: String,
+        val filePath: String,
+        val asText: Boolean,
+        val needsPassword: Boolean,
     ) : IdentityManagerUiState()
 }
 

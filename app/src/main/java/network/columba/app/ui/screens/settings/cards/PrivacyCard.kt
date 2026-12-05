@@ -1,6 +1,9 @@
 package network.columba.app.ui.screens.settings.cards
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,8 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Badge
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -26,6 +31,7 @@ import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.ui.components.CollapsibleSettingsCard
 import network.columba.app.ui.components.NotificationPrivacyChooser
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PrivacyCard(
     isExpanded: Boolean,
@@ -38,6 +44,10 @@ fun PrivacyCard(
     onNavigateToBlockedUsers: () -> Unit = {},
     notificationPrivacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.DEFAULT,
     onNotificationPrivacyLevelChange: (NotificationPrivacyLevel) -> Unit = {},
+    appLockEnabled: Boolean = false,
+    onAppLockToggle: (Boolean) -> Unit = {},
+    appLockRelockIntervalMinutes: Int = 0,
+    onAppLockRelockIntervalChange: (Int) -> Unit = {},
 ) {
     CollapsibleSettingsCard(
         title = stringResource(R.string.settings_privacy_title),
@@ -111,6 +121,65 @@ fun PrivacyCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // App lock toggle row (device-credential unlock on foreground return,
+        // plus the re-lock interval chips while enabled).
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.app_lock_title),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+            )
+            Switch(
+                checked = appLockEnabled,
+                onCheckedChange = onAppLockToggle,
+            )
+        }
+        Text(
+            text = stringResource(R.string.app_lock_enabled_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (appLockEnabled) {
+            Spacer(modifier = Modifier.height(8.dp))
+            // Re-lock interval: 0 = immediately, -1 = never, otherwise minutes.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val intervals: List<Pair<Int, Int>> =
+                    listOf(
+                        0 to R.string.app_lock_relock_immediately,
+                        1 to R.string.app_lock_relock_1m,
+                        5 to R.string.app_lock_relock_5m,
+                        15 to R.string.app_lock_relock_15m,
+                        60 to R.string.app_lock_relock_60m,
+                        -1 to R.string.app_lock_relock_never,
+                    )
+                intervals.forEach { (minutes, label) ->
+                    FilterChip(
+                        selected = appLockRelockIntervalMinutes == minutes,
+                        onClick = { onAppLockRelockIntervalChange(minutes) },
+                        label = { Text(stringResource(label)) },
+                    )
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 

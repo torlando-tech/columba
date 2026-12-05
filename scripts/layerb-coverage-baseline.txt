@@ -12,31 +12,10 @@
 #
 # One name per line (the composable, not the file: the test name derives from it, so
 # moving or splitting the source file never re-opens a closed gap).
-AddContactBottomSheet
-CustomSettingsCard
-EditNicknameDialog
-FullEmojiPickerDialog
-HashSection
-IdentityDetailsDialog
-InfoRow
-ManualEntryDialog
-MasterNotificationToggleCard
-MessagePrivacyCard
-NotificationTypeItem
-NotificationTypesCard
-OfflineMapRegionCard
-PathInfoSection
-PendingContactBottomSheet
 QualityOptionRow
 RNodeFlasherScreen
-ReactionModeOverlay
-SharedInstanceHostCard
 SpawnedPeerCard
 StatusCard
-StorageSummaryCard
-SummaryCard
-SummaryItem
-SummaryRow
 SwipeableMessageBubble
 TestActionsCard
 UserIdentityCard

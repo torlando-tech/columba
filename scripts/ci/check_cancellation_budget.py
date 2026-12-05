@@ -19,7 +19,8 @@ Fix shape: a dedicated rethrow block BEFORE the general one —
 — or catch only the specific exception types the call can throw. Do NOT use an
 `if (e is CancellationException) throw e` guard inside a general catch: detekt's
 `InstanceOfCheckForException` rejects that form for new code (legacy sites are
-baselined, so only the script's old docstring suggested it).
+baselined, so only the script's old docstring suggested it). Both shapes count
+as compliant for this ratchet.
 """
 
 import os
@@ -39,7 +40,7 @@ MODULES = [
     "rns-backend-py",
 ]
 
-CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "342"))
+CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "320"))
 RUNCATCHING_BUDGET = int(os.environ.get("RUNCATCHING_BUDGET", "146"))
 
 CATCH = re.compile(r"catch \(\s*(\w+)\s*:\s*(Exception|Throwable)\s*\)")
@@ -89,6 +90,34 @@ def scopes(lines):
         spans.append((i, end))
     return spans
 
+CATCH_CE = re.compile(r"catch \(\s*\w+\s*:\s*(?:kotlin\.coroutines\.)?CancellationException\s*\)")
+
+
+def is_compliant(lines, i):
+    """True when the generic catch at line `i` properly yields cancellation.
+
+    Two accepted shapes (both detekt-compatible):
+    - an inline `if (e is CancellationException) throw e` guard or any `throw`
+      in the catch body's forward window (legacy baselined style), or
+    - a dedicated `catch (e: CancellationException) { throw e }` block directly
+      BEFORE the generic catch — the only shape detekt's
+      `InstanceOfCheckForException` allows for new code.
+    """
+    end = i + LOOKAHEAD
+    for j in range(i + 1, min(len(lines), i + LOOKAHEAD)):
+        if "catch (" in lines[j]:
+            end = j
+            break
+    window = "\n".join(lines[i : end])
+    if "CancellationException" in window or re.search(r"\bthrow\b", window):
+        return True
+    for j in range(max(0, i - 5), i):
+        ce = CATCH_CE.search(lines[j])
+        if ce and re.search(r"\bthrow\b", "\n".join(lines[j : j + 3])):
+            return True
+    return False
+
+
 
 def analyze(lines):
     """Count (swallowed catches, runCatching calls) inside coroutine scopes."""
@@ -101,10 +130,8 @@ def analyze(lines):
 
     catches = 0
     for i, line in enumerate(lines):
-        if CATCH.search(line) and in_scope(i):
-            window = "\n".join(lines[i : i + LOOKAHEAD])
-            if "CancellationException" not in window and not re.search(r"\bthrow\b", window):
-                catches += 1
+        if CATCH.search(line) and in_scope(i) and not is_compliant(lines, i):
+            catches += 1
 
     run_catching = sum(
         1 for i, line in enumerate(lines) if RUN_CATCHING.search(line) and in_scope(i)

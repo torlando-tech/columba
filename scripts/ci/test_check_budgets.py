@@ -52,6 +52,34 @@ class CancellationAnalyzeTest(unittest.TestCase):
         ]
         self.assertEqual(cancel.analyze(lines), (0, 0))
 
+    def test_generic_catch_after_dedicated_ce_rethrow_block_is_ignored(self):
+        lines = [
+            "suspend fun load() {",
+            "  try {",
+            "    work()",
+            "  } catch (e: CancellationException) {",
+            "    throw e",
+            "  } catch (e: Exception) {",
+            "    log(e)",
+            "  }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
+    def test_generic_catch_before_dedicated_ce_block_still_counts(self):
+        lines = [
+            "suspend fun load() {",
+            "  try {",
+            "    work()",
+            "  } catch (e: Exception) {",
+            "    log(e)",
+            "  } catch (e: CancellationException) {",
+            "    throw e",
+            "  }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
     def test_catch_with_plain_throw_is_ignored(self):
         lines = [
             "suspend fun load() {",

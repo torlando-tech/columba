@@ -2,7 +2,11 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -15,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.test.withWindowHeightDp
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -24,12 +29,12 @@ import org.junit.rules.RuleChain
 /**
  * Shared wiring for the layer-C variants of [VoiceCallScreen] (issue 100).
  *
- * The screen is a fixed, non-scrolling `Column(SpaceBetween)`: a 120 dp avatar, the peer name and
- * the status line up top, the PTT button in the middle (half duplex only), and the control row plus
- * End call at the bottom, inside 48 dp of top and bottom padding. With no scroll container the whole
- * contract is geometric: each primary action — mute, call mode, audio output, codec, End call — must
- * sit wholly inside the window the user has, at its full measured size, and the "End call" caption
- * under the button is the deepest content row.
+ * The screen is a `FullScreenScreen`: a weighted, scrollable top block (avatar, peer name, status
+ * line), a center block (PTT, half duplex only, dropped in short windows), and the control row
+ * plus End call at the bottom. The top block can clip its content (the controls stay whole), so the
+ * contract asserted here is geometric: each primary action — mute, call mode, audio output, profile,
+ * End call — must sit wholly inside the window the user has, at its full measured size, and the
+ * "End call" caption under the button is the deepest content row.
  *
  * Containment is measured against the screen's own root (`voiceCallScreen`, which is `fillMaxSize`)
  * with `getUnclippedBoundsInRoot`, not the clipped `boundsInRoot`: clipped bounds report a control
@@ -42,6 +47,7 @@ import org.junit.rules.RuleChain
  * The runners live in `VoiceCallScreenFontScaleTest` / `VoiceCallScreenLandscapeTest` — one class per
  * file so CI's filename-based test-shard discovery selects them.
  */
+@OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 abstract class VoiceCallScreenReachabilityFixture {
     protected val registerActivityRule = RegisterComponentActivityRule()
     protected val composeRule: ComposeContentTestRule = createComposeRule()
@@ -67,8 +73,19 @@ abstract class VoiceCallScreenReachabilityFixture {
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(windowHeightDp) {
-                    wrapper {
-                        harness.Screen()
+                    // `MainActivity` publishes the real window size class, so the
+                    // screen's short-window branch runs here too (see
+                    // AnnounceStreamScreenLandscapeTest). Without this the screen
+                    // reads the default phone-portrait class and renders the
+                    // full-size layout into a short frame.
+                    CompositionLocalProvider(
+                        LocalWindowSize provides WindowSizeClass.calculateFromSize(
+                            DpSize(WINDOW_WIDTH_DP.dp, windowHeightDp.dp),
+                        ),
+                    ) {
+                        wrapper {
+                            harness.Screen()
+                        }
                     }
                 }
             }
@@ -85,12 +102,11 @@ abstract class VoiceCallScreenReachabilityFixture {
     /**
      * Every primary call action, plus the caption under End call, lies wholly inside the window.
      *
-     * `strictActions = false` is the reduced subset pinned while a production reachability defect
-     * stands (see `.scratch/ui-extraction-harness/findings/voice-call-screen.md`): the screen is
-     * still composed and every action still exists, but the compressed layout puts its real geometry
-     * outside this contract.
+     * The screen keeps its controls whole in a short window (the weighted top block absorbs what
+     * the controls leave), so the full contract holds in every frame: the call is named and the
+     * timer is on screen, and each action sits wholly inside the window at its full measured size.
      */
-    protected fun assertActionsReachable(strictActions: Boolean) {
+    protected fun assertActionsReachable() {
         val peer = composeRule.onNodeWithText(VoiceCallScreenHarness.PEER_NICKNAME)
         peer.assertExists()
         peer.assertIsDisplayed()
@@ -100,11 +116,11 @@ abstract class VoiceCallScreenReachabilityFixture {
         for (tag in PRIMARY_ACTION_TAGS) {
             val action = composeRule.onNodeWithTag(tag)
             action.assertExists()
-            if (strictActions) assertFullyWithinScreen(action, tag, MIN_TOUCH_TARGET_DP)
+            assertFullyWithinScreen(action, tag, MIN_TOUCH_TARGET_DP)
         }
         val caption = composeRule.onNodeWithText(resText(R.string.call_end_call))
         caption.assertExists()
-        if (strictActions) assertFullyWithinScreen(caption, resText(R.string.call_end_call), minimumSize = null)
+        assertFullyWithinScreen(caption, resText(R.string.call_end_call), minimumSize = null)
     }
 
     /**
@@ -156,6 +172,9 @@ abstract class VoiceCallScreenReachabilityFixture {
 
         /** The status line of an established full-duplex call: the running call timer. */
         private const val ZERO_DURATION = "00:00"
+
+        // Matches the harness window width (see ComposeUiHarness).
+        private const val WINDOW_WIDTH_DP = 640
 
         /** Control tags in layout order; End call is the last primary action above the caption. */
         private val PRIMARY_ACTION_TAGS =

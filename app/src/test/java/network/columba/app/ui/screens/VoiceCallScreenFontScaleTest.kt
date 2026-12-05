@@ -25,6 +25,6 @@ class VoiceCallScreenFontScaleTest : VoiceCallScreenReachabilityFixture() {
     fun largeFont_keepsEveryCallActionReachable() {
         renderActiveCall(windowHeightDp = 800) { content -> WithFontScale(2f) { content() } }
 
-        assertActionsReachable(strictActions = true)
+        assertActionsReachable()
     }
 }

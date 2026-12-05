@@ -117,10 +117,11 @@ fun VoiceCallScreen(
     // continuous both directions and the PTT button is hidden.
     val isHalfDuplex = callMode == "HDX"
 
-    // Short window (landscape / 320 dp): the fixed 48 dp paddings and the 120 dp
-    // avatar cannot fit alongside the controls, and the PTT center block cannot
-    // be kept whole — the wrapper keeps the controls whole instead, so drop the
-    // decorative chrome and the PTT button (it reappears in a taller window).
+    // Short window (landscape / 320 dp): the fixed 48 dp top padding, the 120 dp
+    // decorative avatar and the PTT center block cannot fit alongside the
+    // controls, and the wrapper keeps the controls whole instead — drop the
+    // decorative chrome and the PTT button (both reappear in a taller window)
+    // so the peer name and status stay visible.
     val isShortWindow = LocalWindowSize.current.heightSizeClass == WindowHeightSizeClass.Compact
 
     // PTT MediaSession for Bluetooth headset button capture
@@ -231,24 +232,28 @@ fun VoiceCallScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(top = if (isShortWindow) 0.dp else 48.dp),
             ) {
-                // Avatar placeholder
-                Box(
-                    modifier =
-                        Modifier
-                            .size(if (isShortWindow) 64.dp else 120.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Person,
-                        contentDescription = null,
-                        modifier = Modifier.size(if (isShortWindow) 48.dp else 64.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
+                // Avatar placeholder — decorative, so it drops in a short window:
+                // the top block is clipped to whatever the controls leave, and the
+                // name and status are what identify the call.
+                if (!isShortWindow) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(120.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(64.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
 
-                Spacer(modifier = Modifier.height(if (isShortWindow) 12.dp else 24.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
 
                 // Peer name
                 Text(

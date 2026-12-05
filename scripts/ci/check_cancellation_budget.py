@@ -14,8 +14,12 @@ can land without a 300-entry baseline. The budget must only go DOWN — when a
 cleanup lands, lower the constant in the same commit. A real
 `CancellationRethrow` detekt rule can replace this once the backlog is small.
 
-Fix shape: `if (e is CancellationException) throw e` before the error handling,
-or catch only the specific exception types the call can throw.
+Fix shape: a dedicated rethrow block BEFORE the general one —
+`catch (e: CancellationException) { throw e }` then `catch (e: Exception) {...}`
+— or catch only the specific exception types the call can throw. Do NOT use an
+`if (e is CancellationException) throw e` guard inside a general catch: detekt's
+`InstanceOfCheckForException` rejects that form for new code (legacy sites are
+baselined, so only the script's old docstring suggested it).
 """
 
 import os

@@ -19,10 +19,7 @@ EditNicknameDialog
 ErrorMessage
 ExperimentalChip
 FullEmojiPickerDialog
-HashSection
-IdentityDetailsDialog
 InfoMessage
-InfoRow
 InterfaceTypeIcon
 InterfaceTypeSelector
 ManualEntryDialog
@@ -31,7 +28,6 @@ MessagePrivacyCard
 NotificationTypeItem
 NotificationTypesCard
 OfflineMapRegionCard
-PathInfoSection
 PendingContactBottomSheet
 QualityOptionRow
 RNodeFlasherScreen
@@ -41,9 +37,6 @@ SharedInstanceHostCard
 SpawnedPeerCard
 StatusCard
 StorageSummaryCard
-SummaryCard
-SummaryItem
-SummaryRow
 SwipeableMessageBubble
 TestActionsCard
 UserIdentityCard

@@ -97,6 +97,12 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Check dependency pins vs their documented record
+        # Fails when a torlando-tech fork pin in rns-backend-py/build.gradle.kts
+        # is missing from PINNED_VERSIONS.md, or a JitPack kt pin is not an
+        # immutable release tag (branch tips move; builds must not silently drift).
+        run: python3 scripts/ci/check_pins.py
+
       - name: Run all lint checks (ktlint, detekt, CPD, Android Lint)
         # Android `lint` enforces only the checks in `checkOnly` (round 1: NewApi);
         # see the Android Lint block in the root build.gradle.kts. No baseline.

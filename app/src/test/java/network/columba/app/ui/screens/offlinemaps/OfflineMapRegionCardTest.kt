@@ -95,28 +95,45 @@ class OfflineMapRegionCardTest {
     }
 
     @Test
-    fun theDefaultToggleIsOnlyOfferedForACompletedRegion() {
-        // Four statuses in one composition: exactly the completed region may become the map centre.
-        composeRule.setContent {
-            MaterialTheme {
-                Column {
-                    ALL_STATUSES.forEach { status ->
-                        OfflineMapRegionCard(
-                            region = createRegion(status = status),
-                            onDelete = { deletions++ },
-                            isDeleting = false,
-                        )
-                    }
-                }
-            }
-        }
+    fun setDefaultToggle_offeredForCompleted() {
+        // One status per test method: composeRule.setContent is single-shot, and a
+        // per-status mount ties the toggle to its own card, so a production check on
+        // the wrong status (e.g. ERROR instead of COMPLETE) reddens the exact card.
+        assertTogglePresenceFor(OfflineMapRegion.Status.COMPLETE, expected = true)
+    }
 
-        composeRule
-            .onAllNodesWithContentDescription(setDefaultLabel)
-            .assertCountEquals(1)
-        composeRule
-            .onAllNodesWithContentDescription(resText(R.string.offline_map_remove_default))
-            .assertCountEquals(0)
+    @Test
+    fun setDefaultToggle_withheldForPending() {
+        assertTogglePresenceFor(OfflineMapRegion.Status.PENDING, expected = false)
+    }
+
+    @Test
+    fun setDefaultToggle_withheldForDownloading() {
+        assertTogglePresenceFor(OfflineMapRegion.Status.DOWNLOADING, expected = false)
+    }
+
+    @Test
+    fun setDefaultToggle_withheldForError() {
+        assertTogglePresenceFor(OfflineMapRegion.Status.ERROR, expected = false)
+    }
+
+    private fun assertTogglePresenceFor(
+        status: OfflineMapRegion.Status,
+        expected: Boolean,
+    ) {
+        mountCard(region = createRegion(status = status))
+        if (expected) {
+            composeRule
+                .onNodeWithContentDescription(setDefaultLabel)
+                .assertIsDisplayed()
+            composeRule
+                .onNodeWithContentDescription(resText(R.string.offline_map_remove_default))
+                .assertDoesNotExist()
+        } else {
+            composeRule
+                .onNodeWithContentDescription(setDefaultLabel)
+                .assertDoesNotExist()
+        }
     }
 
     @Test
@@ -276,14 +293,4 @@ class OfflineMapRegionCardTest {
     private val deleteLabel get() = resText(R.string.delete)
 
     private val setDefaultLabel get() = resText(R.string.offline_map_set_default)
-
-    private companion object {
-        val ALL_STATUSES =
-            listOf(
-                OfflineMapRegion.Status.PENDING,
-                OfflineMapRegion.Status.DOWNLOADING,
-                OfflineMapRegion.Status.COMPLETE,
-                OfflineMapRegion.Status.ERROR,
-            )
-    }
 }

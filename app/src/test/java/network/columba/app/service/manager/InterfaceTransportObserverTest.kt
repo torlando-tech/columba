@@ -15,6 +15,7 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -71,6 +72,12 @@ class InterfaceTransportObserverTest {
 
     @After
     fun tearDown() {
+        // start() launches production reload jobs in a TestScope that no runTest owns, and
+        // clearAllMocks() below removes the stubs they call. Stop observing and cancel that
+        // scope first: a job left behind in a TestScope that was never entered reports its
+        // failure to the global collector, which pins it on the next runTest in the fork.
+        observer.stop()
+        testScope.backgroundScope.cancel()
         Dispatchers.resetMain()
         clearAllMocks()
     }

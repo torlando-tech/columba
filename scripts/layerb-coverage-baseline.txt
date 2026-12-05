@@ -14,7 +14,6 @@
 # moving or splitting the source file never re-opens a closed gap).
 AddContactBottomSheet
 ColumbaTheme
-CustomSettingsCard
 EditNicknameDialog
 ErrorMessage
 ExperimentalChip
@@ -23,20 +22,14 @@ InfoMessage
 InterfaceTypeIcon
 InterfaceTypeSelector
 ManualEntryDialog
-MasterNotificationToggleCard
-MessagePrivacyCard
-NotificationTypeItem
-NotificationTypesCard
 OfflineMapRegionCard
 PendingContactBottomSheet
 QualityOptionRow
 RNodeFlasherScreen
 ReactionModeOverlay
 RecommendedChip
-SharedInstanceHostCard
 SpawnedPeerCard
 StatusCard
-StorageSummaryCard
 SwipeableMessageBubble
 TestActionsCard
 UserIdentityCard

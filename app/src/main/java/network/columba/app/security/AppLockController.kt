@@ -3,6 +3,7 @@ package network.columba.app.security
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -160,24 +161,43 @@ class AppLockController
          * ColumbaApplication.onCreate.
          */
         fun recomputeLock() {
-            // Guard the singleton scope: a failed settings/identity read must not
-            // kill the process-wide coroutine scope. Cancellation still propagates.
             scope.launch {
-                try {
-                    val settings = settingsRepository.appLockSettings().first()
-                    val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
-                    val requiresPassword =
-                        activeHash != null && identityRepository.requiresPassword(activeHash)
-                    computeAndApplyLock(settings, activeHash, requiresPassword)
-                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Fail closed: if the lock state cannot be read, keep
-                    // whatever the previous decision was and surface the error.
-                    android.util.Log.e(TAG, "recomputeLock failed; keeping previous lock state", e)
+                readLockInputs()?.let { inputs ->
+                    computeAndApplyLock(inputs.settings, inputs.activeHash, inputs.requiresPassword)
                 }
             }
         }
+
+        /** The persisted state [computeAndApplyLock] needs, read together under one guard. */
+        private data class LockInputs(
+            val settings: AppLockSettings,
+            val activeHash: String?,
+            val requiresPassword: Boolean,
+        )
+
+        /**
+         * Read the settings, active identity, and protection flag that decide the
+         * lock state. Returns null when a read failed: the caller then keeps the
+         * decision it already had (fail closed) rather than letting an uncaught
+         * error kill the process-wide scope. Cancellation is rethrown — a scope
+         * that is going away must not publish a lock decision.
+         */
+        private suspend fun readLockInputs(): LockInputs? =
+            try {
+                val settings = settingsRepository.appLockSettings().first()
+                val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
+                LockInputs(
+                    settings = settings,
+                    activeHash = activeHash,
+                    requiresPassword =
+                        activeHash != null && identityRepository.requiresPassword(activeHash),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "recomputeLock failed; keeping previous lock state", e)
+                null
+            }
 
         private fun computeAndApplyLock(
             settings: AppLockSettings,

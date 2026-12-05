@@ -12,10 +12,10 @@
 #
 # One name per line (the composable, not the file: the test name derives from it, so
 # moving or splitting the source file never re-opens a closed gap).
-ColumbaTheme
-ErrorMessage
-ExperimentalChip
-InfoMessage
-InterfaceTypeIcon
-InterfaceTypeSelector
-RecommendedChip
+QualityOptionRow
+RNodeFlasherScreen
+SpawnedPeerCard
+StatusCard
+SwipeableMessageBubble
+TestActionsCard
+UserIdentityCard

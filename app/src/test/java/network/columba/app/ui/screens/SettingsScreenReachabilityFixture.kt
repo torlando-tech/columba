@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.clearAllMocks
 import network.columba.app.R
+import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
@@ -217,9 +218,6 @@ abstract class SettingsScreenReachabilityFixture {
          * exists for (the ceiling above is what closes the tail hole).
          */
         val MIN_TAIL_BELOW_LAST_ROW_DP = RESERVED_BOTTOM_CLEARANCE_DP - TAIL_SLACK_DP
-
-        /** `ComposeUiHarness`'s reserved window-frame tag; private there, so restated here. */
-        const val HARNESS_WINDOW_TAG = "columba-ui-harness-window"
 
         /**
          * What may lie under the settings list's deepest row beyond the reservation: the 16 dp

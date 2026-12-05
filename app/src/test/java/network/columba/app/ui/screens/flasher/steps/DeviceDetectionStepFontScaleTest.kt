@@ -10,9 +10,10 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Layer C, font-scale variant for [DeviceDetectionStep] (issue 108): 2x type inflates every row of
  * the failure and unknown-board branches, whose action already sits at the foot of a stack of cards.
- * In a 411x891dp window — a Pixel-class phone's viewport, not the 640dp-wide frame the shared harness
- * helper forces — the whole step, headings, cards and the `Continue with Manual Selection` button,
- * must stay inside the window at its real measured size.
+ * In a 411x891dp window — a Pixel-class phone's viewport, drawn by the shared
+ * [network.columba.app.test.withPhoneWindow] and certified before any measurement — the whole step,
+ * headings, cards and the `Continue with Manual Selection` button, must stay inside the window at its
+ * real measured size.
  *
  * Each height floor below sits between the two measurements recorded in
  * [DeviceDetectionStepReachabilityFixture] for the same node in this 411dp frame (for the action:
@@ -25,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(
     sdk = [34],
     application = Application::class,
-    qualifiers = "w411dp-h891dp-xhdpi",
+    qualifiers = "w411dp-h947dp-xhdpi",
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DeviceDetectionStepFontScaleTest : DeviceDetectionStepReachabilityFixture() {

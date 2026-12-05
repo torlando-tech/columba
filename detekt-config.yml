@@ -126,6 +126,8 @@ columba:
   active: true
   BleLoggingTag:
     active: true
+  BottomBarInsetTrap:
+    active: true
   DiscardedConcurrencyReturn:
     active: true
   NoHardcodedUiString:

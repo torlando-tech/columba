@@ -1,126 +1,65 @@
 # `:rns-host` — Reticulum host service + UI-side AIDL proxy
 
-This module owns the `:reticulum` foreground service that runs the live RNS
-stack, plus the UI-side glue that talks to it over AIDL.
+Owns the `:reticulum` foreground service (live RNS stack) and the UI-side glue
+that talks to it over AIDL (`:rns-ipc`).
 
 ## Process topology — RNS runs in `:reticulum` only
 
-The dual-build runs **two** processes per APK:
-
-| Process | Hilt-provided `RnsBackend` | What it owns |
+| Process | Hilt-provided `RnsBackend` | Owns |
 |---|---|---|
-| `network.columba.app[.debug]` (UI) | `BoundRnsBackend` (AIDL proxy) | UI, ViewModels, Room writes, DataStore |
-| `network.columba.app[.debug]:reticulum` (FGS) | flavor-local backend (`ChaquopyRnsBackend` or `NativeRnsBackend`) | Python interpreter, `RNS.Reticulum()` + `LXMRouter`, `KotlinBLEBridge`, all interface sockets, all LXST audio I/O |
+| UI (`network.columba.app[.debug]`) | `BoundRnsBackend` (AIDL proxy) | UI, ViewModels, Room writes, DataStore |
+| `:reticulum` FGS | flavor-local backend (`ChaquopyRnsBackend` / `NativeRnsBackend`) | Python/kt runtime, `RNS.Reticulum()`, `LXMRouter`, BLE bridge, interface sockets, LXST audio |
 
-Both processes resolve the same `@InstallIn(SingletonComponent::class)`
-Hilt graph, but Hilt's `SingletonComponent` is **per-process** — each process
-runs every `@Provides` once. The single canonical `RnsBackend` binding is
-provided by [`ProcessAwareBackendModule`](src/main/kotlin/network/columba/app/rns/host/di/ProcessAwareBackendModule.kt),
-which branches at provider time on [`ProcessDetector.detect(context)`](src/main/kotlin/network/columba/app/rns/host/process/ProcessType.kt):
+Hilt's `SingletonComponent` is **per-process**: each process runs every
+`@Provides` once. The canonical `RnsBackend` binding comes from
+`di/ProcessAwareBackendModule.kt`, branching on `ProcessDetector.detect(context)`
+— `:reticulum` gets the `@LocalBackend` flavor impl (ctor pre-warm is
+intentional); UI/TEST gets `BoundRnsBackend`. The `@LocalBackend` provider must
+never resolve on the UI side: no Python load, no socket bind in the UI pid.
+That isolation is the point of the topology — swiping the app away keeps the
+mesh node alive.
 
-- In `:reticulum` → returns the `@LocalBackend`-qualified flavor-local
-  backend. Constructing it loads CPython (python flavor) or starts
-  reticulum-kt (kotlin flavor) — intentional pre-warm.
-- In UI / TEST → returns [`BoundRnsBackend`](src/main/kotlin/network/columba/app/rns/host/ipc/BoundRnsBackend.kt),
-  which delegates every call to the `:reticulum`-process backend via
-  [`ReticulumServiceConnection`](src/main/kotlin/network/columba/app/rns/host/ReticulumServiceConnection.kt)
-  + [`RnsBackendClient`](../rns-ipc/src/main/kotlin/network/columba/app/rns/ipc/RnsBackendClient.kt).
-  The `@LocalBackend`-qualified provider is never resolved on this side, so
-  no Python loads + no sockets bind in the UI pid.
+Both local backends assert in `init {}` (DEBUG only) that the process name
+contains `:reticulum`, so a Hilt mis-wire trips instantly instead of silently
+double-binding multicast in the UI pid. Release builds skip the check so a
+defensive bug can never crash the FGS.
 
-Why this matters: backgrounding the UI, swiping away the activity, or
-Android OOM-killing the UI process leaves the mesh node running. That's the
-whole point of running on Android — the LXMF stack is always-on
-infrastructure for the local network, not a foreground app.
+## `BoundRns*` republishing pattern (follow when adding wrappers)
 
-### `BoundRns*` republishing pattern
+Each wrapper holds the `StateFlow<RnsBackend?>` from
+`ReticulumServiceConnection.bind(context, scope).stateIn(...)` and delegates
+per shape:
 
-Each `BoundRns*` sub-wrapper holds the same `StateFlow<RnsBackend?>` (sourced
-from `ReticulumServiceConnection.bind(context, scope).stateIn(...)`) and
-delegates per shape:
+- Suspend methods → `backendFlow.filterNotNull().first().<sub>.m(args)`
+- `Flow<T>` accessors → `flatMapLatest` (rebinds resubscribe, no terminal
+  completion reaching UI collectors)
+- `StateFlow`/`SharedFlow` vals → same `flatMapLatest` fed into `stateIn`/
+  `shareIn` with a sensible seed
+- Non-suspend mutators → `scope.launch { awaitBound().m(args) }`
+- Non-suspend getters → `backendFlow.value?.` + documented sentinel
+  (`-100` / `"[]"`); the `ClientRns*` impl already caches these, so don't add a
+  second cache here.
 
-- **Suspend methods** → `backendFlow.filterNotNull().first().<sub>.method(args)` —
-  awaits a live binding before forwarding.
-- **`Flow<T>` accessors** → `backendFlow.filterNotNull().flatMapLatest { it.<sub>.method() }` —
-  rebinds cancel the previous subscription and resubscribe to the fresh
-  backend without a terminal completion reaching UI collectors.
-- **`StateFlow<T>` / `SharedFlow<T>` vals** → same `flatMapLatest` pattern
-  fed into `stateIn`/`shareIn` with a sensible seed so initial reads don't
-  block.
-- **Non-suspend mutators** (e.g. `setBatteryProfile`,
-  `setConversationActive`) → `scope.launch { awaitBound().method(args) }` —
-  fire-and-forget after awaiting bind.
-- **Non-suspend getters** (e.g. `getRNodeRssi`, `getBleConnectionDetails`)
-  → read `backendFlow.value?.<sub>.method()` with a documented sentinel
-  fallback (`-100` / `"[]"`) when no backend is bound yet. The underlying
-  `ClientRns*` already caches these from observer flows, so we pass through
-  rather than introducing a second cache layer.
-
-`SharingStarted.Eagerly` is intentional throughout `BoundRnsBackend` — lazy
-sharing would mean the first observer pays the bind latency. Eager keeps the
-binding in-flight as soon as Hilt resolves the singleton at app start.
-
-## Defense-in-depth: backend ctor process assertion
-
-Both [`ChaquopyRnsBackend`](../rns-backend-py/src/main/kotlin/network/columba/app/rns/backend/py/ChaquopyRnsBackend.kt)
-and [`NativeRnsBackend`](../rns-backend-kt/src/main/kotlin/network/columba/app/rns/backend/kt/NativeRnsBackend.kt)
-assert in their `init {}` blocks (DEBUG builds only) that
-`Application.getProcessName()` contains `:reticulum`. A bug in Hilt wiring
-that lands the local backend in the UI process trips this check immediately
-— without it the symptom is silent (Python loads in the wrong pid;
-AutoInterface fights itself for the multicast bind).
-
-Release builds skip the check so a defensive bug never crashes the FGS.
-
-## `ReticulumService` pre-warm
-
-[`ReticulumService.onCreate`](src/main/kotlin/network/columba/app/rns/host/ReticulumService.kt)
-injects `RnsBackend` (Hilt-resolved to the local backend in `:reticulum`)
-and logs `"Pre-warmed RnsBackend in :reticulum pid=<pid> -> <class>"` on
-each service start. Touching the field triggers eager Hilt construction; the
-ctor assertion above ensures it's the right process. The log line is the
-success signal — grep for it during on-device verification.
+`SharingStarted.Eagerly` is deliberate throughout: lazy sharing would make the
+first observer pay bind latency.
 
 ## `:reticulum` self-init from persisted snapshot
 
-When `:reticulum` is OOM-killed (or force-stopped via `kill -9`), Android
-`START_STICKY` restarts the service in a new pid. The UI's `BoundRnsBackend`
-detects binder death and rebinds via `onServiceConnected`. Flow observers
-resubscribe cleanly via `flatMapLatest`.
+`START_STICKY` restarts the FGS in a new pid after OOM/kill; the UI's
+`BoundRnsBackend` detects binder death and rebinds, and `flatMapLatest`
+resubscribes observers. To bring the stack back **without a live UI process**,
+`persistence/ReticulumConfigSnapshot.kt` + `BackendInitializer.kt`:
 
-To bring the live stack back up without requiring the UI process to be alive,
-[`ReticulumConfigSnapshot`](src/main/kotlin/network/columba/app/rns/host/persistence/ReticulumConfigSnapshot.kt)
-+ [`BackendInitializer`](src/main/kotlin/network/columba/app/rns/host/persistence/BackendInitializer.kt)
-implement a snapshot-driven self-init path:
+1. Every successful UI `rnsCore.initialize(config)` writes a sanitized
+   snapshot to `filesDir/rns_config_snapshot.bin` — identity key stripped,
+   hash only; the plaintext key never hits disk.
+2. `ReticulumService.onCreate` runs `initializeFromSnapshot`: read snapshot →
+   look up active identity in Room → decrypt delivery key via Keystore-backed
+   `IdentityKeyProvider` → compose `ReticulumConfig` → `core.initialize(...)`.
+3. Idempotent under UI races: the local backend early-returns when
+   `running.get()`; both paths converge to READY.
 
-1. After every successful UI-driven `rnsCore.initialize(config)`, the UI
-   writes a sanitized snapshot of the [ReticulumConfig] to
-   `filesDir/rns_config_snapshot.bin`. **Identity key is intentionally
-   stripped** — only the identity hash is recorded, so the plaintext key
-   never lives on disk.
-2. On `ReticulumService.onCreate`, after pre-warm + foreground start,
-   `BackendInitializer.initializeFromSnapshot(rnsBackend)` runs in
-   `serviceScope`:
-   - Reads the snapshot file (returns null if absent — first launch path).
-   - Looks up the active identity in Room via `IdentityRepository` (already
-     in `:data`).
-   - Decrypts the 64-byte delivery key via Keystore-backed
-     `IdentityKeyProvider` (also `:data`).
-   - Composes the full `ReticulumConfig` and invokes
-     `rnsBackend.core.initialize(config)`.
-3. **Idempotent under races**: if UI happens to be alive and beats us to
-   `initialize()`, the local backend's `runtime.start()` early-returns when
-   `running.get()` is true. Both call paths converge to the same READY
-   state.
-
-Wire format is Android [Parcel] bytes (the same encoding the AIDL boundary
-trusts), versioned with a leading int so a format change discards stale
-snapshots cleanly instead of crashing on `BadParcelableException`. Use
-`writeParcelable` (not raw `writeToParcel`) when persisting so the
-classloader prefix is included — the matching `readParcelable` on the
-reader side relies on it.
-
-First-launch path stays the same: no snapshot exists yet, so the snapshot
-reader returns null and `:reticulum` waits for UI to drive `initialize()`.
-The successful UI initialize then writes the first snapshot, and every
-subsequent FGS restart self-recovers without UI involvement.
+Wire format: Android `Parcel` bytes with a leading version int (format change
+discards stale snapshots instead of crashing). Use `writeParcelable` /
+`readParcelable` so the classloader prefix round-trips. No snapshot (first
+launch) → wait for UI-driven initialize, which then writes the first one.

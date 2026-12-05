@@ -20,6 +20,7 @@ class ColumbaRuleSetProvider : RuleSetProvider {
             ruleSetId,
             listOf(
                 BleLoggingTagRule(config),
+                BottomBarInsetTrapRule(config),
                 DiscardedConcurrencyReturnRule(config),
                 NoCallCoordinatorGetInstanceOutsideHostRule(config),
                 NoHardcodedUiString(config),

@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_cancellation_budget as cancel
 import check_cpd_budget as cpd
+import check_pins as pins
+import check_scratch_tickets as scratch
 
 
 class CpdSummarizeTest(unittest.TestCase):
@@ -169,6 +171,132 @@ class KtFilesWalkTest(unittest.TestCase):
             self.assertEqual(
                 found, {"Main.kt", "Flavor.kt", "FlavorRns.kt", "DebugSet.kt"}
             )
+
+
+
+class CancellationChainTest(unittest.TestCase):
+    def test_qualified_kotlinx_ce_rethrow_vouches_for_general_catch(self):
+        lines = [
+            "fun start() = launch {",
+            "  try {",
+            "    poll()",
+            "  } catch (e: kotlinx.coroutines.CancellationException) {",
+            "    throw e",
+            "  } catch (e: Exception) {",
+            "    log(e)",
+            "  }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
+    def test_ce_rethrow_from_previous_try_does_not_vouch(self):
+        lines = [
+            "fun start() = launch {",
+            "  try { a() } catch (e: CancellationException) { throw e }",
+            "  try { b() } catch (e: Exception) { log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_ce_rethrow_from_enclosing_try_does_not_vouch(self):
+        lines = [
+            "suspend fun run() {",
+            "  try {",
+            "    inner()",
+            "  } catch (e: CancellationException) {",
+            "    throw e",
+            "  }",
+            "}",
+            "",
+            "fun other() = launch {",
+            "  try { c() } catch (e: Exception) { log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+
+class ScratchTicketsTest(unittest.TestCase):
+    def _issues(self, tmp, files):
+        d = Path(tmp) / ".scratch" / "feat" / "issues"
+        d.mkdir(parents=True)
+        for name, body in files.items():
+            (d / name).write_text(body, encoding="utf-8")
+        return d
+
+    def test_malformed_status_is_error_not_missing_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._issues(tmp, {"01-x.md": "# t\nStatus: ready for agent\n"})
+            errors, warnings = scratch.check_feature(d)
+            self.assertTrue(any("ready for agent" in m for m in errors))
+            self.assertEqual(warnings, [])
+
+    def test_second_malformed_status_causes_duplicate_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._issues(
+                tmp, {"01-x.md": "# t\nStatus: open\nStatus: ready for agent\n"}
+            )
+            errors, _ = scratch.check_feature(d)
+            self.assertTrue(any("exactly one" in m for m in errors))
+
+    def test_three_digit_blocked_by_ref_and_numeric_gap_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._issues(
+                tmp,
+                {
+                    "01-a.md": "# a\nStatus: open\nBlocked by: 100\n",
+                    "02-b.md": "# b\nStatus: open\n",
+                    "100-c.md": "# c\nStatus: open\n",
+                },
+            )
+            errors, _ = scratch.check_feature(d)
+            self.assertEqual(errors, [])
+
+    def test_absent_status_stays_grandfathered_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._issues(tmp, {"01-x.md": "# t\nno status here\n"})
+            errors, warnings = scratch.check_feature(d)
+            self.assertEqual(errors, [])
+            self.assertTrue(any("no `Status:`" in w for w in warnings))
+
+
+class PinsTest(unittest.TestCase):
+    TOML = 'reticulumKt = "v1.2.3"\nlxmfKt = "v1.0.0"\nlxstKt = "v0.1.0"\n'
+
+    def _root(self, tmp, gradle, doc=""):
+        root = Path(tmp)
+        (root / "rns-backend-py").mkdir()
+        (root / "gradle").mkdir()
+        (root / "rns-backend-py/build.gradle.kts").write_text(gradle, encoding="utf-8")
+        (root / "rns-backend-py/PINNED_VERSIONS.md").write_text(doc, encoding="utf-8")
+        (root / "gradle/libs.versions.toml").write_text(self.TOML, encoding="utf-8")
+        return root
+
+    def test_branch_tip_ref_is_rejected_not_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gradle = (
+                'install("git+https://github.com/torlando-tech/Reticulum@main")\n'
+                'install("git+https://github.com/torlando-tech/LXMF@' + "a" * 40 + '")\n'
+            )
+            errors = pins.check(self._root(tmp, gradle, "a" * 40))
+            self.assertTrue(any("@main" in e and "immutable" in e for e in errors))
+
+    def test_undocumented_sha_still_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gradle = (
+                'install("git+https://github.com/torlando-tech/Reticulum@'
+                + "b" * 40 + '")\n'
+            )
+            errors = pins.check(self._root(tmp, gradle, doc="nothing here"))
+            self.assertTrue(any("b" * 40 in e for e in errors))
+
+    def test_documented_immutable_pins_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gradle = (
+                'install("git+https://github.com/torlando-tech/Reticulum@'
+                + "c" * 40 + '")\n'
+            )
+            errors = pins.check(self._root(tmp, gradle, doc="c" * 40))
+            self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":

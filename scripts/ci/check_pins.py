@@ -22,9 +22,10 @@ import pathlib
 import re
 import sys
 
-PIP_PIN = re.compile(
-    r'install\("git\+https://github\.com/torlando-tech/(?P<pkg>[^"@]+?)(?:\.git)?@(?P<sha>[0-9a-f]{7,40})"\)'
+PIP_DEP = re.compile(
+    r'install\("git\+https://github\.com/torlando-tech/(?P<pkg>[^"@]+?)(?:\.git)?@(?P<ref>[^"]+)"\)'
 )
+SHA = re.compile(r"[0-9a-f]{7,40}")
 KT_PIN = re.compile(r'^(?P<name>reticulumKt|lxmfKt|lxstKt)\s*=\s*"(?P<value>[^"]*)"', re.M)
 TAG_SHAPE = re.compile(r"^v\d+\.\d+\.\d+[-.\w]*$")
 
@@ -36,16 +37,22 @@ def check(root: pathlib.Path) -> list[str]:
     doc = (root / "rns-backend-py/PINNED_VERSIONS.md").read_text()
     toml = (root / "gradle/libs.versions.toml").read_text()
 
-    pins = PIP_PIN.findall(gradle)
-    if not pins:
+    deps = PIP_DEP.findall(gradle)
+    if not deps:
         errors.append(
             "no torlando-tech git+ pins parsed from rns-backend-py/build.gradle.kts "
             "— checker regex is stale, fix it (silently passing is worse than failing)"
         )
-    for pkg, sha in pins:
-        if sha not in doc:
+    for pkg, ref in deps:
+        if not SHA.fullmatch(ref):
             errors.append(
-                f"{pkg} pin {sha} in build.gradle.kts is not recorded in "
+                f"{pkg} pin @{ref} is not an immutable commit SHA — branch tips "
+                "move silently; pin the rebased commit and record it in "
+                "rns-backend-py/PINNED_VERSIONS.md"
+            )
+        elif ref not in doc:
+            errors.append(
+                f"{pkg} pin {ref} in build.gradle.kts is not recorded in "
                 "rns-backend-py/PINNED_VERSIONS.md — update the doc in the same commit"
             )
 

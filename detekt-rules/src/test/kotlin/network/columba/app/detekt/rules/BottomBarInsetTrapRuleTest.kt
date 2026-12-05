@@ -65,4 +65,35 @@ class BottomBarInsetTrapRuleTest {
 
         assertEquals(0, rule.lint(code).size, "Non-trap code must not report")
     }
+
+    @Test
+    fun `clearance-sized hardcoded bottom padding reports`() {
+        val code = """
+            import androidx.compose.foundation.layout.PaddingValues
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun list(modifier: Modifier) = modifier.padding(bottom = 80.dp)
+            fun pad() = PaddingValues(bottom = 88.dp)
+        """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(2, findings.size, "padding(bottom=80.dp) and PaddingValues(bottom=88.dp) must report")
+    }
+
+    @Test
+    fun `ordinary paddings and helper-based clearance pass`() {
+        val code = """
+            import androidx.compose.foundation.layout.PaddingValues
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun gap(modifier: Modifier) = modifier.padding(bottom = 16.dp)
+            fun bar() = PaddingValues(bottom = 48.dp)
+            fun ok(modifier: Modifier, clearance: () -> Int) =
+                modifier.padding(bottom = clearance().dp)
+        """.trimIndent()
+
+        assertEquals(0, rule.lint(code).size, "Small spacings and non-literal clearance must not report")
+    }
 }

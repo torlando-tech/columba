@@ -3,24 +3,26 @@
 
 Greptile's #1 recurring P1 in this repo is cancellation/lifecycle: a
 `catch (e: Exception)` or `runCatching` inside a suspend/coroutine scope that
-swallows `CancellationException` keeps work alive (or reports failure) after the
-scope is cancelled. 335 catch sites and 140 runCatching-in-scope uses existed
-on `github/main` 2026-11-30; with all production source sets (main, build
-types, flavors) it is 342 / 146 (measured 2026-12-01).
+swallows `CancellationException` keeps work alive (or reports failure) after
+the scope is cancelled. 335 catch sites and 140 runCatching-in-scope uses
+existed on `github/main` 2026-11-30; with all production source sets (main,
+build types, flavors) that is 342 / 146 (measured 2026-12-01); the
+chain-aware detector measures 312 / 146 (2026-12-05).
 
 This is a ratchet, not a detekt rule: the heuristic below is deliberately
-conservative (it only counts, never auto-fails a specific line as "fixed"), so it
-can land without a 300-entry baseline. The budget must only go DOWN — when a
-cleanup lands, lower the constant in the same commit. A real
+conservative (it only counts, never auto-fails a specific line as "fixed"), so
+it can land without a 300-entry baseline. The budget must only go DOWN — when
+a cleanup lands, lower the constant in the same commit. A real
 `CancellationRethrow` detekt rule can replace this once the backlog is small.
 
-Fix shape: a dedicated rethrow block BEFORE the general one —
+Fix shape: a dedicated rethrow block directly before the general one **in the
+same catch chain** —
 `catch (e: CancellationException) { throw e }` then `catch (e: Exception) {...}`
-— or catch only the specific exception types the call can throw. Do NOT use an
-`if (e is CancellationException) throw e` guard inside a general catch: detekt's
-`InstanceOfCheckForException` rejects that form for new code (legacy sites are
-baselined, so only the script's old docstring suggested it). Both shapes count
-as compliant for this ratchet.
+— or catch only the specific exception types the call can throw. A CE rethrow
+belonging to a different `try` cannot vouch for a general catch. Do NOT use an
+`if (e is CancellationException) throw e` guard inside a general catch:
+detekt's `InstanceOfCheckForException` rejects that form for new code (legacy
+sites are baselined, and this ratchet still counts them as compliant).
 """
 
 import os
@@ -40,13 +42,12 @@ MODULES = [
     "rns-backend-py",
 ]
 
-CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "320"))
+CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "312"))
 RUNCATCHING_BUDGET = int(os.environ.get("RUNCATCHING_BUDGET", "146"))
 
-CATCH = re.compile(r"catch \(\s*(\w+)\s*:\s*(Exception|Throwable)\s*\)")
 SCOPE = re.compile(r"suspend fun |\blaunch\s*[({]|\basync\s*[({]")
 RUN_CATCHING = re.compile(r"\brunCatching\b")
-LOOKAHEAD = 14
+CATCH_HEAD = re.compile(r"catch\s*\(\s*\w+\s*:\s*(?P<type>[\w.]+)\s*\)\s*\{")
 
 
 def kt_files(base="."):
@@ -90,35 +91,69 @@ def scopes(lines):
         spans.append((i, end))
     return spans
 
-CATCH_CE = re.compile(r"catch \(\s*\w+\s*:\s*(?:kotlin\.coroutines\.)?CancellationException\s*\)")
+def _catch_blocks(text):
+    """Brace-matched catch blocks, grouped into catch chains.
 
-
-def is_compliant(lines, i):
-    """True when the generic catch at line `i` properly yields cancellation.
-
-    Two accepted shapes (both detekt-compatible):
-    - an inline `if (e is CancellationException) throw e` guard or any `throw`
-      in the catch body's forward window (legacy baselined style), or
-    - a dedicated `catch (e: CancellationException) { throw e }` block directly
-      BEFORE the generic catch — the only shape detekt's
-      `InstanceOfCheckForException` allows for new code.
+    Two blocks share a chain only when nothing but whitespace separates the
+    previous block's closing brace from the next `catch` keyword. Any text in
+    between (typically a new `try`) starts a new chain — a CE rethrow cannot
+    vouch for a general catch that belongs to a different try.
     """
-    end = i + LOOKAHEAD
-    for j in range(i + 1, min(len(lines), i + LOOKAHEAD)):
-        if "catch (" in lines[j]:
-            end = j
-            break
-    window = "\n".join(lines[i : end])
-    if "CancellationException" in window or re.search(r"\bthrow\b", window):
+    blocks = []
+    for m in CATCH_HEAD.finditer(text):
+        j = text.find("{", m.end() - 1)
+        if j < 0 or text[m.end() : j].strip():
+            continue
+        depth, k = 1, j + 1
+        n = len(text)
+        while k < n and depth:
+            ch = text[k]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            k += 1
+        blocks.append(
+            {
+                "kw": m.start(),
+                "type": m.group("type"),
+                "body": text[j + 1 : k - 1],
+                "end": k,
+            }
+        )
+    cid = -1
+    for i, b in enumerate(blocks):
+        if i and not text[blocks[i - 1]["end"] : b["kw"]].strip():
+            b["chain"] = blocks[i - 1]["chain"]
+        else:
+            cid += 1
+            b["chain"] = cid
+    return blocks
+
+
+def _compliant(block, blocks):
+    """True when the generic catch properly yields cancellation.
+
+    Accepted shapes (both detekt-compatible):
+    - a `throw` in the catch body (legacy baselined style, including the
+      `if (e is CancellationException) throw e` guard), or
+    - a rethrowing `catch (x: CancellationException)` — qualified or not —
+      earlier in the SAME catch chain, the shape detekt's
+      `InstanceOfCheckForException` requires for new code.
+    """
+    body = block["body"]
+    if re.search(r"\bthrow\b", body) or "CancellationException" in body:
         return True
-    for j in range(max(0, i - 5), i):
-        ce = CATCH_CE.search(lines[j])
-        if ce and re.search(r"\bthrow\b", "\n".join(lines[j : j + 3])):
-            return True
-    return False
-
-
-
+    return any(
+        a is not block
+        and a["chain"] == block["chain"]
+        and a["kw"] < block["kw"]
+        and a["type"].endswith("CancellationException")
+        and re.search(r"\bthrow\b", a["body"])
+        for a in blocks
+    )
+ 
+ 
 def analyze(lines):
     """Count (swallowed catches, runCatching calls) inside coroutine scopes."""
     spans = scopes(lines)
@@ -128,10 +163,15 @@ def analyze(lines):
     def in_scope(idx):
         return any(a <= idx <= b for a, b in spans)
 
-    catches = 0
-    for i, line in enumerate(lines):
-        if CATCH.search(line) and in_scope(i) and not is_compliant(lines, i):
-            catches += 1
+    text = "\n".join(lines)
+    blocks = _catch_blocks(text)
+    catches = sum(
+        1
+        for b in blocks
+        if b["type"] in ("Exception", "Throwable")
+        and in_scope(text.count("\n", 0, b["kw"]))
+        and not _compliant(b, blocks)
+    )
 
     run_catching = sum(
         1 for i, line in enumerate(lines) if RUN_CATCHING.search(line) and in_scope(i)

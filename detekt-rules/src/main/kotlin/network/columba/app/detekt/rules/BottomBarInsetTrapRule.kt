@@ -9,6 +9,7 @@ import io.gitlab.arturbosch.detekt.api.Rule
 import io.gitlab.arturbosch.detekt.api.Severity
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 
 /**
@@ -24,10 +25,14 @@ import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
  *    Compose-side inset reads (and differences of them) return 0 — the list
  *    then ends ~135px behind the bar and short screens report `scrollable=false`.
  *
+ * 3. A hardcoded `bottom = N.dp` of clearance size (N >= 64) in `padding(...)`
+ *    or `PaddingValues(...)` — the signature of guessing the NavigationBar
+ *    height; real clearance varies with the system inset and must be read.
+ *
  * Correct pattern: `contentPadding = PaddingValues(bottom = bottomBarClearance())`
  * for scroll containers; the helper reads the raw inset from
  * `ViewCompat.getRootWindowInsets(LocalView.current)`, which the Scaffold cannot
- * have consumed.
+ * have consumed. Ordinary small paddings (gaps, separators) pass.
  */
 class BottomBarInsetTrapRule(
     config: Config = Config.empty,
@@ -81,10 +86,39 @@ class BottomBarInsetTrapRule(
         }
     }
 
+    override fun visitCallExpression(expression: KtCallExpression) {
+        super.visitCallExpression(expression)
+        val callee = expression.calleeExpression?.text.orEmpty()
+        if (callee != "padding" && callee != "PaddingValues" &&
+            !callee.endsWith(".padding") && !callee.endsWith(".PaddingValues")
+        ) {
+            return
+        }
+        val arg = expression.valueArguments
+            .firstOrNull { it.getArgumentName()?.asName?.identifier == "bottom" }
+            ?: return
+        val value = arg.getArgumentExpression() as? KtDotQualifiedExpression ?: return
+        val number = value.receiverExpression.text.toIntOrNull() ?: return
+        if (number >= MIN_CLEARANCE_DP) {
+            report(
+                CodeSmell(
+                    issue = issue,
+                    entity = Entity.from(expression),
+                    message =
+                        "Hardcoded bottom = $number.dp looks like a NavigationBar " +
+                            "clearance guess and misses the system inset. Content " +
+                            "behind the app bar must use bottomBarClearance(), which " +
+                            "reads the live inset.",
+                ),
+            )
+        }
+    }
+
     private fun looksLikeInsets(text: String): Boolean =
         WINDOW_INSETS_PATTERN.containsMatchIn(text)
 
     companion object {
+        private const val MIN_CLEARANCE_DP = 64
         private val WINDOW_INSETS_PATTERN =
             Regex("WindowInsets|windowInsets|navigationBars\\(|systemBars\\(")
     }

@@ -40,7 +40,7 @@ VALID_STATUS = {
 }
 
 TICKET_NAME = re.compile(r"^(\d{2,3})-[A-Za-z0-9._-]+\.md$")
-STATUS_LINE = re.compile(r"^Status:\s*(\S+)\s*$")
+STATUS_ANY = re.compile(r"^Status:\s*(.*?)\s*$")
 BLOCKED_LINE = re.compile(r"^Blocked by:\s*(.+)$")
 BLOCKED_NONE = re.compile(r"^(?:—|none|n/?a|-[\s(]|-$)", re.I)
 
@@ -64,30 +64,31 @@ def check_feature(issues_dir: pathlib.Path) -> tuple[list[str], list[str]]:
         numbers.append(int(m.group(1)))
 
         head = f.read_text(errors="replace").splitlines()[:15]
-        statuses = [STATUS_LINE.match(l) for l in head if STATUS_LINE.match(l)]
+        statuses = [m for line in head if (m := STATUS_ANY.match(line))]
         if not statuses:
             warnings.append(f"{f}: no `Status:` line in the first 15 lines")
         elif len(statuses) > 1:
             errors.append(f"{f}: {len(statuses)} `Status:` lines in the head — exactly one")
         elif statuses[0].group(1) not in VALID_STATUS:
             errors.append(
-                f"{f}: status '{statuses[0].group(1)}' not in "
+                f"{f}: status {statuses[0].group(1)!r} not in "
                 f"{sorted(VALID_STATUS)}"
             )
 
         for l in head:
             b = BLOCKED_LINE.match(l)
             if b and not BLOCKED_NONE.match(b.group(1).strip()) and not re.fullmatch(
-                r"\d{2}(?:\s*,\s*\d{2})*", b.group(1).strip()
+                r"\d{2,3}(?:\s*,\s*\d{2,3})*", b.group(1).strip()
             ):
                 errors.append(
                     f"{f}: `Blocked by:` must list comma-separated NN numbers or — : {b.group(1)!r}"
                 )
 
+    numbers.sort()  # filename order is lexicographic; gaps are numeric
     if numbers and numbers[0] not in (0, 1):
-        errors.append(f"{issues_dir}: numbering must start at 00/01; found {numbers[0]:02d} first")
-    expected = list(range(numbers[0], max(numbers) + 1)) if numbers else []
-    if numbers and numbers != expected:
+        errors.append(f"{issues_dir}: numbering must start at 00/01; found {numbers[0]} first")
+    expected = list(range(numbers[0], numbers[-1] + 1)) if numbers else []
+    if numbers != expected:
         warnings.append(f"{issues_dir}: numbering gaps: {numbers}")
     return errors, warnings
 

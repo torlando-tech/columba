@@ -36,7 +36,7 @@ Node
           |-Node
           | Text = '[Share Instance]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
+          |-Node, Tag: 'share_instance_hosting_toggle'
           | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
           | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
           | Focused = 'false'

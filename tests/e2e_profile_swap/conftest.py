@@ -260,32 +260,55 @@ class Device:
         (run 47037503536) both suite tests ERRORed here when a single
         broadcast missed its window on a healthy emulator, before any scenario
         ran. The retry lives at THIS level - the low-level Adb wrapper stays
-        deliberately retry-free (see its docstring). A second timeout
-        re-raises after dumping logcat into ARTIFACT_DIR, so the retry can
-        never mask a real failure: the ERROR survives, now with evidence.
+        deliberately retry-free (see its docstring). The retry can never mask
+        a real failure: a second timeout re-raises (after dumping logcat into
+        ARTIFACT_DIR), and a retry that merely returns False WITHOUT
+        completing onboarding re-raises the FIRST timeout too - returning it
+        would turn the timeout into a green skip with zero scenarios run.
         """
+        timed_out: subprocess.TimeoutExpired | None = None
         for attempt in (1, 2):
             try:
-                return self._onboard_once(timeout)
+                ok = self._onboard_once(timeout)
             except subprocess.TimeoutExpired as exc:
-                if attempt == 2:
-                    self._dump_logcat_on_timeout(exc)
-                    raise
-                print(f"[#1127] onboard attempt {attempt} timed out "
-                      f"({exc}); retrying once")
+                if timed_out is None:
+                    timed_out = exc
+                    print(f"[#1127] onboard attempt {attempt} timed out "
+                          f"({exc}); retrying once")
+                    continue
+                self._dump_logcat_on_timeout(exc)
+                raise
+            if timed_out is None:
+                return ok
+            if ok:
+                return True
+            # First attempt timed out and this retry did not complete
+            # onboarding: keep the original timeout (with logs) instead of
+            # letting the False become a green skip.
+            self._dump_logcat_on_timeout(timed_out)
+            raise timed_out
+        raise timed_out  # unreachable: every path above returns or raises
 
     def _dump_logcat_on_timeout(self, exc: subprocess.TimeoutExpired) -> None:
         """Best-effort logcat capture into the CI artifact dir so a repeat
         onboard() timeout is diagnosable from the uploaded bundle instead of
         a bare red job. Never raises - the original TimeoutExpired must
-        survive it."""
+        survive it. Each section is written as it is captured, so one failing
+        capture does not discard the section that already succeeded."""
         try:
             os.makedirs(ARTIFACT_DIR, exist_ok=True)
             path = os.path.join(ARTIFACT_DIR, "onboard-timeout-logcat.log")
             with open(path, "w") as f:
-                f.write(f"# TimeoutExpired: {exc}\n\n"
-                        f"## {LOGCAT_TAG} filter\n{self.a.logcat()}\n\n"
-                        f"## full logcat\n{self.a.logcat_all()}\n")
+                f.write(f"# TimeoutExpired: {exc}\n\n")
+                for title, capture in ((f"## {LOGCAT_TAG} filter", self.a.logcat),
+                                       ("## full logcat", self.a.logcat_all)):
+                    f.write(f"{title}\n")
+                    f.flush()
+                    try:
+                        f.write(capture() + "\n")
+                    except (OSError, subprocess.SubprocessError) as e:
+                        f.write(f"<capture failed: {e}>\n")
+                    f.flush()
             print(f"[#1127] onboard timeout - logcat captured to {path}")
         except (OSError, subprocess.SubprocessError) as dump_err:
             print(f"[#1127] logcat capture failed: {dump_err}")

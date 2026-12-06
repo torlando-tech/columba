@@ -1,6 +1,17 @@
 pluginManagement {
     repositories {
         google()
+        // Google's read-only GCS mirror of Maven Central, ahead of
+        // mavenCentral(): a single HTTP 429 from repo.maven.apache.org makes
+        // Gradle disable the ENTIRE MavenRepo, killing resolution of unrelated
+        // artifacts (jacoco POM, leakcanary AAR) — the recurring CI signature on
+        // `Build Python-backend E2E APK`. mavenCentral() below stays as fallback.
+        // Same mirror the Robolectric dependency repo already uses (see
+        // build.gradle.kts `robolectric.dependency.repo.url`).
+        maven {
+            name = "MavenCentralGcsMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -18,6 +29,12 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // GCS Maven Central mirror first (429-resistant); full rationale in
+        // pluginManagement above. mavenCentral() remains the fallback.
+        maven {
+            name = "MavenCentralGcsMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+        }
         mavenCentral()
         maven { url = uri("https://jitpack.io") } // Reticulum-kt / LXMF-kt / LXST-kt + usb-serial-for-android
     }

@@ -29,6 +29,22 @@ FILE_NAME = "columba-progress-e2e.bin"
 # point of this E2E.
 FILE_SIZE = 3 * 1024 * 1024
 
+# `am broadcast` blocks until the system delivers the intent, and delivery to
+# TestReceiver can require a cold start of the app process (Application + Hilt
+# + :reticulum init), which on a contended runner can outlast a tight per-call
+# budget - so the first post-install broadcast gets a generous budget, and
+# timeout-safe actions retry once on expiry before failing.
+FIRST_BROADCAST_TIMEOUT = 120.0
+BROADCAST_RETRY_WAIT = 5.0
+# Only actions whose handlers stay idempotent under concurrent redelivery may
+# auto-retry: GET_DEST/HAS_PATH only log, and DISABLE_ALL_INTERFACES just
+# clears enabled flags. ADD_TCP_CLIENT is deliberately absent - its handler
+# delete-then-inserts, and two concurrent invocations can both pass the
+# "not found" check and insert duplicate interfaces (the DB allows duplicate
+# names), so resending it could corrupt setup instead of just re-emitting a
+# log line. It keeps the single-attempt budget.
+RETRYABLE_ACTIONS = frozenset({"GET_DEST", "HAS_PATH", "DISABLE_ALL_INTERFACES"})
+
 
 @dataclass(frozen=True)
 class HostPeer:
@@ -60,11 +76,22 @@ def logcat(driver: AdbUiDriver) -> str:
     return driver.adb("logcat", "-d", "-v", "brief").stdout
 
 
-def broadcast(driver: AdbUiDriver, action: str, **extras: str) -> None:
+def broadcast(driver: AdbUiDriver, action: str, *, timeout: float = 30, **extras: str) -> None:
     args = ["shell", "am", "broadcast", "-n", RECEIVER, "-a", f"network.columba.test.{action}"]
     for key, value in extras.items():
         args.extend(("--es", key, value))
-    driver.adb(*args)
+    try:
+        driver.adb(*args, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Actions that are not safe to resend get no retry - see
+        # RETRYABLE_ACTIONS. Otherwise give the cold-starting app a moment and
+        # retry once with a fresh budget; a second expiry is re-raised, and
+        # only TimeoutExpired is retried, so a real failure (`am` exiting
+        # non-zero) still fails fast.
+        if action not in RETRYABLE_ACTIONS:
+            raise
+        time.sleep(BROADCAST_RETRY_WAIT)
+        driver.adb(*args, timeout=timeout)
 
 
 def wait_for_log_reply(
@@ -93,9 +120,10 @@ def broadcast_and_wait(
     pattern: str,
     *,
     timeout: float = 30,
+    broadcast_timeout: float = 30,
     **extras: str,
 ) -> re.Match[str]:
-    broadcast(driver, action, **extras)
+    broadcast(driver, action, timeout=broadcast_timeout, **extras)
     deadline = time.monotonic() + timeout
     compiled = re.compile(pattern)
     while time.monotonic() < deadline:
@@ -342,6 +370,7 @@ def test_real_resource_progress_reaches_outgoing_bubble(tmp_path: Path) -> None:
             "DISABLE_ALL_INTERFACES",
             r"interfaces_disabled\s+count=\d+\s+applied=(?:true|false)",
             timeout=45,
+            broadcast_timeout=FIRST_BROADCAST_TIMEOUT,
         )
         broadcast_and_wait(
             driver,

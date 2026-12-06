@@ -158,12 +158,16 @@ interface ConversationDao {
      * The preview text is the link a bundle preserves: `lastMessage` is the
      * content of the previewing message, so the row carrying that text carries
      * the thread. A save stores the whole content and a delete rebuilds the
-     * preview with `sanitizePreview` (the first 100 characters,
-     * `TextSanitizer.MAX_PREVIEW_LENGTH`), so a row matches when its content
-     * equals the preview or, for a preview truncated at that limit, when the
-     * preview is a prefix of its content. Below the limit a preview matches only
-     * identical content, so a brief preview like `OK` cannot bind to a newer
-     * thread reply that merely starts with `OK`. The stored preview timestamp
+     * preview with `sanitizePreview`, keeping its first
+     * `TextSanitizer.MAX_PREVIEW_LENGTH` characters. Kotlin counts those in
+     * UTF-16 code units while SQLite `substr` counts characters, and an emoji
+     * is two code units but one character, so a preview truncated across an
+     * emoji is shorter than the limit in characters. The match therefore
+     * truncates content to the preview's own length instead of a fixed 100, so
+     * a row matches when the preview is a prefix of its content. An identical
+     * content row wins outright - a prefix only qualifies when no identical row
+     * exists - so a brief preview like `OK` binds to its own message rather
+     * than a newer thread reply that merely starts with `OK`. The stored preview timestamp
      * cannot be the key here - bundles export `timestamp` only, while the
      * preview timestamp is `receivedAt ?: timestamp`, so a received preview's
      * instant exists on no imported row. It only breaks ties: candidates that do
@@ -192,7 +196,15 @@ interface ConversationDao {
                 AND length(conversations.lastMessage) > 0
                 AND (
                     m.content = conversations.lastMessage
-                    OR substr(m.content, 1, 100) = conversations.lastMessage
+                    OR (
+                        substr(m.content, 1, length(conversations.lastMessage)) = conversations.lastMessage
+                        AND NOT EXISTS (
+                            SELECT 1 FROM messages m3
+                            WHERE m3.conversationHash = conversations.peerHash
+                                AND m3.identityHash = conversations.identityHash
+                                AND m3.content = conversations.lastMessage
+                        )
+                    )
                 )
                 AND (
                     COALESCE(m.receivedAt, m.timestamp) = conversations.lastMessageTimestamp
@@ -200,10 +212,7 @@ interface ConversationDao {
                         SELECT 1 FROM messages m2
                         WHERE m2.conversationHash = conversations.peerHash
                             AND m2.identityHash = conversations.identityHash
-                            AND (
-                                m2.content = conversations.lastMessage
-                                OR substr(m2.content, 1, 100) = conversations.lastMessage
-                            )
+                            AND substr(m2.content, 1, length(conversations.lastMessage)) = conversations.lastMessage
                             AND COALESCE(m2.receivedAt, m2.timestamp) = conversations.lastMessageTimestamp
                     )
                 )

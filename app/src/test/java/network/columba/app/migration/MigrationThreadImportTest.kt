@@ -296,6 +296,38 @@ class MigrationThreadImportTest {
         }
 
     @Test
+    fun `pre-v10 import pairs a preview truncated across an emoji with its thread`() =
+        runTest {
+            // sanitizePreview truncates in UTF-16 code units, so a preview cut
+            // across an emoji is shorter in characters than MAX_PREVIEW_LENGTH.
+            // SQLite substr counts characters, so the repair must truncate the
+            // candidate content to the preview's own length, not a fixed 100,
+            // or the emoji preview never matches and the card opens Main.
+            val emojiContent = "😀" + "a".repeat(99)
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = TextSanitizer.sanitizePreview(emojiContent),
+                                    previewTimestamp = 200L,
+                                    threadedContent = emojiContent,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            assertArrayEquals(
+                THREAD_BYTES,
+                database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)?.lastMessageThreadId,
+            )
+        }
+
+    @Test
     fun `received preview keeps its thread when the bundle lost the arrival time`() =
         runTest {
             // The preview is a received thread message: the source device stored

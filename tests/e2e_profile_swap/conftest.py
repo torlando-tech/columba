@@ -52,6 +52,12 @@ SETTLE_S = 25          # after a cold start, let RNS finish INITIALIZING
 RECOVERY_S = int(os.environ.get("COLUMBA_RECOVERY_S", "30"))  # auto-recovery window
 RESTART_S = 35         # UI Restart path settle time (full RNS re-init + apply)
 
+# CI artifact dir for this job: .github/workflows/ci.yml uploads
+# artifacts/rns-recovery-e2e/ (rns-recovery-e2e-evidence). Failure evidence is
+# written here relative to the pytest cwd - repo root in CI, this suite's dir
+# under run.sh - so a precondition timeout is diagnosable from the bundle.
+ARTIFACT_DIR = "artifacts/rns-recovery-e2e"
+
 
 class Adb:
     """Thin, logcat-parse-aware adb wrapper. No retry logic here  - the test
@@ -101,9 +107,17 @@ class Adb:
         # as a missing logcat reply inside the caller's own windows (which is
         # what this suite asserts on), never as a host-side TimeoutExpired
         # that aborts the test with an unrelated message.
+        # Bounds: 2026-12-03 CI (run 47037503536) both tests ERRORed on a
+        # host-side TimeoutExpired with a healthy emulator - the old 12s
+        # device / 25s host pair was tight once #1367's profile work made
+        # RESTART_SERVICE handling slower (the restart waits on interface
+        # teardown). 30s device / 40s host keeps the DEVICE side first, so a
+        # legitimately slow receiver is not failed in the shared precondition
+        # while a wedged adb still surfaces as a host timeout (with logcat,
+        # see Device.onboard).
         return self.shell(
-            f"timeout 12 am broadcast -n {RECEIVER} -a {action} {toks}".rstrip(),
-            timeout=25,
+            f"timeout 30 am broadcast -n {RECEIVER} -a {action} {toks}".rstrip(),
+            timeout=40,
         )
 
     def logcat(self, clear: bool = False) -> str:
@@ -241,7 +255,42 @@ class Device:
 
         Used only on a clean CI emulator; on an already-onboarded device the
         suite's precondition finds a destination and never calls this.
+
+        ONE retry on a host-side subprocess.TimeoutExpired: 2026-12-03 CI
+        (run 47037503536) both suite tests ERRORed here when a single
+        broadcast missed its window on a healthy emulator, before any scenario
+        ran. The retry lives at THIS level - the low-level Adb wrapper stays
+        deliberately retry-free (see its docstring). A second timeout
+        re-raises after dumping logcat into ARTIFACT_DIR, so the retry can
+        never mask a real failure: the ERROR survives, now with evidence.
         """
+        for attempt in (1, 2):
+            try:
+                return self._onboard_once(timeout)
+            except subprocess.TimeoutExpired as exc:
+                if attempt == 2:
+                    self._dump_logcat_on_timeout(exc)
+                    raise
+                print(f"[#1127] onboard attempt {attempt} timed out "
+                      f"({exc}); retrying once")
+
+    def _dump_logcat_on_timeout(self, exc: subprocess.TimeoutExpired) -> None:
+        """Best-effort logcat capture into the CI artifact dir so a repeat
+        onboard() timeout is diagnosable from the uploaded bundle instead of
+        a bare red job. Never raises - the original TimeoutExpired must
+        survive it."""
+        try:
+            os.makedirs(ARTIFACT_DIR, exist_ok=True)
+            path = os.path.join(ARTIFACT_DIR, "onboard-timeout-logcat.log")
+            with open(path, "w") as f:
+                f.write(f"# TimeoutExpired: {exc}\n\n"
+                        f"## {LOGCAT_TAG} filter\n{self.a.logcat()}\n\n"
+                        f"## full logcat\n{self.a.logcat_all()}\n")
+            print(f"[#1127] onboard timeout - logcat captured to {path}")
+        except (OSError, subprocess.SubprocessError) as dump_err:
+            print(f"[#1127] logcat capture failed: {dump_err}")
+
+    def _onboard_once(self, timeout: float) -> bool:
         # Ensure the app is foregrounded and given time to initialize the
         # python RNS backend before the hook reads the live identity.
         self.a.shell(

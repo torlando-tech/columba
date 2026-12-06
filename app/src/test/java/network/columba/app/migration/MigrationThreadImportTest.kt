@@ -20,7 +20,9 @@ import network.columba.app.data.crypto.IdentityKeyEncryptor
 import network.columba.app.data.database.InterfaceDatabase
 import network.columba.app.data.database.dao.InterfaceDao
 import network.columba.app.data.db.ColumbaDatabase
+import network.columba.app.data.db.entity.ConversationEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.data.db.entity.MessageEntity
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.service.PropagationNodeManager
 import org.junit.After
@@ -138,8 +140,192 @@ class MigrationThreadImportTest {
             assertNull(database.threadDao().getThread(LOCAL_IDENTITY, PEER, THREAD_BYTES))
         }
 
-    private fun bundle() =
+    @Test
+    fun `imported preview keeps Main as its target when a thread reply is newer`() =
+        runTest {
+            // The bundle's preview is the older Main message; the newest message
+            // in that chat is the thread reply. Ordering by newest would point the
+            // card at the thread, which is where the preview is not.
+            requireSuccess(importer.importData(Uri.EMPTY, cachedZipFile = tempZipFile(zip(bundle()))))
+
+            val imported = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("Root message", imported?.lastMessage)
+            assertNull(imported?.lastMessageThreadId)
+        }
+
+    @Test
+    fun `imported preview carries the thread of the message it came from`() =
+        runTest {
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "In the thread",
+                                    previewTimestamp = 200L,
+                                    previewThreadId = THREAD_HEX,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            val imported = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("In the thread", imported?.lastMessage)
+            assertArrayEquals(THREAD_BYTES, imported?.lastMessageThreadId)
+        }
+
+    @Test
+    fun `import does not retarget chats it never carried`() =
+        runTest {
+            // A live chat the bundle does not contain: its preview is an older
+            // Main message that happened to save after a newer thread reply, so
+            // Main is the right target and only save order could have known it.
+            database.conversationDao().insertConversationIgnore(
+                ConversationEntity(
+                    peerHash = OTHER_PEER,
+                    identityHash = LOCAL_IDENTITY,
+                    peerName = "Other",
+                    peerPublicKey = null,
+                    lastMessage = "older main message",
+                    lastMessageTimestamp = 100L,
+                ),
+            )
+            database.messageDao().insertMessage(
+                MessageEntity(
+                    id = "other-main",
+                    conversationHash = OTHER_PEER,
+                    identityHash = LOCAL_IDENTITY,
+                    content = "older main message",
+                    timestamp = 100L,
+                    isFromMe = true,
+                ),
+            )
+            database.messageDao().insertMessage(
+                MessageEntity(
+                    id = "other-threaded",
+                    conversationHash = OTHER_PEER,
+                    identityHash = LOCAL_IDENTITY,
+                    content = "newer thread reply",
+                    timestamp = 200L,
+                    isFromMe = false,
+                    threadId = THREAD_BYTES,
+                ),
+            )
+
+            val bundleBytes =
+                zip(
+                    bundle(
+                        previewContent = "In the thread",
+                        previewTimestamp = 200L,
+                        version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                    ),
+                )
+
+            requireSuccess(importer.importData(Uri.EMPTY, cachedZipFile = tempZipFile(bundleBytes)))
+
+            val untouched = database.conversationDao().getConversation(OTHER_PEER, LOCAL_IDENTITY)
+            assertEquals("older main message", untouched?.lastMessage)
+            assertNull("a chat outside the bundle must keep its preview thread", untouched?.lastMessageThreadId)
+            // Positive control: the repair did run, for the chat the bundle carried.
+            assertArrayEquals(
+                THREAD_BYTES,
+                database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)?.lastMessageThreadId,
+            )
+        }
+
+    @Test
+    fun `pre-v10 preview text pairs the card with the thread it came from`() =
+        runTest {
+            // Bundles before v10 carry no preview thread, so the pairing comes
+            // from the preview text matching the message that produced it.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "In the thread",
+                                    previewTimestamp = 200L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            assertArrayEquals(
+                THREAD_BYTES,
+                database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)?.lastMessageThreadId,
+            )
+        }
+
+    @Test
+    fun `received preview keeps its thread when the bundle lost the arrival time`() =
+        runTest {
+            // The preview is a received thread message: the source device stored
+            // its arrival time (5555) beside the preview, but a bundle exports
+            // only send times, so no imported row sits at that instant. Matching
+            // on the instant found nothing and left the card on Main.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "In the thread",
+                                    previewTimestamp = 5555L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            val restored = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("In the thread", restored?.lastMessage)
+            assertArrayEquals(THREAD_BYTES, restored?.lastMessageThreadId)
+        }
+
+    @Test
+    fun `Main preview keeps opening Main when the bundle lost the arrival time`() =
+        runTest {
+            // Same lost arrival time, preview from Main: the text matches the
+            // Main message, so the card stays on Main instead of following the
+            // newer thread reply.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "Root message",
+                                    previewTimestamp = 5555L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            val restored = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("Root message", restored?.lastMessage)
+            assertNull(restored?.lastMessageThreadId)
+        }
+
+    private fun bundle(
+        previewContent: String = "Root message",
+        previewTimestamp: Long = 100L,
+        previewThreadId: String? = null,
+        version: Int = MigrationBundle.CURRENT_VERSION,
+    ) =
         MigrationBundle(
+            version = version,
             identities = emptyList(),
             conversations =
                 listOf(
@@ -148,10 +334,11 @@ class MigrationThreadImportTest {
                         identityHash = LOCAL_IDENTITY,
                         peerName = "Peer",
                         peerPublicKey = null,
-                        lastMessage = "Root message",
-                        lastMessageTimestamp = 100L,
+                        lastMessage = previewContent,
+                        lastMessageTimestamp = previewTimestamp,
                         unreadCount = 0,
                         lastSeenTimestamp = 0L,
+                        lastMessageThreadId = previewThreadId,
                     ),
                 ),
             messages =
@@ -223,6 +410,7 @@ class MigrationThreadImportTest {
     private companion object {
         const val LOCAL_IDENTITY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         const val PEER = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        const val OTHER_PEER = "cccccccccccccccccccccccccccccccc"
         const val THREAD_HEX = "0123456789abcdef0123456789abcdef"
         val THREAD_BYTES: ByteArray =
             ByteArray(16) {

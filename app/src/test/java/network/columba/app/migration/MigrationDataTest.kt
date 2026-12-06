@@ -237,7 +237,7 @@ class MigrationDataTest {
             )
 
         assertEquals(MigrationBundle.CURRENT_VERSION, bundle.version)
-        assertEquals(9, bundle.version)
+        assertEquals(10, bundle.version)
     }
 
     @Test

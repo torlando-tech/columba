@@ -1,6 +1,5 @@
 package network.columba.app.test
 
-import androidx.paging.PagingData
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -14,7 +13,6 @@ import network.columba.app.ui.model.ThreadSheetUiState
 import network.columba.app.viewmodel.MessagingViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 
 /**
  * Stand-in for the [MessagingViewModel] [network.columba.app.ui.screens.MessagingScreen] reads.
@@ -35,7 +33,7 @@ object MessagingScreenHarnessFixtures {
     ): MessagingViewModel {
         val viewModel = mockk<MessagingViewModel>(relaxed = true)
 
-        every { viewModel.messages } returns flowOf(PagingData.from(messages))
+        every { viewModel.messages } returns MessagingTestFixtures.completedMessagesFlow(messages)
         every { viewModel.peerActivity } returns MutableStateFlow(null)
         every { viewModel.announceInfo } returns MutableStateFlow(null)
         every { viewModel.currentConversationHash } returns
@@ -91,8 +89,9 @@ object MessagingScreenHarnessFixtures {
         every { viewModel.threadHooks } returns MutableStateFlow(emptyMap())
         every { viewModel.threadView } returns MutableStateFlow(null)
         every { viewModel.threadComposerPrefill } returns MutableSharedFlow()
+        every { viewModel.threadsSettingsLoaded } returns MutableStateFlow(true)
 
-        every { viewModel.loadMessages(any(), any()) } just Runs
+        every { viewModel.loadMessages(any(), any(), any()) } just Runs
         every { viewModel.syncFromPropagationNode() } just Runs
         every { viewModel.toggleContact() } just Runs
 

@@ -1,7 +1,13 @@
 package network.columba.app.test
 
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import network.columba.app.data.repository.Announce
 import network.columba.app.ui.model.MessageUi
+import kotlinx.coroutines.flow.Flow
 import network.columba.app.ui.model.ReplyPreviewUi
 
 /**
@@ -431,4 +437,25 @@ object MessagingTestFixtures {
         deliveryMethod = if (isFromMe) "direct" else null,
         errorMessage = null,
     )
+
+    /**
+     * A one-page message list as the screen really sees it. The screen shows the
+     * empty state only once a load has finished, and `flowOf(PagingData.from(..))`
+     * carries no load states at all - the pager sits in its initial `Loading`
+     * forever - so a screen under that fake can never reach "loaded, nothing
+     * here". A real [Pager] over a finished source does.
+     */
+    fun completedMessagesFlow(messages: List<MessageUi> = emptyList()): Flow<PagingData<MessageUi>> =
+        Pager(
+            PagingConfig(pageSize = 20),
+            pagingSourceFactory = {
+                object : PagingSource<Int, MessageUi>() {
+                    override suspend fun load(
+                        params: LoadParams<Int>,
+                    ): LoadResult<Int, MessageUi> = LoadResult.Page(messages, null, null)
+
+                    override fun getRefreshKey(state: PagingState<Int, MessageUi>): Int? = null
+                }
+            },
+        ).flow
 }

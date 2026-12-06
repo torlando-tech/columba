@@ -596,6 +596,81 @@ class MessagingViewModelTest {
         }
 
     @Test
+    fun `loadMessages opens the thread the route named`() =
+        runTest {
+            val entryThread = "02000000000000000000000000000002"
+            every { settingsRepository.threadsEnabledFlow } returns flowOf(true)
+            coEvery {
+                conversationRepository.threadsForConversation(testPeerHash, includeArchived = true)
+            } returns flowOf(emptyList())
+            coEvery { conversationRepository.observeUnreadCountsPerThread(testPeerHash) } returns flowOf(emptyList())
+            coEvery { conversationRepository.observeLastMessagesPerThread(testPeerHash) } returns flowOf(emptyList())
+            coEvery { conversationRepository.observeMessageCountsPerThread(testPeerHash) } returns flowOf(emptyList())
+            coEvery { conversationRepository.observeFirstMessagesPerThread(testPeerHash) } returns flowOf(emptyList())
+            coEvery { conversationRepository.getDraft(any(), any()) } returns null
+            coEvery {
+                conversationRepository.getThreadMessagesPaged(testPeerHash, any(), any())
+            } returns flowOf(PagingData.empty())
+            // Stubbed before construction: the message flow captures the flows it
+            // combines when the view model is built.
+            val viewModel = createTestViewModel()
+
+            viewModel.loadMessages(testPeerHash, testPeerName, entryThread)
+
+            // The target is named in the same synchronous step as the conversation:
+            // a page of Main (or of the flat list) rendered under the thread a chat
+            // card previewed is the bug this pins.
+            assertEquals(entryThread, viewModel.selectedThread.value)
+
+            viewModel.messages.first()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) {
+                conversationRepository.getThreadMessagesPaged(
+                    testPeerHash,
+                    match { it.contentEquals(entryThread.hexToBytes()) },
+                    any(),
+                )
+            }
+            coVerify(exactly = 0) { conversationRepository.getMessagesPaged(any()) }
+            coVerify(exactly = 0) { conversationRepository.getMainMessagesPaged(any(), any()) }
+            // The composer follows the same target: the thread's own draft.
+            coVerify(exactly = 1) {
+                conversationRepository.getDraft(
+                    testPeerHash,
+                    match { it?.contentEquals(entryThread.hexToBytes()) == true },
+                )
+            }
+        }
+
+    @Test
+    fun `loadMessages names no thread while the threads flag is known off`() =
+        runTest {
+            val entryThread = "02000000000000000000000000000002"
+            stubThreadSurface()
+            // The stored false has already been emitted, so the observer that
+            // collapses a selection to Main will not run again for it: naming a
+            // thread here would leave it selected for good.
+            val flag = MutableStateFlow(false)
+            every { settingsRepository.threadsEnabledFlow } returns flag
+            val viewModel = createTestViewModel()
+            advanceUntilIdle()
+            assertTrue("the flag must be loaded as off", viewModel.threadsSettingsLoaded.value)
+
+            viewModel.loadMessages(testPeerHash, testPeerName, entryThread)
+
+            // Display, draft, and send read Main while threads are off, so the
+            // stored selection may not name a thread: the composer would save the
+            // text the user types to a target the list never shows, and that draft
+            // is gone when they leave the chat.
+            assertNull("threads off leaves no thread selected", viewModel.selectedThread.value)
+
+            viewModel.messages.first()
+            advanceUntilIdle()
+            coVerify(exactly = 0) { conversationRepository.getThreadMessagesPaged(any(), any(), any()) }
+        }
+
+    @Test
     fun `undo of archiving the open thread returns to that thread`() =
         runTest {
             val openThread = "02000000000000000000000000000002"

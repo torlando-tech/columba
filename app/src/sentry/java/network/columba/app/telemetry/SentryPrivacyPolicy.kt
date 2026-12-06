@@ -22,11 +22,12 @@ internal class SentryPrivacyPolicy(
     private val proguardUuid: String? = null,
 ) {
     fun event(input: SentryEvent): SentryEvent? {
-        var anrMessage: String? = null
+        // Re-derived from the lifted message so the transport's second pass keeps the duration.
+        var anrMessage = input.message?.formatted?.takeIf { ANR_MESSAGE.matches(it) }
         val exceptions =
             input.exceptions.orEmpty().takeLast(8).mapNotNull { exception ->
                 val safeType = symbol(exception.type) ?: return@mapNotNull null
-                if (anrMessage == null && safeType == ANR_EXCEPTION_TYPE && ANR_MESSAGE.matches(exception.value.orEmpty())) {
+                if (anrMessage == null && safeType.substringAfterLast('.') == ANR_EXCEPTION_TYPE && ANR_MESSAGE.matches(exception.value.orEmpty())) {
                     anrMessage = exception.value
                 }
                 SentryException().apply {

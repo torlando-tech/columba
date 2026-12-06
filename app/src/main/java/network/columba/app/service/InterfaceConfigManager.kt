@@ -127,6 +127,34 @@ class InterfaceConfigManager
                 withTimeout(APPLY_CHANGES_TIMEOUT_MS) {
                     Log.i(TAG, "==== Applying Interface Configuration Changes (Service Restart) ====")
 
+                    // Step 0: Resolve the active identity's key BEFORE any
+                    // teardown. A password-protected identity whose password was
+                    // not supplied this process cannot be decrypted, and the
+                    // restart below stops the service before Step 9 would
+                    // previously have noticed — leaving the app offline with no
+                    // way to apply. Fail now, while the old (still-working)
+                    // Reticulum instance is untouched. An unlocked protected
+                    // identity has its key cached, so a password-protected but
+                    // already-unlocked state passes here and proceeds.
+                    val activeIdentityEarly = identityRepository.getActiveIdentitySync()
+                    val earlyDeliveryKey =
+                        if (activeIdentityEarly != null) {
+                            identityKeyProvider
+                                .getDecryptedKeyData(activeIdentityEarly.identityHash)
+                                .onFailure { Log.e(TAG, "Could not decrypt identity key: $it") }
+                                .getOrNull()
+                        } else {
+                            null
+                        }
+                    if (activeIdentityEarly != null && earlyDeliveryKey == null) {
+                        Log.w(
+                            TAG,
+                            "Active identity key not decryptable (password-protected and locked?) " +
+                                "- refusing to apply before service shutdown",
+                        )
+                        throw UiMessageException(UiMessage.Text(R.string.iface_apply_requires_unlock))
+                    }
+
                     // Step 1: Stop message collector
                     Log.d(TAG, "Step 1: Stopping message collector...")
                     messageCollector.stopCollecting()
@@ -291,45 +319,23 @@ class InterfaceConfigManager
                     // Step 9: Initialize Reticulum with new config
                     Log.d(TAG, "Step 9: Initializing Reticulum with new configuration...")
 
-                    // Load active identity and decrypt its key in memory — same pattern
-                    // ColumbaApplication uses on cold start. Writing the raw key to
-                    // files/reticulum/identity_<hash> here would recreate the plaintext
-                    // file on every interface toggle, defeating the on-disk scrub.
+                    // The key is decrypted in memory (never written to
+                    // files/reticulum/identity_<hash>), same pattern ColumbaApplication
+                    // uses on cold start, so interface toggles do not recreate the
+                    // plaintext file and defeat the on-disk scrub.
                     //
                     // The is_applying_config flag was set synchronously in Step 3 to keep
                     // ColumbaApplication.onCreate from racing us to reinitialize. The
                     // outer try/finally clears it on every exit path (success, throw,
                     // timeout), so individual early-return branches just throw.
-                    val activeIdentity = identityRepository.getActiveIdentitySync()
-                    if (activeIdentity != null &&
-                        runCatching {
-                            identityRepository.requiresPassword(activeIdentity.identityHash)
-                        }.getOrDefault(true)
-                    ) {
-                        Log.w(
-                            TAG,
-                            "Active identity ${activeIdentity.identityHash.take(8)}... is password-protected " +
-                                "(or password status unreadable) - skipping apply until unlock",
-                        )
-                        throw UiMessageException(UiMessage.Text(R.string.iface_apply_requires_unlock))
-                    }
-                    val deliveryKey =
-                        if (activeIdentity != null) {
-                            identityKeyProvider
-                                .getDecryptedKeyData(activeIdentity.identityHash)
-                                .onFailure { Log.e(TAG, "Could not decrypt identity key: $it") }
-                                .getOrNull()
-                        } else {
-                            null
-                        }
-                    if (activeIdentity != null && deliveryKey == null) {
-                        Log.e(
-                            TAG,
-                            "Active identity ${activeIdentity.identityHash.take(8)}... present but key decryption " +
-                                "returned null - refusing to restart with an ephemeral identity",
-                        )
-                        throw UiMessageException(UiMessage.Text(R.string.iface_apply_key_unavailable))
-                    }
+                    // The active identity and its key were resolved in Step 0,
+                    // BEFORE the service was shut down — an undecryptable
+                    // (password-locked) identity already failed the apply there,
+                    // while the old instance was still serving. Reuse that
+                    // snapshot instead of re-reading: re-decrypting here could
+                    // fail after the fact, when the service is already down.
+                    val activeIdentity = activeIdentityEarly
+                    val deliveryKey = earlyDeliveryKey
                     val displayName = activeIdentity?.displayName
                     Log.d(TAG, "Active identity: ${if (activeIdentity != null) "set (in-memory key)" else "none"}")
 

@@ -1039,7 +1039,6 @@
     <string name="update_network_error">Network error</string>
     <!-- InterfaceConfigManager -->
     <string name="iface_apply_requires_unlock">Active identity requires unlock before interface config can apply</string>
-    <string name="iface_apply_key_unavailable">Active identity key unavailable; aborting apply</string>
     <string name="iface_apply_init_failed">Failed to initialize Reticulum: %1$s</string>
     <!-- PageImageLoader -->
     <string name="page_image_malformed_url">Malformed image URL: %1$s</string>
@@ -2336,6 +2335,41 @@
     </plurals>
     <string name="identity_my_identity_title">My Identity</string>
     <string name="identity_icon_cd">Identity</string>
+    <!-- App lock (identity key protection) -->
+    <string name="app_lock_title">App Lock</string>
+    <string name="app_lock_subtitle">Enter your password or use your screen lock to continue</string>
+    <string name="app_lock_unlock_button">Unlock</string>
+    <string name="app_lock_wrong_password">Incorrect password</string>
+    <string name="app_lock_no_credential">No screen lock is set on this device. Set one up to use App Lock.</string>
+    <string name="app_lock_open_security_settings">Open Security Settings</string>
+    <string name="app_lock_relock_immediately">Immediately</string>
+    <string name="app_lock_relock_1m">1 min</string>
+    <string name="app_lock_relock_5m">5 min</string>
+    <string name="app_lock_relock_15m">15 min</string>
+    <string name="app_lock_relock_60m">60 min</string>
+    <string name="app_lock_relock_never">Never</string>
+    <string name="app_lock_enabled_desc">Require unlock when returning to the app</string>
+
+    <!-- Identity password protection -->
+    <string name="identity_password_protection_title">Password Protection</string>
+    <string name="identity_password_new">New password</string>
+    <string name="identity_password_confirm">Confirm password</string>
+    <string name="identity_password_old">Current password</string>
+    <string name="identity_password_set">Set Password</string>
+    <string name="identity_password_change">Change Password</string>
+    <string name="identity_password_remove">Remove Password</string>
+    <string name="identity_password_set_done">Password protection enabled</string>
+    <string name="identity_password_changed_done">Password changed</string>
+    <string name="identity_password_removed_done">Password protection removed</string>
+    <string name="identity_password_wrong">Incorrect password</string>
+    <string name="identity_password_no_recovery_hint">Forgotten passwords cannot be recovered. If you lose this password you lose access to this identity.</string>
+
+    <!-- Export authentication -->
+    <string name="export_auth_biometric_title">Unlock export</string>
+    <string name="export_auth_biometric_subtitle">Authenticate to export this identity key</string>
+    <string name="export_auth_password_title">Identity Password Required</string>
+    <string name="export_auth_password_body">This identity is password-protected. Enter its password to export the key.</string>
+
     <string name="identity_display_name_identity">Display Name &amp; Identity</string>
     <string name="identity_display_name_desc">Your display name is shown to other peers when you send announces and messages.</string>
     <string name="identity_current_name">Current: %1$s</string>

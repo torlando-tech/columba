@@ -23,6 +23,7 @@ import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.entity.ConversationEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.db.entity.MessageEntity
+import network.columba.app.data.util.TextSanitizer
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.service.PropagationNodeManager
 import org.junit.After
@@ -264,6 +265,37 @@ class MigrationThreadImportTest {
         }
 
     @Test
+    fun `pre-v10 import pairs a preview truncated after deletion with its thread`() =
+        runTest {
+            // Deleting the newest message rebuilds the preview with
+            // sanitizePreview, keeping only its first 100 characters. A pre-v10
+            // bundle carries no preview thread, so the repair must still pair the
+            // shortened preview with the thread of the longer message it came from.
+            val longContent = "Trip budget update: the deposit is confirmed. ".repeat(3)
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = TextSanitizer.sanitizePreview(longContent),
+                                    previewTimestamp = 200L,
+                                    threadedContent = longContent,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            assertArrayEquals(
+                THREAD_BYTES,
+                database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)?.lastMessageThreadId,
+            )
+        }
+
+    @Test
     fun `received preview keeps its thread when the bundle lost the arrival time`() =
         runTest {
             // The preview is a received thread message: the source device stored
@@ -320,6 +352,7 @@ class MigrationThreadImportTest {
 
     private fun bundle(
         previewContent: String = "Root message",
+        threadedContent: String = "In the thread",
         previewTimestamp: Long = 100L,
         previewThreadId: String? = null,
         version: Int = MigrationBundle.CURRENT_VERSION,
@@ -358,7 +391,7 @@ class MigrationThreadImportTest {
                         id = "msg-threaded",
                         conversationHash = PEER,
                         identityHash = LOCAL_IDENTITY,
-                        content = "In the thread",
+                        content = threadedContent,
                         timestamp = 200L,
                         isFromMe = true,
                         status = "sent",

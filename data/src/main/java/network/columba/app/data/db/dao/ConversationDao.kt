@@ -157,7 +157,10 @@ interface ConversationDao {
      *
      * The preview text is the link a bundle preserves: `lastMessage` is the
      * content of the previewing message, so the row carrying that text carries
-     * the thread. The stored preview timestamp cannot be the key here - bundles
+     * the thread. A delete rebuilds the preview with `sanitizePreview`, keeping
+     * only the first 100 characters of a longer message, so the comparison is a
+     * prefix match: the row whose content starts with the preview carries the
+     * thread. The stored preview timestamp cannot be the key here - bundles
      * export `timestamp` only, while the preview timestamp is
      * `receivedAt ?: timestamp`, so a received preview's instant exists on no
      * imported row. It only breaks ties: candidates that do land on it win, and
@@ -183,14 +186,15 @@ interface ConversationDao {
             SELECT m.threadId FROM messages m
             WHERE m.conversationHash = conversations.peerHash
                 AND m.identityHash = conversations.identityHash
-                AND m.content = conversations.lastMessage
+                AND length(conversations.lastMessage) > 0
+                AND substr(m.content, 1, length(conversations.lastMessage)) = conversations.lastMessage
                 AND (
                     COALESCE(m.receivedAt, m.timestamp) = conversations.lastMessageTimestamp
                     OR NOT EXISTS (
                         SELECT 1 FROM messages m2
                         WHERE m2.conversationHash = conversations.peerHash
                             AND m2.identityHash = conversations.identityHash
-                            AND m2.content = conversations.lastMessage
+                            AND substr(m2.content, 1, length(conversations.lastMessage)) = conversations.lastMessage
                             AND COALESCE(m2.receivedAt, m2.timestamp) = conversations.lastMessageTimestamp
                     )
                 )

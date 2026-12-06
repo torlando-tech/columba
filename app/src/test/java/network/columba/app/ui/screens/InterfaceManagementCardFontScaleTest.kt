@@ -20,9 +20,10 @@ import org.robolectric.annotation.GraphicsMode
  * widths, so font scale would have no observable effect (plan §2.1 note 1).
  *
  * This is NOT the screen-level layer-C class: [InterfaceManagementScreen] resolves its import view
- * model with a body-level `hiltViewModel()`, which needs the seeded-store rig proven in
- * `SettingsScreenHarness` (see [InterfaceManagementCardReachabilityFixture] for the finding);
- * that rig is not built yet, so the screen-level layer stays open (issue 079).
+ * model with a body-level `hiltViewModel()`, which needs a seeded-`ViewModelStoreOwner` rig above
+ * the screen — main's `SettingsScreenHarness` (PR #1432) proves it for the same shape (see
+ * [InterfaceManagementCardReachabilityFixture] for the finding); the rig is not built here yet, so
+ * the screen-level layer stays open (issue 079).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)

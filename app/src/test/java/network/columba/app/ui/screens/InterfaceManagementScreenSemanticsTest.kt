@@ -32,10 +32,11 @@ import java.io.File
  *
  * **Why no tree of the screen itself:** [InterfaceManagementScreen] resolves its import view
  * model with a body-level `hiltViewModel<InterfaceImportViewModel>()`, which throws outside a
- * Hilt component graph unless the lookup is seeded. The seeded-`ViewModelStoreOwner` rig in
- * `SettingsScreenHarness` mounts exactly this shape without a DI graph (wave-3 finding), so the
- * screen-level golden is a buildable follow-up (issue 079), not an impossibility; this class
- * pins the surfaces that compose as-is.
+ * Hilt component graph unless the lookup is seeded. Seeding a `ViewModelStoreOwner` above the
+ * screen mounts exactly this shape without a DI graph — the rig main's `SettingsScreenHarness`
+ * (PR #1432, merged after this branch's base) proves; it is not built here yet, so the
+ * screen-level golden is a follow-up (issue 079), not an impossibility. This class pins the
+ * surfaces that compose as-is.
  *
  * Every tree is taken with [snapshotAllWindows] rather than a single root: the context menu and
  * the dialogs are their own compose windows, and those are exactly the labels a `:ui` extraction

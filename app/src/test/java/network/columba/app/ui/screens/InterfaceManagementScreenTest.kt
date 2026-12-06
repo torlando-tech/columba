@@ -726,10 +726,10 @@ class InterfaceManagementScreenTest {
     // the self-dismissing message rows and the runtime-only rows.
     //
     // None of them renders `InterfaceManagementScreen` itself: the screen resolves its import
-    // view model with a body-level `hiltViewModel()`, which needs the seeded-store rig
-    // `SettingsScreenHarness` proves for the same shape (wave-3 finding) — not built yet, so the
-    // screen-level layer stays open (issue 079). Each composable that makes up the screen is
-    // exercised directly instead.
+    // view model with a body-level `hiltViewModel()`, which needs a seeded-`ViewModelStoreOwner`
+    // rig above the screen (the one main's `SettingsScreenHarness`, PR #1432, proves for the same
+    // shape) — not built here yet, so the screen-level layer stays open (issue 079). Each
+    // composable that makes up the screen is exercised directly instead.
 
     private val tcp =
         InterfaceEntity(

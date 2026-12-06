@@ -31,9 +31,10 @@ import org.junit.rules.RuleChain
  *
  * **This is the row-level layer, not the screen-level one.** [InterfaceManagementScreen] resolves
  * its import view model with a body-level `hiltViewModel<InterfaceImportViewModel>()`; mounting it
- * needs the seeded-`ViewModelStoreOwner` rig `SettingsScreenHarness` proves for the same shape
- * (`.scratch/ui-extraction-harness/findings/harness-wave3-hiltviewmodel-in-body-and-capability-gates.md`),
- * which is not built yet — issue 079 records the screen-level layer as the follow-up.
+ * needs a seeded-`ViewModelStoreOwner` rig above the screen — the one main's `SettingsScreenHarness`
+ * (PR #1432, merged after this branch's base) proves for the same shape, documented in
+ * `.scratch/ui-extraction-harness/findings/harness-wave3-hiltviewmodel-in-body-and-capability-gates.md`.
+ * The rig is not built here yet — issue 079 records the screen-level layer as the follow-up.
  * The screen's Scaffold (its top bar back action and the + FAB) is therefore NOT characterized
  * here. What is characterized is the row the screen repeats: [InterfaceCard], which carries the
  * per-interface enable switch — the screen's only row-level primary action — under the two

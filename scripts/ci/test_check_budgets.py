@@ -365,6 +365,25 @@ class CancellationTextGamingTest(unittest.TestCase):
         ]
         self.assertEqual(cancel.analyze(lines), (0, 0))
 
+    def test_comment_brace_in_template_does_not_hide_later_catch(self):
+        lines = [
+            "suspend fun f() {",
+            '  val s = "${value /* { */}"',
+            "  try { b() } catch (e: Exception) { log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_line_comment_brace_in_template_does_not_hide_later_catch(self):
+        lines = [
+            "suspend fun f() {",
+            '  val s = "${value // { still open',
+            '    + 1}"',
+            "  try { b() } catch (e: Exception) { log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
 
 class ScratchTicketsTest(unittest.TestCase):
     def _issues(self, tmp, files):

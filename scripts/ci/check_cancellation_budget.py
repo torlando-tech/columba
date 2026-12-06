@@ -127,11 +127,21 @@ def _string_end(text, k):
 def _template_end(text, k):
     """Index after the `}` closing the template expression opened at k-2.
 
-    Tracks nested braces and skips nested string/char literals so their
-    braces and quotes do not terminate the expression early."""
+    Tracks nested braces, skips nested string/char literals (their braces
+    and quotes must not terminate the expression), and skips comments —
+    a brace inside `${x /* { */}` or `${x // {\n` is comment text, not
+    code, and must not keep the scan open past the real closing brace."""
     n = len(text)
     d = 1
     while k < n and d:
+        if text.startswith("//", k):
+            j = text.find("\n", k)
+            k = n if j < 0 else j
+            continue
+        if text.startswith("/*", k):
+            j = text.find("*/", k)
+            k = n if j < 0 else j + 2
+            continue
         c = text[k]
         if c == '"':
             k = _string_end(text, k)

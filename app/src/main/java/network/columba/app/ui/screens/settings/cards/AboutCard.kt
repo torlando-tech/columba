@@ -185,6 +185,17 @@ fun AboutCard(
                 Text(stringResource(R.string.about_attr_compose), style = MaterialTheme.typography.bodySmall)
             }
 
+            // Translator credit: locales provide their own sentence via
+            // about_translation_credit; the empty default hides the line in English.
+            val translationCredit = stringResource(R.string.about_translation_credit)
+            if (translationCredit.isNotBlank()) {
+                Text(
+                    text = translationCredit,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             HorizontalDivider()
 
             // Updates

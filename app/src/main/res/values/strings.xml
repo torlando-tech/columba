@@ -2524,6 +2524,9 @@
     <string name="about_attr_lxmf">LXMF by Mark Qvist</string>
     <string name="about_attr_material">Material Design 3</string>
     <string name="about_attr_compose">Jetpack Compose</string>
+    <!-- Translator credit: empty by default, so the English UI renders no line.
+         Each values-<lang>/strings.xml provides the full sentence in its language. -->
+    <string name="about_translation_credit"/>
     <string name="about_updates">Updates</string>
     <string name="about_include_prereleases">Include pre-releases</string>
     <string name="about_check_for_updates">Check for Updates</string>

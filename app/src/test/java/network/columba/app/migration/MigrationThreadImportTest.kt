@@ -383,6 +383,41 @@ class MigrationThreadImportTest {
         }
 
     @Test
+    fun `received preview keeps its thread when a Main row lands on the lost arrival time`() =
+        runTest {
+            // The preview is a received thread message ("OK", sent 200,
+            // arrived 300). A bundle exports send times only, so the thread
+            // row sits at 200, not at the preview's stored instant 300 - but
+            // Main's "OK thanks" (sent 300) does sit there and starts with
+            // the preview. Filtering the instant vetoed the identical thread
+            // row while the identical-row rule vetoed that Main row,
+            // rejecting every candidate and opening Main; ranking keeps the
+            // identical row.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "OK",
+                                    threadedContent = "OK",
+                                    previewTimestamp = 300L,
+                                    rootContent = "OK thanks",
+                                    rootTimestamp = 300L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            val restored = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("OK", restored?.lastMessage)
+            assertArrayEquals(THREAD_BYTES, restored?.lastMessageThreadId)
+        }
+
+    @Test
     fun `Main preview keeps opening Main when a thread reply starts with its text`() =
         runTest {
             // Same lost arrival time, but the newer thread reply starts with the
@@ -417,7 +452,9 @@ class MigrationThreadImportTest {
         previewTimestamp: Long = 100L,
         previewThreadId: String? = null,
         version: Int = MigrationBundle.CURRENT_VERSION,
-    ) =
+        rootContent: String = "Root message",
+        rootTimestamp: Long = 100L,
+    ): MigrationBundle =
         MigrationBundle(
             version = version,
             identities = emptyList(),
@@ -441,8 +478,8 @@ class MigrationThreadImportTest {
                         id = "msg-root",
                         conversationHash = PEER,
                         identityHash = LOCAL_IDENTITY,
-                        content = "Root message",
-                        timestamp = 100L,
+                        content = rootContent,
+                        timestamp = rootTimestamp,
                         isFromMe = true,
                         status = "sent",
                         isRead = true,

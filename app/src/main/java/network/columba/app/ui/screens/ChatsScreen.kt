@@ -121,7 +121,8 @@ fun ChatsScreen(
         remoteIdentityHash: String,
         profileCode: Int,
     ) -> Unit = { _, _, _, _ -> },
-    onThreadClick: (peerHash: String, peerName: String, threadIdHex: String) -> Unit = { _, _, _ -> },
+    onThreadClick: (peerHash: String, peerName: String, threadIdHex: String, threadTitle: String?) -> Unit =
+        { _, _, _, _ -> },
     onViewPeerDetails: (peerHash: String) -> Unit = {},
     onLocateOnMap: (peerHash: String) -> Unit = {},
     onNavigateToQrScanner: () -> Unit = {},
@@ -475,6 +476,12 @@ fun ChatsScreen(
                             } else {
                                 null
                             }
+                        // Title of the tapped thread, carried through the route so
+                        // the messaging screen's pill can name it from the very
+                        // first frame instead of flashing "Main"/"New thread".
+                        val threadTitleFor: (String) -> String? = { threadIdHex ->
+                            threadsUi?.sheet?.allRows?.firstOrNull { it.threadIdHex == threadIdHex }?.displayTitle
+                        }
                         val openConversation: (threadIdHex: String?) -> Unit = { threadIdHex ->
                             if (pendingSharedText != null) {
                                 sharedTextViewModel.assignToDestination(conversation.peerHash)
@@ -483,7 +490,12 @@ fun ChatsScreen(
                                 sharedImageViewModel.assignToDestination(conversation.peerHash)
                             }
                             if (threadIdHex != null) {
-                                onThreadClick(conversation.peerHash, conversation.displayName, threadIdHex)
+                                onThreadClick(
+                                    conversation.peerHash,
+                                    conversation.displayName,
+                                    threadIdHex,
+                                    threadTitleFor(threadIdHex),
+                                )
                             } else {
                                 onChatClick(conversation.peerHash, conversation.displayName)
                             }
@@ -518,7 +530,12 @@ fun ChatsScreen(
                                     )
                                 },
                                 onThreadRowClick = { threadIdHex ->
-                                    onThreadClick(conversation.peerHash, conversation.displayName, threadIdHex)
+                                    onThreadClick(
+                                        conversation.peerHash,
+                                        conversation.displayName,
+                                        threadIdHex,
+                                        threadTitleFor(threadIdHex),
+                                    )
                                 },
                                 onViewAllThreads = {
                                     threadSheetConversation = conversation
@@ -660,16 +677,17 @@ fun ChatsScreen(
                 onDismiss = { threadSheetConversation = null },
                 onThreadClick = { threadIdHex ->
                     threadSheetConversation = null
-                    onThreadClick(sheetConversation.peerHash, sheetConversation.displayName, threadIdHex)
+                    val title = sheetThreads.sheet.allRows.firstOrNull { it.threadIdHex == threadIdHex }?.displayTitle
+                    onThreadClick(sheetConversation.peerHash, sheetConversation.displayName, threadIdHex, title)
                 },
                 onMainClick = {
                     threadSheetConversation = null
                     // Empty thread id = conversation Main (no `threadId` route argument).
-                    onThreadClick(sheetConversation.peerHash, sheetConversation.displayName, "")
+                    onThreadClick(sheetConversation.peerHash, sheetConversation.displayName, "", null)
                 },
                 onCreateThread = {
                     threadSheetConversation = null
-                    onThreadClick(sheetConversation.peerHash, sheetConversation.displayName, NEW_THREAD_ARG)
+                    onThreadClick(sheetConversation.peerHash, sheetConversation.displayName, NEW_THREAD_ARG, null)
                 },
                 onRename = { threadIdHex, newTitle ->
                     viewModel.renameThread(sheetConversation.peerHash, threadIdHex, newTitle)

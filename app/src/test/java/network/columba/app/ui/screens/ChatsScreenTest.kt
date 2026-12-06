@@ -1051,16 +1051,34 @@ class ChatsScreenTest {
             createMockChatsViewModel(
                 conversations = conversations,
                 threadsEnabled = true,
-                cardThreads = ChatCardThreadsUi(),
+                cardThreads =
+                    ChatCardThreadsUi(
+                        sheet =
+                            ThreadSheetUiState(
+                                active =
+                                    listOf(
+                                        ThreadRowUi(
+                                            threadIdHex = threadHex,
+                                            title = "Trip",
+                                            autoTitle = null,
+                                            preview = "latest in thread",
+                                            timestamp = 1_000L,
+                                            unreadCount = 0,
+                                        ),
+                                    ),
+                            ),
+                    ),
             )
         var clickedThread: Triple<String, String, String>? = null
+        var clickedTitle: String? = null
         var mainClicks = 0
 
         composeTestRule.setContent {
             ChatsScreen(
                 onChatClick = { _, _ -> mainClicks++ },
-                onThreadClick = { hash, name, threadIdHex ->
+                onThreadClick = { hash, name, threadIdHex, threadTitle ->
                     clickedThread = Triple(hash, name, threadIdHex)
+                    clickedTitle = threadTitle
                 },
                 onViewPeerDetails = {},
                 viewModel = mockViewModel,
@@ -1072,8 +1090,10 @@ class ChatsScreenTest {
         // When
         composeTestRule.onNodeWithText("Alice").performClick()
 
-        // Then - the destination matches the preview instead of always being Main
+        // Then - the destination matches the preview instead of always being Main,
+        // and the thread's title rides along so the pill can name it from frame 0
         assertEquals(Triple("alice_hash", "Alice", threadHex), clickedThread)
+        assertEquals("Trip", clickedTitle)
         assertEquals("a thread preview never routes to Main", 0, mainClicks)
     }
 
@@ -1094,7 +1114,7 @@ class ChatsScreenTest {
         composeTestRule.setContent {
             ChatsScreen(
                 onChatClick = { hash, _ -> mainHash = hash },
-                onThreadClick = { _, _, _ -> threadClicks++ },
+                onThreadClick = { _, _, _, _ -> threadClicks++ },
                 onViewPeerDetails = {},
                 viewModel = mockViewModel,
                 settingsViewModel = createMockSettingsViewModel(),
@@ -1562,6 +1582,7 @@ class ChatsScreenTest {
         var tappedPeer: String? = null
         var tappedName: String? = null
         var tappedThread: String? = null
+        var tappedTitle: String? = null
         val mockViewModel = createMockChatsViewModel(conversations = listOf(conversation))
         every { mockViewModel.threadsEnabled } returns MutableStateFlow(true)
         every { mockViewModel.expandedCards } returns MutableStateFlow(setOf("alice_hash"))
@@ -1571,10 +1592,11 @@ class ChatsScreenTest {
             ChatsScreen(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                onThreadClick = { peerHash, peerName, threadIdHex ->
+                onThreadClick = { peerHash, peerName, threadIdHex, threadTitle ->
                     tappedPeer = peerHash
                     tappedName = peerName
                     tappedThread = threadIdHex
+                    tappedTitle = threadTitle
                 },
                 viewModel = mockViewModel,
                 settingsViewModel = createMockSettingsViewModel(),
@@ -1585,10 +1607,11 @@ class ChatsScreenTest {
         // When - the thread row inside the expanded card is tapped
         composeTestRule.onNodeWithText("Trip").performClick()
 
-        // Then - the thread id travels with the peer it belongs to
+        // Then - the thread id and its title travel with the peer it belongs to
         assertEquals("alice_hash", tappedPeer)
         assertEquals("Alice", tappedName)
         assertEquals("02000000000000000000000000000002", tappedThread)
+        assertEquals("Trip", tappedTitle)
     }
 
     // ========== Test Helpers ==========

@@ -1298,7 +1298,7 @@ fun ColumbaNavigation(
                 val encodedName = Uri.encode(peerName)
                 navController.navigate("messaging/$encodedHash/$encodedName")
             },
-            onThreadClick = { destinationHash, peerName, threadIdHex ->
+            onThreadClick = { destinationHash, peerName, threadIdHex, threadTitle ->
                 navController.navigate(
                     network.columba.app.navigation.ConversationNavigation.routeFor(
                         encodedDestinationHash = Uri.encode(destinationHash),
@@ -1306,6 +1306,7 @@ fun ColumbaNavigation(
                         fromNotification = false,
                         notificationEventId = 0L,
                         threadId = threadIdHex,
+                        encodedThreadTitle = threadTitle?.let { Uri.encode(it) },
                     ),
                 )
             },
@@ -2355,6 +2356,11 @@ fun ColumbaNavigation(
                                             nullable = true
                                             defaultValue = null
                                         },
+                                        navArgument("threadTitle") {
+                                            type = NavType.StringType
+                                            nullable = true
+                                            defaultValue = null
+                                        },
                                     ),
                             ) { backStackEntry ->
                                 val destinationHash = backStackEntry.arguments?.getString("destinationHash").orEmpty()
@@ -2364,6 +2370,8 @@ fun ColumbaNavigation(
                                     backStackEntry.arguments?.getLong("notificationEventId") ?: 0L
                                 val initialThreadId =
                                     backStackEntry.arguments?.getString("threadId")?.takeIf { it.isNotEmpty() }
+                                val initialThreadTitle =
+                                    backStackEntry.arguments?.getString("threadTitle")?.takeIf { it.isNotEmpty() }
 
                                 MessagingScreen(
                                     destinationHash = destinationHash,
@@ -2371,6 +2379,7 @@ fun ColumbaNavigation(
                                     fromNotification = fromNotification,
                                     notificationEventId = notificationEventId,
                                     initialThreadId = initialThreadId,
+                                    initialThreadTitle = initialThreadTitle,
                                     onBackClick = { navController.popBackStack() },
                                     onPeerClick = {
                                         val encodedHash = Uri.encode(destinationHash)

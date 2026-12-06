@@ -409,6 +409,7 @@ fun MessagingScreen(
     fromNotification: Boolean = false,
     notificationEventId: Long = 0L,
     initialThreadId: String? = null,
+    initialThreadTitle: String? = null,
     viewModel: MessagingViewModel = hiltViewModel(),
 ) {
     val pagingItems = viewModel.messages.collectAsLazyPagingItems()
@@ -509,6 +510,23 @@ fun MessagingScreen(
         when {
             initialThreadId == ConversationNavigation.NEW_THREAD_ARG -> startedThreadHex
             else -> initialThreadId
+        }
+    // The route may carry the title of the thread it asked to open (see
+    // ConversationNavigation.routeFor). Render it on the pill from the very
+    // first frame, ahead of the DB-backed projection catching up, so opening a
+    // thread-rooted chat never flashes "Main" or "New thread".
+    val routeRequestedTitledThread =
+        initialThreadId != null &&
+            initialThreadId != ConversationNavigation.NEW_THREAD_ARG &&
+            initialThreadTitle != null
+    // Yield once the projection already has a title, or when the routed thread
+    // is no longer the open target (e.g. the user moved to Main).
+    val routedThreadIsActive = currentConversationHash == null || selectedThread == initialThreadId
+    val pendingThreadTitle =
+        if (routeRequestedTitledThread && threadPill.title == null && routedThreadIsActive) {
+            initialThreadTitle
+        } else {
+            null
         }
     // Shared text and image batches latch their destination at consumption time,
     // so neither may be consumed before the route's target is on screen; the rule
@@ -1506,6 +1524,7 @@ fun MessagingScreen(
                     pill = threadPill,
                     onClick = { showThreadSheet = true },
                     modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                    pendingTitle = pendingThreadTitle,
                 )
             }
 

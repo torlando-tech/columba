@@ -12,13 +12,7 @@ package network.columba.app.navigation
  * See: [ConversationNavigationTest] for regression evidence.
  */
 object ConversationNavigation {
-    private const val MESSAGING_ROUTE_PATTERN = "messaging/{destinationHash}/{peerName}"
-    private const val MESSAGING_NOTIFICATION_ROUTE_PATTERN =
-        "messaging/{destinationHash}/{peerName}?fromNotification={fromNotification}"
-    private const val MESSAGING_NOTIFICATION_EVENT_ROUTE_PATTERN =
-        "messaging/{destinationHash}/{peerName}?fromNotification={fromNotification}" +
-            "&notificationEventId={notificationEventId}"
-    private const val MESSAGING_THREAD_SUFFIX = "&threadId={threadId}"
+    private const val MESSAGING_ROUTE_PREFIX = "messaging/{destinationHash}/{peerName}"
 
     /** `threadId` navigation argument meaning "start a fresh thread (case 1)". */
     const val NEW_THREAD_ARG = "new"
@@ -35,6 +29,9 @@ object ConversationNavigation {
         fromNotification: Boolean,
         notificationEventId: Long,
         threadId: String? = null,
+        // URL-encoded title of the thread to open (null/empty = none), so the
+        // messaging screen can name the target from its very first frame.
+        encodedThreadTitle: String? = null,
     ): String {
         val notificationParameters = if (fromNotification) {
             "?fromNotification=true&notificationEventId=$notificationEventId"
@@ -44,7 +41,13 @@ object ConversationNavigation {
         val threadParameter = if (threadId.isNullOrEmpty()) "" else {
             if (notificationParameters.isEmpty()) "?threadId=$threadId" else "&threadId=$threadId"
         }
-        return "messaging/$encodedDestinationHash/$encodedPeerName$notificationParameters$threadParameter"
+        val threadTitleParameter = when {
+            encodedThreadTitle.isNullOrEmpty() -> ""
+            threadParameter.isEmpty() -> "?threadTitle=$encodedThreadTitle"
+            else -> "&threadTitle=$encodedThreadTitle"
+        }
+        return "messaging/$encodedDestinationHash/$encodedPeerName" +
+            "$notificationParameters$threadParameter$threadTitleParameter"
     }
 
     fun actionFor(
@@ -53,12 +56,11 @@ object ConversationNavigation {
         targetDestinationHash: String,
         fromNotification: Boolean,
     ): Action {
-        val isOnMessagingScreen = currentRoute == MESSAGING_ROUTE_PATTERN ||
-            currentRoute == MESSAGING_NOTIFICATION_ROUTE_PATTERN ||
-            currentRoute == MESSAGING_NOTIFICATION_EVENT_ROUTE_PATTERN ||
-            currentRoute == MESSAGING_ROUTE_PATTERN + MESSAGING_THREAD_SUFFIX ||
-            currentRoute == MESSAGING_NOTIFICATION_ROUTE_PATTERN + MESSAGING_THREAD_SUFFIX ||
-            currentRoute == MESSAGING_NOTIFICATION_EVENT_ROUTE_PATTERN + MESSAGING_THREAD_SUFFIX
+        // Every messaging destination route starts with this path; the query
+        // arguments (fromNotification, notificationEventId, threadId,
+        // threadTitle) vary, so match the stable prefix rather than enumerating
+        // every combination.
+        val isOnMessagingScreen = currentRoute?.startsWith(MESSAGING_ROUTE_PREFIX) == true
         val isSameConversation = isOnMessagingScreen &&
             currentDestinationHash == targetDestinationHash
 

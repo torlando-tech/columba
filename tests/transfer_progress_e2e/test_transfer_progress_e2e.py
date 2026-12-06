@@ -32,11 +32,18 @@ FILE_SIZE = 3 * 1024 * 1024
 # `am broadcast` blocks until the system delivers the intent, and delivery to
 # TestReceiver can require a cold start of the app process (Application + Hilt
 # + :reticulum init), which on a contended runner can outlast a tight per-call
-# budget - so the first post-install broadcast gets a generous budget, and every
-# call retries once on expiry before failing. All TestReceiver actions this
-# suite uses are idempotent, so resending a timed-out broadcast is safe.
+# budget - so the first post-install broadcast gets a generous budget, and
+# timeout-safe actions retry once on expiry before failing.
 FIRST_BROADCAST_TIMEOUT = 120.0
 BROADCAST_RETRY_WAIT = 5.0
+# Only actions whose handlers stay idempotent under concurrent redelivery may
+# auto-retry: GET_DEST/HAS_PATH only log, and DISABLE_ALL_INTERFACES just
+# clears enabled flags. ADD_TCP_CLIENT is deliberately absent - its handler
+# delete-then-inserts, and two concurrent invocations can both pass the
+# "not found" check and insert duplicate interfaces (the DB allows duplicate
+# names), so resending it could corrupt setup instead of just re-emitting a
+# log line. It keeps the single-attempt budget.
+RETRYABLE_ACTIONS = frozenset({"GET_DEST", "HAS_PATH", "DISABLE_ALL_INTERFACES"})
 
 
 @dataclass(frozen=True)
@@ -76,9 +83,13 @@ def broadcast(driver: AdbUiDriver, action: str, *, timeout: float = 30, **extras
     try:
         driver.adb(*args, timeout=timeout)
     except subprocess.TimeoutExpired:
-        # Give the cold-starting app a moment, then retry once with a fresh
-        # budget. A second expiry is re-raised, and only TimeoutExpired is
-        # retried, so a real failure (`am` exiting non-zero) still fails fast.
+        # Actions that are not safe to resend get no retry - see
+        # RETRYABLE_ACTIONS. Otherwise give the cold-starting app a moment and
+        # retry once with a fresh budget; a second expiry is re-raised, and
+        # only TimeoutExpired is retried, so a real failure (`am` exiting
+        # non-zero) still fails fast.
+        if action not in RETRYABLE_ACTIONS:
+            raise
         time.sleep(BROADCAST_RETRY_WAIT)
         driver.adb(*args, timeout=timeout)
 

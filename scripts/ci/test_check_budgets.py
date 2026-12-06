@@ -341,6 +341,30 @@ class CancellationTextGamingTest(unittest.TestCase):
         ]
         self.assertEqual(cancel.analyze(lines), (0, 0))
 
+    def test_runcatching_inside_template_is_counted(self):
+        lines = [
+            "suspend fun f() {",
+            '  val r = "${runCatching { load() }.getOrNull()}"',
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 1))
+
+    def test_template_text_still_does_not_vouch(self):
+        lines = [
+            "suspend fun f() {",
+            '  try { a() } catch (e: Exception) { log("${"throw CancellationException"}") }',
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_real_code_inside_template_vouches(self):
+        lines = [
+            "suspend fun f() {",
+            '  try { a() } catch (e: Exception) { log("${ if (x) throw e else 0 }") }',
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
 
 class ScratchTicketsTest(unittest.TestCase):
     def _issues(self, tmp, files):

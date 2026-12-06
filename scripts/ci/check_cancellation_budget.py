@@ -94,34 +94,106 @@ def scopes(lines):
         spans.append((i, end))
     return spans
 
+def _string_end(text, k):
+    """Index after the closing quote of the literal starting at k.
+
+    Skips `${...}` template expressions (they may contain quotes), so a
+    nested string inside a template does not end the outer literal early."""
+    n = len(text)
+    if text.startswith('"""', k):
+        j = k + 3
+        while j < n:
+            if text.startswith('"""', j):
+                return j + 3
+            if text.startswith("${", j):
+                j = _template_end(text, j + 2)
+            else:
+                j += 1
+        return n
+    j = k + 1
+    while j < n:
+        c = text[j]
+        if c == "\\":
+            j += 2
+        elif text.startswith("${", j):
+            j = _template_end(text, j + 2)
+        elif c == '"':
+            return j + 1
+        else:
+            j += 1
+    return n
+
+
+def _template_end(text, k):
+    """Index after the `}` closing the template expression opened at k-2.
+
+    Tracks nested braces and skips nested string/char literals so their
+    braces and quotes do not terminate the expression early."""
+    n = len(text)
+    d = 1
+    while k < n and d:
+        c = text[k]
+        if c == '"':
+            k = _string_end(text, k)
+            continue
+        if c == "'":
+            k += 1
+            while k < n and text[k] != "'":
+                k += 2 if text[k] == "\\" else 1
+            k += 1
+            continue
+        if c == "{":
+            d += 1
+        elif c == "}":
+            d -= 1
+        k += 1
+    return k
+
+
+def _emit_string(text, start, end, out):
+    """Blank a string literal [start, end) but keep `${...}` expressions
+    visible as code (recursively blanked), length-preserving."""
+    raw = text.startswith('"""', start)
+    i = start + (3 if raw else 1)
+    close = end - (3 if raw else 1)
+    seg = i
+    while i < close:
+        if not raw and text[i] == "\\":
+            i += 2
+            continue
+        if text.startswith("${", i):
+            e = _template_end(text, i + 2)
+            if e > close:
+                break  # unterminated template: the rest is literal text
+            out.append(re.sub(r"\S", " ", text[seg:i]))
+            out.append("${")
+            out.append(_blank_noise(text[i + 2 : e - 1]))
+            out.append("}")
+            i = e
+            seg = i
+        else:
+            i += 1
+    out.append(re.sub(r"\S", " ", text[seg:close]))
+
+
 def _blank_noise(text):
     """Length-preserving blanking of comments AND string/char literals.
 
     Comments never split a catch chain (a `//` inside "https://…" must not
-    blank the code that follows it, and vice versa), and literals never vouch
-    for compliance: a `throw`, a `CancellationException` mention, or a whole
-    `catch (...) {` head inside a string or comment is text, not code. Newlines
-    and other whitespace are preserved so line indices stay valid."""
+    blank the code that follows it, and vice versa), and literal text never
+    vouches for compliance: a `throw`, a `CancellationException` mention, or
+    a whole `catch (...) {` head inside a string or comment is text, not
+    code. Kotlin string-template expressions `${...}` ARE code and stay
+    visible (recursively blanked). Newlines and other whitespace are
+    preserved so line indices stay valid."""
     out = []
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
         if ch == '"':
-            if text.startswith('"""', i):
-                j = text.find('"""', i + 3)
-                j = n if j < 0 else j + 3
-            else:
-                j = i + 1
-                while j < n:
-                    if text[j] == "\\":
-                        j += 2
-                    elif text[j] == '"':
-                        j += 1
-                        break
-                    else:
-                        j += 1
-            out.append(re.sub(r"\S", " ", text[i:j]))
+            j = _string_end(text, i)
+            _emit_string(text, i, j, out)
             i = j
         elif ch == "'":
             j = i + 1

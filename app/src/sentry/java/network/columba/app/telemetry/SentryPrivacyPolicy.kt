@@ -22,9 +22,14 @@ internal class SentryPrivacyPolicy(
     private val proguardUuid: String? = null,
 ) {
     fun event(input: SentryEvent): SentryEvent? {
+        // Re-derived from the lifted message so the transport's second pass keeps the duration.
+        var anrMessage = input.message?.formatted?.takeIf { ANR_MESSAGE.matches(it) }
         val exceptions =
             input.exceptions.orEmpty().takeLast(8).mapNotNull { exception ->
                 val safeType = symbol(exception.type) ?: return@mapNotNull null
+                if (anrMessage == null && safeType.substringAfterLast('.') == ANR_EXCEPTION_TYPE && ANR_MESSAGE.matches(exception.value.orEmpty())) {
+                    anrMessage = exception.value
+                }
                 SentryException().apply {
                     type = safeType
                     module = symbol(exception.module)
@@ -60,6 +65,7 @@ internal class SentryPrivacyPolicy(
             level = if (memoryWarning) SentryLevel.WARNING else input.level ?: SentryLevel.ERROR
             if (exceptions.isNotEmpty()) this.exceptions = exceptions
             if (memoryWarning) message = Message().apply { formatted = HIGH_MEMORY_MESSAGE }
+            anrMessage?.let { message = Message().apply { formatted = it } }
             proguardUuid?.let { buildUuid ->
                 debugMeta =
                     DebugMeta().apply {
@@ -149,9 +155,12 @@ internal class SentryPrivacyPolicy(
     companion object {
         const val HIGH_MEMORY_MESSAGE = "High memory pressure"
         const val MEMORY_CONTEXT = "memory_diagnostics"
+        const val ANR_EXCEPTION_TYPE = "ApplicationNotResponding"
 
         // JVM symbols only: no paths, values, generics, source text or native addresses.
         private val SYMBOL = Regex("[A-Za-z_$][A-Za-z0-9_$.<>-]*")
+        // Accepted only when byte-exact; the watchdog builds this from a numeric duration alone.
+        private val ANR_MESSAGE = Regex("Main thread blocked for \\d+ ms")
         private val FOREGROUND = setOf("foreground", "background", "unknown")
         private val TRIM =
             setOf(

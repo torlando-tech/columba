@@ -15,6 +15,9 @@ import io.sentry.SentryEnvelopeItem
 import io.sentry.SentryEvent
 import io.sentry.SentryOptions
 import io.sentry.cache.EnvelopeCache
+import io.sentry.protocol.SentryException
+import io.sentry.protocol.SentryStackFrame
+import io.sentry.protocol.SentryStackTrace
 import io.sentry.protocol.User
 import io.sentry.transport.ITransport
 import io.sentry.transport.RateLimiter
@@ -430,6 +433,26 @@ class SentryPrivacyTest {
                     .filter { it.isFile && it.extension == "envelope" }
                     .toList()
             assertTrue("Delivered envelopes must not be replayed next launch", remaining.isEmpty())
+            current.captureException(
+                ApplicationNotResponding(
+                    5_500,
+                    arrayOf(StackTraceElement("network.columba.app.ui.MapScreen", "draw", "MapScreen.kt", 42)),
+                ),
+            )
+            Sentry.flush(10_000)
+            val stallPayload = received.poll(10, TimeUnit.SECONDS)
+            assertNotNull("Expected the stall envelope on loopback HTTP", stallPayload)
+            assertPrivate(stallPayload!!)
+            val stall =
+                options.serializer.deserializeEnvelope(ByteArrayInputStream(stallPayload!!))!!
+                    .items
+                    .single()
+                    .getEvent(options.serializer)!!
+            assertEquals("Main thread blocked for 5500 ms", stall.message?.formatted)
+            assertTrue(
+                stall.exceptions.orEmpty().single().type
+                    ?.endsWith(SentryPrivacyPolicy.ANR_EXCEPTION_TYPE) == true,
+            )
             current.setEnabled(false)
             current.captureException(IllegalStateException(SECRET))
             assertTrue(received.isEmpty())
@@ -701,6 +724,59 @@ class SentryPrivacyTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `stall events keep only the exact blocked-duration message`() {
+        val safe = checkNotNull(policy.event(stallEvent("Main thread blocked for 5500 ms")))
+        assertEquals("Main thread blocked for 5500 ms", safe.message?.formatted)
+        assertTrue(
+            safe.exceptions.orEmpty().single().type
+                ?.endsWith(SentryPrivacyPolicy.ANR_EXCEPTION_TYPE) == true,
+        )
+        assertEquals("draw", safe.exceptions.orEmpty().single().stacktrace?.frames?.single()?.function)
+    }
+
+    @Test
+    fun `stall events with hostile or absent messages lose the message but keep the stack`() {
+        for (message in listOf("Main thread blocked for 5500 ms; contact me at alice@example.com", "Main thread blocked for 5500ms", "")) {
+            val safe = checkNotNull(policy.event(stallEvent(message)))
+            assertNull(safe.message)
+            assertTrue(
+                safe.exceptions.orEmpty().single().type
+                    ?.endsWith(SentryPrivacyPolicy.ANR_EXCEPTION_TYPE) == true,
+            )
+        }
+    }
+
+    @Test
+    fun `stall duration survives re-sanitization of an already sanitized event`() {
+        val first = checkNotNull(policy.event(stallEvent("Main thread blocked for 5500 ms")))
+        val second = checkNotNull(policy.event(first))
+        assertEquals("Main thread blocked for 5500 ms", second.message?.formatted)
+    }
+
+    private fun stallEvent(exceptionMessage: String): SentryEvent =
+        SentryEvent().apply {
+            release = "network.columba.app@1.2.3+123"
+            exceptions =
+                listOf(
+                    SentryException().apply {
+                        type = "network.columba.app.telemetry.${SentryPrivacyPolicy.ANR_EXCEPTION_TYPE}"
+                        module = "network.columba.app.telemetry"
+                        value = exceptionMessage
+                        stacktrace =
+                            SentryStackTrace(
+                                listOf(
+                                    SentryStackFrame().apply {
+                                        module = "network.columba.app.ui.MapScreen"
+                                        function = "draw"
+                                        lineno = 42
+                                    },
+                                ),
+                            )
+                    },
+                )
+        }
 
     private fun hostileEvent(): SentryEvent {
         val sample =

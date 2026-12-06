@@ -648,9 +648,11 @@ dependencies {
     implementation(libs.room)
     ksp(libs.room.compiler)
 
-    // Core SDK only: no Android auto-collectors, NDK dumps, replay or performance SDKs.
+    // Core SDK pipeline only: integrations are set explicitly, so no Android auto-collectors,
+    // NDK dumps, replay or performance SDKs. sentry-android-core is required solely for
+    // SentryAndroidOptions: Sentry.init refuses plain SentryOptions on Android (SDK 8.x guard).
     // The noSentry flavor contains no SDK; keep autoInstallation disabled above.
-    "sentryImplementation"("io.sentry:sentry:8.31.0")
+    "sentryImplementation"("io.sentry:sentry-android-core:8.31.0")
 
     // QR Code & Camera
     implementation(libs.zxing.core)

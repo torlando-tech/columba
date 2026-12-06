@@ -270,6 +270,78 @@ class CancellationChainTest(unittest.TestCase):
         self.assertEqual(cancel.analyze(lines), (0, 0))
 
 
+class CancellationTextGamingTest(unittest.TestCase):
+    """Text in comments/literals must never vouch, block, or open a scope."""
+
+    def test_comment_throwing_does_not_vouch(self):
+        lines = [
+            "suspend fun f() {",
+            "  try { a() } catch (e: Exception) { /* TODO: throw better */ log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_string_mentioning_cancellation_does_not_vouch(self):
+        lines = [
+            "suspend fun f() {",
+            '  try { a() } catch (e: Exception) { log("CancellationException seen") }',
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_string_containing_throw_does_not_vouch(self):
+        lines = [
+            "suspend fun f() {",
+            '  try { a() } catch (e: Exception) { log("throw") }',
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_ce_block_whose_throw_is_a_comment_does_not_vouch(self):
+        lines = [
+            "suspend fun f() {",
+            "  try { a() } catch (e: CancellationException) { /* throw */ log(e) } catch (e: Exception) { log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_catch_head_inside_string_is_not_a_block(self):
+        lines = [
+            "suspend fun f() {",
+            '  log("catch (e: Exception) { log(e) }")',
+            '  val s = """ catch (e: Throwable) { } """',
+            "  try { b() } catch (e: Exception) { log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (1, 0))
+
+    def test_brace_in_literal_does_not_split_chain(self):
+        lines = [
+            "suspend fun f() {",
+            '  try { a() } catch (e: CancellationException) { log("}"); throw e } catch (e: Exception) { log(e) }',
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
+    def test_launch_in_string_does_not_open_scope(self):
+        lines = [
+            "fun f() {",
+            '  val s = "launch { }"',
+            "  try { a() } catch (e: Exception) { log(e) }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
+    def test_runcatching_in_string_or_comment_is_not_counted(self):
+        lines = [
+            "suspend fun f() {",
+            '  val s = "runCatching { x }"',
+            "  // runCatching { y }",
+            "}",
+        ]
+        self.assertEqual(cancel.analyze(lines), (0, 0))
+
+
 class ScratchTicketsTest(unittest.TestCase):
     def _issues(self, tmp, files):
         d = Path(tmp) / ".scratch" / "feat" / "issues"

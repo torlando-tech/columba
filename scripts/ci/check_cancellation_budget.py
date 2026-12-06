@@ -7,7 +7,7 @@ swallows `CancellationException` keeps work alive (or reports failure) after
 the scope is cancelled. 335 catch sites and 140 runCatching-in-scope uses
 existed on `github/main` 2026-11-30; with all production source sets (main,
 build types, flavors) that is 342 / 146 (measured 2026-12-01); the
-chain-aware detector measures 312 / 146 (2026-12-05).
+chain-aware, literal-aware detector measures 312 / 133 (measured 2026-12-06).
 
 This is a ratchet, not a detekt rule: the heuristic below is deliberately
 conservative (it only counts, never auto-fails a specific line as "fixed"), so
@@ -23,6 +23,9 @@ belonging to a different `try` cannot vouch for a general catch. Do NOT use an
 `if (e is CancellationException) throw e` guard inside a general catch:
 detekt's `InstanceOfCheckForException` rejects that form for new code (legacy
 sites are baselined, and this ratchet still counts them as compliant).
+
+Comments and string/char literals are blanked before counting, so no site can
+vouch for compliance — or claim a coroutine scope — by text alone.
 """
 
 import os
@@ -43,7 +46,7 @@ MODULES = [
 ]
 
 CATCH_BUDGET = int(os.environ.get("CATCH_BUDGET", "312"))
-RUNCATCHING_BUDGET = int(os.environ.get("RUNCATCHING_BUDGET", "146"))
+RUNCATCHING_BUDGET = int(os.environ.get("RUNCATCHING_BUDGET", "133"))
 
 SCOPE = re.compile(r"suspend fun |\blaunch\s*[({]|\basync\s*[({]")
 RUN_CATCHING = re.compile(r"\brunCatching\b")
@@ -91,9 +94,14 @@ def scopes(lines):
         spans.append((i, end))
     return spans
 
-def _blank_comments(text):
-    """Length-preserving comment blanking that respects string/char literals
-    (a `//` inside "https://…" must not blank the code that follows it)."""
+def _blank_noise(text):
+    """Length-preserving blanking of comments AND string/char literals.
+
+    Comments never split a catch chain (a `//` inside "https://…" must not
+    blank the code that follows it, and vice versa), and literals never vouch
+    for compliance: a `throw`, a `CancellationException` mention, or a whole
+    `catch (...) {` head inside a string or comment is text, not code. Newlines
+    and other whitespace are preserved so line indices stay valid."""
     out = []
     i = 0
     n = len(text)
@@ -113,7 +121,7 @@ def _blank_comments(text):
                         break
                     else:
                         j += 1
-            out.append(text[i:j])
+            out.append(re.sub(r"\S", " ", text[i:j]))
             i = j
         elif ch == "'":
             j = i + 1
@@ -125,7 +133,7 @@ def _blank_comments(text):
                     break
                 else:
                     j += 1
-            out.append(text[i:j])
+            out.append(re.sub(r"\S", " ", text[i:j]))
             i = j
         elif text.startswith("//", i):
             j = text.find("\n", i)
@@ -146,14 +154,14 @@ def _blank_comments(text):
 def _catch_blocks(text):
     """Brace-matched catch blocks grouped into per-`try` catch chains.
 
-    Comments are blanked first so they never split anything. Two blocks join
-    a chain when, at the same brace depth, nothing but whitespace/comments
-    separates the previous block's closing brace from the next `catch`
-    keyword. Nested catches (deeper) cannot break a chain; any code in
-    between (a new `try`) starts one — a CE rethrow vouches for its own try
-    only.
+    Comments and literals are blanked first so they never split a chain and
+    never create phantom blocks. Two blocks join a chain when, at the same
+    brace depth, nothing but whitespace/comments separates the previous block's
+    closing brace from the next `catch` keyword. Nested catches (deeper) cannot
+    break a chain; any code in between (a new `try`) starts one — a CE rethrow
+    vouches for its own try only.
     """
-    stripped = _blank_comments(text)
+    stripped = _blank_noise(text)
 
     depth = 0
     pos = 0
@@ -182,7 +190,7 @@ def _catch_blocks(text):
             {
                 "kw": m.start(),
                 "type": m.group("type"),
-                "body": text[j + 1 : k - 1],
+                "body": stripped[j + 1 : k - 1],
                 "end": k,
                 "depth": depth_of[m.start()],
             }
@@ -210,9 +218,12 @@ def _compliant(block, blocks):
     - a rethrowing `catch (x: CancellationException)` — qualified or not —
       earlier in the SAME catch chain, the shape detekt's
       `InstanceOfCheckForException` requires for new code.
+
+    Bodies are blanked text: a `throw` or `CancellationException` written in a
+    comment or string literal does not vouch.
     """
     body = block["body"]
-    if re.search(r"\bthrow\b", body) or "CancellationException" in body:
+    if re.search(r"\bthrow\b", body):
         return True
     return any(
         a is not block
@@ -225,15 +236,20 @@ def _compliant(block, blocks):
  
  
 def analyze(lines):
-    """Count (swallowed catches, runCatching calls) inside coroutine scopes."""
-    spans = scopes(lines)
+    """Count (swallowed catches, runCatching calls) inside coroutine scopes.
+
+    Scopes, catch bodies, and runCatching sites are all evaluated on the
+    blanked text, so string/comment content can neither open a scope, create
+    a catch block, vouch for a swallow, nor register as a runCatching use."""
+    text = _blank_noise("\n".join(lines))
+    blanked = text.split("\n")
+    spans = scopes(blanked)
     if not spans:
         return 0, 0
 
     def in_scope(idx):
         return any(a <= idx <= b for a, b in spans)
 
-    text = "\n".join(lines)
     blocks = _catch_blocks(text)
     catches = sum(
         1
@@ -244,7 +260,7 @@ def analyze(lines):
     )
 
     run_catching = sum(
-        1 for i, line in enumerate(lines) if RUN_CATCHING.search(line) and in_scope(i)
+        1 for i, line in enumerate(blanked) if RUN_CATCHING.search(line) and in_scope(i)
     )
     return catches, run_catching
 

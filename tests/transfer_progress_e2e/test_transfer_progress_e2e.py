@@ -29,6 +29,15 @@ FILE_NAME = "columba-progress-e2e.bin"
 # point of this E2E.
 FILE_SIZE = 3 * 1024 * 1024
 
+# `am broadcast` blocks until the system delivers the intent, and delivery to
+# TestReceiver can require a cold start of the app process (Application + Hilt
+# + :reticulum init), which on a contended runner can outlast a tight per-call
+# budget - so the first post-install broadcast gets a generous budget, and every
+# call retries once on expiry before failing. All TestReceiver actions this
+# suite uses are idempotent, so resending a timed-out broadcast is safe.
+FIRST_BROADCAST_TIMEOUT = 120.0
+BROADCAST_RETRY_WAIT = 5.0
+
 
 @dataclass(frozen=True)
 class HostPeer:
@@ -60,11 +69,18 @@ def logcat(driver: AdbUiDriver) -> str:
     return driver.adb("logcat", "-d", "-v", "brief").stdout
 
 
-def broadcast(driver: AdbUiDriver, action: str, **extras: str) -> None:
+def broadcast(driver: AdbUiDriver, action: str, *, timeout: float = 30, **extras: str) -> None:
     args = ["shell", "am", "broadcast", "-n", RECEIVER, "-a", f"network.columba.test.{action}"]
     for key, value in extras.items():
         args.extend(("--es", key, value))
-    driver.adb(*args)
+    try:
+        driver.adb(*args, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Give the cold-starting app a moment, then retry once with a fresh
+        # budget. A second expiry is re-raised, and only TimeoutExpired is
+        # retried, so a real failure (`am` exiting non-zero) still fails fast.
+        time.sleep(BROADCAST_RETRY_WAIT)
+        driver.adb(*args, timeout=timeout)
 
 
 def wait_for_log_reply(
@@ -93,9 +109,10 @@ def broadcast_and_wait(
     pattern: str,
     *,
     timeout: float = 30,
+    broadcast_timeout: float = 30,
     **extras: str,
 ) -> re.Match[str]:
-    broadcast(driver, action, **extras)
+    broadcast(driver, action, timeout=broadcast_timeout, **extras)
     deadline = time.monotonic() + timeout
     compiled = re.compile(pattern)
     while time.monotonic() < deadline:
@@ -342,6 +359,7 @@ def test_real_resource_progress_reaches_outgoing_bubble(tmp_path: Path) -> None:
             "DISABLE_ALL_INTERFACES",
             r"interfaces_disabled\s+count=\d+\s+applied=(?:true|false)",
             timeout=45,
+            broadcast_timeout=FIRST_BROADCAST_TIMEOUT,
         )
         broadcast_and_wait(
             driver,

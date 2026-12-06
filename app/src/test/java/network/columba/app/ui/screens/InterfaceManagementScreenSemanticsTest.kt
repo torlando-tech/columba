@@ -30,14 +30,12 @@ import java.io.File
  * produce, the empty view, the long-press context menu, the discovered-interface summary, the
  * shared-instance host group and the delete confirmation.
  *
- * **Why no tree of the screen itself:** [InterfaceManagementScreen] calls
- * `hiltViewModel<InterfaceImportViewModel>()` inside its body (line 133) rather than as a
- * defaulted parameter, so composing it outside a Hilt component graph throws
- * `IllegalStateException: Given component holder class androidx.activity.ComponentActivity does
- * not implement interface dagger.hilt.internal.GeneratedComponent` before the first frame.
- * Faking that in test code would be DI scaffolding, not characterization (plan §8), so the
- * screen-level golden is filed as a gap in `.scratch/ui-extraction-harness/findings/` and this
- * class pins the surfaces that DO compose.
+ * **Why no tree of the screen itself:** [InterfaceManagementScreen] resolves its import view
+ * model with a body-level `hiltViewModel<InterfaceImportViewModel>()`, which throws outside a
+ * Hilt component graph unless the lookup is seeded. The seeded-`ViewModelStoreOwner` rig in
+ * `SettingsScreenHarness` mounts exactly this shape without a DI graph (wave-3 finding), so the
+ * screen-level golden is a buildable follow-up (issue 079), not an impossibility; this class
+ * pins the surfaces that compose as-is.
  *
  * Every tree is taken with [snapshotAllWindows] rather than a single root: the context menu and
  * the dialogs are their own compose windows, and those are exactly the labels a `:ui` extraction

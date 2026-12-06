@@ -19,10 +19,10 @@ import org.robolectric.annotation.GraphicsMode
  * `@GraphicsMode(NATIVE)` gives real text measurement; Robolectric's legacy renderer stubs glyph
  * widths, so font scale would have no observable effect (plan §2.1 note 1).
  *
- * This is NOT the screen-level layer-C class: [InterfaceManagementScreen] cannot be composed in a
- * Robolectric test because it calls `hiltViewModel()` for its import view model in the body. See
- * [InterfaceManagementCardReachabilityFixture] and the linked finding for what that leaves
- * uncovered.
+ * This is NOT the screen-level layer-C class: [InterfaceManagementScreen] resolves its import view
+ * model with a body-level `hiltViewModel()`, which needs the seeded-store rig proven in
+ * `SettingsScreenHarness` (see [InterfaceManagementCardReachabilityFixture] for the finding);
+ * that rig is not built yet, so the screen-level layer stays open (issue 079).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)

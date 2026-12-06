@@ -29,10 +29,11 @@ import org.junit.rules.RuleChain
  * Shared wiring for the reachability variants of the `InterfaceManagementScreen.kt` rows
  * (issue 079).
  *
- * **This is the row-level layer, not the screen-level one.** [InterfaceManagementScreen] composes
- * `hiltViewModel<InterfaceImportViewModel>()` inside its body (line 133), so it cannot be mounted
- * outside a Hilt component graph at all — see
- * `.scratch/ui-extraction-harness/findings/interface-management-screen-hilt-body-viewmodel.md`.
+ * **This is the row-level layer, not the screen-level one.** [InterfaceManagementScreen] resolves
+ * its import view model with a body-level `hiltViewModel<InterfaceImportViewModel>()`; mounting it
+ * needs the seeded-`ViewModelStoreOwner` rig `SettingsScreenHarness` proves for the same shape
+ * (`.scratch/ui-extraction-harness/findings/harness-wave3-hiltviewmodel-in-body-and-capability-gates.md`),
+ * which is not built yet — issue 079 records the screen-level layer as the follow-up.
  * The screen's Scaffold (its top bar back action and the + FAB) is therefore NOT characterized
  * here. What is characterized is the row the screen repeats: [InterfaceCard], which carries the
  * per-interface enable switch — the screen's only row-level primary action — under the two

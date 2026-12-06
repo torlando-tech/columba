@@ -725,10 +725,11 @@ class InterfaceManagementScreenTest {
     // affordances on a card, the long-press menu and its device-bound branch, the three dialogs,
     // the self-dismissing message rows and the runtime-only rows.
     //
-    // None of them renders `InterfaceManagementScreen` itself: the screen composes
-    // `hiltViewModel<InterfaceImportViewModel>()` in its body (line 133), which throws outside a
-    // Hilt component graph (see `.scratch/ui-extraction-harness/findings/`). Each composable that
-    // makes up the screen is exercised directly instead.
+    // None of them renders `InterfaceManagementScreen` itself: the screen resolves its import
+    // view model with a body-level `hiltViewModel()`, which needs the seeded-store rig
+    // `SettingsScreenHarness` proves for the same shape (wave-3 finding) — not built yet, so the
+    // screen-level layer stays open (issue 079). Each composable that makes up the screen is
+    // exercised directly instead.
 
     private val tcp =
         InterfaceEntity(
@@ -1043,11 +1044,12 @@ class InterfaceManagementScreenTest {
         }
 
         // The body is matched in full: the matcher compares whole Text values, so a fragment of
-        // the message would find nothing. Whether it is inside the viewport at Robolectric's
-        // default size is geometry the snapshot pins (see the delete-dialog golden).
+        // the message would find nothing. The whole dialog fits Robolectric's default 320x470dp
+        // window — body and both buttons are inside it — so the body is pinned as displayed,
+        // not merely present (the golden pins tree content, not geometry).
         composeTestRule
             .onNodeWithText("Are you sure you want to delete \"Laptop TCP\"? This action cannot be undone.")
-            .assertExists()
+            .assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Cancel").performClick()
         assertEquals(0, confirmed)
@@ -1275,11 +1277,13 @@ class InterfaceManagementScreenTest {
     /**
      * Fires the OnClick semantics action of the clickable row whose label contains [text].
      *
-     * The rows of [InterfaceTypeSelector] are stacked inside the dialog's scrollable text slot, and
-     * a touch injection below the fold lands on nothing at Robolectric's default window size. Going
-     * through the action keeps these routing tests about which callback a row is wired to rather
-     * than about where the dialog happened to be measured — and it is the path an accessibility
-     * service drives.
+     * The rows of [InterfaceTypeSelector] are stacked in the dialog's text slot — a plain
+     * `Column` with no scroll — so the lower rows fall outside the window at Robolectric's
+     * default size, and on short real screens too (issue #1523; see
+     * `findings/interface-management-type-selector-body-not-scrollable.md`). A touch injection
+     * below the fold lands on nothing. Going through the action keeps these routing tests about
+     * which callback a row is wired to rather than about where the dialog happened to be measured
+     * — and it is the path an accessibility service drives.
      */
     private fun clickOption(text: String) {
         composeTestRule

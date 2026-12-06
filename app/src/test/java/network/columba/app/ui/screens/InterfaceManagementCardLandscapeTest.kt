@@ -17,10 +17,10 @@ import org.robolectric.annotation.Config
  * The device shape is pinned with the `@Config` qualifier per the harness helper's Robolectric
  * caveat; the frame the assertions measure against is the same size.
  *
- * This is NOT the screen-level layer-C class: [InterfaceManagementScreen] cannot be composed in a
- * Robolectric test because it calls `hiltViewModel()` for its import view model in the body. See
- * [InterfaceManagementCardReachabilityFixture] and the linked finding for what that leaves
- * uncovered.
+ * This is NOT the screen-level layer-C class: [InterfaceManagementScreen] resolves its import view
+ * model with a body-level `hiltViewModel()`, which needs the seeded-store rig proven in
+ * `SettingsScreenHarness` (see [InterfaceManagementCardReachabilityFixture] for the finding);
+ * that rig is not built yet, so the screen-level layer stays open (issue 079).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(

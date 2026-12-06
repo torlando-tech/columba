@@ -1,0 +1,10 @@
+# no interface rows at all: the headline and the hint that names the + button as the way out; no card, no switch, no menu
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'columba-ui-harness-window'
+    |-Node
+    | Text = '[No interfaces configured]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+      Text = '[Tap + to add your first network interface]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

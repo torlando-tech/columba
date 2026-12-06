@@ -187,6 +187,21 @@ class TileDownloadManagerTest {
     }
 
     @Test
+    fun `decodeGeohashCenter returns null for junk input`() {
+        assertNull(TileDownloadManager.decodeGeohashCenter("!!!"))
+    }
+
+    @Test
+    fun `decodeGeohashCenter returns null for input with invalid characters`() {
+        assertNull(TileDownloadManager.decodeGeohashCenter("9q8!yy"))
+    }
+
+    @Test
+    fun `decodeGeohashCenter accepts uppercase input`() {
+        assertNotNull(TileDownloadManager.decodeGeohashCenter("9Q8YY"))
+    }
+
+    @Test
     fun `decodeGeohashCenter is consistent with decodeGeohashBounds`() {
         val geohash = "u4pruydqqvj"
         val bounds = TileDownloadManager.decodeGeohashBounds(geohash)

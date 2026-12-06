@@ -218,6 +218,41 @@ class OfflineMapDownloadScreenTest {
     }
 
     @Test
+    fun locationStep_junkGeohashIsRejectedWithErrorAndDoesNotCallOnLocationSet() {
+        var received: Pair<Double, Double>? = null
+
+        composeTestRule.setContent {
+            LocationSelectionStep(
+                hasLocation = false,
+                latitude = null,
+                longitude = null,
+                isGeocoderAvailable = false,
+                addressQuery = "",
+                addressSearchResults = emptyList(),
+                isSearchingAddress = false,
+                addressSearchError = null,
+                onLocationSet = { lat, lon -> received = lat to lon },
+                onCurrentLocationRequest = {},
+                onAddressQueryChange = {},
+                onSearchAddress = {},
+                onSelectAddressResult = {},
+                httpEnabled = true,
+                onEnableHttp = {},
+                onNext = {},
+            )
+        }
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.offline_map_download_geohash_label))
+            .performTextInput("!!!")
+
+        composeTestRule
+            .onNodeWithText(resText(R.string.offline_map_download_err_invalid_geohash))
+            .assertExists()
+        assert(received == null) { "onLocationSet must not be called for junk geohash" }
+    }
+
+    @Test
     fun locationStep_nextButtonDisabledWithoutLocation() {
         composeTestRule.setContent {
             LocationSelectionStep(
@@ -1411,24 +1446,6 @@ class OfflineMapDownloadScreenTest {
             formatted(GEOHASH_SF_LON),
             editableValue(resText(R.string.offline_map_download_longitude)),
         )
-    }
-
-    /**
-     * Characterization, not endorsement: the decoder drops characters outside the base32 alphabet, so
-     * the geohash field's "Invalid geohash" branch is unreachable and junk input silently centers the
-     * download in the Gulf of Guinea. See
-     * `.scratch/ui-extraction-harness/findings/offline-map-geohash-junk-accepted-as-world-center.md`.
-     */
-    @Test
-    fun locationStep_junkGeohashIsAcceptedAsTheWorldCenterInsteadOfRejected() {
-        renderLocationStep()
-
-        geohashField().performTextInput("!!!")
-
-        assertEquals(listOf(0.0 to 0.0), locationSets)
-        composeTestRule
-            .onNodeWithText(resText(R.string.offline_map_download_err_invalid_geohash), substring = false)
-            .assertDoesNotExist()
     }
 
     @Test

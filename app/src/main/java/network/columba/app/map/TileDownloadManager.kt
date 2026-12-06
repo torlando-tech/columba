@@ -727,6 +727,7 @@ class TileDownloadManager(
 
     companion object {
         private const val TAG = "TileDownloadManager"
+        private const val BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
 
         // OpenFreeMap tiles - use versionless URL that redirects to latest
         const val DEFAULT_TILE_URL = "https://tiles.openfreemap.org/planet"
@@ -931,7 +932,9 @@ class TileDownloadManager(
          */
         fun decodeGeohashCenter(geohash: String): Pair<Double, Double>? {
             if (geohash.isEmpty()) return null
-            val bounds = decodeGeohashBounds(geohash)
+            val lower = geohash.lowercase()
+            if (!lower.all { it in BASE32 }) return null
+            val bounds = decodeGeohashBounds(lower)
             return Pair(
                 (bounds.south + bounds.north) / 2,
                 (bounds.west + bounds.east) / 2,

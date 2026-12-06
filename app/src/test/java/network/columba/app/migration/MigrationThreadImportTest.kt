@@ -350,6 +350,35 @@ class MigrationThreadImportTest {
             assertNull(restored?.lastMessageThreadId)
         }
 
+    @Test
+    fun `Main preview keeps opening Main when a thread reply starts with its text`() =
+        runTest {
+            // Same lost arrival time, but the newer thread reply starts with the
+            // preview's words. Matching a short preview by prefix would bind it to
+            // that reply and open a thread the preview is not in, so a preview
+            // below the truncation limit must match a message exactly.
+            requireSuccess(
+                importer.importData(
+                    Uri.EMPTY,
+                    cachedZipFile =
+                        tempZipFile(
+                            zip(
+                                bundle(
+                                    previewContent = "Root message",
+                                    threadedContent = "Root message thanks",
+                                    previewTimestamp = 5555L,
+                                    version = MigrationBundle.PREVIEW_THREAD_FIELD_VERSION - 1,
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+            val restored = database.conversationDao().getConversation(PEER, LOCAL_IDENTITY)
+            assertEquals("Root message", restored?.lastMessage)
+            assertNull(restored?.lastMessageThreadId)
+        }
+
     private fun bundle(
         previewContent: String = "Root message",
         threadedContent: String = "In the thread",

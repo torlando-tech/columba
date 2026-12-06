@@ -157,16 +157,19 @@ interface ConversationDao {
      *
      * The preview text is the link a bundle preserves: `lastMessage` is the
      * content of the previewing message, so the row carrying that text carries
-     * the thread. A delete rebuilds the preview with `sanitizePreview`, keeping
-     * only the first 100 characters of a longer message, so the comparison is a
-     * prefix match: the row whose content starts with the preview carries the
-     * thread. The stored preview timestamp cannot be the key here - bundles
-     * export `timestamp` only, while the preview timestamp is
-     * `receivedAt ?: timestamp`, so a received preview's instant exists on no
-     * imported row. It only breaks ties: candidates that do land on it win, and
-     * among the rest the newest one does. A chat whose preview is a Main message
-     * matches its Main message and keeps NULL (Main) - exactly what
-     * newest-message ordering gets wrong.
+     * the thread. A save stores the whole content and a delete rebuilds the
+     * preview with `sanitizePreview` (the first 100 characters,
+     * `TextSanitizer.MAX_PREVIEW_LENGTH`), so a row matches when its content
+     * equals the preview or, for a preview truncated at that limit, when the
+     * preview is a prefix of its content. Below the limit a preview matches only
+     * identical content, so a brief preview like `OK` cannot bind to a newer
+     * thread reply that merely starts with `OK`. The stored preview timestamp
+     * cannot be the key here - bundles export `timestamp` only, while the
+     * preview timestamp is `receivedAt ?: timestamp`, so a received preview's
+     * instant exists on no imported row. It only breaks ties: candidates that do
+     * land on it win, and among the rest the newest one does. A chat whose
+     * preview is a Main message matches its Main message and keeps NULL (Main) -
+     * exactly what newest-message ordering gets wrong.
      *
      * Scope is the caller's: only the conversations a bundle restored may be
      * rewritten. Everywhere else the stored pair is the sole authority, because
@@ -187,14 +190,20 @@ interface ConversationDao {
             WHERE m.conversationHash = conversations.peerHash
                 AND m.identityHash = conversations.identityHash
                 AND length(conversations.lastMessage) > 0
-                AND substr(m.content, 1, length(conversations.lastMessage)) = conversations.lastMessage
+                AND (
+                    m.content = conversations.lastMessage
+                    OR substr(m.content, 1, 100) = conversations.lastMessage
+                )
                 AND (
                     COALESCE(m.receivedAt, m.timestamp) = conversations.lastMessageTimestamp
                     OR NOT EXISTS (
                         SELECT 1 FROM messages m2
                         WHERE m2.conversationHash = conversations.peerHash
                             AND m2.identityHash = conversations.identityHash
-                            AND substr(m2.content, 1, length(conversations.lastMessage)) = conversations.lastMessage
+                            AND (
+                                m2.content = conversations.lastMessage
+                                OR substr(m2.content, 1, 100) = conversations.lastMessage
+                            )
                             AND COALESCE(m2.receivedAt, m2.timestamp) = conversations.lastMessageTimestamp
                     )
                 )

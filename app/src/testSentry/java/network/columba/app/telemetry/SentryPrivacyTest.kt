@@ -15,6 +15,9 @@ import io.sentry.SentryEnvelopeItem
 import io.sentry.SentryEvent
 import io.sentry.SentryOptions
 import io.sentry.cache.EnvelopeCache
+import io.sentry.protocol.SentryException
+import io.sentry.protocol.SentryStackFrame
+import io.sentry.protocol.SentryStackTrace
 import io.sentry.protocol.User
 import io.sentry.transport.ITransport
 import io.sentry.transport.RateLimiter
@@ -701,6 +704,52 @@ class SentryPrivacyTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `stall events keep only the exact blocked-duration message`() {
+        val safe = checkNotNull(policy.event(stallEvent("Main thread blocked for 5500 ms")))
+        assertEquals("Main thread blocked for 5500 ms", safe.message?.formatted)
+        assertEquals(
+            SentryPrivacyPolicy.ANR_EXCEPTION_TYPE,
+            safe.exceptions.orEmpty().single().type,
+        )
+        assertEquals("draw", safe.exceptions.orEmpty().single().stacktrace?.frames?.single()?.function)
+    }
+
+    @Test
+    fun `stall events with hostile or absent messages lose the message but keep the stack`() {
+        for (message in listOf("Main thread blocked for 5500 ms; contact me at alice@example.com", "Main thread blocked for 5500ms", "")) {
+            val safe = checkNotNull(policy.event(stallEvent(message)))
+            assertNull(safe.message)
+            assertEquals(
+                SentryPrivacyPolicy.ANR_EXCEPTION_TYPE,
+                safe.exceptions.orEmpty().single().type,
+            )
+        }
+    }
+
+    private fun stallEvent(exceptionMessage: String): SentryEvent =
+        SentryEvent().apply {
+            release = "network.columba.app@1.2.3+123"
+            exceptions =
+                listOf(
+                    SentryException().apply {
+                        type = SentryPrivacyPolicy.ANR_EXCEPTION_TYPE
+                        module = "network.columba.app.telemetry"
+                        value = exceptionMessage
+                        stacktrace =
+                            SentryStackTrace(
+                                listOf(
+                                    SentryStackFrame().apply {
+                                        module = "network.columba.app.ui.MapScreen"
+                                        function = "draw"
+                                        lineno = 42
+                                    },
+                                ),
+                            )
+                    },
+                )
+        }
 
     private fun hostileEvent(): SentryEvent {
         val sample =

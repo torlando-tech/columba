@@ -11,6 +11,7 @@ import io.sentry.Sentry
 import io.sentry.SentryLevel
 import io.sentry.SentryOptions
 import io.sentry.UncaughtExceptionHandlerIntegration
+import io.sentry.android.core.SentryAndroidOptions
 import io.sentry.cache.EnvelopeCache
 import io.sentry.util.DebugMetaPropertiesApplier
 import network.columba.app.BuildConfig
@@ -18,10 +19,11 @@ import java.io.File
 import java.util.Properties
 
 /**
- * Opt-in managed crashes only. Deliberately uses the core SDK, not SentryAndroid:
- * no Android device/installation collectors, native minidumps, historical ANRs,
- * logcat/Timber, screenshots, view hierarchy, replay or performance integrations.
- * The only automatic integration is the Java uncaught-exception handler.
+ * Opt-in managed crashes and main-thread stalls only. Deliberately uses the core SDK, not
+ * SentryAndroid: no Android device/installation collectors, native minidumps, historical ANR
+ * reports, logcat/Timber, screenshots, view hierarchy, replay or performance integrations.
+ * Automatic capture is the Java uncaught-exception handler plus the consent-scoped
+ * [AnrWatchdog] stall events.
  */
 internal class SentryCrashReporter(
     private val dsn: String = BuildConfig.SENTRY_DSN,
@@ -34,6 +36,8 @@ internal class SentryCrashReporter(
 
     @Volatile
     private var consent: SentryConsent? = null
+
+    private var anrWatchdog: AnrWatchdog? = null
 
     @Synchronized
     override fun configure(
@@ -54,6 +58,8 @@ internal class SentryCrashReporter(
             val previous = consent
             previous?.revoke()
             consent = null
+            anrWatchdog?.stop()
+            anrWatchdog = null
             MemoryDiagnostics.stop()
             needsCachePurge = true
             try {
@@ -103,7 +109,7 @@ internal class SentryCrashReporter(
             )
         try {
             val options =
-                SentryOptions().apply {
+                SentryAndroidOptions().apply {
                     dsn = this@SentryCrashReporter.dsn
                     proguardUuid = buildUuid
                     release = "${BuildConfig.APPLICATION_ID}@${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
@@ -178,12 +184,23 @@ internal class SentryCrashReporter(
                     if (consent === epoch) Sentry.captureMessage(SentryPrivacyPolicy.HIGH_MEMORY_MESSAGE, SentryLevel.WARNING)
                 }
             }
-        } catch (_: Exception) {
+            anrWatchdog =
+                AnrWatchdog(
+                    context,
+                    onStall = { stall ->
+                        epoch.ifGranted {
+                            if (consent === epoch) Sentry.captureException(stall)
+                        }
+                    },
+                ).also { it.start() }
+        } catch (e: Exception) {
             epoch.revoke()
             consent = null
+            anrWatchdog?.stop()
+            anrWatchdog = null
             MemoryDiagnostics.stop()
             Sentry.close()
-            Log.w(TAG, "Crash reporting initialization failed")
+            Log.w(TAG, "Crash reporting initialization failed", e)
         }
     }
 

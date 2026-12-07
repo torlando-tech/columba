@@ -48,6 +48,10 @@ import org.junit.rules.RuleChain
  * scroll range alone reads `0` the moment the reveal clamps at the end of the range, so bounding it —
  * the one-screenful form this fixture carried until the tail-bound sweep (issue 147) — stays green
  * with a screenful of rows appended under the last node.
+
+ * The same distance is also bounded from below ([MIN_TAIL_BELOW_LAST_ACTION_DP]): a max bound alone
+ * stays green with the clearance spacer removed, because removing it only shrinks the distance, and
+ * the spacer is what keeps the last action off the FAB at the list's resting end.
  *
  * The runners live in `PropagationNodesScreenFontScaleTest` /
  * `PropagationNodesScreenLandscapeTest` — one class per file so CI's filename-based
@@ -64,9 +68,10 @@ abstract class PropagationNodesScreenReachabilityFixture {
      * How far this variant's window may separate the last node's Remove action from the end of the
      * scrolling list: what [assertRestsAtTheEndOfTheContent] measures there on unmutated code — 4.0dp
      * at an enlarged font, 8.0dp in the short landscape window, the last row's own trailing space —
-     * plus 8dp of slack. That distance is this window's row geometry, so each variant declares its own,
-     * the way the merged settings-card fixtures do, rather than one worst case that would be loose
-     * enough in the tighter window to hide a node under the measured action.
+     * plus the 88dp FAB-clearance spacer that now terminates the list, plus 8dp of slack. That
+     * distance is this window's row geometry, so each variant declares its own, the way the merged
+     * settings-card fixtures do, rather than one worst case that would be loose enough in the
+     * tighter window to hide a node under the measured action.
      */
     protected abstract val maxTailBelowLastActionDp: Dp
 
@@ -170,6 +175,13 @@ abstract class PropagationNodesScreenReachabilityFixture {
                 "end of the scrolling list in this window",
             inBandBelow + hiddenBelow <= maxBelowDp,
         )
+        assertTrue(
+            "$label must keep the clearance spacer between it and the end of the list: the distance " +
+                "measured above is ${inBandBelow + hiddenBelow}, and with the spacer removed it collapses " +
+                "to the last row's own trailing space (single-digit dp), which still satisfies the " +
+                "$maxBelowDp max bound — this min bound is what reddens a removed spacer",
+            inBandBelow + hiddenBelow >= MIN_TAIL_BELOW_LAST_ACTION_DP,
+        )
     }
 
     /** Screen density: the axis and the clipped container rect are px, the bounds helper returns dp. */
@@ -193,6 +205,15 @@ abstract class PropagationNodesScreenReachabilityFixture {
         private const val ADD_FAB_TAG = "prop_node_add_fab"
         private const val ACTIVE_HEADER_TAG = "prop_node_active_header"
         private const val ACTIVE_RELAY_NAME = "Alpine Gateway"
+
+        /**
+         * The tail's floor: the 88dp clearance spacer must exist between the last row and the end of
+         * the list. The max bound alone stays green with the spacer removed (removing it only shrinks
+         * the distance), so this floor is what reddens a removed spacer in both runners. 80dp
+         * tolerates the row's trailing-space rounding and still reddens anything shorter than the
+         * FAB's 72dp footprint plus a row's tail.
+         */
+        private val MIN_TAIL_BELOW_LAST_ACTION_DP: Dp = 80.dp
 
         /** Eight nodes: enough to overflow a 2x-font 800dp frame and a 320dp landscape window. */
         val NODES: List<PropagationNodeRow> =

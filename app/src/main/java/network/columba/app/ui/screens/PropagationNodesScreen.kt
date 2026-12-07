@@ -153,6 +153,9 @@ fun PropagationNodesScreen(
                         onRemove = { hash -> viewModel.remove(hash) },
                         onSetActiveNow = { hash -> viewModel.setActiveNow(hash) },
                     )
+                    // The add FAB floats over this list: reserve its clearance so the last row's
+                    // actions come to rest above the button instead of under it.
+                    Spacer(modifier = Modifier.height(fabClearance()))
                 }
             }
         }

@@ -81,6 +81,24 @@ class RnsConfigFileTest {
     }
 
     @Test
+    fun `TCP client with SOCKS proxy emits TorClientInterface`() {
+        val tor = InterfaceConfig.TCPClient(
+            targetHost = "example.onion",
+            targetPort = 4242,
+            socksProxyEnabled = true,
+            socksProxyHost = "127.0.0.1",
+            socksProxyPort = 9050,
+        )
+        val out = RnsConfigFile.build(cfg(interfaces = listOf(tor)))
+        assertTrue(out.contains("type = TorClientInterface"))
+        assertTrue(out.contains("target_host = example.onion"))
+        assertTrue(out.contains("target_port = 4242"))
+        assertTrue(out.contains("proxy_host = 127.0.0.1"))
+        assertTrue(out.contains("proxy_port = 9050"))
+        assertFalse(out.contains("type = TCPClientInterface"))
+    }
+
+    @Test
     fun `skipAutoInterface disables AutoInterface but keeps other interfaces`() {
         val out = RnsConfigFile.build(cfg(), joinShareInstance = false, skipAutoInterface = true)
         assertTrue(out.contains("[interfaces]"))

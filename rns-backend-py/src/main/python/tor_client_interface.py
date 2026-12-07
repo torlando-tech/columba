@@ -139,30 +139,29 @@ class TorClientInterface(TCPClientInterface):
         return buf
 
     def _socks5_handshake(self):
-        """SOCKS5 handshake with username auth for Tor stream isolation.
+        """SOCKS5 handshake. The target is a domain name, so the proxy resolves a .onion.
 
-        Username/Password auth (RFC 1929) makes Tor assign a circuit per
-        interface. Different usernames are different circuits. The target is
-        a domain name (ATYP 0x03) so the proxy resolves a .onion.
+        No-auth covers a plain SOCKS5 proxy. Username/password (RFC 1929) is
+        offered as well: when the proxy selects it, Tor isolates a circuit per
+        interface. The username exchange runs only after that selection.
         """
-        # Greeting: version 5, 1 method, Username/Password (0x02)
-        self.socket.sendall(bytes((5, 1, 2)))
+        # Version 5, two methods: no-auth (0x00), then username/password (0x02).
+        self.socket.sendall(bytes((5, 2, 0, 2)))
         resp = self._recv_exact(2)
-        if resp[0] != 5 or resp[1] != 2:
+        if resp[0] != 5 or resp[1] not in (0, 2):
             raise ConnectionError(
-                "SOCKS5 proxy rejected Username/Password auth "
-                f"(response: {resp.hex()}). Ensure proxy supports method 0x02."
+                "SOCKS5 proxy rejected the offered auth methods "
+                f"(response: {resp.hex()})."
             )
-
-        # Username/Password sub-negotiation (RFC 1929)
-        username = f"{self.target_ip}:{self.target_port}".encode("utf-8")[:255]
-        password = b"x"  # Tor ignores the password
-        self.socket.sendall(
-            bytes((1, len(username))) + username + bytes((len(password),)) + password
-        )
-        resp = self._recv_exact(2)
-        if resp[1] != 0:
-            raise ConnectionError("SOCKS5 username/password auth failed")
+        if resp[1] == 2:
+            username = f"{self.target_ip}:{self.target_port}".encode("utf-8")[:255]
+            password = b"x"  # Tor ignores the password
+            self.socket.sendall(
+                bytes((1, len(username))) + username + bytes((len(password),)) + password
+            )
+            auth = self._recv_exact(2)
+            if auth[1] != 0:
+                raise ConnectionError("SOCKS5 username/password auth failed")
 
         dest_host_bytes = self.target_ip.encode("utf-8")
         if len(dest_host_bytes) > 255:

@@ -224,6 +224,7 @@ abstract class CrashReportDialogReachabilityFixture {
      */
     protected fun assertBodyRowsAreLaidOut() {
         val window = dialogWindowBox()
+        val viewport = scrollableTextSlotBox()
         val collapsed = mutableListOf<String>()
         bodyLabels().forEach { label ->
             scrollBodyRowIntoView(label)
@@ -233,7 +234,13 @@ abstract class CrashReportDialogReachabilityFixture {
                 collapsed += label.take(28)
                 return@forEach
             }
-            assertInside(box, window, "'$label' row")
+            // The title row lives in the dialog's title slot, outside the scroll
+            // container, and is judged against the window; every other row lives
+            // inside the helper's capped text slot, so the viewport is the box it
+            // must fit — the window also holds the title and the decisions, which
+            // clip the slot's own edges.
+            val container = if (label == titleText()) window else viewport
+            assertInside(box, container, "'$label' row")
             if (paragraphLabels().contains(label)) assertReadableWidth(box, "'$label' paragraph")
         }
         assertTrue(
@@ -245,24 +252,26 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * Scroll [label]'s row fully inside the dialog's window, by flicking the helper's scroll container.
+     * Scroll [label]'s row fully inside the box it belongs to — the window for the title row (which
+     * lives in the dialog's title slot, never inside the scroll container), the text slot's viewport for
+     * every other row — by flicking the helper's scroll container.
      *
      * `performScrollToNode` can stop 8–12 dp short of the foot (finding
      * `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`), so the loop judges
-     * progress by the row's own bounds against the window, never by movement or axis delta, and judges
+     * progress by the row's own bounds against that box, never by movement or axis delta, and judges
      * each iteration with a bounded flick loop. Judged per row because the scroll container's offset is
      * shared: a row above the fold only becomes reachable once a later flick moves it back within the
-     * window. No-op when the row already fits — the title is never inside the scroll slot at all.
+     * viewport. No-op when the row already fits.
      */
     private fun scrollBodyRowIntoView(label: String) {
-        val window = dialogWindowBox()
+        val targetBox = if (label == titleText()) dialogWindowBox() else scrollableTextSlotBox()
         val node = requireSingle(hasText(label, substring = false), "'$label' row")
 
         fun box() = node.getUnclippedBoundsInRoot()
 
         fun fits() =
-            box().top >= window.top - CONTAINMENT_TOLERANCE_DP &&
-                box().bottom <= window.bottom + CONTAINMENT_TOLERANCE_DP
+            box().top >= targetBox.top - CONTAINMENT_TOLERANCE_DP &&
+                box().bottom <= targetBox.bottom + CONTAINMENT_TOLERANCE_DP
 
         if (fits()) return
 
@@ -362,6 +371,14 @@ abstract class CrashReportDialogReachabilityFixture {
         val roots = composeRule.onAllNodes(isRoot())
         return roots[dialogRootIndex(roots.fetchSemanticsNodes())].getUnclippedBoundsInRoot()
     }
+
+    /**
+     * The helper's text slot: the capped, scrollable container its body rows are clipped to. This is the
+     * box a body row must fit — not the whole window, which also holds the title and the decisions and
+     * therefore nothing that clips at the slot's own edges.
+     */
+    private fun scrollableTextSlotBox(): DpRect =
+        composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
 
     /** The display as the running context reports it, in dp: the frame a dialog window may be capped by. */
     protected fun displayWidthDp(): Dp = resources().displayMetrics.widthPixels.dp / density()

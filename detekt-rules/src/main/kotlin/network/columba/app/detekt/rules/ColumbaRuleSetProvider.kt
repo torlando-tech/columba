@@ -22,6 +22,7 @@ class ColumbaRuleSetProvider : RuleSetProvider {
                 BleLoggingTagRule(config),
                 BottomBarInsetTrapRule(config),
                 DiscardedConcurrencyReturnRule(config),
+                FabClearanceRule(config),
                 NoCallCoordinatorGetInstanceOutsideHostRule(config),
                 NoHardcodedUiString(config),
                 NoRnsFacadeInPythonBackend(config),

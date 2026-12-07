@@ -130,6 +130,8 @@ columba:
     active: true
   DiscardedConcurrencyReturn:
     active: true
+  FabClearance:
+    active: true
   NoHardcodedUiString:
     active: true
     excludes: ['**/test/**', '**/androidTest/**']

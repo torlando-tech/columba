@@ -4,14 +4,12 @@
   <CurrentIssues>
     <ID>BottomBarInsetTrap:AnnounceDetailScreen.kt$padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp)</ID>
     <ID>BottomBarInsetTrap:ChatsScreen.kt$padding(end = 16.dp, bottom = 96.dp)</ID>
-    <ID>BottomBarInsetTrap:ContactsScreen.kt$PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp)</ID>
     <ID>BottomBarInsetTrap:DiscoveredInterfacesScreen.kt$PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp)</ID>
     <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$PaddingValues( start = 16.dp, end = 16.dp, top = 16.dp, // Extra padding for FAB, bottom nav, and dropdown menu bottom = 160.dp, )</ID>
     <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$padding(bottom = 80.dp)</ID>
     <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$padding(end = 16.dp, bottom = 88.dp)</ID>
     <ID>BottomBarInsetTrap:IncomingCallActivityScreen.kt$padding(bottom = 80.dp)</ID>
     <ID>BottomBarInsetTrap:IncomingCallScreen.kt$padding(bottom = 80.dp)</ID>
-    <ID>BottomBarInsetTrap:InterfaceManagementScreen.kt$PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp)</ID>
     <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 180.dp)</ID>
     <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 80.dp)</ID>
     <ID>BottomBarInsetTrap:MapScreen.kt$padding(end = 72.dp, bottom = 172.dp)</ID>

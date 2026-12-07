@@ -359,7 +359,7 @@ fun InterfaceManagementScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = fabClearance()),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             state.interfaces.forEach { iface ->

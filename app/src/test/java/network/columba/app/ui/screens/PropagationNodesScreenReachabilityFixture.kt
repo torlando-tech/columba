@@ -64,9 +64,10 @@ abstract class PropagationNodesScreenReachabilityFixture {
      * How far this variant's window may separate the last node's Remove action from the end of the
      * scrolling list: what [assertRestsAtTheEndOfTheContent] measures there on unmutated code — 4.0dp
      * at an enlarged font, 8.0dp in the short landscape window, the last row's own trailing space —
-     * plus 8dp of slack. That distance is this window's row geometry, so each variant declares its own,
-     * the way the merged settings-card fixtures do, rather than one worst case that would be loose
-     * enough in the tighter window to hide a node under the measured action.
+     * plus the 88dp FAB-clearance spacer that now terminates the list, plus 8dp of slack. That
+     * distance is this window's row geometry, so each variant declares its own, the way the merged
+     * settings-card fixtures do, rather than one worst case that would be loose enough in the
+     * tighter window to hide a node under the measured action.
      */
     protected abstract val maxTailBelowLastActionDp: Dp
 

@@ -153,12 +153,11 @@ fun ThemeManagementScreen(
                         start = 16.dp,
                         top = 16.dp,
                         end = 16.dp,
-                        // The create-theme FAB floats over this list, which is the only thing that
-                        // scrolls: 56dp button + its 16dp Scaffold margin + 16dp to clear it, the same
-                        // bottom padding ContactsScreen and InterfaceManagementScreen reserve. Without
-                        // it the last row's overflow menu comes to rest under the button and the tap
-                        // opens the create-theme editor instead of that row's menu.
-                        bottom = 88.dp,
+                        // The create-theme FAB floats over this list, the only thing that scrolls:
+                        // without reserved clearance the last row's overflow menu comes to rest under
+                        // the button, and a tap where it is drawn opens the create-theme editor
+                        // instead of that row's menu.
+                        bottom = fabClearance(),
                     ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

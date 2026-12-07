@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,11 +15,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +63,9 @@ import network.columba.app.ui.components.CallAudioRouteSheet
 import network.columba.app.ui.components.CallProfileSheet
 import network.columba.app.ui.components.callAudioRouteIcon
 import network.columba.app.ui.components.callAudioRouteShortLabel
+import network.columba.app.ui.components.findActivity
+import network.columba.app.ui.components.FullScreenScreen
+import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.viewmodel.CallViewModel
 import network.columba.app.rns.api.model.CallState
@@ -115,6 +118,31 @@ fun VoiceCallScreen(
     // Bluetooth-headset PTT capture are active only in HDX; in FDX the call is
     // continuous both directions and the PTT button is hidden.
     val isHalfDuplex = callMode == "HDX"
+
+    // Short window (landscape / 320 dp): the fixed 48 dp top padding, the 120 dp
+    // decorative avatar and the PTT center block cannot fit alongside the
+    // controls, and the wrapper keeps the controls whole instead — drop the
+    // decorative chrome and the PTT button (both reappear in a taller window)
+    // so the peer name and status stay visible.
+    val isShortWindow = LocalWindowSize.current.heightSizeClass == WindowHeightSizeClass.Compact
+
+    // Lock the host activity to portrait while the call UI is on screen: the PTT hold
+    // gesture and the control layout are portrait-designed, and a landscape window
+    // cannot keep the PTT button whole (the short-window branch above drops it — a
+    // remote HDX switch would otherwise leave the user unable to transmit until they
+    // rotate back). The activity's previous orientation is restored when this screen
+    // leaves composition. Best-effort: multi-window may ignore it, which is why the
+    // short-window degradation stays.
+    DisposableEffect(Unit) {
+        val activity = runCatching { context.findActivity() }.getOrNull()
+        if (activity == null) {
+            onDispose { }
+        } else {
+            val previous = activity.requestedOrientation
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            onDispose { activity.requestedOrientation = previous }
+        }
+    }
 
     // PTT MediaSession for Bluetooth headset button capture
     val pttManager =
@@ -216,45 +244,36 @@ fun VoiceCallScreen(
     }
 
     // Full-screen call UI
-    Box(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
-                .systemBarsPadding()
-                .testTag("voiceCallScreen"),
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+    FullScreenScreen(
+        testTag = "voiceCallScreen",
+        topContent = {
             // Top: Call Status
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = 48.dp),
+                modifier = Modifier.padding(top = if (isShortWindow) 0.dp else 48.dp),
             ) {
-                // Avatar placeholder
-                Box(
-                    modifier =
-                        Modifier
-                            .size(120.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Person,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
+                // Avatar placeholder — decorative, so it drops in a short window:
+                // the top block is clipped to whatever the controls leave, and the
+                // name and status are what identify the call.
+                if (!isShortWindow) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(120.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(64.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
 
                 // Peer name
                 Text(
@@ -305,9 +324,13 @@ fun VoiceCallScreen(
                     )
                 }
             }
+        },
 
-            // Center: PTT hold-to-talk button (only in half duplex during active call)
-            if (isHalfDuplex && callState is CallState.Active) {
+        centerContent = {
+            // Center: PTT hold-to-talk button (only in half duplex during active
+            // call; omitted in short windows — it cannot be kept whole beside
+            // the controls)
+            if (isHalfDuplex && callState is CallState.Active && !isShortWindow) {
                 // The PTT button's release is signalled by the press handler's
                 // onPttStateChanged(false) *after* tryAwaitRelease() returns. If a
                 // remote mode negotiation flips HDX→FDX while PTT is held, this
@@ -328,16 +351,19 @@ fun VoiceCallScreen(
                     modifier = Modifier.testTag("pttButton"),
                 )
             }
-
-            // Bottom: Control buttons
+        },
+        bottomContent = {
+            // Bottom: Control buttons. No `modifier.padding(bottom = …)` on this
+            // Column: it collapses the weighted top block and floats the
+            // controls above the bottom edge. Bottom clearance comes from the
+            // inner Spacer below.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(bottom = 48.dp),
             ) {
                 // Secondary controls row (mute + ptt + speaker)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    modifier = Modifier.padding(bottom = 32.dp),
+                    modifier = Modifier.padding(bottom = if (isShortWindow) 16.dp else 32.dp),
                 ) {
                     // Mute button (disabled in half duplex since PTT controls transmit)
                     CallControlButton(
@@ -429,31 +455,34 @@ fun VoiceCallScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                Spacer(modifier = Modifier.height(if (isShortWindow) 16.dp else 48.dp))
             }
-        }
+        },
+        overlayContent = {
+            if (showAudioSheet) {
+                CallAudioRouteSheet(
+                    routes = audioRoutes,
+                    onRouteSelected = { deviceId ->
+                        showAudioSheet = false
+                        viewModel.selectAudioRoute(deviceId)
+                    },
+                    onDismiss = { showAudioSheet = false },
+                )
+            }
 
-        if (showAudioSheet) {
-            CallAudioRouteSheet(
-                routes = audioRoutes,
-                onRouteSelected = { deviceId ->
-                    showAudioSheet = false
-                    viewModel.selectAudioRoute(deviceId)
-                },
-                onDismiss = { showAudioSheet = false },
-            )
-        }
-
-        if (showProfileSheet) {
-            CallProfileSheet(
-                activeProfileCode = activeProfileCode,
-                onProfileSelected = { profile ->
-                    showProfileSheet = false
-                    viewModel.switchProfile(profile)
-                },
-                onDismiss = { showProfileSheet = false },
-            )
-        }
-    }
+            if (showProfileSheet) {
+                CallProfileSheet(
+                    activeProfileCode = activeProfileCode,
+                    onProfileSelected = { profile ->
+                        showProfileSheet = false
+                        viewModel.switchProfile(profile)
+                    },
+                    onDismiss = { showProfileSheet = false },
+                )
+            }
+        },
+    )
 }
 
 /**

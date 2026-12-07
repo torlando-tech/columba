@@ -1159,17 +1159,20 @@ fun MessagingScreen(
     // The root can sit deeper than the loaded page, so page toward older
     // messages until it appears. Only settled pages count against the
     // budget: iterations racing an in-flight load must not consume it, or a
-    // slow first page would exhaust the limit before the root arrives. Stops
-    // when the root is found, history ends (scrolling to the oldest loaded
-    // row brings no new page), or the completed-page limit is reached.
-    // Guarded on selectedThread: the VM arms the target before the switch
-    // lands, and paging the old thread list toward a Main message would find
-    // nothing.
+    // slow first page would exhaust the limit before the root arrives.
+    // Right after the switch the screen still holds the thread's finished
+    // pager (Main's flow reopens only after the identity sync), so the
+    // history-end judgement waits for Main's own load state; an unchanged
+    // count on the stale pager would drop the request prematurely. Stops
+    // when the root is found or Main's history ends. Guarded on
+    // selectedThread: the VM arms the target before the switch lands, and
+    // paging the old thread list toward a Main message would find nothing.
     LaunchedEffect(scrollTargetMessageId, selectedThread) {
         val target = scrollTargetMessageId ?: return@LaunchedEffect
         if (selectedThread != null) return@LaunchedEffect
         var pages = 0
         var seenCount = pagingItems.itemCount
+        var mainPagerLoading = false
         while (pages < ROOT_JUMP_MAX_PAGES) {
             val position = pagingItems.itemSnapshotList.indexOfFirst { it?.id == target }
             if (position >= 0) {
@@ -1177,28 +1180,36 @@ fun MessagingScreen(
                 viewModel.clearScrollToMessage()
                 return@LaunchedEffect
             }
-            // Let any in-flight load (first or older page) finish first.
-            while (
-                pagingItems.loadState.refresh is LoadState.Loading ||
-                pagingItems.loadState.append is LoadState.Loading
-            ) {
+            val refreshLoading = pagingItems.loadState.refresh is LoadState.Loading
+            val appendLoading = pagingItems.loadState.append is LoadState.Loading
+            if (refreshLoading || appendLoading) {
+                if (!mainPagerLoading) {
+                    // Re-baseline on Main's own snapshot, not the stale pager.
+                    seenCount = pagingItems.itemCount
+                }
+                mainPagerLoading = true
                 delay(50)
-            }
-            // In a reverseLayout list the oldest loaded row is the top of the
-            // viewport; scrolling to it pulls the next (older) page in.
-            val oldestLoaded = pagingItems.itemCount - 1
-            if (oldestLoaded >= 0) listState.scrollToItem(oldestLoaded)
-            delay(50)
-            while (pagingItems.loadState.append is LoadState.Loading) {
+            } else if (!mainPagerLoading) {
+                // Still the pre-switch thread pager; its finished state says
+                // nothing about Main's history - wait for Main to start loading.
                 delay(50)
+            } else {
+                // In a reverseLayout list the oldest loaded row is the top of
+                // the viewport; scrolling to it pulls the next (older) page in.
+                val oldestLoaded = pagingItems.itemCount - 1
+                if (oldestLoaded >= 0) listState.scrollToItem(oldestLoaded)
+                delay(50)
+                while (pagingItems.loadState.append is LoadState.Loading) {
+                    delay(50)
+                }
+                if (pagingItems.itemCount == seenCount) {
+                    // Main's history ends here; drop the request.
+                    viewModel.clearScrollToMessage()
+                    return@LaunchedEffect
+                }
+                seenCount = pagingItems.itemCount
+                pages++
             }
-            if (pagingItems.itemCount == seenCount) {
-                // No new page arrived: history ends here; drop the request.
-                viewModel.clearScrollToMessage()
-                return@LaunchedEffect
-            }
-            seenCount = pagingItems.itemCount
-            pages++
         }
         viewModel.clearScrollToMessage()
     }

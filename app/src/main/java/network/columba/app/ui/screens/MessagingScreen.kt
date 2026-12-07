@@ -1160,19 +1160,18 @@ fun MessagingScreen(
     // messages until it appears. Only settled pages count against the
     // budget: iterations racing an in-flight load must not consume it, or a
     // slow first page would exhaust the limit before the root arrives.
-    // Right after the switch the screen still holds the thread's finished
-    // pager (Main's flow reopens only after the identity sync), so the
-    // history-end judgement waits for Main's own load state; an unchanged
-    // count on the stale pager would drop the request prematurely. Stops
-    // when the root is found or Main's history ends. Guarded on
-    // selectedThread: the VM arms the target before the switch lands, and
-    // paging the old thread list toward a Main message would find nothing.
+    // Right after the switch the screen may still hold the thread's pager;
+    // Main's messages carry no thread id, so a settled snapshot holding a
+    // thread-free (or empty) list is what proves Main's pager is the loaded
+    // one - catching LoadState.Loading would race the load. Stops when the
+    // root is found or Main's history ends. Guarded on selectedThread: the
+    // VM arms the target before the switch lands, and paging the old thread
+    // list toward a Main message would find nothing.
     LaunchedEffect(scrollTargetMessageId, selectedThread) {
         val target = scrollTargetMessageId ?: return@LaunchedEffect
         if (selectedThread != null) return@LaunchedEffect
         var pages = 0
-        var seenCount = pagingItems.itemCount
-        var mainPagerLoading = false
+        var seenCount = -1
         while (pages < ROOT_JUMP_MAX_PAGES) {
             val position = pagingItems.itemSnapshotList.indexOfFirst { it?.id == target }
             if (position >= 0) {
@@ -1180,22 +1179,19 @@ fun MessagingScreen(
                 viewModel.clearScrollToMessage()
                 return@LaunchedEffect
             }
-            val refreshLoading = pagingItems.loadState.refresh is LoadState.Loading
-            val appendLoading = pagingItems.loadState.append is LoadState.Loading
-            if (refreshLoading || appendLoading) {
-                if (!mainPagerLoading) {
-                    // Re-baseline on Main's own snapshot, not the stale pager.
-                    seenCount = pagingItems.itemCount
-                }
-                mainPagerLoading = true
-                delay(50)
-            } else if (!mainPagerLoading) {
-                // Still the pre-switch thread pager; its finished state says
-                // nothing about Main's history - wait for Main to start loading.
+            val settled =
+                pagingItems.loadState.refresh is LoadState.NotLoading &&
+                    pagingItems.loadState.append is LoadState.NotLoading
+            val hasMainMessage =
+                pagingItems.itemSnapshotList.any { it != null && it.threadId == null }
+            val mainPagerLoaded = settled && (hasMainMessage || pagingItems.itemCount == 0)
+            if (!mainPagerLoaded) {
+                // Still the thread's pager, or Main's first page in flight.
                 delay(50)
             } else {
+                if (seenCount < 0) seenCount = pagingItems.itemCount
                 // In a reverseLayout list the oldest loaded row is the top of
-                // the viewport; scrolling to it pulls the next (older) page in.
+                // the viewport; scrolling to it pulls the next page in.
                 val oldestLoaded = pagingItems.itemCount - 1
                 if (oldestLoaded >= 0) listState.scrollToItem(oldestLoaded)
                 delay(50)

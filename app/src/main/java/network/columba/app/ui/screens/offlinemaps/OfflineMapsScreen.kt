@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,6 +64,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.data.repository.OfflineMapRegion
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.OfflineMapsViewModel
 import network.columba.app.viewmodel.UpdateCheckResult
 import network.columba.app.util.launchSafely
@@ -563,7 +563,7 @@ fun OfflineMapRegionCard(
 
     // Delete confirmation dialog
     if (showDeleteDialog) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(R.string.offline_maps_delete_title)) },
             text = {
@@ -589,7 +589,7 @@ fun OfflineMapRegionCard(
 
     // Update confirmation dialog
     if (showUpdateDialog) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showUpdateDialog = false },
             title = { Text(stringResource(R.string.offline_maps_update_title)) },
             text = {

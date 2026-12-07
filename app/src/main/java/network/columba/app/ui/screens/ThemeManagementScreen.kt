@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.data.repository.CustomThemeData
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.ThemeManagementViewModel
 
 /**
@@ -175,7 +175,7 @@ fun ThemeManagementScreen(
 
     // Delete confirmation dialog
     showDeleteDialog?.let { theme ->
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showDeleteDialog = null },
             title = { Text(stringResource(R.string.theme_delete_title)) },
             text = {

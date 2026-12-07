@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.CrashReport
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -46,7 +46,7 @@ fun CrashReportDialog(
     // Extract just the class name (without package)
     val exceptionName = crashReport.exceptionClass.substringAfterLast('.')
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

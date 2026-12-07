@@ -53,7 +53,6 @@ import androidx.compose.material.icons.filled.SignalCellularOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -109,6 +108,7 @@ import network.columba.app.ui.components.InterfaceConfigDialog
 import network.columba.app.ui.components.InterfaceConfigImportDialog
 import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.components.RNodeBatteryIndicator
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.interfaceTypeIconData
 import network.columba.app.viewmodel.InterfaceImportViewModel
 import network.columba.app.viewmodel.InterfaceManagementViewModel
@@ -644,7 +644,7 @@ fun InterfaceManagementScreen(
     // interfaces (Python). applyChanges() rewrites the RNS config and restarts
     // the stack, so warn before the brief disconnect.
     if (showApplyRestartConfirm) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showApplyRestartConfirm = false },
             title = { Text(stringResource(R.string.iface_mgmt_apply_restart)) },
             text = {
@@ -1112,7 +1112,7 @@ fun DeleteConfirmationDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -1254,7 +1254,7 @@ fun InfoMessage(
  */
 @Composable
 fun ApplyChangesDialog() {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = { /* Cannot dismiss - blocking */ },
         icon = {
             CircularProgressIndicator(
@@ -1291,7 +1291,7 @@ fun ApplyErrorDialog(
     errorMessage: String,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -1498,7 +1498,7 @@ fun InterfaceTypeSelector(
         label = "rotation",
     )
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.iface_mgmt_select_type)) },
         text = {
@@ -1650,7 +1650,7 @@ fun InterfaceErrorDialog(
     errorMessage: String,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

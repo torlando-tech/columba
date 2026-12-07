@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -80,6 +79,7 @@ import network.columba.app.ui.components.BluetoothPermissionController
 import network.columba.app.ui.components.QrCodeImage
 import network.columba.app.ui.components.ServiceRestartBanner
 import network.columba.app.ui.components.rememberBluetoothPermissionController
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import network.columba.app.util.IdentityQrCodeUtils
 import network.columba.app.viewmodel.BleConnectionsUiState
@@ -438,7 +438,7 @@ fun InterfacesCard(
     selectedInterface?.let { iface ->
         val hasFailed = iface.error != null
 
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { selectedInterface = null },
             icon = {
                 Icon(
@@ -1349,7 +1349,7 @@ private fun ServiceControlCard(
 
     // Confirmation dialog
     if (showShutdownDialog) {
-        androidx.compose.material3.AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showShutdownDialog = false },
             title = { Text(stringResource(R.string.identity_shutdown_service_title)) },
             text = {

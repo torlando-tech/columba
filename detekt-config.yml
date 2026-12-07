@@ -183,6 +183,8 @@ columba:
     active: true
   ReflectivelyKeptRequired:
     active: true
+  ScrollableAlertDialog:
+    active: true
   StateFlowPollingLoop:
     active: true
 

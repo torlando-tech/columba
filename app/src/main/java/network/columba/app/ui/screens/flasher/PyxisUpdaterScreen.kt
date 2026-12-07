@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,6 +53,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.rns.host.usb.UsbDeviceInfo
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
@@ -211,7 +211,7 @@ fun PyxisUpdaterScreen(
     }
 
     if (showConfirmation) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showConfirmation = false },
             icon = { Icon(Icons.Default.Warning, contentDescription = null) },
             title = { Text(stringResource(R.string.pyxis_update_confirm_title)) },
@@ -236,7 +236,7 @@ fun PyxisUpdaterScreen(
 
     state.flashError?.let { flashError ->
         val error = flashError.asString()
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = viewModel::clearFlashError,
             title = { Text(stringResource(R.string.pyxis_update_failed_title)) },
             text = { SelectionContainer { Text(error) } },

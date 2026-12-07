@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.screens.flasher.components.FlasherStepIndicator
 import network.columba.app.ui.screens.flasher.steps.DeviceDetectionStep
 import network.columba.app.ui.screens.flasher.steps.DeviceSelectionStep
@@ -364,7 +364,7 @@ fun RNodeFlasherScreen(
 
     // Error dialog
     state.error?.let { error ->
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { viewModel.clearError() },
             title = { Text(stringResource(R.string.flasher_dialog_error_title)) },
             text = { Text(error.asString()) },
@@ -378,7 +378,7 @@ fun RNodeFlasherScreen(
 
     // Exit confirmation dialog
     if (showExitConfirmation) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showExitConfirmation = false },
             title = { Text(stringResource(R.string.flasher_dialog_exit_title)) },
             text = { Text(stringResource(R.string.flasher_dialog_exit_text)) },

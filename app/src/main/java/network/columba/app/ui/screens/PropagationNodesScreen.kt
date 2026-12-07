@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +53,7 @@ import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.ui.components.PropagationNodeReorderList
 import network.columba.app.ui.components.localizedHashErrorText
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.DestinationHashValidator
 import network.columba.app.viewmodel.PropagationNodesViewModel
 
@@ -316,7 +316,7 @@ private fun AddPropagationNodeDialog(
         }
     }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.propagation_add_node)) },
         text = {

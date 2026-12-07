@@ -90,7 +90,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -204,6 +203,7 @@ import network.columba.app.rns.api.model.TransferProgressUpdate
 import network.columba.app.data.config.InterfaceConfigCodec
 import network.columba.app.domain.model.SignatureStatus
 import network.columba.app.ui.components.AttachmentPanel
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.ThreadPill
 import network.columba.app.ui.components.ThreadRenameDialog
 import network.columba.app.ui.components.OVERLAY_MAX_CAPTURE_HEIGHT_PX
@@ -1973,7 +1973,7 @@ fun MessagingScreen(
 
                 // Delete confirmation dialog
                 if (showDeleteConfirmation) {
-                    androidx.compose.material3.AlertDialog(
+                    ScrollableAlertDialog(
                         onDismissRequest = {
                             showDeleteConfirmation = false
                             viewModel.exitReactionMode()
@@ -2019,7 +2019,7 @@ fun MessagingScreen(
 
                 // Re-send confirmation dialog (sent voice messages only)
                 if (showResendConfirmation) {
-                    androidx.compose.material3.AlertDialog(
+                    ScrollableAlertDialog(
                         onDismissRequest = {
                             showResendConfirmation = false
                             viewModel.exitReactionMode()
@@ -2373,7 +2373,7 @@ fun MessagingScreen(
 
     // Stop sharing confirmation dialog
     if (showStopSharingDialog) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showStopSharingDialog = false },
             icon = {
                 Icon(
@@ -2987,7 +2987,7 @@ fun MessageBubble(
 
                         // Missing image info dialog
                         if (showMissingImageInfo) {
-                            AlertDialog(
+                            ScrollableAlertDialog(
                                 onDismissRequest = { showMissingImageInfo = false },
                                 icon = {
                                     Icon(
@@ -3915,7 +3915,7 @@ private fun TextSizeDialog(
 ) {
     var sliderValue by remember(currentScale) { mutableStateOf(currentScale) }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

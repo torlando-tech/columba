@@ -55,7 +55,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,6 +109,7 @@ import network.columba.app.ui.components.AddContactConfirmationDialog
 import network.columba.app.ui.components.ContactFilterChips
 import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.ui.components.ProfileIcon
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.SearchFilterSummary
 import network.columba.app.ui.components.SearchNoResultsState
 import network.columba.app.ui.components.SearchableTopAppBar
@@ -793,7 +793,7 @@ fun ContactsScreen(
 
     // Contact already exists dialog
     if (showContactExistsDialog) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = {
                 showContactExistsDialog = false
                 existingContactName = null
@@ -840,7 +840,7 @@ fun ContactsScreen(
     // Unset relay confirmation dialog
     val currentRelayToUnset = relayToUnset
     if (showUnsetRelayDialog && currentRelayToUnset != null) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = {
                 showUnsetRelayDialog = false
                 relayToUnset = null
@@ -1568,7 +1568,7 @@ fun ManualEntryDialog(
     var nickname by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<UiMessage?>(null) }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.contacts_add_contact_title)) },
         text = {
@@ -1796,7 +1796,7 @@ fun EditNicknameDialog(
 ) {
     var nickname by remember { mutableStateOf(currentNickname.orEmpty()) }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.contacts_edit_nickname)) },
         text = {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.WizardBottomBar
 import network.columba.app.R
 import network.columba.app.viewmodel.TcpClientWizardStep
@@ -158,7 +158,7 @@ fun TcpClientWizardScreen(
 
     // Error dialog
     state.saveError?.let { error ->
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { viewModel.clearSaveError() },
             title = { Text(stringResource(R.string.tcp_wizard_error_title)) },
             text = { Text(error.resolve(LocalContext.current)) },

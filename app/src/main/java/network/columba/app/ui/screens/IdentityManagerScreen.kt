@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -76,6 +75,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.launchSafely
 import network.columba.app.viewmodel.IdentityManagerUiState
 import network.columba.app.viewmodel.IdentityManagerViewModel
@@ -411,7 +411,7 @@ fun IdentityManagerScreen(
  */
 @Composable
 private fun ApplyingChangesDialog(message: String) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = { /* Cannot dismiss - blocking */ },
         icon = {
             CircularProgressIndicator(modifier = Modifier.size(48.dp))
@@ -654,7 +654,7 @@ private fun CreateIdentityDialog(
 ) {
     var displayName by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.identity_create_new_identity)) },
         text = {
@@ -695,7 +695,7 @@ private fun ImportIdentityDialog(
 ) {
     var displayName by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Download, null) },
         title = { Text(title) },
@@ -749,7 +749,7 @@ private fun PasteKeyDialog(
     var keyText by remember { mutableStateOf(initialKey) }
     var displayName by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.ContentPaste, null) },
         title = { Text(stringResource(R.string.identity_import_key_title)) },
@@ -805,7 +805,7 @@ private fun ExportTextDialog(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Key, null) },
         title = { Text(stringResource(R.string.identity_key_title)) },
@@ -887,7 +887,7 @@ private fun ImportTypeDialog(
     onImportFromBackup: () -> Unit,
     onPasteKey: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Download, null) },
         title = { Text(stringResource(R.string.identity_import_title)) },
@@ -936,7 +936,7 @@ private fun SwitchIdentityDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.SwapHoriz, null) },
         title = { Text(stringResource(R.string.identity_switch_title)) },
@@ -971,7 +971,7 @@ private fun DeleteIdentityDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error) },
         title = { Text(stringResource(R.string.identity_delete_title)) },
@@ -1014,7 +1014,7 @@ private fun RenameIdentityDialog(
 ) {
     var newName by remember { mutableStateOf(identity.displayName) }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.identity_rename_title)) },
         text = {

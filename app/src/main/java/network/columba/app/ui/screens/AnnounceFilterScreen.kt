@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.SettingsViewModel
 
 /**
@@ -452,7 +452,7 @@ private fun HopLimitDialog(
     var text by rememberSaveable { mutableStateOf(currentHops.toString()) }
     val hops = text.toIntOrNull()
     val valid = hops != null && hops in 0..HOP_LIMIT_MAX
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_announce_filter_hops_dialog_title)) },
         text = {
@@ -514,7 +514,7 @@ private fun AddAspectDialog(
 ) {
     var aspect by rememberSaveable { mutableStateOf("") }
     var rejected by rememberSaveable { mutableStateOf(false) }
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_announce_filter_custom_add)) },
         text = {

@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
@@ -50,6 +49,7 @@ import network.columba.app.R
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.ui.components.CodecSelectionDialog
 import network.columba.app.ui.components.ProfileIcon
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.viewmodel.BlockLookupState
 import network.columba.app.viewmodel.CallDetailsState
@@ -111,7 +111,7 @@ fun CallDetailsScreen(
     )
 
     callAgainFailure?.let { failure ->
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { callAgainFailure = null },
             title = { Text(stringResource(R.string.call_details_call_again_failed_title)) },
             text = { Text(stringResource(failure.messageResource())) },
@@ -124,7 +124,7 @@ fun CallDetailsScreen(
     }
 
     if (showDeleteDialog) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(R.string.call_details_delete_title)) },
             text = {
@@ -154,7 +154,7 @@ fun CallDetailsScreen(
     }
     if (showBlockDialog) {
         val isBlocked = state.blockState == BlockLookupState.BLOCKED
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showBlockDialog = false },
             title = {
                 Text(

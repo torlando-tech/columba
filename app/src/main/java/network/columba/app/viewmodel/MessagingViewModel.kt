@@ -364,6 +364,10 @@ class MessagingViewModel
         private val _threadView = MutableStateFlow<ThreadViewUi?>(null)
         val threadView: StateFlow<ThreadViewUi?> = _threadView.asStateFlow()
 
+        /** The message a pinned-root tap asked to jump to (null = none pending). */
+        private val _scrollToMessageId = MutableStateFlow<String?>(null)
+        val scrollToMessageId: StateFlow<String?> = _scrollToMessageId.asStateFlow()
+
         init {
             // The raw flow (not the stateIn placeholder) answers "is the setting
             // known yet"; see [threadsSettingsLoaded].
@@ -426,6 +430,7 @@ class MessagingViewModel
                         ThreadViewUi(
                             header = ThreadUiDerivation.deriveHeader(thread, firstMessage, rootMessage),
                             replyCount = ThreadUiDerivation.countsByThread(counts)[selected] ?: 0,
+                            rootMessageId = thread?.rootMessageId,
                         )
                 }
             }
@@ -446,6 +451,20 @@ class MessagingViewModel
         fun selectThread(threadIdHex: String?) {
             if (_selectedThread.value == threadIdHex) return
             viewModelScope.launch { switchThread(threadIdHex) }
+        }
+
+        /**
+         * Threads P2: the pinned root banner opens Main at the root message —
+         * the mirror of the "N replies" hook. The screen pages toward
+         * [messageId] and clears the request once found.
+         */
+        fun openMainAtMessage(messageId: String) {
+            _scrollToMessageId.value = messageId
+            selectThread(null)
+        }
+
+        fun clearScrollToMessage() {
+            _scrollToMessageId.value = null
         }
 
         private suspend fun switchThread(threadIdHex: String?) {

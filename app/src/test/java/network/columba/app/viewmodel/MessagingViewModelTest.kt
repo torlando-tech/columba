@@ -5417,6 +5417,34 @@ class MessagingViewModelTest {
         }
 
     @Test
+    fun `openMainAtMessage drops to Main and arms the scroll target`() =
+        runTest {
+            stubThreadSurface()
+            val viewModel =
+                createTestViewModel().also {
+                    it.attachmentIoDispatcher = StandardTestDispatcher(testScheduler)
+                }
+            val flagCollection = launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.threadsEnabled.collect { }
+            }
+            viewModel.loadMessages(testPeerHash, testPeerName)
+            advanceUntilIdle()
+            viewModel.selectThread("0a0b0c0d0e0f1112131415161718191a")
+            advanceUntilIdle()
+            assertEquals("the thread is selected", "0a0b0c0d0e0f1112131415161718191a", viewModel.selectedThread.value)
+
+            viewModel.openMainAtMessage("root-message-id")
+            advanceUntilIdle()
+
+            assertNull("the tap returns to Main", viewModel.selectedThread.value)
+            assertEquals("the root is the pending jump target", "root-message-id", viewModel.scrollToMessageId.value)
+
+            viewModel.clearScrollToMessage()
+            assertNull("clearing disarms the target", viewModel.scrollToMessageId.value)
+            flagCollection.cancel()
+        }
+
+    @Test
     fun `sendMessage with pending reply includes replyToMessageId`() =
         runViewModelTest {
             // Setup: Mock successful send

@@ -41,7 +41,7 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: ${MSG_TOKEN}
     timeout: 30000
-- assertNotVisible: "Thread started off-screen"
+- assertNotVisible: "Thread started from a missing message"
 
 # The pill now carries the thread (title derived from the first message).
 - assertVisible:

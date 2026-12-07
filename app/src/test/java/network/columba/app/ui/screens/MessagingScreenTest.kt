@@ -71,6 +71,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -210,6 +211,7 @@ class MessagingScreenTest {
         every { mockViewModel.threadView } returns MutableStateFlow(null)
         every { mockViewModel.threadComposerPrefill } returns MutableSharedFlow()
         every { mockViewModel.threadsSettingsLoaded } returns MutableStateFlow(true)
+        every { mockViewModel.scrollToMessageId } returns MutableStateFlow(null)
     }
 
     // ========== Empty State Tests ==========
@@ -2830,6 +2832,52 @@ class MessagingScreenTest {
         composeTestRule
             .onNodeWithContentDescription(invalidSignatureLabel)
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun threadPinnedHeader_tapOpensMainAtTheRootMessage() {
+        // Given - a thread view whose root resolves to a real message
+        every { mockViewModel.threadsEnabled } returns MutableStateFlow(true)
+        every { mockViewModel.selectedThread } returns MutableStateFlow("a1b2c3d4e5f60718")
+        every { mockViewModel.threadPill } returns
+            MutableStateFlow(ThreadPillUi(isMain = false, title = "Hi Thread"))
+        every { mockViewModel.threadView } returns
+            MutableStateFlow(
+                ThreadViewUi(
+                    header =
+                        ThreadHeaderUi.Root(
+                            content = "Root text",
+                            isFromMe = false,
+                            timestamp = System.currentTimeMillis() - 86_400_000L,
+                        ),
+                    replyCount = 3,
+                    rootMessageId = "root-message-1",
+                ),
+            )
+        every { mockViewModel.messages } returns
+            flowOf(PagingData.from(MessagingTestFixtures.createMultipleMessages(30)))
+        // The tap's observable contract at this level: the request arms a jump to
+        // exactly the root message. The scroll itself belongs to the paging effect
+        // over real VM state (covered in MessagingViewModelTest), which mocked VM
+        // state cannot express.
+        val armedJumpId = slot<String>()
+        every { mockViewModel.openMainAtMessage(capture(armedJumpId)) } just Runs
+
+        composeTestRule.setContent {
+            MessagingScreen(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+                viewModel = mockViewModel,
+            )
+        }
+        composeTestRule.awaitMessageRows()
+
+        // When - the reader taps the pinned root header
+        composeTestRule.onNodeWithText("Root text").performClick()
+
+        // Then - the armed jump names the root message
+        assertEquals("root-message-1", armedJumpId.captured)
     }
 
     /**

@@ -156,6 +156,44 @@ class FabClearanceRuleTest {
     }
 
     @Test
+    fun `commented-out fabClearance mention still reports`() {
+        val code = """
+            import androidx.compose.material3.Scaffold
+            import androidx.compose.material3.FloatingActionButton
+            import androidx.compose.foundation.lazy.LazyColumn
+
+            fun Screen() = Scaffold(
+                floatingActionButton = { FloatingActionButton(onClick = {}) {} },
+            ) {
+                // TODO: reserve the button: bottom = fabClearance()
+                LazyColumn { item { Text("row") } }
+            }
+        """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(1, findings.size, "A commented-out mention of the helper must not vouch for clearance")
+    }
+
+    @Test
+    fun `commented-out spacer still reports`() {
+        val code = """
+            import androidx.compose.material3.Scaffold
+            import androidx.compose.material3.FloatingActionButton
+            import androidx.compose.foundation.lazy.LazyColumn
+
+            fun Screen() = Scaffold(
+                floatingActionButton = { FloatingActionButton(onClick = {}) {} },
+            ) {
+                /* removed with the list: Spacer(Modifier.height(88.dp)) */
+                LazyColumn { item { Text("row") } }
+            }
+        """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(1, findings.size, "A commented-out spacer must not vouch for clearance")
+    }
+
+    @Test
     fun `scaffold without a fab passes`() {
         val code = """
             import androidx.compose.material3.Scaffold

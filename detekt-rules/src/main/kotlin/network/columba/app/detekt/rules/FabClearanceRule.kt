@@ -97,10 +97,13 @@ class FabClearanceRule(
     }
 
     private fun hasClearance(content: String): Boolean {
-        if (content.contains("fabClearance(") || content.contains("bottomBarClearance(")) {
+        // Comments must not vouch for clearance: a TODO naming the helper or a spacer removed
+        // with the list documents a missing fix; it reserves nothing.
+        val source = content.replace(BLOCK_COMMENT, "").replace(LINE_COMMENT, "")
+        if (source.contains("fabClearance(") || source.contains("bottomBarClearance(")) {
             return true
         }
-        return SPACER_HEIGHT.findAll(content).any {
+        return SPACER_HEIGHT.findAll(source).any {
             (it.groupValues[1].toIntOrNull() ?: 0) >= MIN_SPACER_DP
         }
     }
@@ -110,8 +113,8 @@ class FabClearanceRule(
             Regex("\\b(LazyColumn|LazyRow|LazyVerticalGrid|LazyHorizontalGrid|verticalScroll)\\s*[(\\{]")
         private val SPACER_HEIGHT = Regex("height\\((\\d+)\\.dp\\)")
         private val BRACES_AND_SPACE = Regex("[\\s{}]")
-
-        /** FAB 56dp + Scaffold's private FabSpacing 16dp. */
+        private val BLOCK_COMMENT = Regex("/\\*[\\s\\S]*?\\*/")
+        private val LINE_COMMENT = Regex("//[^\\n]*")
         private const val MIN_SPACER_DP = 72
     }
 }

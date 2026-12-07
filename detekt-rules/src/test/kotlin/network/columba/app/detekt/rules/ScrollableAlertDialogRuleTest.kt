@@ -171,4 +171,90 @@ class ScrollableAlertDialogRuleTest {
         val findings = rule.lint(code)
         assertEquals(0, findings.size, "internal-scroll composable must be exempt")
     }
+
+    @Test
+    fun `does not silence on a comment containing verticalScroll`() {
+        val code =
+            """
+            package com.example
+
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.material3.AlertDialog
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun Dialog() {
+                AlertDialog(
+                    onDismissRequest = {},
+                    text = {
+                        // TODO: add verticalScroll here
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text("hello")
+                        }
+                    },
+                )
+            }
+            """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(1, findings.size, "a comment is not a scroll call")
+    }
+
+    @Test
+    fun `does not silence on a string literal containing verticalScroll`() {
+        val code =
+            """
+            package com.example
+
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.material3.AlertDialog
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun Dialog() {
+                AlertDialog(
+                    onDismissRequest = {},
+                    text = {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text("call verticalScroll here")
+                        }
+                    },
+                )
+            }
+            """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(1, findings.size, "a string literal is not a scroll call")
+    }
+
+    @Test
+    fun `does not silence on a variable name containing verticalScroll`() {
+        val code =
+            """
+            package com.example
+
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.material3.AlertDialog
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun Dialog() {
+                val verticalScrollHint = "nope"
+                AlertDialog(
+                    onDismissRequest = {},
+                    text = {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(verticalScrollHint)
+                        }
+                    },
+                )
+            }
+            """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(1, findings.size, "a variable name is not a scroll call")
+    }
 }

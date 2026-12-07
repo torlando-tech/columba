@@ -15,20 +15,25 @@ Node
           | Text = '[App Crashed]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[The app crashed unexpectedly. Would you like to report this issue?]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | Text = '[Exception: NullPointerException]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | Text = '[Attempt to invoke method on null object]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | Text = '[Time: 2024-01-18 15:32:15]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | Text = '[Your bug report will include system info and recent logs. Sensitive data like identity hashes and IP addresses are automatically redacted.]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=13.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |  | Text = '[The app crashed unexpectedly. Would you like to report this issue?]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |  | Text = '[Exception: NullPointerException]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |  | Text = '[Attempt to invoke method on null object]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |  | Text = '[Time: 2024-01-18 15:32:15]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |    Text = '[Your bug report will include system info and recent logs. Sensitive data like identity hashes and IP addresses are automatically redacted.]'
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
           | Focused = 'true'
           | Role = 'Button'

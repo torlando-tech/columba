@@ -22,7 +22,7 @@ import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
  * `.verticalScroll(...)` on the text container.
  *
  * Calls with no `text =` argument are exempt — there is no text slot to scroll.
- * Calls whose text lambda already contains a `verticalScroll(` call are exempt (the
+ * Calls whose text lambda contains an actual `verticalScroll(` call are exempt (the
  * exemplar scrollable dialogs in the repo use an explicit capped container).
  *
  * Calls whose text lambda contains a vetted scroll-capable named composable are exempt
@@ -34,9 +34,9 @@ class ScrollableAlertDialogRule(config: Config = Config.empty) : Rule(config) {
 
     companion object {
         // Named composables whose own text body scrolls internally — exempt from the
-        // text-lambda scroll check. Substring-matched with an opening paren so a call
-        // to one of these counts even if it sits under a Column/Surface wrapper.
-        private val internalScrollComposables = setOf("SelectableMessageText(")
+        // text-lambda scroll check. Matched on the callee's simple name, so a call to
+        // one of these counts even if it sits under a Column/Surface wrapper.
+        private val internalScrollComposables = setOf("SelectableMessageText")
     }
 
     override val issue =
@@ -55,15 +55,7 @@ class ScrollableAlertDialogRule(config: Config = Config.empty) : Rule(config) {
 
         // Callee may be bare (`AlertDialog`) or fully qualified
         // (`androidx.compose.material3.AlertDialog`); match on the last simple name.
-        val callee =
-            when (val calleeExpr = expression.calleeExpression) {
-                null -> return
-                is KtNameReferenceExpression -> calleeExpr.text
-                else ->
-                    PsiTreeUtil.findChildOfType(calleeExpr, KtNameReferenceExpression::class.java)?.text
-                        ?: return
-            }
-        if (callee != "AlertDialog") return
+        if (calleeName(expression) != "AlertDialog") return
 
         val textArgument =
             expression.valueArguments.find {
@@ -72,19 +64,33 @@ class ScrollableAlertDialogRule(config: Config = Config.empty) : Rule(config) {
         // No explicit text slot: nothing to scroll.
         if (textArgument == null) return
 
-        val body = textArgument.getArgumentExpression()?.text ?: return
-        if (body.contains("verticalScroll")) return
-        if (internalScrollComposables.any { body.contains(it) }) return
+        val textBody = textArgument.getArgumentExpression() ?: return
 
-        report(
-            CodeSmell(
-                issue = issue,
-                entity = Entity.from(expression),
-                message =
-                    "AlertDialog text slot is not scrollable: content taller than the window is " +
-                        "unreachable. Use ScrollableAlertDialog or add Modifier.verticalScroll(...) " +
-                        "to the text container.",
-            ),
-        )
+        // Inspect the lambda's calls structurally instead of substring-matching its raw
+        // text: a comment, string literal, or variable name containing "verticalScroll"
+        // must not silence the rule.
+        val calls = PsiTreeUtil.findChildrenOfType(textBody, KtCallExpression::class.java)
+        if (calls.none { calleeName(it) == "verticalScroll" } &&
+            calls.none { calleeName(it) in internalScrollComposables }
+        ) {
+            report(
+                CodeSmell(
+                    issue = issue,
+                    entity = Entity.from(expression),
+                    message =
+                        "AlertDialog text slot is not scrollable: content taller than the window is " +
+                            "unreachable. Use ScrollableAlertDialog or add Modifier.verticalScroll(...) " +
+                            "to the text container.",
+                ),
+            )
+        }
+    }
+
+    private fun calleeName(call: KtCallExpression): String? {
+        val calleeExpr = call.calleeExpression ?: return null
+        return when (calleeExpr) {
+            is KtNameReferenceExpression -> calleeExpr.text
+            else -> PsiTreeUtil.findChildOfType(calleeExpr, KtNameReferenceExpression::class.java)?.text
+        }
     }
 }

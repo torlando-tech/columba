@@ -50,10 +50,15 @@ Node
           | Text = '[Why this happens]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[Your identity's private key is wrapped with a hardware-backed Android Keystore key. Keystore keys are tied to the app's install ID and don't cross a factory reset or device swap — even when the app data is restored from cloud backup. That's why messages and contacts came back but the identity couldn't decrypt itself.
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |    Text = '[Your identity's private key is wrapped with a hardware-backed Android Keystore key. Keystore keys are tied to the app's install ID and don't cross a factory reset or device swap — even when the app data is restored from cloud backup. That's why messages and contacts came back but the identity couldn't decrypt itself.
 
 Importing the identity file you exported before switching devices lets us re-wrap the same identity with this device's Keystore key.]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
             Focused = 'true'
             Role = 'Button'

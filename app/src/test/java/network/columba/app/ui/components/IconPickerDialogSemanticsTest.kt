@@ -3,7 +3,7 @@ package network.columba.app.ui.components
 import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
@@ -103,7 +103,7 @@ class IconPickerDialogSemanticsTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         settleParkedClock()
 
-        composeRule.onAllNodes(hasScrollAction())[0]
+        composeRule.onNode(hasScrollToIndexAction())
             .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(GRID_ROW_INDEX) }
         settleParkedClock()
 

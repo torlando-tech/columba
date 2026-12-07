@@ -50,8 +50,13 @@ Node
           | Text = '[Start fresh?]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[This removes your old identity and takes you through onboarding to create a new one. Your restored messages and contacts were tied to the old identity, so they'll disappear from the app — and peers on the other side of any existing conversations won't recognize the new identity. The app will restart to finish setting up.]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |    Text = '[This removes your old identity and takes you through onboarding to create a new one. Your restored messages and contacts were tied to the old identity, so they'll disappear from the app — and peers on the other side of any existing conversations won't recognize the new identity. The app will restart to finish setting up.]'
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
           | Focused = 'true'
           | Role = 'Button'

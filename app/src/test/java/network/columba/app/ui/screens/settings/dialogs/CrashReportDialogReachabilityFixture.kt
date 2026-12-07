@@ -2,15 +2,18 @@ package network.columba.app.ui.screens.settings.dialogs
 
 import android.app.Application
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Dp
@@ -33,13 +36,14 @@ import java.util.TimeZone
 /**
  * Shared wiring for the layer-C variants of [CrashReportDialog] (issue 135).
  *
- * The dialog is an M3 `AlertDialog` (`CrashReportDialog.kt:49-127`) with no scroll container of its own: an
- * icon, a title, a body of up to five rows (apology, exception, optional crash message, crash time, redaction
- * notice), and one row of two decisions — `Report Bug` (the confirm button) and `Dismiss` (the dismiss
- * button). That is the whole seam: a [CrashReport] parameter plus `onDismiss` / `onReportBug`, with
- * `SettingsScreen` holding the state (`SettingsScreen.kt:778-782`). Plan §8 triage finds nothing to seed: no
- * `hiletViewModel()` in the body, no `LocalCapabilities` read, no navigation host, so the real production
- * composable renders as itself.
+ * The dialog is an M3 `AlertDialog` (`CrashReportDialog.kt:49-128`) rendered through the shared
+ * `ScrollableAlertDialog` helper, whose text slot scrolls (a height-capped column over a plain
+ * `verticalScroll` container): an icon, a title, a body of up to five rows (apology, exception, optional
+ * crash message, crash time, redaction notice), and one row of two decisions — `Report Bug` (the confirm
+ * button) and `Dismiss` (the dismiss button). That is the whole seam: a [CrashReport] parameter plus
+ * `onDismiss` / `onReportBug`, with `SettingsScreen` holding the state (`SettingsScreen.kt:778-782`). Plan
+ * §8 triage finds nothing to seed: no `hiletViewModel()` in the body, no `LocalCapabilities` read, no
+ * navigation host, so the real production composable renders as itself.
  *
  * **The window model, measured on this rig.** An `AlertDialog` composes in a window of its own, sized to its
  * content and capped at the display: in the 411x891 dp portrait runner the dialog's window measures **411x432**
@@ -48,11 +52,11 @@ import java.util.TimeZone
  * metrics (822x1782 px at density 2.0 = 411x891 dp), not on a host box, and the dialog's own root is the box
  * its content is laid out in. Two consequences, both pinned below:
  *
- *  - a dialog that wants more height than the display does not grow its window — the window stays capped and the
- *    `Column` inside it starts measuring children against no remaining space, which collapses the tail rows of
- *    the body to **zero height** while leaving them in the semantics tree. That is what [assertBodyRowsAreLaidOut]
- *    counts, and it is the only check here that can see the stranding: containment against the window cannot,
- *    because a collapsed row is trivially inside it.
+ *  - a dialog that wants more height than the display does not grow its window — the window stays capped,
+ *    and the helper's capped, scrollable text slot keeps every body row reachable by scrolling. That is what
+ *    [assertBodyRowsAreLaidOut] asserts: each row is scrolled into view (bounded flick loop, judged by the
+ *    row's own bounds, never by movement), then re-measured, so a row scrolled below the fold or collapsed
+ *    to **zero height** cannot pass here.
  *  - the shared [assertWithinWindow] resolves a dialog node's window to that node's own dialog root, so it
  *    measures the dialog's box rather than the display. It still runs (it is the plan's verb, and it catches
  *    overflow of the clipped bounds), but the claims that carry the weight are the ones in this file.
@@ -62,11 +66,10 @@ import java.util.TimeZone
  *  - [assertDialogWindowFitsTheDisplay] — non-vacuity, run first: exactly two windows exist, exactly one of them
  *    carries the dialog's title, the display really measures the shape this variant's device qualifier asks for,
  *    and the dialog's window fits inside it.
- *  - [assertBodyRowsAreLaidOut] — every row the window can fit is really laid out: present once, wholly inside
- *    the dialog's box on four edges, tall enough to be a line of text, and — for the wrapping paragraphs — wide
- *    enough to read. `expectedCollapsedRows` pins how many rows the window squeezes to zero, which is 0 in the
- *    portrait runner and 2 in the short-landscape one, where production loses the crash time and the privacy
- *    notice (finding `alertdialog-crash-dialog-body-collapses-in-short-landscape.md`).
+ *  - [assertBodyRowsAreLaidOut] — every row is really laid out: present once, scrolled into view, wholly inside
+ *    the dialog's box on four edges, tall enough to be a line of text, and — for the wrapping paragraphs —
+ *    wide enough to read. `expectedCollapsedRows` is 0 in both runners: the body scrolls, so no row may be
+ *    squeezed to zero height.
  *  - [assertDecisionsAreOperable] — both decisions are present exactly once as click targets, wholly inside the
  *    window, and tall enough to press: the dialog's purpose is the choice, so a collapsed or squeezed decision
  *    is the failure this harness exists to catch.
@@ -77,11 +80,10 @@ import java.util.TimeZone
  *    row's height is scale-dependent and, being one line long, independent of the window width.
  *
  * Every geometric check is four-edge containment on unclipped bounds; the floors are measured, never guessed
- * (see each constant's doc). `AlertDialog` bodies publish no scroll semantics action under the harness
- * (`findings/crash-reporting-optin-alertdialog-body-not-scrollable-in-harness.md`, recorded for the sibling
- * consent dialog), so the plan's "the last content row can be scrolled to" is characterized here as the stronger
- * claim the platform really offers: the last row and both decisions are *already* inside the window, laid out,
- * whole, with nothing grown beneath them.
+ * (see each constant's doc). The helper's text slot publishes a `VerticalScrollAxisRange` under the harness,
+ * so the plan's "the last content row can be scrolled to" is characterized here as scroll-to-row in
+ * [assertBodyRowsAreLaidOut]: each row is brought fully inside the window, and — for the tail — nothing may
+ * lie below the decisions.
  *
  * The crash-time row is rendered by `SimpleDateFormat` against the JVM's default zone
  * (`CrashReportDialog.kt:43-44`), and it is one of the measured rows, so the zone belongs to the fixture.
@@ -102,7 +104,11 @@ abstract class CrashReportDialogReachabilityFixture {
     /** Height of the display this variant renders on, as the same qualifier yields it. */
     protected abstract val windowHeightDp: Dp
 
-    /** Body rows this variant's window squeezes to zero height; see the class KDoc on the window model. */
+    /**
+     * Body rows this variant's window may squeeze to zero height. Both runners expect `0`: the body is
+     * scrollable, so no row may collapse — a non-zero expectation is only plausible for a window too small
+     * to fit the body at all, which is exactly the failure this check exists to catch.
+     */
     protected abstract val expectedCollapsedRows: Int
 
     private lateinit var savedLocale: Locale
@@ -206,19 +212,21 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * The rows the dialog composes, measured: exactly one node per label, each wholly inside the dialog's own
-     * window box, each tall enough to be a line of text, and the two wrapping paragraphs wide enough to read.
+     * The rows the dialog composes, measured: exactly one node per label, each scrolled into view and then
+     * wholly inside the dialog's own window box, each tall enough to be a line of text, and the two wrapping
+     * paragraphs wide enough to read.
      *
-     * `expectedCollapsedRows` is stated by the runner because it is the number the short-landscape window
-     * produces today: rows the window cannot fit collapse to zero height (they keep their semantics node and
-     * report `0x0`), so a check that only asked for presence would call a vanished privacy notice a pass. A
-     * mutation that grows the body reddens this on the runner with the least slack long before the dialog's
-     * window can exceed the display.
+     * `expectedCollapsedRows` is stated by the runner: a row tall enough to read must never be reported at
+     * zero height — that is the stranding the short-landscape window used to produce, where the body's rows
+     * collapsed to `0x0` while keeping their semantics nodes. A mutation that grows the body past the
+     * window reddens this on the runner with the least slack long before the dialog's window can exceed the
+     * display.
      */
     protected fun assertBodyRowsAreLaidOut() {
         val window = dialogWindowBox()
         val collapsed = mutableListOf<String>()
         bodyLabels().forEach { label ->
+            scrollBodyRowIntoView(label)
             val box = requireSingle(hasText(label, substring = false), "'$label' row").getUnclippedBoundsInRoot()
             val height = box.bottom - box.top
             if (height < MIN_LAID_OUT_ROW_HEIGHT_DP) {
@@ -229,12 +237,60 @@ abstract class CrashReportDialogReachabilityFixture {
             if (paragraphLabels().contains(label)) assertReadableWidth(box, "'$label' paragraph")
         }
         assertTrue(
-            "this ${windowWidthDp.value}x${windowHeightDp.value}dp window collapsed $collapsed to zero height; " +
-                "the runner expects $expectedCollapsedRows (see its KDoc, and " +
-                "findings/alertdialog-crash-dialog-body-collapses-in-short-landscape.md)",
+            "this ${windowWidthDp.value}x${windowHeightDp.value}dp window left $collapsed at zero height after " +
+                "scrolling them into view; the runner expects $expectedCollapsedRows (see its KDoc — the body " +
+                "is scrollable, so no row should ever be collapsed)",
             collapsed.size == expectedCollapsedRows,
         )
     }
+
+    /**
+     * Scroll [label]'s row fully inside the dialog's window, by flicking the helper's scroll container.
+     *
+     * `performScrollToNode` can stop 8–12 dp short of the foot (finding
+     * `compose-ui-test-scrollto-node-stops-short-and-scrollby-flick-works.md`), so the loop judges
+     * progress by the row's own bounds against the window, never by movement or axis delta, and judges
+     * each iteration with a bounded flick loop. Judged per row because the scroll container's offset is
+     * shared: a row above the fold only becomes reachable once a later flick moves it back within the
+     * window. No-op when the row already fits — the title is never inside the scroll slot at all.
+     */
+    private fun scrollBodyRowIntoView(label: String) {
+        val window = dialogWindowBox()
+        val node = requireSingle(hasText(label, substring = false), "'$label' row")
+
+        fun box() = node.getUnclippedBoundsInRoot()
+
+        fun fits() =
+            box().top >= window.top - CONTAINMENT_TOLERANCE_DP &&
+                box().bottom <= window.bottom + CONTAINMENT_TOLERANCE_DP
+
+        if (fits()) return
+
+        val container = composeRule.onNode(hasScrollAction())
+        val step = SCROLL_STEP_DP * density()
+        var steps = 0
+        var stalled = 0
+        var advanceSign = -1f
+        while (steps < MAX_BODY_SCROLL_STEPS && stalled < 2 && !fits()) {
+            val before = axisValue(container)
+            container.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, advanceSign * step) }
+            composeRule.waitForIdle()
+            steps++
+            if (axisValue(container) != before || fits()) {
+                stalled = 0
+            } else {
+                stalled++
+                // A flick pointed the wrong way moves nothing; try the other sign.
+                if (!fits()) advanceSign = -advanceSign
+            }
+        }
+    }
+
+    /** The container's published vertical scroll axis value, or `0f` when it publishes none (title rows). */
+    private fun axisValue(container: SemanticsNodeInteraction): Float =
+        (container.fetchSemanticsNode("scrollable body").config[SemanticsProperties.VerticalScrollAxisRange]
+            as? ScrollAxisRange)?.value()
+            ?: 0f
 
     /**
      * Both decisions: exactly one click target each, wholly inside the dialog's window, and tall enough to press.
@@ -260,59 +316,34 @@ abstract class CrashReportDialogReachabilityFixture {
     }
 
     /**
-     * The dialog's tail contract, measured from the controls' own edges: after the two decisions, only rounding
-     * may lie between them and the deepest content edge of the dialog's subtree.
-     *
-     * The end of the content is read from the published axis when the dialog body reports one with a non-zero
-     * extent — the visible part inside the window plus the part under the viewport, as the settings-card fixtures
-     * do (finding `tail-check-must-measure-from-control-edge-not-viewport.md`) — and from the subtree's own
-     * deepest edge otherwise. The branch is on `maxValue > 0` rather than on the axis's presence because a
-     * scrolling container whose content fits still publishes an axis reporting zero extent; taking the window's
-     * foot instead of the content's end in that state counts empty window and reddens correct code (issue 130's
-     * audit recorded 367.5 dp of nothing that way). Both terms print separately: a large visible term means the
-     * layout placed content under the actions, a large hidden term means content went past the viewport.
-     *
-     * Both terms are read in one coordinate space — the walked subtree's semantics bounds divided by density —
-     * because the interaction helpers' boxes and the walked bounds differ by rounding here, and slack of that
-     * size is indistinguishable from the slack this check allows. The walk keeps only nodes that publish text or
-     * a role: Material wraps the button row in containers whose boxes run past the buttons, and measuring those
-     * counts padding as content — measured on the unmodified dialog, the deepest node in its subtree sits 24.0 dp
-     * below the decisions' edge while the deepest node that publishes text is a decision itself.
+     * The dialog's tail contract, decided semantically rather than geometrically: the two decisions are the
+     * last interactive row of the dialog. Any node that publishes text or a role and extends below the
+     * deepest decision edge by more than rounding is a row the dialog has grown beneath its own controls —
+     * the failure this check exists to catch. The geometry version of this check is not achievable with a
+     * scrollable body: the text slot is a capped scroll container whose content is hidden under its
+     * viewport (`axis.maxValue() - axis.value()` of it), so the window foot cannot be a content edge. The
+     * scroll container's own foot is its capped bottom, which always sits at or above the actions row, so
+     * nothing may lie below the decisions at any scroll position.
      */
     protected fun assertNothingLiesBelowTheDecisions() {
-        val window = dialogWindowBox()
+        val nodes = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes()
+        val dialog = nodes[dialogRootIndex(nodes)]
         val deepestActionBottom =
             decisionLabels()
                 .maxOf { label ->
                     requireSingle(hasClickAction() and hasText(label, substring = false), "$label decision")
                         .semanticsBottomDp()
                 }
-        val axis = dialogScrollAxis()
-        val hiddenBelowDp =
-            if (axis != null && axis.maxValue() > 0f) {
-                (axis.maxValue() - axis.value()).dp / density()
-            } else {
-                0.dp
-            }
-        val visibleBelowDp =
-            if (hiddenBelowDp > 0.dp) {
-                (window.bottom - deepestActionBottom).coerceAtLeast(0.dp)
-            } else {
-                (deepestDialogContentBottom() - deepestActionBottom).coerceAtLeast(0.dp)
-            }
-        val belowActionsDp = visibleBelowDp + hiddenBelowDp
-        val endNamed =
-            if (hiddenBelowDp > 0.dp) {
-                "the foot of the window ($hiddenBelowDp of it under the viewport)"
-            } else {
-                "the deepest content edge of the dialog's own subtree"
-            }
+        val contentBelow =
+            subtreeOf(dialog)
+                .drop(1)
+                .filter { it.isContent() }
+                .filter { it.boundsInRoot.bottom.dp / density() > deepestActionBottom + CONTAINMENT_TOLERANCE_DP }
         assertTrue(
-            "$belowActionsDp of dialog content lies below its decisions — $visibleBelowDp between the deepest " +
-                "action edge at $deepestActionBottom and $endNamed — in this ${windowWidthDp.value}x" +
-                "${windowHeightDp.value}dp window: at most ${MAX_TAIL_BELOW_DECISIONS.value}dp may separate the " +
-                "decisions from the end of the dialog, measured 0.0dp on the unmodified dialog in both runners",
-            belowActionsDp <= MAX_TAIL_BELOW_DECISIONS,
+            "${contentBelow.size} node(s) lie below the decisions in this ${windowWidthDp.value}x" +
+                "${windowHeightDp.value}dp window — the deepest action edge is at $deepestActionBottom and the " +
+                "tail contract requires no content below it (the decisions are the dialog's last row)",
+            contentBelow.isEmpty(),
         )
     }
 
@@ -434,35 +465,6 @@ abstract class CrashReportDialogReachabilityFixture {
         return indexes.first().index
     }
 
-    /** The dialog subtree's vertical scroll axis, or null when nothing in it publishes one. */
-    private fun dialogScrollAxis(): ScrollAxisRange? {
-        val nodes = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes()
-        val dialog = nodes[dialogRootIndex(nodes)]
-        return subtreeOf(dialog)
-            .filter { it.config.contains(SemanticsProperties.VerticalScrollAxisRange) }
-            .map { it.config[SemanticsProperties.VerticalScrollAxisRange] }
-            .firstOrNull()
-    }
-
-    /**
-     * The deepest edge of the dialog's readable content, in dp: the lowest bottom edge among the nodes of the
-     * dialog's subtree that publish text or a role, excluding the window root itself (whose bottom is the window,
-     * not the content — measuring to it would count empty window, the error issue 130 recorded). Walked rather
-     * than read off the known label list, so content added under the decisions is included; bare containers are
-     * skipped, because Material pads the button row's box past the buttons and that padding is not content.
-     */
-    private fun deepestDialogContentBottom(): Dp {
-        val nodes = composeRule.onAllNodes(isRoot()).fetchSemanticsNodes()
-        val dialog = nodes[dialogRootIndex(nodes)]
-        val content = subtreeOf(dialog).drop(1).filter { it.isContent() }
-        assertTrue(
-            "no node in the dialog's subtree publishes text or a role: the tail check has nothing to measure, so " +
-                "the dialog has stopped exposing its content to semantics at all",
-            content.isNotEmpty(),
-        )
-        return content.maxOf { it.boundsInRoot.bottom }.dp / density()
-    }
-
     /** Bottom edge of a matched node in the walked subtree's coordinate space: semantics px over density. */
     private fun SemanticsNodeInteraction.semanticsBottomDp(): Dp = fetchSemanticsNode().boundsInRoot.bottom.dp / density()
 
@@ -497,6 +499,15 @@ abstract class CrashReportDialogReachabilityFixture {
                 logsAtCrash = null,
             )
 
+        /** One flick's distance, in dp of the runner's density — large enough to reveal a row per step. */
+        const val SCROLL_STEP_DP = 48f
+
+        /**
+         * Cap on the per-row scroll loop: several times more than this body needs (a full window of body at
+         * this size is ~10 flicks), so the loop exits on the row's own bounds and never on the cap.
+         */
+        const val MAX_BODY_SCROLL_STEPS = 120
+
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
@@ -518,11 +529,5 @@ abstract class CrashReportDialogReachabilityFixture {
         /** See [assertReadableWidth] for the two measured widths the floor is derived from. */
         val MIN_READABLE_TEXT_WIDTH_DP = 96.dp
 
-        /**
-         * Measured 0.0 dp in both runners on the unmodified dialog — the decisions *are* its last row — so this
-         * bound leaves rounding only. One added row (24 dp of body text plus the body's 8 dp `spacedBy`) exceeds
-         * it, which is the mutation the check must catch.
-         */
-        val MAX_TAIL_BELOW_DECISIONS = 8.dp
     }
 }

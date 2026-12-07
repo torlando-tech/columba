@@ -133,30 +133,35 @@ Node
           | Text = '[Block Harness Peer?]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[They won't be able to send you messages. Their conversation will be hidden from the chat list.]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
-          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
-          | Focused = 'true'
-          | Role = 'Checkbox'
-          | ToggleableState = 'Off'
-          | Actions = [OnClick, OnFillData, RequestFocus]
-          | MergeDescendants = 'true'
-          |-Node
-          | Text = '[Also delete conversation and messages]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
-          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
-          | Focused = 'false'
-          | Role = 'Checkbox'
-          | ToggleableState = 'Off'
-          | Actions = [OnClick, OnFillData, RequestFocus]
-          | MergeDescendants = 'true'
-          |-Node
-          | Text = '[Also blackhole (don't relay their announces)]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |  | Text = '[They won't be able to send you messages. Their conversation will be hidden from the chat list.]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          |  | Focused = 'true'
+          |  | Role = 'Checkbox'
+          |  | ToggleableState = 'Off'
+          |  | Actions = [OnClick, OnFillData, RequestFocus]
+          |  | MergeDescendants = 'true'
+          |  |-Node
+          |  | Text = '[Also delete conversation and messages]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          |  | Focused = 'false'
+          |  | Role = 'Checkbox'
+          |  | ToggleableState = 'Off'
+          |  | Actions = [OnClick, OnFillData, RequestFocus]
+          |  | MergeDescendants = 'true'
+          |  |-Node
+          |    Text = '[Also blackhole (don't relay their announces)]'
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
           | Focused = 'false'
           | Role = 'Button'

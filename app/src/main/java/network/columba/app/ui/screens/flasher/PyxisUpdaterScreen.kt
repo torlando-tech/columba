@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
+import network.columba.app.ui.components.SelectableMessageText
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.rns.host.usb.UsbDeviceInfo
 import network.columba.app.util.launchSafely
@@ -236,10 +238,15 @@ fun PyxisUpdaterScreen(
 
     state.flashError?.let { flashError ->
         val error = flashError.asString()
-        ScrollableAlertDialog(
+        AlertDialog(
             onDismissRequest = viewModel::clearFlashError,
             title = { Text(stringResource(R.string.pyxis_update_failed_title)) },
-            text = { SelectionContainer { Text(error) } },
+            text = {
+                SelectableMessageText(
+                    text = error,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = viewModel::clearFlashError) { Text(stringResource(R.string.pyxis_update_ok)) }
             },

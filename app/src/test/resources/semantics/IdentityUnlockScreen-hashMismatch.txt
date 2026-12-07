@@ -53,13 +53,18 @@ Node
           | Text = '[Different identity]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[The file you picked holds a different identity than the one on this device.
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |    Text = '[The file you picked holds a different identity than the one on this device.
 
 Imported: bbbbbbbb…
 Existing: aaaaaaaa…
 
 The file was not imported. Choose the original identity file that matches the restored identity.]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
             Focused = 'true'
             Role = 'Button'

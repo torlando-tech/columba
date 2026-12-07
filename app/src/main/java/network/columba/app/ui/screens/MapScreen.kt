@@ -2317,10 +2317,10 @@ internal fun ScaleBar(
     // Calculate bar width in pixels
     val barWidthPx = (selectedDistance / metersPerPixel).toFloat()
 
-    // Format the distance text
+    // Format the distance text. All nice distances >= 1 km are exact
+    // multiples of 1000 m, so integer division is exact (issue #1442).
     val distanceText =
         when {
-            selectedDistance >= 1_000_000 -> "${selectedDistance / 1_000_000} km"
             selectedDistance >= 1_000 -> "${selectedDistance / 1_000} km"
             else -> "$selectedDistance m"
         }

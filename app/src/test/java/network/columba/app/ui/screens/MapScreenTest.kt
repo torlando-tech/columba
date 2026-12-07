@@ -130,9 +130,18 @@ class MapScreenTest {
             ScaleBar(metersPerPixel = 10000.0)
         }
 
-        // At 10000 m/px, 100000m (100km) fits in ~10px which is too small
-        // So it will use a larger value like 1000km or 2000km
-        composeTestRule.onNodeWithText("km", substring = true).assertIsDisplayed()
+        // 800000-1400000 m range selects the 1000000 m (1000 km) bar
+        composeTestRule.onNodeWithText("1000 km").assertIsDisplayed()
+    }
+
+    @Test
+    fun scaleBar_displays10000kmForExtremeZoomOut() {
+        composeTestRule.setContent {
+            ScaleBar(metersPerPixel = 100000.0)
+        }
+
+        // 8000000-14000000 m range selects the 10000000 m (10000 km) bar
+        composeTestRule.onNodeWithText("10000 km").assertIsDisplayed()
     }
 
     @Test

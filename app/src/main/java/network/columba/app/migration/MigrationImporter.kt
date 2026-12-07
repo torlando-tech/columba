@@ -62,6 +62,8 @@ class MigrationImporter
             private const val TAG = "MigrationImporter"
             private const val MANIFEST_FILENAME = "manifest.json"
             private const val ATTACHMENTS_PREFIX = "attachments/"
+            /** Upper bound on the `peerHash IN (...)` list of one preview repair. */
+            private const val PREVIEW_REPAIR_CHUNK = 500
             /**
              * Staged import bundle files (local plaintext ZIPs) live here
              * while an import is in progress; [importData] removes the staged
@@ -359,6 +361,14 @@ class MigrationImporter
                         database.localIdentityDao().identityExists(it.identityHash)
                 }
             importThreads(validThreads)
+            // A v10 bundle names the thread each preview came from next to the
+            // preview itself. Older bundles do not, and there the pairing is only
+            // recoverable once the message rows landed, from the preview text:
+            // bundles export no arrival time, so for a received preview the
+            // stored preview timestamp matches no imported row.
+            if (bundle.version < MigrationBundle.PREVIEW_THREAD_FIELD_VERSION) {
+                repairImportedPreviewThreads(validConversations)
+            }
             onProgress(0.7f)
 
             val validContacts =
@@ -459,6 +469,7 @@ class MigrationImporter
                         lastMessageTimestamp = conv.lastMessageTimestamp,
                         unreadCount = conv.unreadCount,
                         lastSeenTimestamp = conv.lastSeenTimestamp,
+                        lastMessageThreadId = conv.lastMessageThreadId?.hexToBytesOrNullBackup(),
                     )
                 }
             database.conversationDao().insertConversations(entities)
@@ -544,6 +555,27 @@ class MigrationImporter
             entities.forEach { database.threadDao().insertThreadIgnore(it) }
             Log.d(TAG, "Imported ${entities.size} threads")
             return entities.size
+        }
+
+        /**
+         * Pair the preview with its thread for the conversations of a bundle that
+         * predates `ConversationExport.lastMessageThreadId`, by matching the
+         * preview text (see [ConversationDao.repairPreviewThreadsFor]). Peers are
+         * chunked per identity so one statement never exceeds SQLite's variable
+         * limit on a large bundle.
+         */
+        private suspend fun repairImportedPreviewThreads(conversations: List<ConversationExport>) {
+            conversations
+                .groupBy { it.identityHash }
+                .forEach { (identityHash, rows) ->
+                    rows
+                        .map { it.peerHash.lowercase() }
+                        .distinct()
+                        .chunked(PREVIEW_REPAIR_CHUNK)
+                        .forEach { peerHashes ->
+                            database.conversationDao().repairPreviewThreadsFor(identityHash, peerHashes)
+                        }
+                }
         }
 
         /** Backup hex -> raw opaque thread bytes; null on malformed input. */

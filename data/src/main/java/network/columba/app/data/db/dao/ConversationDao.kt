@@ -38,6 +38,7 @@ interface ConversationDao {
             c.lastMessage,
             c.lastMessageTimestamp,
             c.unreadCount,
+            c.lastMessageThreadId,
             pi.iconName as iconName,
             pi.foregroundColor as iconForegroundColor,
             pi.backgroundColor as iconBackgroundColor
@@ -69,6 +70,7 @@ interface ConversationDao {
             c.lastMessage,
             c.lastMessageTimestamp,
             c.unreadCount,
+            c.lastMessageThreadId,
             pi.iconName as iconName,
             pi.foregroundColor as iconForegroundColor,
             pi.backgroundColor as iconBackgroundColor
@@ -147,6 +149,75 @@ interface ConversationDao {
 
     @Update
     suspend fun updateConversation(conversation: ConversationEntity)
+
+    /**
+     * Point restored conversations' preview at the thread of the message that
+     * preview came from, for bundles that did not carry the pairing themselves
+     * (`ConversationExport.lastMessageThreadId`, bundles before v10).
+     *
+     * The preview text is the link a bundle preserves: `lastMessage` is the
+     * content of the previewing message, so the row carrying that text carries
+     * the thread. A save stores the whole content and a delete rebuilds the
+     * preview with `sanitizePreview`, keeping its first
+     * `TextSanitizer.MAX_PREVIEW_LENGTH` characters. Kotlin counts those in
+     * UTF-16 code units while SQLite `substr` counts characters, and an emoji
+     * is two code units but one character, so a preview truncated across an
+     * emoji is shorter than the limit in characters. The match therefore
+     * truncates content to the preview's own length instead of a fixed 100, so
+     * a row matches when the preview is a prefix of its content.
+     *
+     * Candidates are ranked, not filtered. The stored preview timestamp cannot
+     * be the key - bundles export `timestamp` only, while the preview
+     * timestamp is `receivedAt ?: timestamp`, so a received preview's instant
+     * exists on no imported row - so it only ranks: an identical content row
+     * outranks a prefix row (a brief preview like `OK` binds to its own
+     * message rather than a newer thread reply that merely starts with `OK`),
+     * a row landing on the stored instant outranks the rest, and the newest
+     * row breaks what is left. Ranking rather than filtering is what keeps a
+     * restored card off Main: filtering let a Main row that happens to land on
+     * the preview's instant veto the identical thread row, while the
+     * identical-row rule vetoed that Main row, rejecting every candidate. A
+     * chat whose preview is a Main message matches its Main message and keeps
+     * NULL (Main) - exactly what newest-message ordering gets wrong.
+     *
+     * Scope is the caller's: only the conversations a bundle restored may be
+     * rewritten. Everywhere else the stored pair is the sole authority, because
+     * a preview is whichever message *saved* last - an older message can own it
+     * after a newer thread reply, and re-deriving would send the card somewhere
+     * its preview is not.
+     *
+     * SQLite cannot resolve outer references in a subquery `ORDER BY`, so the
+     * rank columns are computed in the inner select and the ordering sorts the
+     * candidates' own columns.
+     *
+     * Returns the number of conversations rewritten.
+     */
+    @Query(
+        """
+        UPDATE conversations SET lastMessageThreadId = (
+            SELECT ranked.threadId
+            FROM (
+                SELECT m.threadId AS threadId,
+                    (m.content = conversations.lastMessage) AS exactMatch,
+                    (COALESCE(m.receivedAt, m.timestamp) = conversations.lastMessageTimestamp) AS onPreviewTime,
+                    COALESCE(m.receivedAt, m.timestamp) AS occurredAt,
+                    m.id AS id
+                FROM messages m
+                WHERE m.conversationHash = conversations.peerHash
+                    AND m.identityHash = conversations.identityHash
+                    AND length(conversations.lastMessage) > 0
+                    AND substr(m.content, 1, length(conversations.lastMessage)) = conversations.lastMessage
+            ) ranked
+            ORDER BY exactMatch DESC, onPreviewTime DESC, occurredAt DESC, id DESC
+            LIMIT 1
+        )
+        WHERE identityHash = :identityHash AND peerHash IN (:peerHashes)
+        """,
+    )
+    suspend fun repairPreviewThreadsFor(
+        identityHash: String,
+        peerHashes: List<String>,
+    ): Int
 
     @Delete
     suspend fun deleteConversation(conversation: ConversationEntity)

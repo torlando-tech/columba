@@ -184,6 +184,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import coil.compose.AsyncImage
@@ -408,6 +409,7 @@ fun MessagingScreen(
     fromNotification: Boolean = false,
     notificationEventId: Long = 0L,
     initialThreadId: String? = null,
+    initialThreadTitle: String? = null,
     viewModel: MessagingViewModel = hiltViewModel(),
 ) {
     val pagingItems = viewModel.messages.collectAsLazyPagingItems()
@@ -416,6 +418,7 @@ fun MessagingScreen(
     val conversationLinkState by viewModel.conversationLinkState.collectAsStateWithLifecycle()
     // Threads P2 state (every surface is gated by threads_enabled).
     val threadsEnabled by viewModel.threadsEnabled.collectAsStateWithLifecycle()
+    val threadsSettingsLoaded by viewModel.threadsSettingsLoaded.collectAsStateWithLifecycle()
     val selectedThread by viewModel.selectedThread.collectAsStateWithLifecycle()
     val threadPill by viewModel.threadPill.collectAsStateWithLifecycle()
     val threadSheetState by viewModel.threadSheetState.collectAsStateWithLifecycle()
@@ -496,7 +499,49 @@ fun MessagingScreen(
     val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     val sharedImagesFromViewModel by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
-    LaunchedEffect(destinationHash, sharedTextFromViewModel) {
+    // Threads P2: the target this route asked to open, resolved to a real thread
+    // id. "+ New" resolves to the id its effect below saves, and that id is
+    // remembered so activity recreation re-selects it instead of starting a
+    // second thread.
+    var startedThreadHex by rememberSaveable(destinationHash, initialThreadId) {
+        mutableStateOf<String?>(null)
+    }
+    val routeThreadHex: String? =
+        when {
+            initialThreadId == ConversationNavigation.NEW_THREAD_ARG -> startedThreadHex
+            else -> initialThreadId
+        }
+    // The route may carry the title of the thread it asked to open (see
+    // ConversationNavigation.routeFor). Render it on the pill from the very
+    // first frame, ahead of the DB-backed projection catching up, so opening a
+    // thread-rooted chat never flashes "Main" or "New thread".
+    val routeRequestedTitledThread =
+        initialThreadId != null &&
+            initialThreadId != ConversationNavigation.NEW_THREAD_ARG &&
+            initialThreadTitle != null
+    // Yield once the projection already has a title, or when the routed thread
+    // is no longer the open target (e.g. the user moved to Main).
+    val routedThreadIsActive = currentConversationHash == null || selectedThread == initialThreadId
+    val pendingThreadTitle =
+        if (routeRequestedTitledThread && threadPill.title == null && routedThreadIsActive) {
+            initialThreadTitle
+        } else {
+            null
+        }
+    // Shared text and image batches latch their destination at consumption time,
+    // so neither may be consumed before the route's target is on screen; the rule
+    // and its reasons live in [sharedContentMayBeConsumed].
+    val sharedContentTargetReady =
+        sharedContentMayBeConsumed(
+            initialThreadId = initialThreadId,
+            threadsSettingsLoaded = threadsSettingsLoaded,
+            threadsEnabled = threadsEnabled,
+            activeThread = activeThread,
+            routeThreadHex = routeThreadHex,
+        )
+
+    LaunchedEffect(destinationHash, sharedTextFromViewModel, sharedContentTargetReady) {
+        if (!sharedContentTargetReady) return@LaunchedEffect
         val pending = sharedTextViewModel.consumeForDestination(destinationHash)
         if (!pending.isNullOrBlank()) {
             val trimmed = pending.trim()
@@ -522,7 +567,8 @@ fun MessagingScreen(
     // For a single image, processImageWithCompression reads _currentConversation which may
     // not be set yet from the loadMessages LaunchedEffect — it falls back to the saved
     // compression preset, which is functionally safe (just skips link-based recommendation).
-    LaunchedEffect(destinationHash, sharedImagesFromViewModel) {
+    LaunchedEffect(destinationHash, sharedImagesFromViewModel, sharedContentTargetReady) {
+        if (!sharedContentTargetReady) return@LaunchedEffect
         val pendingUris = sharedImageViewModel.consumeForDestination(destinationHash)
         if (!pendingUris.isNullOrEmpty()) {
             if (pendingUris.size == 1) {
@@ -530,9 +576,9 @@ fun MessagingScreen(
                 viewModel.processImageWithCompression(context, pendingUris.first())
             } else {
                 // Multiple images: show one quality dialog, then compress+send each as a message.
-                // The thread travels with the batch: if the saved selection has not been
-                // restored yet this is null and the batch lands in Main (prior behaviour).
-                viewModel.processSharedImages(context, pendingUris, destinationHash, viewModel.selectedThread.value)
+                // The batch carries the thread that is on screen, which the wait above
+                // guarantees is the target the route asked for.
+                viewModel.processSharedImages(context, pendingUris, destinationHash, activeThread)
             }
         }
     }
@@ -1062,9 +1108,11 @@ fun MessagingScreen(
     // and the newly visible messages are marked read.
     ConversationVisibilityEffect(destinationHash, viewModel::onConversationVisible)
 
-    // Load messages for this peer
+    // Load messages for this peer, opening straight on the thread the route asked
+    // for: the view model takes the target in the same step as the conversation, so
+    // the first page shown is the tapped thread rather than Main for a frame.
     LaunchedEffect(destinationHash) {
-        viewModel.loadMessages(destinationHash, peerName)
+        viewModel.loadMessages(destinationHash, peerName, routeThreadHex)
     }
 
     // Threads P2: apply the thread the route asked for (hook pill, sheet row,
@@ -1072,12 +1120,6 @@ fun MessagingScreen(
     // the message a notification was tapped for). Keyed on [initialThreadId]
     // too: a notification can reuse the entry that is already showing this
     // conversation, and only its argument changes.
-    // "+ New" must create exactly one thread per saved entry: activity
-    // recreation re-runs the effect, and the reload resets the selection to
-    // Main, so the created id is saved and re-selected instead of re-created.
-    var startedThreadHex by rememberSaveable(destinationHash, initialThreadId) {
-        mutableStateOf<String?>(null)
-    }
     // Keyed on threadsEnabled too: a notification tap that lands before the
     // setting loads must still reach its thread once the flag says threads are
     // on. With the flag off there is one flat list, so the app shows Main -
@@ -1482,6 +1524,7 @@ fun MessagingScreen(
                     pill = threadPill,
                     onClick = { showThreadSheet = true },
                     modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                    pendingTitle = pendingThreadTitle,
                 )
             }
 
@@ -1507,9 +1550,17 @@ fun MessagingScreen(
                             .weight(1f)
                             .fillMaxWidth(),
                 ) {
-                    if (pagingItems.itemCount == 0) {
+                    // `itemCount` is 0 while a freshly opened target's first page
+                    // is still in flight - the pager starts in Loading and applies
+                    // an empty snapshot before any item lands - so on its own it is
+                    // not evidence that there is nothing to read: the empty screen
+                    // blinked over every chat and thread open. It is a real state
+                    // once a load finished with nothing in it; an errored load
+                    // keeps showing it, as before, rather than a bare blank list.
+                    val messageLoaded = pagingItems.loadState.refresh !is LoadState.Loading
+                    if (pagingItems.itemCount == 0 && messageLoaded) {
                         EmptyMessagesState()
-                    } else {
+                    } else if (pagingItems.itemCount > 0) {
                         LazyColumn(
                             state = listState,
                             modifier =

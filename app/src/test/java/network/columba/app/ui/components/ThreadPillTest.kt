@@ -76,6 +76,41 @@ class ThreadPillTest {
     }
 
     @Test
+    fun `pending route title replaces Main before the projection resolves`() {
+        // The route named a thread and carried its title while the pill's
+        // DB-backed projection is still at its initial (isMain) state: the
+        // first frame must show the thread name, never "Main".
+        composeTestRule.setContent {
+            MaterialTheme {
+                ThreadPill(
+                    pill = ThreadPillUi(isMain = true, title = null),
+                    onClick = {},
+                    pendingTitle = "Trip planning",
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Trip planning").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Main").assertDoesNotExist()
+    }
+
+    @Test
+    fun `resolved projection title wins over the pending route title`() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                ThreadPill(
+                    pill = ThreadPillUi(isMain = false, title = "Trip planning"),
+                    onClick = {},
+                    pendingTitle = "Stale route title",
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Trip planning").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Stale route title").assertDoesNotExist()
+    }
+
+    @Test
     fun `tapping the pill runs the click callback`() {
         var clicks = 0
         composeTestRule.setContent {

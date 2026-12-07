@@ -41,12 +41,21 @@ fun ThreadPill(
     pill: ThreadPillUi,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * The title of the thread the route asked to open, carried through
+     * navigation so the very first frame already names it. Rendered while
+     * [pill] has not resolved a title yet — the DB-backed projection lags a
+     * frame or two — so opening a thread-rooted chat never flashes "Main" or
+     * "New thread". Null when nothing is pending; the projection's own title
+     * always wins once it has one.
+     */
+    pendingTitle: String? = null,
 ) {
     val label =
-        if (pill.isMain) {
-            stringResource(R.string.thread_chip_main)
-        } else {
-            pill.title ?: stringResource(R.string.thread_untitled)
+        when {
+            !pill.isMain -> pill.title ?: pendingTitle ?: stringResource(R.string.thread_untitled)
+            pendingTitle != null -> pendingTitle
+            else -> stringResource(R.string.thread_chip_main)
         }
     val description =
         if (pill.unreadCount > 0) {

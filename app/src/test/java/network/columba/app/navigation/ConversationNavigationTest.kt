@@ -144,6 +144,55 @@ class ConversationNavigationTest {
     }
 
     @Test
+    fun `card route carries the thread title so the pill can name it immediately`() {
+        val route =
+            ConversationNavigation.routeFor(
+                encodedDestinationHash = "abc123",
+                encodedPeerName = "Alice",
+                fromNotification = false,
+                notificationEventId = 0L,
+                threadId = "02000000000000000000000000000002",
+                encodedThreadTitle = "Trip%20to%20the%20beach",
+            )
+
+        assertEquals(
+            "messaging/abc123/Alice?threadId=02000000000000000000000000000002" +
+                "&threadTitle=Trip%20to%20the%20beach",
+            route,
+        )
+    }
+
+    @Test
+    fun `thread title alone starts the query string when there is no thread id`() {
+        val route =
+            ConversationNavigation.routeFor(
+                encodedDestinationHash = "abc123",
+                encodedPeerName = "Alice",
+                fromNotification = false,
+                notificationEventId = 0L,
+                threadId = null,
+                encodedThreadTitle = "Trip",
+            )
+
+        assertEquals("messaging/abc123/Alice?threadTitle=Trip", route)
+    }
+
+    @Test
+    fun `a route with a thread title is still recognized as the messaging screen`() {
+        val action = ConversationNavigation.actionFor(
+            currentRoute =
+                "messaging/{destinationHash}/{peerName}" +
+                    "?fromNotification={fromNotification}&notificationEventId={notificationEventId}" +
+                    "&threadId={threadId}&threadTitle={threadTitle}",
+            currentDestinationHash = "abc123def456",
+            targetDestinationHash = "abc123def456",
+            fromNotification = false,
+        )
+
+        assertEquals(ConversationNavigation.Action.SKIP, action)
+    }
+
+    @Test
     fun `notification for different conversation pushes a new entry`() {
         val action = ConversationNavigation.actionFor(
             currentRoute = "messaging/{destinationHash}/{peerName}?fromNotification={fromNotification}",

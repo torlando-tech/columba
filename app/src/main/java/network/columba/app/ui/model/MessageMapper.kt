@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import network.columba.app.data.repository.Message
 import network.columba.app.rns.api.util.LxmfFields
+import network.columba.app.rns.api.util.toHex
 import network.columba.app.util.FileUtils
 import network.columba.app.util.ImageUtils
 import org.json.JSONArray
@@ -85,6 +86,7 @@ fun Message.toMessageUi(): MessageUi {
         receivedAt = receivedAt,
         sentInterface = sentInterface,
         signatureStatus = signatureStatus,
+        threadIdHex = threadId?.toHex(),
     )
 }
 

@@ -284,6 +284,7 @@ private const val IMAGE_PREVIEW_MAX_DIMENSION_PX = 1024
 
 // Upper bound for a single system Photo Picker multi-select.
 private const val MAX_PICKER_PHOTOS = 10
+private const val ROOT_JUMP_MAX_PAGES = 50
 
 @Composable
 private fun LinkifiedMessageText(
@@ -424,6 +425,7 @@ fun MessagingScreen(
     val threadSheetState by viewModel.threadSheetState.collectAsStateWithLifecycle()
     val threadHooks by viewModel.threadHooks.collectAsStateWithLifecycle()
     val threadView by viewModel.threadView.collectAsStateWithLifecycle()
+    val scrollTargetMessageId by viewModel.scrollToMessageId.collectAsStateWithLifecycle()
     var showThreadSheet by remember { mutableStateOf(false) }
     // Null when the flag is off: the screen behaves exactly like pre-P2.
     val activeThread = if (threadsEnabled) selectedThread else null
@@ -1153,6 +1155,61 @@ fun MessagingScreen(
         viewModel.selectThread(null)
     }
 
+    // Threads P2: the pinned root banner opens Main at the root message.
+    // The root can sit deeper than the loaded page, so page toward older
+    // messages until it appears. Only settled pages count against the
+    // budget: iterations racing an in-flight load must not consume it, or a
+    // slow first page would exhaust the limit before the root arrives.
+    // Right after the switch the screen may still hold the thread's pager;
+    // Main's messages carry no thread id, so a settled snapshot holding a
+    // thread-free (or empty) list is what proves Main's pager is the loaded
+    // one - catching LoadState.Loading would race the load. Stops when the
+    // root is found or Main's history ends. Guarded on selectedThread: the
+    // VM arms the target before the switch lands, and paging the old thread
+    // list toward a Main message would find nothing.
+    LaunchedEffect(scrollTargetMessageId, selectedThread) {
+        val target = scrollTargetMessageId ?: return@LaunchedEffect
+        if (selectedThread != null) return@LaunchedEffect
+        var pages = 0
+        var seenCount = -1
+        while (pages < ROOT_JUMP_MAX_PAGES) {
+            val position = pagingItems.itemSnapshotList.indexOfFirst { it?.id == target }
+            if (position >= 0) {
+                listState.animateScrollToItem(position)
+                viewModel.clearScrollToMessage()
+                return@LaunchedEffect
+            }
+            val settled =
+                pagingItems.loadState.refresh is LoadState.NotLoading &&
+                    pagingItems.loadState.append is LoadState.NotLoading
+            val hasMainMessage =
+                pagingItems.itemSnapshotList.any { it != null && it.threadIdHex == null }
+            val mainPagerLoaded = settled && (hasMainMessage || pagingItems.itemCount == 0)
+            if (!mainPagerLoaded) {
+                // Still the thread's pager, or Main's first page in flight.
+                delay(50)
+            } else {
+                if (seenCount < 0) seenCount = pagingItems.itemCount
+                // In a reverseLayout list the oldest loaded row is the top of
+                // the viewport; scrolling to it pulls the next page in.
+                val oldestLoaded = pagingItems.itemCount - 1
+                if (oldestLoaded >= 0) listState.scrollToItem(oldestLoaded)
+                delay(50)
+                while (pagingItems.loadState.append is LoadState.Loading) {
+                    delay(50)
+                }
+                if (pagingItems.itemCount == seenCount) {
+                    // Main's history ends here; drop the request.
+                    viewModel.clearScrollToMessage()
+                    return@LaunchedEffect
+                }
+                seenCount = pagingItems.itemCount
+                pages++
+            }
+        }
+        viewModel.clearScrollToMessage()
+    }
+
     // Handle back button when reaction mode is active
     BackHandler(enabled = reactionModeState != null) {
         viewModel.exitReactionMode()
@@ -1541,6 +1598,12 @@ fun MessagingScreen(
                         ThreadPinnedHeader(
                             header = threadHeader,
                             replyCount = threadView?.replyCount ?: 0,
+                            onClick =
+                                if (threadHeader is ThreadHeaderUi.Root) {
+                                    { threadView?.rootMessageId?.let(viewModel::openMainAtMessage) }
+                                } else {
+                                    null
+                                },
                         )
                     }
 
@@ -3929,11 +3992,14 @@ private fun TextSizeDialog(
  * cost ~90dp of viewport; one line keeps the root identifiable while the
  * message list gets the space. Signature warnings stay as a compact inline
  * icon, with the same unknown/inconclusive versus invalid distinction as the bubble.
+ * Tapping a resolved root opens Main at that message (the mirror of the
+ * "N replies" hook); the off-screen placeholder has nothing to open.
  */
 @Composable
 internal fun ThreadPinnedHeader(
     header: ThreadHeaderUi,
     replyCount: Int,
+    onClick: (() -> Unit)? = null,
 ) {
     val text =
         when (header) {
@@ -3947,6 +4013,7 @@ internal fun ThreadPinnedHeader(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

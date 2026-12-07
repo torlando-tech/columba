@@ -118,6 +118,8 @@ sealed interface ThreadHeaderUi {
 data class ThreadViewUi(
     val header: ThreadHeaderUi?,
     val replyCount: Int,
+    /** The root message's id when the header shows a resolved root; tap target. */
+    val rootMessageId: String? = null,
 )
 
 /**
@@ -269,7 +271,7 @@ object ThreadUiDerivation {
      *  - resolved root -> pinned root card (degrades to the off-screen
      *    placeholder when the root row was deleted locally),
      *  - unresolved case-2 root (first message carries a `0x30` target that
-     *    never resolved) -> "Thread started off-screen" placeholder,
+     *    never resolved) -> "Thread started from a missing message" placeholder,
      *  - thread from scratch (case 1) -> no header; messages render in time
      *    order.
      */

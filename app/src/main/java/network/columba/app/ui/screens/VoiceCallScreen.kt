@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,6 +63,7 @@ import network.columba.app.ui.components.CallAudioRouteSheet
 import network.columba.app.ui.components.CallProfileSheet
 import network.columba.app.ui.components.callAudioRouteIcon
 import network.columba.app.ui.components.callAudioRouteShortLabel
+import network.columba.app.ui.components.findActivity
 import network.columba.app.ui.components.FullScreenScreen
 import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.ui.model.CodecProfile
@@ -123,6 +125,24 @@ fun VoiceCallScreen(
     // decorative chrome and the PTT button (both reappear in a taller window)
     // so the peer name and status stay visible.
     val isShortWindow = LocalWindowSize.current.heightSizeClass == WindowHeightSizeClass.Compact
+
+    // Lock the host activity to portrait while the call UI is on screen: the PTT hold
+    // gesture and the control layout are portrait-designed, and a landscape window
+    // cannot keep the PTT button whole (the short-window branch above drops it — a
+    // remote HDX switch would otherwise leave the user unable to transmit until they
+    // rotate back). The activity's previous orientation is restored when this screen
+    // leaves composition. Best-effort: multi-window may ignore it, which is why the
+    // short-window degradation stays.
+    DisposableEffect(Unit) {
+        val activity = runCatching { context.findActivity() }.getOrNull()
+        if (activity == null) {
+            onDispose { }
+        } else {
+            val previous = activity.requestedOrientation
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            onDispose { activity.requestedOrientation = previous }
+        }
+    }
 
     // PTT MediaSession for Bluetooth headset button capture
     val pttManager =

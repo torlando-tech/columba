@@ -1157,27 +1157,48 @@ fun MessagingScreen(
 
     // Threads P2: the pinned root banner opens Main at the root message.
     // The root can sit deeper than the loaded page, so page toward older
-    // messages until it appears; if it never does (e.g. deleted meanwhile)
-    // the request is dropped quietly. Guarded on selectedThread: the VM arms
-    // the target before the switch lands, and paging the old thread list
-    // toward a Main message would find nothing.
+    // messages until it appears. Only settled pages count against the
+    // budget: iterations racing an in-flight load must not consume it, or a
+    // slow first page would exhaust the limit before the root arrives. Stops
+    // when the root is found, history ends (scrolling to the oldest loaded
+    // row brings no new page), or the completed-page limit is reached.
+    // Guarded on selectedThread: the VM arms the target before the switch
+    // lands, and paging the old thread list toward a Main message would find
+    // nothing.
     LaunchedEffect(scrollTargetMessageId, selectedThread) {
         val target = scrollTargetMessageId ?: return@LaunchedEffect
         if (selectedThread != null) return@LaunchedEffect
-        var attempts = 0
-        while (attempts < ROOT_JUMP_MAX_PAGES) {
+        var pages = 0
+        var seenCount = pagingItems.itemCount
+        while (pages < ROOT_JUMP_MAX_PAGES) {
             val position = pagingItems.itemSnapshotList.indexOfFirst { it?.id == target }
             if (position >= 0) {
                 listState.animateScrollToItem(position)
                 viewModel.clearScrollToMessage()
                 return@LaunchedEffect
             }
+            // Let any in-flight load (first or older page) finish first.
+            while (
+                pagingItems.loadState.refresh is LoadState.Loading ||
+                pagingItems.loadState.append is LoadState.Loading
+            ) {
+                delay(50)
+            }
             // In a reverseLayout list the oldest loaded row is the top of the
             // viewport; scrolling to it pulls the next (older) page in.
             val oldestLoaded = pagingItems.itemCount - 1
             if (oldestLoaded >= 0) listState.scrollToItem(oldestLoaded)
             delay(50)
-            attempts++
+            while (pagingItems.loadState.append is LoadState.Loading) {
+                delay(50)
+            }
+            if (pagingItems.itemCount == seenCount) {
+                // No new page arrived: history ends here; drop the request.
+                viewModel.clearScrollToMessage()
+                return@LaunchedEffect
+            }
+            seenCount = pagingItems.itemCount
+            pages++
         }
         viewModel.clearScrollToMessage()
     }

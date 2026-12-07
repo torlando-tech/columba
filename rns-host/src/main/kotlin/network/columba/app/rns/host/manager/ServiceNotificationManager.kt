@@ -63,6 +63,16 @@ class ServiceNotificationManager(
     // Service.startForeground() can restore them — NotificationManager.notify() cannot.
     private var service: Service? = null
 
+    // True once Service.startForeground() has succeeded for this instance, i.e. the
+    // platform has attached NOTIFICATION_ID as this service's foreground notification.
+    // Gates the notify() fallback in startForeground()'s catch: replacing an attached
+    // foreground notification is safe (and needed to clear a stale call chip), but a
+    // post when the service never reached the foreground would linger, because the
+    // platform never attached it and stopForeground(STOP_FOREGROUND_REMOVE) cannot
+    // remove it on shutdown.
+    @Volatile
+    private var foregroundActive = false
+
     // The live voice call, as presented by the foreground notification and used
     // to claim the MICROPHONE foreground type. Null when no call is Active.
     @Volatile
@@ -570,6 +580,7 @@ class ServiceNotificationManager(
                 service.startForeground(NOTIFICATION_ID, notification)
             }
             Log.d(TAG, "Foreground service started successfully")
+            foregroundActive = true
             return true
         } catch (e: Exception) {
             // Handle ForegroundServiceStartNotAllowedException and other exceptions
@@ -595,9 +606,18 @@ class ServiceNotificationManager(
             // will replace, because activeCall is already null and that call early-returns
             // on `activeCall == call`. Post the notification directly (the same fallback
             // repostNotification uses) so the stale call chip is swapped for the normal one.
-            notification?.let { posted ->
-                runCatching { notificationManager.notify(NOTIFICATION_ID, posted) }
-                    .onFailure { Log.w(TAG, "notify() fallback after startForeground failure also failed", it) }
+            //
+            // Gated on foregroundActive: only replace a notification the platform already
+            // attached to this foreground service. If the very first startForeground()
+            // failed, the service never entered the foreground; a notify() post there
+            // would be a standalone notification that stopForeground(STOP_FOREGROUND_REMOVE)
+            // cannot remove on shutdown, so it would linger. There is also no stale chip
+            // to replace in that case.
+            if (foregroundActive) {
+                notification?.let { posted ->
+                    runCatching { notificationManager.notify(NOTIFICATION_ID, posted) }
+                        .onFailure { Log.w(TAG, "notify() fallback after startForeground failure also failed", it) }
+                }
             }
 
             // Service continues to run but not as foreground - it's now killable

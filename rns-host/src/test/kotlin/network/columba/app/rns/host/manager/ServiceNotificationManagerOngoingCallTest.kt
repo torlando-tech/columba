@@ -9,7 +9,9 @@ import io.mockk.every
 import io.mockk.mockk
 import network.columba.app.rns.host.state.ServiceState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,6 +91,16 @@ class ServiceNotificationManagerOngoingCallTest {
             ServiceNotificationManager.CHANNEL_ID_CALL,
             notification!!.channelId,
         )
+        assertEquals(
+            "The ongoing-call notification must carry the ongoing-call type SystemUI keys its chip off",
+            Notification.CallStyle.CALL_TYPE_ONGOING,
+            notification.extras?.getInt(Notification.EXTRA_CALL_TYPE) ?: Notification.CallStyle.CALL_TYPE_UNKNOWN,
+        )
+        assertEquals(
+            "The ongoing-call notification must be in the call category",
+            Notification.CATEGORY_CALL,
+            notification.category,
+        )
     }
 
     @Test
@@ -100,6 +112,11 @@ class ServiceNotificationManagerOngoingCallTest {
             ServiceNotificationManager.CHANNEL_ID_CALL,
             postedNotification()!!.channelId,
         )
+        assertEquals(
+            "Precondition: the during-call notification must carry the ongoing-call type",
+            Notification.CallStyle.CALL_TYPE_ONGOING,
+            postedNotification()!!.extras?.getInt(Notification.EXTRA_CALL_TYPE) ?: Notification.CallStyle.CALL_TYPE_UNKNOWN,
+        )
 
         manager.setCallState(service, null)
 
@@ -107,6 +124,11 @@ class ServiceNotificationManagerOngoingCallTest {
             "After the call ends the notification must fall back to the normal one",
             ServiceNotificationManager.CHANNEL_ID,
             postedNotification()!!.channelId,
+        )
+        assertNotEquals(
+            "After the call ends the replacement must not be an ongoing-call notification",
+            Notification.CallStyle.CALL_TYPE_ONGOING,
+            postedNotification()!!.extras?.getInt(Notification.EXTRA_CALL_TYPE) ?: Notification.CallStyle.CALL_TYPE_UNKNOWN,
         )
     }
 
@@ -132,6 +154,27 @@ class ServiceNotificationManagerOngoingCallTest {
             "After a failed clear the notification must fall back to the normal one",
             ServiceNotificationManager.CHANNEL_ID,
             notification!!.channelId,
+        )
+        assertNotEquals(
+            "After a failed clear the replacement must not be an ongoing-call notification",
+            Notification.CallStyle.CALL_TYPE_ONGOING,
+            notification.extras?.getInt(Notification.EXTRA_CALL_TYPE) ?: Notification.CallStyle.CALL_TYPE_UNKNOWN,
+        )
+    }
+
+    @Test
+    fun `a failed first startForeground posts no standalone notification`() {
+        // The service has never entered the foreground (the very first startForeground()
+        // fails), so there is no attached notification to replace. The notify() fallback
+        // must stay gated: posting here would create a standalone notification that
+        // stopForeground(STOP_FOREGROUND_REMOVE) cannot remove when the service stops,
+        // leaving a fresh lingering chip, the very thing this fallback must not cause.
+        stubStartForegroundToFail()
+        manager.setCallState(service, ServiceNotificationManager.ActiveCall("aabbccdd", "Maya", 1_000L))
+
+        assertNull(
+            "No notification should be posted when the service never reached the foreground",
+            postedNotification(),
         )
     }
 }

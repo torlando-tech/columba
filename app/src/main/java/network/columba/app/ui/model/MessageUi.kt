@@ -87,6 +87,13 @@ data class MessageUi(
     val timestamp: Long,
     val isFromMe: Boolean,
     val status: String,
+    /**
+     * Hex of the LXMF FIELD_THREAD (0x08) wire bytes; null for Main
+     * conversation messages (same convention as `MessageEntity.threadId`).
+     * The paging snapshot carries it so consumers can tell which
+     * conversation scope a loaded page belongs to.
+     */
+    val threadIdHex: String? = null,
     /** Optional LXMF field 0x0F rendering hint. Unsupported values map to plain text. */
     val renderer: MessageRenderer = MessageRenderer.PLAIN,
     /**

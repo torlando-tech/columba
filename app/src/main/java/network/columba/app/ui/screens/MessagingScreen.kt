@@ -1183,7 +1183,7 @@ fun MessagingScreen(
                 pagingItems.loadState.refresh is LoadState.NotLoading &&
                     pagingItems.loadState.append is LoadState.NotLoading
             val hasMainMessage =
-                pagingItems.itemSnapshotList.any { it != null && it.threadId == null }
+                pagingItems.itemSnapshotList.any { it != null && it.threadIdHex == null }
             val mainPagerLoaded = settled && (hasMainMessage || pagingItems.itemCount == 0)
             if (!mainPagerLoaded) {
                 // Still the thread's pager, or Main's first page in flight.

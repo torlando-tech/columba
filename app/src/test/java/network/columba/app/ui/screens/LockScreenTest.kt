@@ -27,6 +27,7 @@ import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.IdentityProtection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -40,8 +41,9 @@ import org.robolectric.annotation.Config
  *
  * Pinned here: protection state selects the unlock affordance (password field for a
  * password-wrapped key, security-settings escape hatch when no screen lock exists), Unlock
- * forwards the typed password to [AppUnlockViewModel.unlockWithPassword], and a failed
- * verdict surfaces the wrong-password error until the next edit. The auto-launched device
+ * forwards the typed password to [AppUnlockViewModel.unlockWithPassword], a failed
+ * verdict surfaces the wrong-password error until the next edit, and the identity-recovery
+ * escape hatch renders only when the host offers it. The auto-launched device
  * credential prompt is an Activity concern (`context as? FragmentActivity` never matches the
  * compose host) and is pinned nowhere; the password verdict itself lives in
  * [AppUnlockViewModelTest].
@@ -65,7 +67,10 @@ class LockScreenTest {
     private val context: Context =
         androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
-    private fun render(protection: IdentityProtection) {
+    private fun render(
+        protection: IdentityProtection,
+        onRecover: (() -> Unit)? = null,
+    ) {
         protectionFlow.value = protection
         every { viewModel.protection } returns protectionFlow
         every { viewModel.refreshProtection() } just Runs
@@ -76,7 +81,7 @@ class LockScreenTest {
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
-                    LockScreen(viewModel = viewModel)
+                    LockScreen(viewModel = viewModel, onRecover = onRecover)
                 }
             }
         }
@@ -117,6 +122,30 @@ class LockScreenTest {
 
         coVerify(exactly = 1) { viewModel.unlockWithPassword(any()) }
         assertEquals("hunter2", submittedPassword)
+    }
+
+    @Test
+    fun `recovery affordance appears for a protected identity and invokes the host`() {
+        var recoverRequested = false
+        render(
+            protection = IdentityProtection.PROTECTED,
+            onRecover = { recoverRequested = true },
+        )
+
+        composeRule.onNodeWithText(context.getString(R.string.app_lock_recover_identity))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(recoverRequested)
+    }
+
+    @Test
+    fun `recovery affordance is absent without a recovery host`() {
+        render(protection = IdentityProtection.PROTECTED)
+
+        composeRule.onAllNodesWithText(context.getString(R.string.app_lock_recover_identity))
+            .assertCountEquals(0)
     }
 
     @Test

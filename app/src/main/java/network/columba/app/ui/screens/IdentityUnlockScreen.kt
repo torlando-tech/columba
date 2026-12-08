@@ -61,6 +61,7 @@ import network.columba.app.viewmodel.IdentityUnlockViewModel
 @Composable
 fun IdentityUnlockScreen(
     onResolved: () -> Unit,
+    onCancel: (() -> Unit)? = null,
     viewModel: IdentityUnlockViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -194,6 +195,21 @@ fun IdentityUnlockScreen(
                     text = stringResource(R.string.unlock_start_fresh),
                     style = MaterialTheme.typography.titleMedium,
                 )
+            }
+
+            // Shown only when the screen is hosted on the lock surface: there
+            // is no system back to the password form, so offer an explicit way
+            // out of recovery back into the lock screen.
+            if (onCancel != null) {
+                Spacer(Modifier.height(12.dp))
+
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = uiState !is IdentityUnlockUiState.Loading,
+                ) {
+                    Text(stringResource(R.string.app_lock_back_to_unlock))
+                }
             }
 
             Spacer(Modifier.height(12.dp))

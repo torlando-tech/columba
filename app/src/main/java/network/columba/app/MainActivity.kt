@@ -51,6 +51,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -114,6 +115,7 @@ import network.columba.app.ui.screens.ChatsScreen
 import network.columba.app.ui.screens.ContactsScreen
 import network.columba.app.ui.screens.DiscoveredInterfacesScreen
 import network.columba.app.ui.screens.IdentityManagerScreen
+import network.columba.app.ui.screens.IdentityUnlockScreen
 import network.columba.app.ui.screens.IdentityScreen
 import network.columba.app.ui.screens.IncomingCallScreen
 import network.columba.app.ui.screens.InterfaceManagementScreen
@@ -146,6 +148,7 @@ import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
+import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
@@ -372,9 +375,27 @@ class MainActivity : FragmentActivity() {
                 val isLocked by appLockController.isLocked.collectAsState()
                 val lockDecided by appLockController.decided.collectAsState()
                 val navController = rememberNavController()
+                // Identity recovery hosted on the lock surface: a restored
+                // password-protected identity can never open with its password
+                // (the Keystore key that wrapped it stayed on the old device),
+                // and the lock swap hides the in-nav recovery screen. Rendered
+                // instead of — never beside — the lock screen so nothing
+                // private composes while locked; the app stays locked when
+                // recovery resolves.
+                var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
                 when {
                     !lockDecided -> Box(modifier = Modifier.fillMaxSize())
-                    isLocked -> LockScreen()
+                    isLocked && showingLockRecovery -> {
+                        val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
+                        IdentityUnlockScreen(
+                            onResolved = {
+                                showingLockRecovery = false
+                                appUnlockViewModel.onRecoveryResolved()
+                            },
+                            onCancel = { showingLockRecovery = false },
+                        )
+                    }
+                    isLocked -> LockScreen(onRecover = { showingLockRecovery = true })
                     else ->
                         ColumbaNavigation(
                             pendingNavigation = pendingNavigation,

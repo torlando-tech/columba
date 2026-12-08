@@ -155,4 +155,17 @@ class AppUnlockViewModel
                 (application as ColumbaApplication).resumeDeferredRnsInit()
             }
         }
+
+        /**
+         * Re-evaluate the lock surface after identity recovery (import the
+         * saved `.identity` file or start fresh) completed on the lock screen:
+         * the protection verdict was derived from the old, undecryptable key
+         * wrap, and Reticulum auto-init may still be parked on the password
+         * gate for a key that no longer needs one. The app stays locked — the
+         * refreshed protection state decides which unlock path to offer.
+         */
+        fun onRecoveryResolved() {
+            refreshProtection()
+            (application as ColumbaApplication).resumeDeferredRnsInit()
+        }
     }

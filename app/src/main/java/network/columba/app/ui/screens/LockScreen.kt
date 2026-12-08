@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +56,7 @@ import network.columba.app.viewmodel.IdentityProtection
 @Composable
 fun LockScreen(
     viewModel: AppUnlockViewModel = hiltViewModel(),
+    onRecover: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val protection by viewModel.protection.collectAsState()
@@ -157,6 +159,21 @@ fun LockScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.app_lock_unlock_button))
+                }
+
+                // Escape hatch for a key the password can't open anymore: an
+                // Auto Backup restore moved the row to a device whose Keystore
+                // key is gone, so decryption fails even on the correct
+                // password. Routes to the identity-recovery screen (import the
+                // saved .identity file or start fresh) without ever leaving
+                // the locked surface.
+                if (onRecover != null) {
+                    TextButton(
+                        onClick = onRecover,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.app_lock_recover_identity))
+                    }
                 }
             }
 

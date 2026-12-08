@@ -2313,6 +2313,8 @@
     <string name="app_lock_unlock_button">Unlock</string>
     <string name="app_lock_wrong_password">Incorrect password</string>
     <string name="app_lock_no_credential">No screen lock is set on this device. Set one up to use App Lock.</string>
+    <string name="app_lock_recover_identity">Can\'t unlock? Recover your identity</string>
+    <string name="app_lock_back_to_unlock">Back to unlock</string>
     <string name="app_lock_open_security_settings">Open Security Settings</string>
     <string name="app_lock_relock_immediately">Immediately</string>
     <string name="app_lock_relock_1m">1 min</string>

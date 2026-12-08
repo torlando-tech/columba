@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -229,18 +231,45 @@ fun IdentityUnlockScreen(
     }
 
     if (showStartFreshConfirm) {
+        // The recovery surface is reachable without unlocking, so erasing a
+        // password-protected identity (and its messages and contacts) must be
+        // paid for with the identity password. The verification hash is
+        // DB-stored, so the legitimate post-restore user — who set the
+        // password — can still confirm.
+        val startFreshNeedsPassword by viewModel.startFreshRequiresPassword.collectAsState()
+        var startFreshPassword by remember { mutableStateOf("") }
+
         ScrollableAlertDialog(
-            onDismissRequest = { showStartFreshConfirm = false },
+            onDismissRequest = {
+                showStartFreshConfirm = false
+                startFreshPassword = ""
+            },
             title = { Text(stringResource(R.string.unlock_start_fresh_title)) },
             text = {
-                Text(
-                    stringResource(R.string.unlock_start_fresh_body),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.unlock_start_fresh_body))
+                    if (startFreshNeedsPassword) {
+                        OutlinedTextField(
+                            value = startFreshPassword,
+                            onValueChange = { startFreshPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_old)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     showStartFreshConfirm = false
-                    viewModel.startFresh()
+                    val chars = startFreshPassword.toCharArray()
+                    startFreshPassword = ""
+                    if (startFreshNeedsPassword) {
+                        viewModel.confirmStartFresh(chars)
+                    } else {
+                        viewModel.startFresh()
+                    }
+                    chars.fill(' ')
                 }) { Text(stringResource(R.string.unlock_start_fresh)) }
             },
             dismissButton = {

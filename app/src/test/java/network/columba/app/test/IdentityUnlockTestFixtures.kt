@@ -59,6 +59,7 @@ object IdentityUnlockTestFixtures {
         val viewModel = mockk<IdentityUnlockViewModel>()
         every { viewModel.uiState } returns stateFlow
         every { viewModel.activeIdentity } returns MutableStateFlow(activeIdentity)
+        every { viewModel.startFreshRequiresPassword } returns MutableStateFlow(false)
         every { viewModel.cancelHashMismatch() } just Runs
         every { viewModel.dismissError() } just Runs
         every { viewModel.startFresh() } just Runs

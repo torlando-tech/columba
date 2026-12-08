@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -137,6 +138,57 @@ class IdentityUnlockViewModel
         fun dismissError() {
             if (_uiState.value is IdentityUnlockUiState.Error) {
                 _uiState.value = IdentityUnlockUiState.Idle
+            }
+        }
+
+        /**
+         * Whether the destructive start-fresh reset must be paid for with the
+         * identity password. The recovery surface is reachable without
+         * unlocking, so a healthy password-protected identity must not be
+         * erasable by whoever holds the phone. Fails closed: an unreadable
+         * flag counts as protected.
+         */
+        val startFreshRequiresPassword: StateFlow<Boolean> =
+            activeIdentity
+                .map { active ->
+                    active != null &&
+                        runCatching {
+                            identityRepository.requiresPassword(active.identityHash)
+                        }.getOrDefault(true)
+                }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000L),
+                    initialValue = true,
+                )
+
+        /**
+         * Confirm the start-fresh reset for a password-protected identity.
+         * Verification runs against the DB-stored verification hash, which
+         * survives an Auto Backup restore — the legitimate recovery user (who
+         * set the password) can still pay, while a phone thief without it
+         * cannot erase the identity and its messages and contacts.
+         */
+        fun confirmStartFresh(password: CharArray) {
+            viewModelScope.launch {
+                val active = identityRepository.getActiveIdentitySync()
+                val protected =
+                    active != null &&
+                        runCatching {
+                            identityRepository.requiresPassword(active.identityHash)
+                        }.getOrDefault(true)
+                val verified =
+                    !protected ||
+                        runCatching {
+                            identityRepository.verifyPassword(active.identityHash, password)
+                        }.getOrDefault(false)
+                password.fill(' ')
+                if (!verified) {
+                    _uiState.value =
+                        IdentityUnlockUiState.Error(UiMessage.Text(R.string.app_lock_wrong_password))
+                    return@launch
+                }
+                startFresh()
             }
         }
 

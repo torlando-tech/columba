@@ -11,6 +11,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -261,5 +263,48 @@ class IdentityUnlockViewModelTest {
             identityRepository.createIdentity(any(), any(), any(), any(), any())
         }
         coVerify(exactly = 0) { identityRepository.switchActiveIdentity(any()) }
+    }
+
+    @Test
+    fun `start fresh on a protected identity rejects the wrong password without deleting`() =
+        runBlocking {
+            val active = activeIdentity()
+            stubActive(active)
+            coEvery { identityRepository.requiresPassword(activeHash) } returns true
+            coEvery { identityRepository.verifyPassword(activeHash, any()) } returns false
+            val viewModel = createViewModel()
+
+            viewModel.confirmStartFresh("wrong".toCharArray())
+
+            assertEquals(
+                IdentityUnlockUiState.Error(UiMessage.Text(R.string.app_lock_wrong_password)),
+                viewModel.awaitTerminalState(),
+            )
+            verifyNoDestructiveIdentityCalls()
+        }
+
+    @Test
+    fun `start fresh on a protected identity proceeds after the correct password`() = runBlocking {
+        // startFresh() ends by killing the process; neutralize that for the test JVM.
+        mockkStatic(android.os.Process::class)
+        every { android.os.Process.myPid() } returns 12345
+        every { android.os.Process.killProcess(any()) } just Runs
+        every { context.startActivity(any()) } just Runs
+        try {
+            val active = activeIdentity()
+            stubActive(active)
+            coEvery { identityRepository.requiresPassword(activeHash) } returns true
+            coEvery { identityRepository.verifyPassword(activeHash, any()) } returns true
+            coEvery { identityRepository.deleteIdentity(activeHash) } returns Result.success(Unit)
+            coEvery { settingsRepository.clearOnboardingCompleted() } just Runs
+            val viewModel = createViewModel()
+
+            viewModel.confirmStartFresh("right".toCharArray())
+
+            assertEquals(IdentityUnlockUiState.StartedFresh, viewModel.awaitTerminalState())
+            coVerify(exactly = 1) { identityRepository.deleteIdentity(activeHash) }
+        } finally {
+            unmockkStatic(android.os.Process::class)
+        }
     }
 }

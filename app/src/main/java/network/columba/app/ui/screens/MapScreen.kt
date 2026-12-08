@@ -239,6 +239,11 @@ fun MapScreen(
     onPermissionSheetDismissed: () -> Unit = {},
     permissionCardDismissed: Boolean = false,
     onPermissionCardDismissed: () -> Unit = {},
+    // Map host seam: the production default renders the MapLibre MapView (which
+    // initializes the MapLibre native runtime). Robolectric and other JVM UI
+    // environments have no native MapLibre, so tests inject an inert host view.
+    // Call sites never need to pass this.
+    mapHost: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -513,8 +518,10 @@ fun MapScreen(
         }
 
     // Check permissions on first launch
+    // (MapLibre native initialization moved into the default map host below —
+    // its factory already ran this exact call during composition, so device
+    // behavior is unchanged, and an injected map host never touches MapLibre.)
     LaunchedEffect(Unit) {
-        MapLibre.getInstance(context)
         if (LocationPermissionManager.hasPermission(context)) {
             viewModel.onPermissionResult(true)
             platformLocationListener = startLocationUpdates(context, fusedLocationClient, useGms, viewModel)
@@ -814,180 +821,188 @@ fun MapScreen(
 
     // Edge-to-edge layout with map filling entire screen
     Box(modifier = Modifier.fillMaxSize()) {
-        // MapLibre MapView - fills entire screen (edge-to-edge)
-        AndroidView(
-            factory = { ctx ->
-                // Initialize MapLibre before creating MapView
-                MapLibre.getInstance(ctx)
-                MapView(ctx).apply {
-                    mapView = this
-
-                    getMapAsync { map ->
-                        mapLibreMap = map
-
-                        // Enable attribution (required for OpenFreeMap/OSM license compliance)
-                        // Position in bottom-left to avoid conflict with FABs on right
-                        // Use post to ensure view is laid out and we can get proper insets
-                        this.post {
-                            val density = ctx.resources.displayMetrics.density
-                            val marginPx = (8 * density).toInt()
-                            val insets = ViewCompat.getRootWindowInsets(this)
-                            val navBarHeight = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-                            // 100dp for app bottom nav bar + system nav bar height
-                            val bottomMarginPx = (100 * density).toInt() + navBarHeight
-                            map.uiSettings.isAttributionEnabled = true
-                            map.uiSettings.setAttributionGravity(Gravity.BOTTOM or Gravity.START)
-                            map.uiSettings.setAttributionMargins(marginPx, 0, 0, bottomMarginPx)
-                        }
-
-                        // Load map style based on settings (offline, HTTP, or RMSP)
-                        // When Unavailable, load an empty style to clear the map
-                        val styleResult = state.mapStyleResult
-
-                        // Control MapLibre's network connectivity based on style result
-                        // When Offline or Unavailable, prevent any network requests for tiles
-                        val allowNetwork =
-                            styleResult is MapStyleResult.Online ||
-                                styleResult is MapStyleResult.Rmsp ||
-                                styleResult == null // Default to online if not yet resolved
-                        MapLibre.setConnected(allowNetwork)
-                        Log.d("MapScreen", "Initial MapLibre network connectivity: $allowNetwork")
-
-                        val styleBuilder =
-                            when (styleResult) {
-                                is MapStyleResult.Online -> Style.Builder().fromUri(styleResult.styleUrl)
-                                is MapStyleResult.Offline -> Style.Builder().fromUri(styleResult.styleUrl)
-                                is MapStyleResult.OfflineWithLocalStyle -> {
-                                    try {
-                                        val styleJson = java.io.File(styleResult.localStylePath).readText()
-                                        Style.Builder().fromJson(styleJson)
-                                    } catch (e: Exception) {
-                                        Log.e("MapScreen", "Failed to read cached style JSON, falling back to HTTP", e)
+        if (mapHost != null) {
+            // Injectable map host (test/JVM seam): render the caller-provided
+            // host instead of the native MapLibre view. The rest of the screen
+            // (overlays, FABs, sheets) composes identically; map-dependent state
+            // simply stays at its null/idle defaults.
+            mapHost()
+        } else {
+            // MapLibre MapView - fills entire screen (edge-to-edge)
+            AndroidView(
+                factory = { ctx ->
+                    // Initialize MapLibre before creating MapView
+                    MapLibre.getInstance(ctx)
+                    MapView(ctx).apply {
+                        mapView = this
+    
+                        getMapAsync { map ->
+                            mapLibreMap = map
+    
+                            // Enable attribution (required for OpenFreeMap/OSM license compliance)
+                            // Position in bottom-left to avoid conflict with FABs on right
+                            // Use post to ensure view is laid out and we can get proper insets
+                            this.post {
+                                val density = ctx.resources.displayMetrics.density
+                                val marginPx = (8 * density).toInt()
+                                val insets = ViewCompat.getRootWindowInsets(this)
+                                val navBarHeight = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                                // 100dp for app bottom nav bar + system nav bar height
+                                val bottomMarginPx = (100 * density).toInt() + navBarHeight
+                                map.uiSettings.isAttributionEnabled = true
+                                map.uiSettings.setAttributionGravity(Gravity.BOTTOM or Gravity.START)
+                                map.uiSettings.setAttributionMargins(marginPx, 0, 0, bottomMarginPx)
+                            }
+    
+                            // Load map style based on settings (offline, HTTP, or RMSP)
+                            // When Unavailable, load an empty style to clear the map
+                            val styleResult = state.mapStyleResult
+    
+                            // Control MapLibre's network connectivity based on style result
+                            // When Offline or Unavailable, prevent any network requests for tiles
+                            val allowNetwork =
+                                styleResult is MapStyleResult.Online ||
+                                    styleResult is MapStyleResult.Rmsp ||
+                                    styleResult == null // Default to online if not yet resolved
+                            MapLibre.setConnected(allowNetwork)
+                            Log.d("MapScreen", "Initial MapLibre network connectivity: $allowNetwork")
+    
+                            val styleBuilder =
+                                when (styleResult) {
+                                    is MapStyleResult.Online -> Style.Builder().fromUri(styleResult.styleUrl)
+                                    is MapStyleResult.Offline -> Style.Builder().fromUri(styleResult.styleUrl)
+                                    is MapStyleResult.OfflineWithLocalStyle -> {
+                                        try {
+                                            val styleJson = java.io.File(styleResult.localStylePath).readText()
+                                            Style.Builder().fromJson(styleJson)
+                                        } catch (e: Exception) {
+                                            Log.e("MapScreen", "Failed to read cached style JSON, falling back to HTTP", e)
+                                            Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                                        }
+                                    }
+                                    is MapStyleResult.Rmsp -> {
+                                        // For RMSP, use default HTTP as fallback (RMSP rendering not yet implemented)
+                                        Log.d("MapScreen", "RMSP style requested, using HTTP fallback")
                                         Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
                                     }
+                                    is MapStyleResult.Unavailable -> {
+                                        Log.w("MapScreen", "No map source available: ${styleResult.reason}")
+                                        // Load empty style to clear the map
+                                        Style.Builder().fromJson(EMPTY_MAP_STYLE)
+                                    }
+                                    null -> Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
                                 }
-                                is MapStyleResult.Rmsp -> {
-                                    // For RMSP, use default HTTP as fallback (RMSP rendering not yet implemented)
-                                    Log.d("MapScreen", "RMSP style requested, using HTTP fallback")
-                                    Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
-                                }
-                                is MapStyleResult.Unavailable -> {
-                                    Log.w("MapScreen", "No map source available: ${styleResult.reason}")
-                                    // Load empty style to clear the map
-                                    Style.Builder().fromJson(EMPTY_MAP_STYLE)
-                                }
-                                null -> Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                            map.setStyle(styleBuilder) { style ->
+                                Log.d("MapScreen", "Map style loaded: ${styleResult?.javaClass?.simpleName ?: "default"}")
+                                onMapStyleLoaded(map, style, ctx, state.hasLocationPermission)
                             }
-                        map.setStyle(styleBuilder) { style ->
-                            Log.d("MapScreen", "Map style loaded: ${styleResult?.javaClass?.simpleName ?: "default"}")
-                            onMapStyleLoaded(map, style, ctx, state.hasLocationPermission)
-                        }
-
-                        // Add click listener for contact markers and focus marker
-                        map.addOnMapClickListener { latLng ->
-                            val screenPoint = map.projection.toScreenLocation(latLng)
-
-                            // Check for focus marker click first
-                            val focusFeatures =
-                                map.queryRenderedFeatures(
-                                    screenPoint,
-                                    "focus-marker-layer",
-                                )
-                            if (focusFeatures.isNotEmpty() && focusInterfaceDetails != null) {
-                                showFocusInterfaceSheet = true
-                                Log.d("MapScreen", "Focus marker tapped: ${focusInterfaceDetails.name}")
-                                return@addOnMapClickListener true
-                            }
-
-                            // Check for interface marker click
-                            val ifaceFeatures =
-                                map.queryRenderedFeatures(
-                                    screenPoint,
-                                    "interface-markers-layer",
-                                )
-                            if (ifaceFeatures.isNotEmpty()) {
-                                val id = ifaceFeatures.first().getStringProperty("id")
-                                if (id != null) {
-                                    selectedInterface =
-                                        state.interfaceMarkers.find { it.id == id }
+    
+                            // Add click listener for contact markers and focus marker
+                            map.addOnMapClickListener { latLng ->
+                                val screenPoint = map.projection.toScreenLocation(latLng)
+    
+                                // Check for focus marker click first
+                                val focusFeatures =
+                                    map.queryRenderedFeatures(
+                                        screenPoint,
+                                        "focus-marker-layer",
+                                    )
+                                if (focusFeatures.isNotEmpty() && focusInterfaceDetails != null) {
+                                    showFocusInterfaceSheet = true
+                                    Log.d("MapScreen", "Focus marker tapped: ${focusInterfaceDetails.name}")
+                                    return@addOnMapClickListener true
                                 }
-                                return@addOnMapClickListener true
-                            }
-
-                            // Check for contact marker click
-                            val features =
-                                map.queryRenderedFeatures(
-                                    screenPoint,
-                                    "contact-markers-layer",
-                                )
-                            features.firstOrNull()?.let { feature ->
-                                val hash = feature.getStringProperty("hash")
-                                if (hash != null) {
-                                    val marker =
-                                        state.contactMarkers.find {
-                                            it.destinationHash == hash
+    
+                                // Check for interface marker click
+                                val ifaceFeatures =
+                                    map.queryRenderedFeatures(
+                                        screenPoint,
+                                        "interface-markers-layer",
+                                    )
+                                if (ifaceFeatures.isNotEmpty()) {
+                                    val id = ifaceFeatures.first().getStringProperty("id")
+                                    if (id != null) {
+                                        selectedInterface =
+                                            state.interfaceMarkers.find { it.id == id }
+                                    }
+                                    return@addOnMapClickListener true
+                                }
+    
+                                // Check for contact marker click
+                                val features =
+                                    map.queryRenderedFeatures(
+                                        screenPoint,
+                                        "contact-markers-layer",
+                                    )
+                                features.firstOrNull()?.let { feature ->
+                                    val hash = feature.getStringProperty("hash")
+                                    if (hash != null) {
+                                        val marker =
+                                            state.contactMarkers.find {
+                                                it.destinationHash == hash
+                                            }
+                                        if (marker != null) {
+                                            selectedMarker = marker
+                                            Log.d("MapScreen", "Marker tapped: ${marker.destinationHash.take(16)}")
                                         }
-                                    if (marker != null) {
-                                        selectedMarker = marker
-                                        Log.d("MapScreen", "Marker tapped: ${marker.destinationHash.take(16)}")
                                     }
                                 }
+                                true
                             }
-                            true
-                        }
-
-                        // Camera position is now set in a LaunchedEffect that
-                        // waits for defaultRegionLoaded to avoid the 0,0 race condition.
-                        // See LaunchedEffect(mapLibreMap, state.defaultRegionLoaded) above.
-
-                        // Add camera move listener to update scale bar
-                        // Measure actual distance between two screen points for accuracy
-                        map.addOnCameraMoveListener {
-                            val centerX = map.width / 2f
-                            val centerY = map.height / 2f
-                            val point1 = android.graphics.PointF(centerX - 50f, centerY)
-                            val point2 = android.graphics.PointF(centerX + 50f, centerY)
-                            val latLng1 = map.projection.fromScreenLocation(point1)
-                            val latLng2 = map.projection.fromScreenLocation(point2)
-                            val distance = latLng1.distanceTo(latLng2) // meters
-                            metersPerPixel = distance / 100.0 // 100 pixels between points
-                        }
-
-                        // Save viewport when user stops interacting (issue #333)
-                        // Uses onCameraIdle instead of onCameraMove to avoid excessive
-                        // state updates during pan/zoom gestures.
-                        // Gated by isInitialPositionSet to prevent saving the MapView's
-                        // default viewport before our positioning LaunchedEffect runs —
-                        // otherwise, a fresh MapView's default (zoom ~0, full world) can
-                        // overwrite the saved position during the race window.
-                        // Also recalculates declutter positions for overlapping markers.
-                        map.addOnCameraIdleListener {
-                            if (!isInitialPositionSet) return@addOnCameraIdleListener
-                            val pos = map.cameraPosition
-                            val target = pos.target ?: return@addOnCameraIdleListener
-                            viewModel.saveCameraPosition(
-                                target.latitude,
-                                target.longitude,
-                                pos.zoom,
-                            )
-                            // Recalculate declutter positions after zoom/pan
-                            val currentMarkers = latestContactMarkers.value
-                            if (currentMarkers.isNotEmpty()) {
-                                map.style?.let { style ->
-                                    updateDeclutterSources(
-                                        map = map,
-                                        style = style,
-                                        markers = currentMarkers,
-                                        declutterEnabled = latestDeclutterEnabled.value,
-                                    )
+    
+                            // Camera position is now set in a LaunchedEffect that
+                            // waits for defaultRegionLoaded to avoid the 0,0 race condition.
+                            // See LaunchedEffect(mapLibreMap, state.defaultRegionLoaded) above.
+    
+                            // Add camera move listener to update scale bar
+                            // Measure actual distance between two screen points for accuracy
+                            map.addOnCameraMoveListener {
+                                val centerX = map.width / 2f
+                                val centerY = map.height / 2f
+                                val point1 = android.graphics.PointF(centerX - 50f, centerY)
+                                val point2 = android.graphics.PointF(centerX + 50f, centerY)
+                                val latLng1 = map.projection.fromScreenLocation(point1)
+                                val latLng2 = map.projection.fromScreenLocation(point2)
+                                val distance = latLng1.distanceTo(latLng2) // meters
+                                metersPerPixel = distance / 100.0 // 100 pixels between points
+                            }
+    
+                            // Save viewport when user stops interacting (issue #333)
+                            // Uses onCameraIdle instead of onCameraMove to avoid excessive
+                            // state updates during pan/zoom gestures.
+                            // Gated by isInitialPositionSet to prevent saving the MapView's
+                            // default viewport before our positioning LaunchedEffect runs —
+                            // otherwise, a fresh MapView's default (zoom ~0, full world) can
+                            // overwrite the saved position during the race window.
+                            // Also recalculates declutter positions for overlapping markers.
+                            map.addOnCameraIdleListener {
+                                if (!isInitialPositionSet) return@addOnCameraIdleListener
+                                val pos = map.cameraPosition
+                                val target = pos.target ?: return@addOnCameraIdleListener
+                                viewModel.saveCameraPosition(
+                                    target.latitude,
+                                    target.longitude,
+                                    pos.zoom,
+                                )
+                                // Recalculate declutter positions after zoom/pan
+                                val currentMarkers = latestContactMarkers.value
+                                if (currentMarkers.isNotEmpty()) {
+                                    map.style?.let { style ->
+                                        updateDeclutterSources(
+                                            map = map,
+                                            style = style,
+                                            markers = currentMarkers,
+                                            declutterEnabled = latestDeclutterEnabled.value,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         // Update contact markers on the map when they change
         LaunchedEffect(state.contactMarkers, state.mapMarkerDeclutterEnabled, mapStyleLoaded) {

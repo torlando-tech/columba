@@ -121,7 +121,11 @@ class BoundRnsRebindPropertyTest {
                 "all requests must complete under bounded virtual time",
                 scenario.requests.all { it.isCompleted },
             )
-            for (result in scenario.hasPathResults) {
+            // Every request issued at ANY point — not just the final batch —
+            // must resolve to success or the typed BackendNotReady; any other
+            // exception (or a silently swallowed error) fails the invariant.
+            for (deferred in scenario.requests) {
+                val result = deferred.getCompleted()
                 if (result.isFailure) {
                     val error = (result.exceptionOrNull() as? RnsException)?.error
                     assertEquals(
@@ -144,6 +148,25 @@ class BoundRnsRebindPropertyTest {
             assertTrue(
                 "initialize must recover to success against the fresh binding, got ${initialize.exceptionOrNull()}",
                 initialize.isSuccess,
+            )
+
+            // The retry path itself is exercised: when the scenario ended with
+            // a dead cached binding, that backend must have received exactly
+            // the failed first attempt, and the fresh binding exactly the
+            // successful retry. Deleting the retry in BoundRnsCore would leave
+            // first-attempt-against-stale failing here.
+            if (scenario.staleCacheExercised) {
+                val staleCache = scenario.backends[scenario.backends.lastIndex - 1]
+                assertEquals(
+                    "the dead cached binding must receive exactly the first initialize attempt",
+                    1,
+                    staleCache.initializeCalls,
+                )
+            }
+            assertEquals(
+                "the fresh binding must receive exactly the successful retry initialize",
+                1,
+                scenario.backends.last().initializeCalls,
             )
 
             // Post-rebind requests must be served by the newest backend only.
@@ -186,9 +209,16 @@ class BoundRnsRebindPropertyTest {
     private class Scenario(
         val core: BoundRnsCore,
         val backends: MutableList<RecordingBackend>,
-        val requests: List<Deferred<*>>,
+        /** Every request issued during the interleaving, including the final batch. */
+        val requests: List<Deferred<Result<Boolean>>>,
         val finalInitialize: Deferred<Result<Unit>>,
-        val hasPathResults: List<Result<Boolean>>,
+        /**
+         * True when a dead binding was still cached when the final binding
+         * landed — the COLUMBA-AZ shape that exercises the retry path in
+         * [BoundRnsCore.initialize]. False when the flow was null at settle
+         * (the first attempt simply waits for the fresh binding).
+         */
+        val staleCacheExercised: Boolean,
     )
 
     private fun repeatScenarios(block: suspend (Scenario) -> Unit) = runTest {
@@ -204,7 +234,7 @@ class BoundRnsRebindPropertyTest {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         val core = BoundRnsCore(flow.asStateFlow(), scope)
         val backends = mutableListOf<RecordingBackend>()
-        val requests = mutableListOf<Deferred<*>>()
+        val requests = mutableListOf<Deferred<Result<Boolean>>>()
         val hasPathDeferreds = mutableListOf<Deferred<Result<Boolean>>>()
         var current: RecordingBackend? = null
 
@@ -220,52 +250,66 @@ class BoundRnsRebindPropertyTest {
         // actually collecting upstreams (the leak invariant observes this).
         val collector = launch { core.networkStatus.collect {} }
 
-        repeat(random.nextInt(8) + 6) {
-            advanceUntilIdle()
-            when (random.nextInt(7)) {
-                0, 1 -> bind()
-                2 -> flow.value = null // clean disconnect; rebind lands later
-                3 -> current?.dead = true // silent binder death, stale ref cached
-                4 -> { // binder death + null sentinel (onServiceDisconnected path)
-                    current?.dead = true
-                    flow.value = null
-                }
-                5 -> { // rapid rebind cycle: death + null + fresh bind at once
-                    current?.dead = true
-                    flow.value = null
-                    bind()
-                }
-                else -> requests += async { runCatching { core.hasPath(ByteArray(32)) } }
-            }
-        }
-
-        // A few more requests issued at whatever mid-rebind state we ended in.
-        repeat(random.nextInt(3) + 1) {
-            hasPathDeferreds += async { runCatching { core.hasPath(ByteArray(32)) } }
-        }
-        requests += hasPathDeferreds
-
-        // Settle: supersede everything with a final fresh binding, then issue
-        // the retrying initialize that must recover against it.
-        val final = RecordingBackend()
-        backends.add(final)
-        current?.dead = true
-        flow.value = final
-        val finalInitialize = async { core.initialize(REFERENCE_CONFIG) }
-        withTimeout(10_000) {
-            advanceUntilIdle()
-            hasPathDeferreds.forEach { it.await() }
-            finalInitialize.await()
-        }
-
+        // Everything below — generation, settling, and the caller's assertions
+        // inside block() — runs under this guard, so a failure or timeout at
+        // any point still releases the collector and the SupervisorJob'd scope.
         try {
+            repeat(random.nextInt(8) + 6) {
+                advanceUntilIdle()
+                when (random.nextInt(7)) {
+                    0, 1 -> bind()
+                    2 -> flow.value = null // clean disconnect; rebind lands later
+                    3 -> current?.dead = true // silent binder death, stale ref cached
+                    4 -> { // binder death + null sentinel (onServiceDisconnected path)
+                        current?.dead = true
+                        flow.value = null
+                    }
+                    5 -> { // rapid rebind cycle: death + null + fresh bind at once
+                        current?.dead = true
+                        flow.value = null
+                        bind()
+                    }
+                    else -> requests += async { runCatching { core.hasPath(ByteArray(32)) } }
+                }
+            }
+
+            // A few more requests issued at whatever mid-rebind state we ended in.
+            repeat(random.nextInt(3) + 1) {
+                hasPathDeferreds += async { runCatching { core.hasPath(ByteArray(32)) } }
+            }
+            requests += hasPathDeferreds
+
+            // Settle: supersede everything with a final fresh binding, then issue
+            // the retrying initialize that must recover against it. The initialize
+            // is STARTED while the dead backend is still cached and given a drain
+            // to fail in — only then does the fresh binding land — so the retry
+            // path in BoundRnsCore.initialize (awaitNextFreshBound) is what this
+            // scenario actually exercises, not a lucky ordering.
+            current?.dead = true
+            val staleCacheExercised = flow.value != null
+            val finalInitialize = async { core.initialize(REFERENCE_CONFIG) }
+            advanceUntilIdle() // first attempt hits the dead cache and suspends in awaitNextFreshBound
+            val final = RecordingBackend()
+            backends.add(final)
+            flow.value = final
+            advanceUntilIdle() // retry succeeds against the fresh binding
+
+            // Bounded-completion formality. The drain above already settled every
+            // deferred; awaiting under a timeout keeps the no-hang intent readable
+            // without advanceUntilIdle racing the timeout's own virtual timer.
+            advanceUntilIdle()
+            withTimeout(10_000) {
+                hasPathDeferreds.forEach { it.await() }
+                finalInitialize.await()
+            }
+
             block(
                 Scenario(
                     core = core,
                     backends = backends,
                     requests = requests,
                     finalInitialize = finalInitialize,
-                    hasPathResults = hasPathDeferreds.map { it.getCompleted() },
+                    staleCacheExercised = staleCacheExercised,
                 ),
             )
         } finally {
@@ -292,6 +336,7 @@ class BoundRnsRebindPropertyTest {
             set(value) { coreFake.backendDead = value }
 
         val hasPathCalls get() = coreFake.hasPathCalls
+        val initializeCalls get() = coreFake.initializeCalls
         val networkStatusEmitter get() = coreFake.networkStatusEmitter
 
         override val core: RnsCore = coreFake

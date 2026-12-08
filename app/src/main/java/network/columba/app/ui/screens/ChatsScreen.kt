@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -88,6 +87,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import network.columba.app.R
 import network.columba.app.data.repository.Conversation
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.ChatCardThreadsUi
 import network.columba.app.navigation.ConversationNavigation.NEW_THREAD_ARG
 import androidx.compose.ui.res.pluralStringResource
@@ -593,7 +593,7 @@ fun ChatsScreen(
         }
 
         if (showClearCallHistoryDialog) {
-            AlertDialog(
+            ScrollableAlertDialog(
                 onDismissRequest = { showClearCallHistoryDialog = false },
                 title = { Text(stringResource(R.string.call_history_clear_title)) },
                 text = { Text(stringResource(R.string.call_history_clear_message)) },
@@ -1207,7 +1207,7 @@ fun DeleteConversationDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -1251,7 +1251,7 @@ fun BlockUserDialog(
     var deleteMessages by remember { mutableStateOf(false) }
     var blackholeEnabled by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

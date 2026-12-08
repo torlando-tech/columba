@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -96,6 +95,7 @@ import network.columba.app.R
 import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.rns.api.model.InterfaceMode
 import network.columba.app.ui.components.LocalCapabilities
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.ServiceRestartBanner
 import network.columba.app.ui.components.SortModeSelector
 import network.columba.app.ui.theme.MaterialDesignIcons
@@ -1047,7 +1047,7 @@ internal fun DiscoveredInterfaceCard(
     if (showNetworkInfoDialog) {
         when {
             isYggdrasil -> {
-                AlertDialog(
+                ScrollableAlertDialog(
                     onDismissRequest = { showNetworkInfoDialog = false },
                     title = { Text(stringResource(R.string.iface_disc_yggdrasil_title)) },
                     text = {
@@ -1061,7 +1061,7 @@ internal fun DiscoveredInterfaceCard(
                 )
             }
             isI2p -> {
-                AlertDialog(
+                ScrollableAlertDialog(
                     onDismissRequest = { showNetworkInfoDialog = false },
                     title = { Text(stringResource(R.string.iface_disc_i2p_title)) },
                     text = {

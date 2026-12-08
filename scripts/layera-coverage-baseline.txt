@@ -71,7 +71,6 @@ LoadingConversationsState
 LoadingNetworkState
 LocationSelectionStep
 ManualEntryDialog
-MapScreen
 MasterNotificationToggleCard
 MessageActionBar
 MessageBubble

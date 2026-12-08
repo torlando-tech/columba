@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -68,6 +67,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.data.repository.Announce
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.ui.components.AnnounceFilterChips
@@ -875,7 +875,7 @@ fun DeleteAnnounceDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -914,7 +914,7 @@ fun ClearAllAnnouncesDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

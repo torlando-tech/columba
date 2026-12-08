@@ -12,8 +12,13 @@ Node
           | Text = '[Error]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[Failed to disable transport mode. Make sure the device is connected and try again.]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |    Text = '[Failed to disable transport mode. Make sure the device is connected and try again.]'
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
             Focused = 'true'
             Role = 'Button'

@@ -105,6 +105,7 @@ import network.columba.app.nomadnet.NomadNetShortcutSpec
 import network.columba.app.nomadnet.NomadNetShortcuts
 import network.columba.app.nomadnet.buildNomadNetPersistPath
 import network.columba.app.ui.components.MicronPageContent
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NomadNetBrowserViewModel
 import network.columba.app.viewmodel.NomadNetBrowserViewModel.BrowserState
@@ -238,7 +239,7 @@ fun NomadNetBrowserScreen(
         // non-suspend switch handler can hand them to the suspend snackbar.
         val autoIdentifyEnabledMsg = stringResource(R.string.nomadnet_auto_identify_enabled_snackbar)
         val autoIdentifyDisabledMsg = stringResource(R.string.nomadnet_auto_identify_disabled_snackbar)
-        androidx.compose.material3.AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showIdentifyConfirm = false },
             icon = {
                 Icon(
@@ -884,7 +885,7 @@ private fun NomadNetDownloadDialog(
     onShare: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    androidx.compose.material3.AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = { if (!downloadState.isActive) onDismiss() },
         title = {
             Text(

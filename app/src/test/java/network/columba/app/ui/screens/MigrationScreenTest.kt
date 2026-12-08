@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -291,9 +292,12 @@ class MigrationScreenTest {
                 onImportComplete = { completed += 1 },
             )
         }
+        // The import-preview dialog is a scrollable body now too, so the screen's scroll
+        // container is matched by owning the target text — the dialog's does not.
+        val counts = hasText(resText(R.string.migration_import_result_counts, 2, 10, 3, 4, 1, 0))
         composeTestRule
-            .onNode(hasScrollAction())
-            .performScrollToNode(hasText(resText(R.string.migration_import_result_counts, 2, 10, 3, 4, 1, 0)))
+            .onNode(hasScrollAction() and hasAnyDescendant(counts))
+            .performScrollToNode(counts)
         composeTestRule.onNodeWithText(resText(R.string.migration_import_complete_title)).assertExists()
         composeTestRule
             .onNodeWithText(resText(R.string.migration_import_result_counts, 2, 10, 3, 4, 1, 0))

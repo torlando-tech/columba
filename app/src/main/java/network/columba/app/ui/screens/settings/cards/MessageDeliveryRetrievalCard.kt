@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.ui.components.CollapsibleSettingsCard
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.localizedHashErrorText
 import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import network.columba.app.util.DestinationHashValidator
@@ -813,7 +813,7 @@ private fun CustomRetrievalIntervalDialog(
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_delivery_custom_interval_title)) },
         text = {
@@ -982,7 +982,7 @@ private fun CustomSizeLimitDialog(
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_delivery_custom_size_title)) },
         text = {

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -79,6 +78,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import network.columba.app.R
 import network.columba.app.ui.components.AddContactConfirmationDialog
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.CameraPermissionManager
 import network.columba.app.viewmodel.ContactsViewModel
 import kotlinx.coroutines.launch
@@ -339,7 +339,7 @@ fun QrScannerScreen(
 
             // Contact already exists dialog
             if (showContactExistsDialog) {
-                AlertDialog(
+                ScrollableAlertDialog(
                     onDismissRequest = {
                         showContactExistsDialog = false
                         scanSuccess = false

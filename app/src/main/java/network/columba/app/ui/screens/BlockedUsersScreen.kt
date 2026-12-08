@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.data.db.entity.BlockedPeerEntity
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -118,7 +118,7 @@ fun BlockedUsersScreen(
 
         // Unblock confirmation dialog
         peerToUnblock?.let { peer ->
-            AlertDialog(
+            ScrollableAlertDialog(
                 onDismissRequest = { peerToUnblock = null },
                 title = { Text(stringResource(R.string.blocked_users_unblock_title, peer.displayName ?: peer.peerHash.take(16))) },
                 text = {

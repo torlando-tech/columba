@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,7 +86,7 @@ fun IconPickerDialog(
     var selectedBackgroundColor by remember { mutableStateOf(currentBackgroundColor ?: "1E88E5") }
     var searchQuery by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.icon_picker_title)) },
         text = {

@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -739,7 +739,7 @@ class IconPickerDialogTest {
      * swipe (`findings/robolectric-verticalscroll-scroll-execution.md`).
      */
     private fun scrollIconListToIndex(index: Int) {
-        composeTestRule.onAllNodes(hasScrollAction())[0]
+        composeTestRule.onNode(hasScrollToIndexAction())
             .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(index) }
         settleParkedClock()
     }

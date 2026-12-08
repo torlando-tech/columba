@@ -3,11 +3,14 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
@@ -113,6 +116,7 @@ class InterfaceTypeSelectorTest {
     fun thePasteRowRaisesItsOwnCallbackInsteadOfChoosingAType() {
         renderTypeChooser()
 
+        scrollDialogTo(resText(R.string.interface_paste_config))
         composeRule.onNodeWithText(resText(R.string.interface_paste_config), substring = false).performClick()
 
         assertEquals("the paste flow must be requested once", 1, pasteRequests)
@@ -128,9 +132,11 @@ class InterfaceTypeSelectorTest {
         renderTypeChooser()
         composeRule.onNodeWithText(TCP_SERVER, substring = false).assertDoesNotExist()
 
+        scrollDialogTo(ADVANCED)
         composeRule.onNodeWithText(ADVANCED, substring = false).performClick()
         composeRule.waitForIdle()
 
+        scrollDialogTo(TCP_SERVER)
         composeRule.onNodeWithText(TCP_SERVER, substring = false).performClick()
 
         assertEquals(listOf("TCPServer"), chosen)
@@ -140,10 +146,13 @@ class InterfaceTypeSelectorTest {
     @Test
     fun collapsingAdvancedTakesTheServerOptionAwayAgain() {
         renderTypeChooser()
+        scrollDialogTo(ADVANCED)
         composeRule.onNodeWithText(ADVANCED, substring = false).performClick()
         composeRule.waitForIdle()
+        scrollDialogTo(TCP_SERVER)
         composeRule.onNodeWithText(TCP_SERVER, substring = false).assertIsDisplayed()
 
+        scrollDialogTo(ADVANCED)
         composeRule.onNodeWithText(ADVANCED, substring = false).performClick()
         composeRule.waitForIdle()
 
@@ -162,12 +171,22 @@ class InterfaceTypeSelectorTest {
             .onNodeWithContentDescription(resText(R.string.collapsible_card_collapse), substring = false)
             .assertDoesNotExist()
 
+        scrollDialogTo(ADVANCED)
         composeRule.onNodeWithText(ADVANCED, substring = false).performClick()
         composeRule.waitForIdle()
 
         composeRule
             .onNodeWithContentDescription(resText(R.string.collapsible_card_collapse), substring = false)
             .assertExists()
+    }
+
+    /**
+     * The chooser dialog's body is a height-capped scrollable column: rows past the cap are
+     * composed but clipped, and a click on a clipped row lands on nothing. Bring the target
+     * row into the viewport the way a user would — by scrolling — before touching it.
+     */
+    private fun scrollDialogTo(text: String) {
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(text, substring = false))
     }
 
     private fun renderDropdown(

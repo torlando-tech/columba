@@ -29,10 +29,10 @@ import org.robolectric.annotation.GraphicsMode
  * supplied by `SettingsScreen` (`SettingsScreen.kt:778-782`), and plan §8's triage turns up no
  * `hiletViewModel()` in the body and no `LocalCapabilities` read.
  *
- * The dialog's own scroll behaviour is characterized by the fixture (an `AlertDialog` body publishes no scroll
- * semantics action, so the claim is "the last row is laid out inside the window with nothing grown beneath it",
- * not "it can be scrolled to"). The landscape sibling — where this window shape genuinely cannot fit the body —
- * is `CrashReportDialogLandscapeTest`.
+ * The dialog's own scroll behaviour is characterized by the fixture: the shared `ScrollableAlertDialog` helper
+ * makes the body a height-capped `verticalScroll` container, so the fixture scrolls each body row into view
+ * before measuring (no row may collapse). The landscape sibling — where this window shape genuinely cannot fit
+ * the body — is `CrashReportDialogLandscapeTest`.
  *
  * `@GraphicsMode(NATIVE)` per plan §2.1: without it `Paint.measureText` is stubbed, every text row lays out as a
  * degenerate few-pixel box, and neither the font-scale claim nor the geometry below would mean anything.

@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 
 /**
  * Screen shown when a USB device is connected that isn't already configured.
@@ -69,7 +69,7 @@ fun UsbDeviceActionScreen(
 
     // Confirmation dialog
     if (showDisableConfirmation) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showDisableConfirmation = false },
             title = { Text(stringResource(R.string.iface_usb_disable_title)) },
             text = {
@@ -95,7 +95,7 @@ fun UsbDeviceActionScreen(
 
     // Progress dialog while disabling
     if (isDisablingTransport) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.iface_usb_disabling_title)) },
             text = {
@@ -113,7 +113,7 @@ fun UsbDeviceActionScreen(
 
     // Result dialog
     if (disableTransportResult != null) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = onDismissDisableResult,
             title = {
                 Text(

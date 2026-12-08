@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -70,6 +69,7 @@ import androidx.core.content.PermissionChecker
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.migration.ExportResult
 import network.columba.app.migration.MigrationPreview
 import network.columba.app.viewmodel.MigrationUiState
@@ -668,7 +668,7 @@ private fun ImportConfirmDialog(
 ) {
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.getDefault()) }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.migration_import_confirm_title)) },
         text = {
@@ -749,7 +749,7 @@ private fun ImportConfirmDialog(
  */
 @Composable
 private fun RestartingServiceDialog() {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = { /* Cannot dismiss - blocking */ },
         icon = {
             CircularProgressIndicator(modifier = Modifier.size(48.dp))
@@ -786,7 +786,7 @@ private fun NotificationPermissionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -864,7 +864,7 @@ internal fun PasswordDialog(
         return true
     }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

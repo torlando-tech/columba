@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -63,6 +62,7 @@ import network.columba.app.data.model.EnrichedContact
 import network.columba.app.service.SharingSession
 import network.columba.app.ui.components.CollapsibleSettingsCard
 import network.columba.app.ui.components.ProfileIcon
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.SharingDuration
 import network.columba.app.ui.util.rememberLifecycleTickerMillis
 
@@ -411,7 +411,7 @@ private fun DurationPickerDialog(
     onDurationSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_location_duration_dialog_title)) },
         text = {
@@ -469,7 +469,7 @@ private fun PrecisionRadiusPickerDialog(
     onRadiusSelected: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_location_precision_dialog_title)) },
         text = {
@@ -1182,7 +1182,7 @@ private fun AllowedRequestersDialog(
             base.distinctBy { it.destinationHash }
         }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_location_select_allowed_title)) },
         text = {
@@ -1381,7 +1381,7 @@ private fun GroupHostPickerDialog(
         localDestinationHash != null &&
             selectedHash.equals(localDestinationHash, ignoreCase = true)
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_location_select_group_host_title)) },
         text = {

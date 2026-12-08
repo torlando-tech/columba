@@ -216,13 +216,18 @@ Node
           | Text = '[What is an Identity Hash?]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[Your identity hash is a unique cryptographic fingerprint derived from your public key.
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |    Text = '[Your identity hash is a unique cryptographic fingerprint derived from your public key.
 
 Think of it like a username that:
 • Cannot be changed or duplicated
 • Proves messages came from you
 • Allows others to verify your identity]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
             Focused = 'true'
             Role = 'Button'

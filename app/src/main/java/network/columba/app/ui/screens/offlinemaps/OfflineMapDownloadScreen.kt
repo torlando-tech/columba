@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -78,6 +77,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import network.columba.app.R
 import network.columba.app.map.TileDownloadManager
 import network.columba.app.ui.components.LocationPermissionBottomSheet
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.LocationCompat
 import network.columba.app.viewmodel.AddressSearchResult
 import network.columba.app.viewmodel.DownloadProgress
@@ -270,7 +270,7 @@ fun OfflineMapDownloadScreen(
 
     // Cancel confirmation dialog
     if (showCancelDialog) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showCancelDialog = false },
             title = { Text(stringResource(R.string.offline_map_download_cancel_dialog_title)) },
             text = {

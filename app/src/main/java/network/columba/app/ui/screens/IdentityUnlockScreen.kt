@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
 import network.columba.app.viewmodel.IdentityUnlockUiState
@@ -213,7 +213,7 @@ fun IdentityUnlockScreen(
     }
 
     if (showStartFreshConfirm) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showStartFreshConfirm = false },
             title = { Text(stringResource(R.string.unlock_start_fresh_title)) },
             text = {
@@ -234,7 +234,7 @@ fun IdentityUnlockScreen(
     }
 
     if (showExplainer) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showExplainer = false },
             title = { Text(stringResource(R.string.unlock_why_title)) },
             text = {
@@ -299,7 +299,7 @@ private fun HashMismatchDialog(
     active: String,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.unlock_mismatch_title)) },
         text = {

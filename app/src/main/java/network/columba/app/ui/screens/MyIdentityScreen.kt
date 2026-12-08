@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -82,6 +81,7 @@ import network.columba.app.ui.components.Identicon
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.QrCodeImage
 import network.columba.app.ui.components.findActivity
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 
@@ -748,7 +748,7 @@ private fun AdvancedIdentityCard(
 
     // Help Dialogs
     if (showIdentityHashHelp) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showIdentityHashHelp = false },
             icon = {
                 Icon(
@@ -772,7 +772,7 @@ private fun AdvancedIdentityCard(
     }
 
     if (showDestinationHashHelp) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showDestinationHashHelp = false },
             icon = {
                 Icon(
@@ -796,7 +796,7 @@ private fun AdvancedIdentityCard(
     }
 
     if (showPublicKeyHelp) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showPublicKeyHelp = false },
             icon = {
                 Icon(

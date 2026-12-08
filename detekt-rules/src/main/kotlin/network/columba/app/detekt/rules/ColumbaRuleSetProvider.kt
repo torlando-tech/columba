@@ -29,6 +29,7 @@ class ColumbaRuleSetProvider : RuleSetProvider {
                 ReflectivelyKeptRequiredRule(config),
                 NoRelaxedMocksRule(config),
                 NoVerifyOnlyTestsRule(config),
+                ScrollableAlertDialogRule(config),
                 StateFlowPollingLoopRule(config),
             ),
         )

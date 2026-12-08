@@ -113,23 +113,28 @@ Node
           | Text = '[Identify to Node]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[This will reveal your identity to the node operator. The page will refresh after identifying.]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | Text = '[Always identify to this node]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | Text = '[Automatically identify when browsing this site]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
-          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
-          | Focused = 'true'
-          | Role = 'Switch'
-          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-          | ToggleableState = 'Off'
-          | Actions = [OnClick, OnFillData, RequestFocus]
-          | MergeDescendants = 'true'
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |  | Text = '[This will reveal your identity to the node operator. The page will refresh after identifying.]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |  | Text = '[Always identify to this node]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |  | Text = '[Automatically identify when browsing this site]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |    ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          |    FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          |    Focused = 'true'
+          |    Role = 'Switch'
+          |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          |    ToggleableState = 'Off'
+          |    Actions = [OnClick, OnFillData, RequestFocus]
+          |    MergeDescendants = 'true'
           |-Node
           | Focused = 'false'
           | Role = 'Button'

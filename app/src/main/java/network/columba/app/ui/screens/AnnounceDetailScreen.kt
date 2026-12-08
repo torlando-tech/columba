@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -74,6 +73,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.NodeTypeBadge
 import network.columba.app.ui.components.ProfileIcon
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.getInterfaceInfo
 import network.columba.app.util.formatTimeSince
 import network.columba.app.viewmodel.AnnounceStreamViewModel
@@ -704,7 +704,7 @@ private fun RemoveContactConfirmationDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -745,7 +745,7 @@ private fun UnsetRelayConfirmationDialog(
     onRemoveOnly: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

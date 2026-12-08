@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +54,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
+import network.columba.app.ui.components.SelectableMessageText
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.rns.host.usb.UsbDeviceInfo
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
@@ -211,7 +213,7 @@ fun PyxisUpdaterScreen(
     }
 
     if (showConfirmation) {
-        AlertDialog(
+        ScrollableAlertDialog(
             onDismissRequest = { showConfirmation = false },
             icon = { Icon(Icons.Default.Warning, contentDescription = null) },
             title = { Text(stringResource(R.string.pyxis_update_confirm_title)) },
@@ -239,7 +241,12 @@ fun PyxisUpdaterScreen(
         AlertDialog(
             onDismissRequest = viewModel::clearFlashError,
             title = { Text(stringResource(R.string.pyxis_update_failed_title)) },
-            text = { SelectionContainer { Text(error) } },
+            text = {
+                SelectableMessageText(
+                    text = error,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = viewModel::clearFlashError) { Text(stringResource(R.string.pyxis_update_ok)) }
             },

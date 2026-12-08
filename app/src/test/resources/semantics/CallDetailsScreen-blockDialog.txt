@@ -91,17 +91,22 @@ Node
           | Text = '[Block this identity?]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-          | Text = '[Block Alice (BBBBBBBB…) across known and future call and delivery destinations?]'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
-          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
-          | Focused = 'true'
-          | Role = 'Checkbox'
-          | Text = '[Also blackhole this identity]'
-          | ToggleableState = 'Off'
-          | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnFillData, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
-          | MergeDescendants = 'true'
+          | IsTraversalGroup = 'true'
+          | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+          | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+          | Actions = [ScrollBy, ScrollByOffset]
+          |  |-Node
+          |  | Text = '[Block Alice (BBBBBBBB…) across known and future call and delivery destinations?]'
+          |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |  |-Node
+          |    ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          |    FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          |    Focused = 'true'
+          |    Role = 'Checkbox'
+          |    Text = '[Also blackhole this identity]'
+          |    ToggleableState = 'Off'
+          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnFillData, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+          |    MergeDescendants = 'true'
           |-Node
           | Focused = 'false'
           | Role = 'Button'

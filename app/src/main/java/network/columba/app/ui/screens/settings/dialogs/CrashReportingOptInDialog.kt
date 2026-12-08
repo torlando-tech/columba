@@ -2,13 +2,13 @@ package network.columba.app.ui.screens.settings.dialogs
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import network.columba.app.R
+import network.columba.app.ui.components.ScrollableAlertDialog
 
 /**
  * One-time opt-in dialog shown on launch to existing users (those who completed onboarding
@@ -20,7 +20,7 @@ fun CrashReportingOptInDialog(
     onEnable: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import network.columba.app.data.db.dao.CallHistoryDao
 import network.columba.app.data.db.entity.CallHistoryEntity
 import network.columba.app.rns.api.call.CallAttemptDirection
+import network.columba.app.rns.api.call.CallAttemptId
 import network.columba.app.rns.api.call.CallAttemptRequest
 import network.columba.app.rns.api.call.CallAttemptSnapshot
 import network.columba.app.rns.api.call.CallFailureReason
@@ -71,12 +72,12 @@ class ServiceCallLifecycle internal constructor(
                 }
                 retainedAttempt?.let { snapshot ->
                     val durable =
-                        callHistoryDao.getOpenAttemptForService(snapshot.callAttemptId, serviceInstanceId)
+                        callHistoryDao.getOpenAttemptForService(snapshot.callAttemptId.value, serviceInstanceId)
                             ?: error("Exact live call attempt has no matching durable row")
                     check(
                         durable.direction == snapshot.direction.name &&
-                            durable.localIdentityHash == snapshot.localIdentityHash &&
-                            durable.remoteIdentityHash == snapshot.remoteIdentityHash &&
+                            durable.localIdentityHash == snapshot.localIdentityHash.value &&
+                            durable.remoteIdentityHash == snapshot.remoteIdentityHash.value &&
                             durable.codecProfileCode == snapshot.codecProfileCode &&
                             durable.attemptedAt == snapshot.attemptedAt
                     ) {
@@ -85,7 +86,7 @@ class ServiceCallLifecycle internal constructor(
                 }
                 callHistoryDao.reconcileOpenAttempts(
                     currentServiceInstanceId = serviceInstanceId,
-                    retainedCallAttemptId = retainedAttempt?.callAttemptId,
+                    retainedCallAttemptId = retainedAttempt?.callAttemptId?.value,
                     endedAt = nowMillis(),
                 ).also {
                     _activeAttempt.value = retainedAttempt
@@ -94,7 +95,7 @@ class ServiceCallLifecycle internal constructor(
         }
 
     suspend fun isRetainedAttemptConnected(callAttemptId: String): Boolean {
-        check(_activeAttempt.value?.callAttemptId == callAttemptId) {
+        check(_activeAttempt.value?.callAttemptId?.value == callAttemptId) {
             "Connected recovery evidence requested for a non-retained attempt"
         }
         return callHistoryDao.getByAttemptId(callAttemptId)?.connectedAt != null
@@ -106,21 +107,21 @@ class ServiceCallLifecycle internal constructor(
                 check(_activeAttempt.value == null) { "Another call attempt is already active" }
                 val snapshot =
                     CallAttemptSnapshot(
-                        callAttemptId = callAttemptIdFactory(),
+                        callAttemptId = CallAttemptId(callAttemptIdFactory()),
                         direction = request.direction,
-                        localIdentityHash = request.localIdentityHash.lowercase(),
-                        remoteIdentityHash = request.remoteIdentityHash.lowercase(),
+                        localIdentityHash = request.localIdentityHash.normalized(),
+                        remoteIdentityHash = request.remoteIdentityHash.normalized(),
                         codecProfileCode = request.codecProfileCode,
                         attemptedAt = nowMillis(),
                     )
                 check(
                     callHistoryDao.insertInitial(
                         CallHistoryEntity(
-                            callAttemptId = snapshot.callAttemptId,
-                            localIdentityHash = snapshot.localIdentityHash,
-                            remoteIdentityHash = snapshot.remoteIdentityHash,
+                            callAttemptId = snapshot.callAttemptId.value,
+                            localIdentityHash = snapshot.localIdentityHash.value,
+                            remoteIdentityHash = snapshot.remoteIdentityHash.value,
                             direction = snapshot.direction.name,
-                            peerDisplayNameSnapshot = peerDisplayNameProvider(snapshot.remoteIdentityHash),
+                            peerDisplayNameSnapshot = peerDisplayNameProvider(snapshot.remoteIdentityHash.value),
                             codecProfileCode = snapshot.codecProfileCode,
                             attemptedAt = snapshot.attemptedAt,
                             ringingAt = null,
@@ -159,7 +160,7 @@ class ServiceCallLifecycle internal constructor(
         val rollbackFailure =
             withContext(NonCancellable) {
                 runCatching {
-                    check(callHistoryDao.deleteUnexposedAttempt(snapshot.callAttemptId) == 1) {
+                    check(callHistoryDao.deleteUnexposedAttempt(snapshot.callAttemptId.value) == 1) {
                         "Failed to roll back unpublished call attempt"
                     }
                     check(_activeAttempt.compareAndSet(snapshot, null)) {
@@ -173,7 +174,7 @@ class ServiceCallLifecycle internal constructor(
     override suspend fun discardCallAttempt(callAttemptId: String): Result<Unit> =
         try {
             val active = _activeAttempt.value
-            check(active?.callAttemptId == callAttemptId) {
+            check(active?.callAttemptId?.value == callAttemptId) {
                 "Cannot discard call attempt that is not the active attempt"
             }
             check(callHistoryDao.deleteUnexposedAttempt(callAttemptId) == 1) {
@@ -193,7 +194,7 @@ class ServiceCallLifecycle internal constructor(
     override suspend fun recordCallConnected(callAttemptId: String): Result<Unit> =
         try {
             val active = _activeAttempt.value
-            check(active?.callAttemptId == callAttemptId) {
+            check(active?.callAttemptId?.value == callAttemptId) {
                 "Cannot connect call attempt that is not the active attempt"
             }
             if (callHistoryDao.getByAttemptId(callAttemptId)?.connectedAt != null) {
@@ -214,7 +215,7 @@ class ServiceCallLifecycle internal constructor(
     override suspend fun recordCallRinging(callAttemptId: String): Result<Unit> =
         try {
             val active = _activeAttempt.value
-            check(active?.callAttemptId == callAttemptId) {
+            check(active?.callAttemptId?.value == callAttemptId) {
                 "Cannot ring call attempt that is not the active attempt"
             }
             if (callHistoryDao.getByAttemptId(callAttemptId)?.ringingAt != null) {
@@ -265,8 +266,8 @@ class ServiceCallLifecycle internal constructor(
     /** True service restart finalizes the owned open attempt as `INTERRUPTED`. */
     suspend fun shutdown(): Result<Unit> {
         val active = _activeAttempt.value ?: return Result.success(Unit)
-        return finalizeTerminal(active.callAttemptId, CallFinalOutcome.INTERRUPTED) { endedAt ->
-            callHistoryDao.interruptCall(active.callAttemptId, endedAt)
+        return finalizeTerminal(active.callAttemptId.value, CallFinalOutcome.INTERRUPTED) { endedAt ->
+            callHistoryDao.interruptCall(active.callAttemptId.value, endedAt)
         }
     }
 
@@ -277,7 +278,7 @@ class ServiceCallLifecycle internal constructor(
     ): Result<Unit> =
         try {
             val active = _activeAttempt.value
-            if (active == null || active.callAttemptId != callAttemptId) {
+            if (active == null || active.callAttemptId.value != callAttemptId) {
                 // Idempotent no-op for an already-finalized row; strict failure otherwise.
                 val existing = callHistoryDao.getByAttemptId(callAttemptId)
                 check(existing?.outcome == outcome.name) {

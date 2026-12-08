@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import network.columba.app.rns.api.call.AcceptedCallLifecycle
 import network.columba.app.rns.api.call.CallAttemptDirection
 import network.columba.app.rns.api.call.CallAttemptRequest
+import network.columba.app.rns.api.call.IdentityHash
 import network.columba.app.rns.backend.py.PyEventCallback
 import network.columba.app.rns.backend.py.PyTwoArgCallback
 import network.columba.app.rns.backend.py.PythonRnsRuntime
@@ -143,8 +144,8 @@ internal class PythonInboundCallAdapter(
                 owner.admitIncoming(
                     CallAttemptRequest(
                         direction = CallAttemptDirection.INCOMING,
-                        localIdentityHash = localIdentityHash(),
-                        remoteIdentityHash = identityHash,
+                        localIdentityHash = IdentityHash(localIdentityHash()),
+                        remoteIdentityHash = IdentityHash(identityHash),
                         codecProfileCode = null,
                     ),
                 ) { _ ->

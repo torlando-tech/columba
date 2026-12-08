@@ -27,8 +27,8 @@ class SerializedLifecycleCallbackAdapterTest {
     private fun request(direction: CallAttemptDirection = CallAttemptDirection.OUTGOING) =
         CallAttemptRequest(
             direction = direction,
-            localIdentityHash = "local",
-            remoteIdentityHash = "remote",
+            localIdentityHash = IdentityHash("local"),
+            remoteIdentityHash = IdentityHash("remote"),
             codecProfileCode = 2,
         )
 
@@ -76,7 +76,7 @@ class SerializedLifecycleCallbackAdapterTest {
 
             runCurrent()
             assertFalse(recorder.operations.contains("connected"))
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
         }
 
     // ---------- generic ended ----------
@@ -107,7 +107,7 @@ class SerializedLifecycleCallbackAdapterTest {
 
             runCurrent()
             assertFalse(recorder.operations.contains("complete"))
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
         }
 
     // ---------- busy ----------
@@ -136,7 +136,7 @@ class SerializedLifecycleCallbackAdapterTest {
 
             runCurrent()
             assertFalse(recorder.operations.contains("finalize"))
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
         }
 
     @Test
@@ -150,7 +150,7 @@ class SerializedLifecycleCallbackAdapterTest {
 
             runCurrent()
             assertFalse(recorder.operations.contains("finalize"))
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
         }
 
     // ---------- rejected ----------
@@ -179,7 +179,7 @@ class SerializedLifecycleCallbackAdapterTest {
 
             runCurrent()
             assertFalse(recorder.operations.contains("finalize"))
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
         }
 
     // ---------- local decline / cancel ----------
@@ -222,7 +222,7 @@ class SerializedLifecycleCallbackAdapterTest {
             adapter.onRinging("remote")
 
             runCurrent()
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
             assertFalse(recorder.operations.any { it != "accept" })
         }
 }

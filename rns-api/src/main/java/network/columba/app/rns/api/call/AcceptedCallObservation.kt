@@ -49,4 +49,4 @@ internal fun matchesAcceptedRemote(
     snapshot: CallAttemptSnapshot,
     remoteIdentityHash: String?,
 ): Boolean =
-    remoteIdentityHash == null || remoteIdentityHash.equals(snapshot.remoteIdentityHash, ignoreCase = true)
+    remoteIdentityHash == null || remoteIdentityHash.equals(snapshot.remoteIdentityHash.value, ignoreCase = true)

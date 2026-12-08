@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import network.columba.app.rns.api.call.AcceptedCallLifecycle
 import network.columba.app.rns.api.call.CallAttemptDirection
+import network.columba.app.rns.api.call.CallAttemptId
 import network.columba.app.rns.api.call.CallAttemptRequest
 import network.reticulum.identity.Identity
 import network.reticulum.link.Link
@@ -115,7 +116,7 @@ class NativeInboundCallAdapterTest {
                 captured += request
                 val expose = secondArg<suspend (network.columba.app.rns.api.call.CallAttemptSnapshot) -> Unit>()
                 val snapshot = network.columba.app.rns.api.call.CallAttemptSnapshot(
-                    callAttemptId = "test-id",
+                    callAttemptId = CallAttemptId("test-id"),
                     direction = request.direction,
                     localIdentityHash = request.localIdentityHash,
                     remoteIdentityHash = request.remoteIdentityHash,
@@ -144,8 +145,8 @@ class NativeInboundCallAdapterTest {
         assertEquals("aabbcc", acceptedIdentity)
         assertEquals(1, captured.size)
         assertEquals(CallAttemptDirection.INCOMING, captured[0].direction)
-        assertEquals("local", captured[0].localIdentityHash)
-        assertEquals("aabbcc", captured[0].remoteIdentityHash)
+        assertEquals("local", captured[0].localIdentityHash.value)
+        assertEquals("aabbcc", captured[0].remoteIdentityHash.value)
     }
 
     // ---------- helpers ----------

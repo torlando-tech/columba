@@ -29,14 +29,14 @@ object ServiceLiveCallAttemptRegistry {
         }
     }
 
-    fun markConnected(callAttemptId: String) {
+    fun markConnected(callAttemptId: CallAttemptId) {
         retained.updateAndGet { current ->
             current?.takeIf { it.snapshot.callAttemptId == callAttemptId }?.copy(connected = true) ?: current
         }
     }
 
     fun recordAcceptedCodec(
-        callAttemptId: String,
+        callAttemptId: CallAttemptId,
         codecProfileCode: Int,
     ) {
         retained.updateAndGet { current ->
@@ -47,7 +47,7 @@ object ServiceLiveCallAttemptRegistry {
         }
     }
 
-    fun clearIf(callAttemptId: String) {
+    fun clearIf(callAttemptId: CallAttemptId) {
         retained.updateAndGet { current ->
             current?.takeUnless { it.snapshot.callAttemptId == callAttemptId }
         }

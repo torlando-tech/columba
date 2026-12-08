@@ -7,6 +7,7 @@ import network.columba.app.data.db.dao.CallHistoryDao
 import network.columba.app.data.db.entity.CallHistoryEntity
 import network.columba.app.rns.api.call.CallAttemptDirection
 import network.columba.app.rns.api.call.CallAttemptRequest
+import network.columba.app.rns.api.call.IdentityHash
 import network.columba.app.rns.api.call.CallFailureReason
 import network.columba.app.rns.api.call.CallLifecycleEvent
 import network.columba.app.rns.api.call.UnconnectedOutcome
@@ -34,7 +35,7 @@ class ServiceCallLifecycleTest {
             val duplicate = lifecycle.acceptCallAttempt(request)
 
             assertTrue(duplicate.isFailure)
-            assertEquals("attempt-1", lifecycle.activeAttempt.value?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt.value?.callAttemptId?.value)
             assertEquals("attempt-1", dao.getByAttemptId("attempt-1")?.callAttemptId)
         }
 
@@ -73,8 +74,8 @@ class ServiceCallLifecycleTest {
             val request =
                 CallAttemptRequest(
                     direction = CallAttemptDirection.OUTGOING,
-                    localIdentityHash = "local",
-                    remoteIdentityHash = "remote",
+                    localIdentityHash = IdentityHash("local"),
+                    remoteIdentityHash = IdentityHash("remote"),
                     codecProfileCode = 2,
                 )
             lifecycle.acceptCallAttempt(request).getOrThrow()
@@ -113,7 +114,7 @@ class ServiceCallLifecycleTest {
             // new attempt: attempt-2 stays active and open regardless.
             val lateEnded = lifecycle.completeConnectedCall("attempt-1")
             assertTrue(lateEnded.isSuccess) // idempotent against the already-finalized prior row
-            assertEquals("attempt-2", lifecycle.activeAttempt.value?.callAttemptId)
+            assertEquals("attempt-2", lifecycle.activeAttempt.value?.callAttemptId?.value)
             assertNull(dao.getByAttemptId("attempt-2")?.endedAt)
             assertEquals("CONNECTED_ENDED", dao.getByAttemptId("attempt-1")?.outcome)
         }
@@ -133,8 +134,8 @@ class ServiceCallLifecycleTest {
                 .acceptCallAttempt(
                     CallAttemptRequest(
                         direction = CallAttemptDirection.INCOMING,
-                        localIdentityHash = "local",
-                        remoteIdentityHash = "remote",
+                        localIdentityHash = IdentityHash("local"),
+                        remoteIdentityHash = IdentityHash("remote"),
                         codecProfileCode = null,
                     ),
                 ).getOrThrow()
@@ -164,13 +165,13 @@ class ServiceCallLifecycleTest {
                     .acceptCallAttempt(
                         CallAttemptRequest(
                             direction = CallAttemptDirection.OUTGOING,
-                            localIdentityHash = "LOCAL-HASH",
-                            remoteIdentityHash = "REMOTE-HASH",
+                            localIdentityHash = IdentityHash("LOCAL-HASH"),
+                            remoteIdentityHash = IdentityHash("REMOTE-HASH"),
                             codecProfileCode = 2,
                         ),
                     ).getOrThrow()
 
-            assertEquals("attempt-1", snapshot.callAttemptId)
+            assertEquals("attempt-1", snapshot.callAttemptId.value)
             assertEquals(
                 CallHistoryEntity(
                     callAttemptId = "attempt-1",
@@ -205,7 +206,7 @@ class ServiceCallLifecycleTest {
             lifecycle.events.test {
                 val snapshot = lifecycle.acceptCallAttempt(request).getOrThrow()
 
-                assertEquals("attempt-1", snapshot.callAttemptId)
+                assertEquals("attempt-1", snapshot.callAttemptId.value)
                 assertEquals(snapshot, lifecycle.activeAttempt.value)
                 assertEquals(CallLifecycleEvent.AttemptAccepted(snapshot), awaitItem())
 
@@ -227,8 +228,8 @@ class ServiceCallLifecycleTest {
             val request =
                 CallAttemptRequest(
                     direction = CallAttemptDirection.INCOMING,
-                    localIdentityHash = "local",
-                    remoteIdentityHash = "remote",
+                    localIdentityHash = IdentityHash("local"),
+                    remoteIdentityHash = IdentityHash("remote"),
                     codecProfileCode = null,
                 )
 
@@ -324,12 +325,12 @@ class ServiceCallLifecycleTest {
                     nowMillis = { 1_234L },
                 )
             val first = lifecycle.acceptCallAttempt(request()).getOrThrow()
-            lifecycle.discardCallAttempt(first.callAttemptId).getOrThrow()
+            lifecycle.discardCallAttempt(first.callAttemptId.value).getOrThrow()
             val second = lifecycle.acceptCallAttempt(request()).getOrThrow()
 
             assertNotEquals(first.callAttemptId, second.callAttemptId)
-            assertEquals("attempt-1", first.callAttemptId)
-            assertEquals("attempt-2", second.callAttemptId)
+            assertEquals("attempt-1", first.callAttemptId.value)
+            assertEquals("attempt-2", second.callAttemptId.value)
         }
 
     private fun newLifecycle(
@@ -350,8 +351,8 @@ class ServiceCallLifecycleTest {
     private fun request() =
         CallAttemptRequest(
             direction = CallAttemptDirection.OUTGOING,
-            localIdentityHash = "local-hash",
-            remoteIdentityHash = "remote-hash",
+            localIdentityHash = IdentityHash("local-hash"),
+            remoteIdentityHash = IdentityHash("remote-hash"),
             codecProfileCode = 2,
         )
 }

@@ -1675,24 +1675,6 @@
     <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
     <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
     <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
-    <!-- PresetTheme labels/descriptions -->
-    <string name="preset_theme_vibrant_label">Vibrant</string>
-    <string name="preset_theme_vibrant_desc">Purple-pink gradient matching the app icon</string>
-    <string name="preset_theme_dynamic_label">Dynamic</string>
-    <string name="preset_theme_dynamic_desc">Extracts colors from your device wallpaper</string>
-    <string name="preset_theme_ocean_label">Ocean</string>
-    <string name="preset_theme_ocean_desc">Cool blue tones for clarity and focus</string>
-    <string name="preset_theme_forest_label">Forest</string>
-    <string name="preset_theme_forest_desc">Natural green tones, easy on the eyes</string>
-    <string name="preset_theme_sunset_label">Sunset</string>
-    <string name="preset_theme_sunset_desc">Warm orange-red tones for energy</string>
-    <string name="preset_theme_monochrome_label">Monochrome</string>
-    <string name="preset_theme_monochrome_desc">Grayscale minimalism for professionals</string>
-    <string name="preset_theme_oled_black_label">OLED Black</string>
-    <string name="preset_theme_oled_black_desc">True black (#000000) for OLED screens - maximum battery savings</string>
-    <string name="preset_theme_expressive_label">Expressive</string>
-    <string name="preset_theme_expressive_desc">Purple/lavender palette with sage/mint green accents</string>
-    <!-- SignalQualityInfo (RSSI) -->
     <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
     <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
     <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>

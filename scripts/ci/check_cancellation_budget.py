@@ -35,6 +35,7 @@ import sys
 
 MODULES = [
     "app",
+    "ui",
     "data",
     "domain",
     "rns-api",

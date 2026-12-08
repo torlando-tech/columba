@@ -723,7 +723,7 @@ jobs:
             robolectric-${{ runner.os }}-
 
       - name: Run RNS, stats, data, and micron module tests
-        run: ./gradlew :detekt-rules:test :rns-api:testDebugUnitTest :rns-ipc:testDebugUnitTest :rns-host:testKotlinBackendDebugUnitTest :rns-host:testPythonBackendDebugUnitTest :rns-backend-kt:testDebugUnitTest :rns-backend-py:testDebugUnitTest :rns-stats:testDebugUnitTest :data:testDebugUnitTest :micron:test --stacktrace --max-workers=4
+        run: ./gradlew :detekt-rules:test :rns-api:testDebugUnitTest :rns-ipc:testDebugUnitTest :rns-host:testKotlinBackendDebugUnitTest :rns-host:testPythonBackendDebugUnitTest :rns-backend-kt:testDebugUnitTest :rns-backend-py:testDebugUnitTest :rns-stats:testDebugUnitTest :data:testDebugUnitTest :micron:test :ui:testDebugUnitTest --stacktrace --max-workers=4
 
       - name: Upload unit test results
         if: always()

@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicLong
 
@@ -65,6 +66,9 @@ internal class AnrWatchdog(
     private val onStall: (ApplicationNotResponding) -> Unit,
     thresholdMillis: Long = STALL_THRESHOLD_MILLIS,
     rateLimitMillis: Long = CAPTURE_RATE_LIMIT_MILLIS,
+    private val watchIntervalMillis: Long = WATCH_INTERVAL_MILLIS,
+    private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
+    private val visible: () -> Boolean = DEFAULT_VISIBLE,
 ) {
     private val mainThread = Looper.getMainLooper().thread
     private val ticks = AtomicLong()
@@ -81,12 +85,12 @@ internal class AnrWatchdog(
                 object : Runnable {
                     override fun run() {
                         ticks.incrementAndGet()
-                        mainHandler.postDelayed(this, TICK_INTERVAL_MILLIS)
+                        postTick(mainHandler, this, TICK_INTERVAL_MILLIS)
                     }
                 }
             handler = mainHandler
             ticker = tick
-            mainHandler.post(tick)
+            postTick(mainHandler, tick)
             worker =
                 Thread { watch() }.apply {
                     name = "columba-anr-watchdog"
@@ -110,17 +114,32 @@ internal class AnrWatchdog(
         }
     }
 
+    /**
+     * Posts the tick as an asynchronous message. A sync barrier — which the Choreographer holds
+     * across every frame's traversal — suspends ordinary messages while the main thread keeps
+     * running asynchronous ones, input included. An ordinary tick therefore freezes on a
+     * responsive main thread that is busy drawing or dispatching, and the watchdog reports a
+     * spurious stall (COLUMBA-F6). Riding past barriers like input does makes the tick freeze
+     * only when the main thread truly cannot run messages.
+     */
+    private fun postTick(
+        mainHandler: Handler,
+        tick: Runnable,
+        delayMillis: Long = 0L,
+    ) {
+        val message = Message.obtain(mainHandler, tick)
+        message.isAsynchronous = true
+        mainHandler.sendMessageDelayed(message, delayMillis)
+    }
+
     private fun watch() {
-        val processInfo = ActivityManager.RunningAppProcessInfo()
         while (true) {
             try {
-                Thread.sleep(WATCH_INTERVAL_MILLIS)
+                Thread.sleep(watchIntervalMillis)
             } catch (_: InterruptedException) {
                 return
             }
-            ActivityManager.getMyMemoryState(processInfo)
-            val visible = processInfo.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-            val blocked = tracker.cycle(ticks.get(), SystemClock.elapsedRealtime(), visible)
+            val blocked = tracker.cycle(ticks.get(), nowMillis(), visible())
             if (blocked != null) {
                 try {
                     onStall(ApplicationNotResponding(blocked, mainThread.stackTrace))
@@ -136,5 +155,11 @@ internal class AnrWatchdog(
         private const val WATCH_INTERVAL_MILLIS = 500L
         private const val STALL_THRESHOLD_MILLIS = 5_000L
         private const val CAPTURE_RATE_LIMIT_MILLIS = 60_000L
+
+        private val DEFAULT_VISIBLE: () -> Boolean = {
+            val processInfo = ActivityManager.RunningAppProcessInfo()
+            ActivityManager.getMyMemoryState(processInfo)
+            processInfo.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+        }
     }
 }

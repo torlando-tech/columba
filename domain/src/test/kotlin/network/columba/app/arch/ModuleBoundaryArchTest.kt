@@ -26,10 +26,10 @@ import java.io.File
  * scanned modules — this suite lives in the pure-JVM `:domain` module).
  */
 class ModuleBoundaryArchTest {
-
-    private val repoRoot: File = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
-        .firstOrNull { File(it, "settings.gradle.kts").isFile }
-        ?: error("Could not locate repo root (no settings.gradle.kts ancestor)")
+    private val repoRoot: File =
+        generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .firstOrNull { File(it, "settings.gradle.kts").isFile }
+            ?: error("Could not locate repo root (no settings.gradle.kts ancestor)")
 
     /** module dir name -> whether its Kotlin lives under src/(set)/java (app) vs src/(set)/kotlin. */
     private val modules = listOf(
@@ -99,7 +99,11 @@ class ModuleBoundaryArchTest {
         val db = "network.columba.app.data.db."
         val allowed = mapOf(
             "src/main/java/network/columba/app/ui/model/ThreadUiModels.kt" to AllowEntry(
-                (3..8).map { n -> listOf("dao.ThreadFirstMessage", "dao.ThreadLastMessage", "dao.ThreadMessageCount", "dao.ThreadUnreadCount", "entity.MessageEntity", "entity.ThreadEntity")[n - 3].let { db + it } }.toSet(),
+                setOf(
+                    db + "dao.ThreadFirstMessage", db + "dao.ThreadLastMessage",
+                    db + "dao.ThreadMessageCount", db + "dao.ThreadUnreadCount",
+                    db + "entity.MessageEntity", db + "entity.ThreadEntity",
+                ),
                 "maps Room DAO projection types (ThreadFirst/Last/Count) it receives from the repository; fixing means DTO mirroring, tracked as follow-up",
             ),
             "src/main/java/network/columba/app/ui/screens/BlockedUsersScreen.kt" to AllowEntry(

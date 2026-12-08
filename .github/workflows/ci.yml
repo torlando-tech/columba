@@ -225,6 +225,18 @@ jobs:
           # (no git, no network, no Gradle), so it costs a second here.
           python3 scripts/check_layerb_coverage.py
 
+      - name: Check Layer-A coverage ratchet
+        run: |
+          # Layer-A coverage ratchet for the UI extraction harness: every public composable
+          # under app/src/main/java/network/columba/app/ui/ needs a Layer-A semantics
+          # snapshot named `<Name>SemanticsTest.kt`. Same ratchet mechanics as the
+          # Layer-B step above, against scripts/layera-coverage-baseline.txt — PR #1464
+          # landed FullScreenScreen.kt with no snapshot, which is the miss this prevents.
+          # Adding a name to the baseline is not a fix: write the test, then run
+          #   python3 scripts/check_layerb_coverage.py --layer a --write
+          # and commit the shrunk baseline.
+          python3 scripts/check_layerb_coverage.py --layer a
+
       - name: Upload lint reports
         if: always()
         uses: actions/upload-artifact@v7

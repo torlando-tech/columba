@@ -1,24 +1,27 @@
 #!/usr/bin/env python3
-"""Ratchet: every public UI composable needs a Layer-B interaction-contract test.
+"""Ratchet: every public UI composable needs a Layer-B and a Layer-A harness test.
 
 The UI extraction harness (`.scratch/ui-extraction-harness/plan-harness.md` §1) pins each
 public composable with three layers; Layer B is the interaction contract in
 `<Name>Test.kt` (state in -> UI out: clicks fire the right callback with the right
-argument). Without a gate, the coverage that campaign bought decays the moment a new
-composable lands, and the `:ui` extraction in `plan-migration.md` would ship
-uncharacterized surfaces.
+argument), and Layer A is the semantics snapshot in `<Name>SemanticsTest.kt` (the
+accessibility tree as committed text, catching modifier/semantics regressions). Without
+a gate, the coverage that campaign bought decays the moment a new composable lands —
+PR #1464 shipped `FullScreenScreen.kt` with no Layer-A snapshot exactly this way — and
+the `:ui` extraction in `plan-migration.md` would ship uncharacterized surfaces.
 
 Rule: for every public composable declared at top level in a file under UI_SOURCE_ROOTS,
-a file named `<Name>Test.kt` must exist under TEST_SOURCE_ROOTS. The composables that
+a file named `<Name>Test.kt` (Layer B, `--layer b`) or `<Name>SemanticsTest.kt`
+(Layer A, `--layer a`) must exist under TEST_SOURCE_ROOTS. The composables that
 lack one today are frozen in the baseline file, so the set may only shrink: any composable
 outside the baseline with no test fails the check, and a baseline entry that has gained a
 test (or disappeared) also fails, because an unpruned baseline would let the same gap
 reopen unnoticed. `--write` regenerates the file from the tree and refuses to add a name,
 so the only way to grow the baseline is to hand-edit it, where a reviewer can see it.
 
-Layer A (`<Name>SemanticsTest.kt`) and Layer C (`<Name>FontScaleTest.kt` /
-`<Name>LandscapeTest.kt`) deliberately do NOT satisfy the check: they pin the semantics
-tree and reachability, not the interaction contract.
+Layer C (`<Name>FontScaleTest.kt` / `<Name>LandscapeTest.kt`) deliberately does NOT
+satisfy either check: it pins reachability, not the semantics tree or the interaction
+contract.
 
 Scope limits, on purpose: only public composables are gated (the harness plan's unit of
 work; `private`/`internal`/`protected`/`@RestrictTo` count as non-public), only an exact
@@ -30,7 +33,7 @@ Deterministic and offline: reads the checked-out tree only — no git, no networ
 Gradle. Same result on any machine at any commit.
 
 Usage:
-    check_layerb_coverage.py [--write] [--baseline PATH] [--root PATH] [--quiet]
+    check_layerb_coverage.py [--layer a|b] [--write] [--baseline PATH] [--root PATH] [--quiet]
 Exit: 0 = no new gaps, 1 = new gap / stale baseline entry / a --write that would grow the
 baseline, 2 = usage or IO error.
 """
@@ -44,11 +47,16 @@ from pathlib import Path
 # into a `:ui` module; add its source root here when that lands.
 UI_SOURCE_ROOTS = ["app/src/main/java/network/columba/app/ui"]
 
-# Where a Layer-B test may live: the Robolectric unit-test source sets, which is where the
+# Where a Layer-A/B test may live: the Robolectric unit-test source sets, which is where the
 # harness runs and where CI shards tests from (app/build.gradle.kts `testShard` block).
 TEST_SOURCE_ROOTS = ["app/src/test", "app/src/testSentry", "app/src/testNoSentry"]
 
-DEFAULT_BASELINE = "scripts/layerb-coverage-baseline.txt"
+# Per-layer gate parameters: the required test-file suffix and that layer's baseline.
+LAYERS = {
+    "a": {"suffix": "SemanticsTest.kt", "baseline": "scripts/layera-coverage-baseline.txt"},
+    "b": {"suffix": "Test.kt", "baseline": "scripts/layerb-coverage-baseline.txt"},
+}
+LAYER_ORDER = ["a", "b"]
 
 # Declaration modifiers that may precede `fun` at top level.
 DECL_KEYWORDS = (
@@ -83,21 +91,26 @@ COMPOSE_NAME = re.compile(r"^[A-Z]")
 RESTRICTED_ANNOTATIONS = frozenset({"RestrictTo", "VisibleForTesting", "InternalApi"})
 
 BASELINE_HEADER = """\
-# Layer-B coverage ratchet baseline: public composables under
-# app/src/main/java/network/columba/app/ui/ that have no `<Name>Test.kt`.
+# Layer-{layer_upper} coverage ratchet baseline: public composables under
+# app/src/main/java/network/columba/app/ui/ that have no `<Name>{suffix}`.
 #
-# CI job `Code Quality` (step `Check Layer-B coverage ratchet`, running
-# scripts/check_layerb_coverage.py) fails when a public composable outside this list
-# has no Layer-B test, so this list may only SHRINK. Adding a name here to get a green
-# check is the wrong fix: write the test instead (harness plan §1 Layer B — render the
-# real composable, assert the callbacks fire with the right arguments).
+# CI job `Code Quality` (step `Check Layer-{layer_upper} coverage ratchet`, running
+# scripts/check_layerb_coverage.py --layer {layer}) fails when a public composable outside
+# this list has no {layer_name} test, so this list may only SHRINK. Adding a name here to
+# get a green check is the wrong fix: write the test instead (harness plan §1 Layer
+# {layer_upper} — {layer_blurb}).
 #
 # After a test lands, shrink this file and commit it:
-#     python3 scripts/check_layerb_coverage.py --write
+#     python3 scripts/check_layerb_coverage.py --layer {layer} --write
 #
 # One name per line (the composable, not the file: the test name derives from it, so
 # moving or splitting the source file never re-opens a closed gap).
 """
+
+LAYER_BLURBS = {
+    "a": "render the real composable and pin the accessibility tree as committed text",
+    "b": "render the real composable, assert the callbacks fire with the right arguments",
+}
 
 def strip_line_comment(line):
     """`line` with a trailing `//` comment removed, honoring string and char literals.
@@ -225,23 +238,23 @@ def find_ui_composables(root):
     return surfaces
 
 
-def find_layerb_tests(root):
-    """Layer-B test file names available to the gate (e.g. `AttachmentPanelTest.kt`)."""
+def find_layer_tests(root, suffix):
+    """Layer test file names available to the gate (e.g. `AttachmentPanelTest.kt`)."""
     names = set()
     for rel_root in TEST_SOURCE_ROOTS:
         test_root = root / rel_root
         if not test_root.is_dir():
             continue
-        names.update(path.name for path in test_root.rglob("*Test.kt"))
+        names.update(path.name for path in test_root.rglob(f"*{suffix}"))
     return names
 
 
-def gaps_for(root, layerb_tests):
-    """sorted [(composable, [declaring paths])] with no `<composable>Test.kt`."""
+def gaps_for(root, layer_tests, suffix):
+    """sorted [(composable, [declaring paths])] with no `<composable><suffix>`."""
     return sorted(
         (name, paths)
         for name, paths in find_ui_composables(root).items()
-        if f"{name}Test.kt" not in layerb_tests
+        if f"{name}{suffix}" not in layer_tests
     )
 
 
@@ -260,29 +273,46 @@ def read_baseline(path):
     }
 
 
-def write_baseline(path, gaps):
-    lines = [BASELINE_HEADER.rstrip("\n")]
+def write_baseline(path, layer, gaps):
+    suffix = LAYERS[layer]["suffix"]
+    header = BASELINE_HEADER.format(
+        layer=layer,
+        layer_upper=layer.upper(),
+        layer_name=f"Layer-{layer.upper()}",
+        layer_blurb=LAYER_BLURBS[layer],
+        suffix=suffix,
+    )
+    lines = [header.rstrip("\n")]
     lines.extend(name for name, _ in gaps)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--layer",
+        choices=LAYER_ORDER,
+        default="b",
+        help="which harness layer to gate: a = `<Name>SemanticsTest.kt` semantics "
+        "snapshot, b = `<Name>Test.kt` interaction contract (default).",
+    )
     parser.add_argument("--write", action="store_true", help="rewrite the baseline from the tree")
-    parser.add_argument("--baseline", default=DEFAULT_BASELINE, help="baseline file path")
+    parser.add_argument("--baseline", default=None, help="baseline file path")
     parser.add_argument("--root", default=".", help="repository root to scan")
     parser.add_argument("--quiet", action="store_true", help="print only the summary")
     args = parser.parse_args()
 
+    layer = args.layer
+    suffix = LAYERS[layer]["suffix"]
     root = Path(args.root).resolve()
-    baseline_path = Path(args.baseline)
+    baseline_path = Path(args.baseline or LAYERS[layer]["baseline"])
     if not baseline_path.is_absolute():
         baseline_path = root / baseline_path
 
     try:
-        gaps = gaps_for(root, find_layerb_tests(root))
+        gaps = gaps_for(root, find_layer_tests(root, suffix), suffix)
     except OSError as error:
-        print(f"Layer-B coverage check: cannot scan tree: {error}", file=sys.stderr)
+        print(f"Layer-{layer.upper()} coverage check: cannot scan tree: {error}", file=sys.stderr)
         return 2
 
     frozen = read_baseline(baseline_path)
@@ -294,23 +324,25 @@ def main():
             more = "" if len(added) <= 20 else f"\n  … and {len(added) - 20} more"
             print(
                 f"Refusing to grow the baseline: {len(added)} composables would be added. A "
-                "baseline entry means 'shipped without a Layer-B test', so freezing a new miss "
-                f"here is the wrong fix — write the test. Offending names:\n  {shown}{more}",
+                f"baseline entry means 'shipped without a Layer-{layer.upper()} test', so freezing "
+                f"a new miss here is the wrong fix — write the test. Offending names:\n  "
+                f"{shown}{more}",
                 file=sys.stderr,
             )
             return 1
-        write_baseline(baseline_path, gaps)
+        write_baseline(baseline_path, layer, gaps)
         was = "no file" if frozen is None else len(frozen)
         print(
-            f"Wrote {len(gaps)} gap name(s) to {args.baseline} (was {was}); "
+            f"Wrote {len(gaps)} gap name(s) to {baseline_path} (was {was}); "
             "the baseline can only shrink."
         )
         return 0
 
     if frozen is None and gaps:
         print(
-            "Layer-B coverage baseline is missing while gaps exist. Generate it once with "
-            "`python3 scripts/check_layerb_coverage.py --write` and commit it.",
+            f"Layer-{layer.upper()} coverage baseline is missing while gaps exist. Generate it "
+            "once with `python3 scripts/check_layerb_coverage.py --layer "
+            f"{layer} --write` and commit it.",
             file=sys.stderr,
         )
         return 2
@@ -322,8 +354,8 @@ def main():
 
     if not args.quiet:
         print(
-            f"Layer-B coverage: {len(gap_names)} public composables without a "
-            f"`<Name>Test.kt`, baseline allows {len(frozen)}."
+            f"Layer-{layer.upper()} coverage: {len(gap_names)} public composables without a "
+            f"`<Name>{suffix}`, baseline allows {len(frozen)}."
         )
         for name, paths in gaps:
             if name in frozen:
@@ -334,21 +366,25 @@ def main():
 
     if new_gaps:
         print(
-            f"{len(new_gaps)} new UI composable(s) have no Layer-B interaction-contract "
-            "test. Add `<Name>Test.kt` under app/src/test (harness plan §1 Layer B: render "
-            "the real composable, assert the callbacks fire with the right arguments).",
+            f"{len(new_gaps)} new UI composable(s) have no Layer-{layer.upper()} "
+            f"{LAYER_BLURBS[layer]} test. Add `<Name>{suffix}` under app/src/test "
+            f"(harness plan §1 Layer {layer.upper()}: {LAYER_BLURBS[layer]}).",
             file=sys.stderr,
         )
     if stale:
         print(
             f"{len(stale)} baseline entry(ies) are no longer gaps. Prune them so the "
-            "ratchet holds: `python3 scripts/check_layerb_coverage.py --write`.",
+            "ratchet holds: `python3 scripts/check_layerb_coverage.py "
+            f"--layer {layer} --write`.",
             file=sys.stderr,
         )
     if new_gaps or stale:
         return 1
 
-    print(f"✓ Layer-B coverage ratchet OK ({len(gap_names)} gaps, all frozen in baseline)")
+    print(
+        f"✓ Layer-{layer.upper()} coverage ratchet OK ({len(gap_names)} gaps, all frozen "
+        "in baseline)"
+    )
     return 0
 
 

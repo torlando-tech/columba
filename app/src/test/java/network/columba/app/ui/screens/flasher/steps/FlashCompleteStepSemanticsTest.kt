@@ -2,7 +2,7 @@ package network.columba.app.ui.screens.flasher.steps
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import network.columba.app.rns.host.flasher.FlashText
 import network.columba.app.rns.host.flasher.FrequencyBand

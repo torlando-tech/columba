@@ -3,7 +3,7 @@ package network.columba.app.ui.screens.rnode
 import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.*
 
 import network.columba.app.test.RegisterComponentActivityRule

@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import network.columba.app.data.model.ImageCompressionPreset
 import network.columba.app.service.ConversationLinkManager
 import network.columba.app.ui.model.CodecProfile

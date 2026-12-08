@@ -1,7 +1,7 @@
 package network.columba.app.ui.screens.rnode
 
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import io.mockk.Runs
 import io.mockk.every

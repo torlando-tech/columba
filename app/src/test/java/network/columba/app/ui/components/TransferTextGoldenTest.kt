@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import network.columba.app.rns.api.model.DeliveryMethod
 import network.columba.app.rns.api.model.Direction
 import network.columba.app.rns.api.model.TransferPhase

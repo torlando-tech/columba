@@ -1,7 +1,7 @@
 package network.columba.app.ui.components
 
 import android.app.Application
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.rns.api.model.NodeType

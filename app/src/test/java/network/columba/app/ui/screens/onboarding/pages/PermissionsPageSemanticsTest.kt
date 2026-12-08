@@ -3,7 +3,7 @@ package network.columba.app.ui.screens.onboarding.pages
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree

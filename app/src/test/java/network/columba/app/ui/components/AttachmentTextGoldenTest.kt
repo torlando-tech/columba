@@ -3,7 +3,7 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.model.FileAttachmentUi
 import network.columba.app.util.FileAttachment

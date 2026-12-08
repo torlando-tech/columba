@@ -3,7 +3,7 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.test.TestFactories
 import org.junit.Before

@@ -61,14 +61,8 @@
     <string name="chats_title">المحادثات</string>
     <string name="search_conversations_placeholder">ابحث في المحادثات…</string>
     <string name="call_details_runtime_recovery_required">لم يكتمل استرجاع حالة الحظر أثناء التشغيل. الاتصال معطّل إلى أن تتم مطابقة حالة الحظر.</string>
-    <string name="call_status_connecting">جارٍ الاتصال…</string>
-    <string name="call_status_ringing">يرنّ…</string>
     <string name="call_status_transmitting">جارٍ الإرسال</string>
     <string name="call_status_listening">جارٍ الاستماع</string>
-    <string name="call_status_busy">الخط مشغول</string>
-    <string name="call_status_rejected">رُفضت المكالمة</string>
-    <string name="call_status_ended">انتهت المكالمة</string>
-    <string name="call_status_calling">جارٍ الاتصال…</string>
     <string name="call_details_call_again_failed_title">تعذّر بدء المكالمة</string>
     <string name="call_details_also_blackhole">حجب هذه الهوية أيضًا (Blackhole)</string>
     <string name="call_details_block_title">حظر هذه الهوية؟</string>
@@ -310,10 +304,6 @@
     <string name="messaging_ok">حسنًا</string>
     <string name="messaging_fullscreen_image">صورة بملء الشاشة</string>
     <string name="messaging_fullscreen_animated_image">صورة متحركة بملء الشاشة</string>
-    <string name="messaging_retry">إعادة المحاولة</string>
-    <string name="messaging_reply">رد</string>
-    <string name="messaging_copy">نسخ</string>
-    <string name="messaging_view_details">عرض التفاصيل</string>
     <string name="messaging_selected_animated_image">الصورة المتحركة المحددة</string>
     <string name="messaging_selected_image">الصورة المحددة</string>
     <string name="messaging_gif_attached">تم إرفاق GIF (%1$d كيلوبايت)</string>

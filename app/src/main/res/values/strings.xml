@@ -64,14 +64,8 @@
     <string name="chats_title">Chats</string>
     <string name="search_conversations_placeholder">Search conversations…</string>
     <string name="call_details_runtime_recovery_required">Runtime block recovery did not complete. Calling is disabled until block state is reconciled.</string>
-    <string name="call_status_connecting">Connecting…</string>
-    <string name="call_status_ringing">Ringing…</string>
     <string name="call_status_transmitting">Transmitting</string>
     <string name="call_status_listening">Listening</string>
-    <string name="call_status_busy">Line busy</string>
-    <string name="call_status_rejected">Call rejected</string>
-    <string name="call_status_ended">Call ended</string>
-    <string name="call_status_calling">Calling…</string>
     <string name="call_details_call_again_failed_title">Couldn’t start call</string>
     <string name="call_details_also_blackhole">Also blackhole this identity</string>
     <string name="call_details_block_title">Block this identity?</string>
@@ -1848,10 +1842,6 @@
     <string name="messaging_fullscreen_image">Fullscreen image</string>
     <string name="messaging_fullscreen_animated_image">Fullscreen animated image</string>
     <!-- MessagingScreen: message context menu -->
-    <string name="messaging_retry">Retry</string>
-    <string name="messaging_reply">Reply</string>
-    <string name="messaging_copy">Copy</string>
-    <string name="messaging_view_details">View Details</string>
     <!-- MessagingScreen: composer -->
     <string name="messaging_selected_animated_image">Selected animated image</string>
     <string name="messaging_selected_image">Selected image</string>

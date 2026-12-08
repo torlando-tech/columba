@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * Layer B (interaction contract) for [PeerContextMenu], mounted alone rather than through a
  * long-pressed announce card in `AnnounceStreamScreen` (issue 161, `plan-harness.md` §1).
  *
- * Unlike `MessageContextMenu`, every item here owns its dismissal: the action runs and then the
+ * Unlike a plain `DropdownMenu`, every item here owns its dismissal: the action runs and then the
  * menu closes. The pair and its order are pinned — a host that flips the favorite flag inside
  * `onDismiss` (or a menu that dismisses before the action lands) changes what the re-rendered list
  * shows, so `action, dismiss` is a contract, not noise.

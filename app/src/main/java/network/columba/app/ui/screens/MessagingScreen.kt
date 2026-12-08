@@ -173,7 +173,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.core.app.ActivityCompat
@@ -3148,79 +3147,6 @@ fun MessageBubble(
             ThreadHookPill(
                 hook = hook,
                 onClick = { onThreadHookClick(hook.threadIdHex) },
-            )
-        }
-    }
-}
-
-@Composable
-fun MessageContextMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    onCopy: () -> Unit,
-    isFromMe: Boolean = false,
-    isFailed: Boolean = false,
-    onViewDetails: (() -> Unit)? = null,
-    onRetry: (() -> Unit)? = null,
-    onReply: (() -> Unit)? = null,
-) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 3.dp,
-        offset = DpOffset(x = 0.dp, y = 0.dp),
-    ) {
-        // Show "Retry" for failed messages
-        if (isFailed && onRetry != null) {
-            DropdownMenuItem(
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                    )
-                },
-                text = { Text(stringResource(R.string.messaging_retry)) },
-                onClick = onRetry,
-            )
-        }
-
-        // Reply option
-        if (onReply != null) {
-            DropdownMenuItem(
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Reply,
-                        contentDescription = null,
-                    )
-                },
-                text = { Text(stringResource(R.string.messaging_reply)) },
-                onClick = onReply,
-            )
-        }
-
-        DropdownMenuItem(
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.ContentCopy,
-                    contentDescription = null,
-                )
-            },
-            text = { Text(stringResource(R.string.messaging_copy)) },
-            onClick = onCopy,
-        )
-
-        // Show "View Details" only for sent messages
-        if (isFromMe && onViewDetails != null) {
-            DropdownMenuItem(
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                    )
-                },
-                text = { Text(stringResource(R.string.messaging_view_details)) },
-                onClick = onViewDetails,
             )
         }
     }

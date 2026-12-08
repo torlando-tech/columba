@@ -137,6 +137,7 @@ jobs:
             echo "Lint attempt $attempt/3..."
             if ./gradlew ktlintCheck detekt cpdCheck \
                  lint :app:lintNoSentryKotlinBackendDebug :rns-host:lintPythonBackendDebug \
+                 :app:lintSentryKotlinBackendRelease \
                  --continue 2>&1 | tee "$log"; then
               exit 0
             fi

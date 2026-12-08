@@ -115,6 +115,13 @@ class SettingsViewModelIncomingMessageLimitTest {
         every { settingsRepository.threadsEnabledFlow } returns flowOf(false)
         every { settingsRepository.notificationPrivacyLevelFlow } returns
             flowOf(network.columba.app.data.model.NotificationPrivacyLevel.DEFAULT)
+        every { settingsRepository.appLockSettings() } returns
+            MutableStateFlow(
+                network.columba.app.repository.AppLockSettings(
+                    enabled = false,
+                    relockIntervalMinutes = 0,
+                ),
+            )
         identityRepository = mockk()
         rnsBackend = mockk()
         rnsCore = mockk()

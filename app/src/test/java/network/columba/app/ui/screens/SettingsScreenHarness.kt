@@ -26,6 +26,7 @@ import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.util.CrashReportManager
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.repository.AppLockSettings
 import network.columba.app.viewmodel.SettingsCardId
 import network.columba.app.viewmodel.SettingsState
 import network.columba.app.viewmodel.SettingsViewModel
@@ -85,6 +86,9 @@ class SettingsScreenHarness(
     init {
         every { viewModel.state } returns state
         every { viewModel.threadsEnabled } returns MutableStateFlow(false)
+        every { viewModel.appLockSettings } returns MutableStateFlow(
+            AppLockSettings(enabled = false, relockIntervalMinutes = 0),
+        )
         every { viewModel.telemetryCollectorMessage } returns MutableSharedFlow<UiMessage>()
         every { viewModel.sharedInstanceAccessEvents } returns MutableSharedFlow<SharedInstanceAccessEvent>()
         every { viewModel.toggleCardExpanded(any(), any()) } answers {

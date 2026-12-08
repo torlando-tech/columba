@@ -49,14 +49,16 @@ class HexBase32PropertyTest {
     @Test
     fun `hex round-trip decode(encode(x)) == x`() {
         byteSamples(500, seed = 0xC0FFEE).forEach { bytes ->
-            assertArrayEquals("input=${bytes.toHexString()}", bytes, HexUtils.hexToBytes(bytes.toHexString()))
+            with(HexUtils) {
+                assertArrayEquals("input=${bytes.toHexString()}", bytes, hexToBytes(bytes.toHexString()))
+            }
         }
     }
 
     @Test
     fun `hexToBytes round-trips and is case and space insensitive`() {
         byteSamples(500, seed = 42).forEach { bytes ->
-            val hex = bytes.toHexString()
+            val hex = with(HexUtils) { bytes.toHexString() }
             assertArrayEquals("input=$hex", bytes, HexUtils.hexToBytes(hex))
             assertArrayEquals("input=$hex", bytes, HexUtils.hexToBytes(hex.uppercase()))
             assertArrayEquals("input=$hex", bytes, HexUtils.hexToBytes(hex.chunked(2).joinToString(" ")))
@@ -100,6 +102,4 @@ class HexBase32PropertyTest {
             }
         }
     }
-
-    private fun ByteArray.toHexString(): String = joinToString("") { "%02x".format(it) }
 }

@@ -2,6 +2,7 @@ package network.columba.app.micron
 
 import net.jqwik.api.Arbitraries
 import net.jqwik.api.Arbitrary
+import net.jqwik.api.Assume
 import net.jqwik.api.ForAll
 import net.jqwik.api.Property
 import net.jqwik.api.Provide
@@ -41,8 +42,16 @@ class MicronParserPropertyTest {
     fun `literal mode output is plain text only`(@ForAll("markupBiased") markup: String) {
         // Everything inside a literal block must surface as Text lines, never
         // structured elements — even when the content looks like markup.
+        //
+        // Samples are restricted to inputs with no line exactly equal to "`=":
+        // a toggle line inside the sample closes literal mode, after which the
+        // parser is *correctly* allowed to emit structured elements (a divider
+        // from "-"), which this property does not model. Tracking mode changes
+        // in the assertion would just duplicate the parser's own state machine;
+        // the toggle path is covered by MicronParser's unit tests.
+        Assume.that(markup.lines().none { it == "`=" })
         val doc = MicronParser.parse("`=\n$markup")
-        doc.lines.drop(1).forEach { line ->
+        doc.lines.forEach { line ->
             assertTrue(
                 line.elements.all { it is MicronElement.Text || it is MicronElement.LineBreak },
                 "structured element in literal mode: $line for input ${markup.take(80)}",

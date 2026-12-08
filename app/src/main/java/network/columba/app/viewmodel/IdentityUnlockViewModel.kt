@@ -189,6 +189,11 @@ class IdentityUnlockViewModel
          * cannot erase the identity and its messages and contacts.
          */
         fun confirmStartFresh(password: CharArray) {
+            // Own the secret immediately: `copyOf` runs synchronously on the caller's
+            // thread, before any suspension, so the caller may wipe its array the moment
+            // this returns without blanking the password the coroutine will verify.
+            val passwordCopy = password.copyOf()
+            password.fill(' ')
             viewModelScope.launch {
                 val active = identityRepository.getActiveIdentitySync()
                 val protected =
@@ -199,9 +204,9 @@ class IdentityUnlockViewModel
                 val verified =
                     !protected ||
                         readIdentityStateFailsClosed(failClosed = false) {
-                            identityRepository.verifyPassword(active.identityHash, password)
+                            identityRepository.verifyPassword(active.identityHash, passwordCopy)
                         }
-                password.fill(' ')
+                passwordCopy.fill(' ')
                 if (!verified) {
                     _uiState.value =
                         IdentityUnlockUiState.Error(UiMessage.Text(R.string.app_lock_wrong_password))

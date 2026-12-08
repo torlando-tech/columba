@@ -269,7 +269,9 @@ fun IdentityUnlockScreen(
                     } else {
                         viewModel.startFresh()
                     }
-                    chars.fill(' ')
+                    // The ViewModel wipes the caller's array synchronously inside
+                    // confirmStartFresh; wiping it here too would race nothing but
+                    // duplicating secret hygiene invites exactly the lazy-read bug.
                 }) { Text(stringResource(R.string.unlock_start_fresh)) }
             },
             dismissButton = {

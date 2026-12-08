@@ -14,6 +14,7 @@ import network.columba.app.viewmodel.UiMessage
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -46,7 +47,18 @@ import java.io.File
 @Config(sdk = [34], application = Application::class)
 class ApkSharingScreenSemanticsTest {
     private val registerActivityRule = RegisterComponentActivityRule()
-    private val composeRule = createComposeRule()
+    // The v1 `createComposeRule()` builds the composition context around an
+    // UnconfinedTestDispatcher (isDispatchNeeded == false), so when `QrCodeImage` finishes
+    // generating its bitmap on `Dispatchers.Default`, the coroutine that writes the bitmap
+    // into snapshot state — and the recomposition that swap triggers, down to
+    // `ViewRootImpl.requestLayout` — resume *inline on the Default worker thread*. Under
+    // Robolectric that throws `ViewRootImpl$CalledFromWrongThreadException`, which CI hit
+    // deterministically on `hotspotRunning_recordsTwoStepsWithCredentialsNotWifiSteps`
+    // (three consecutive merge-to-main runs, 2026-12-08). Supplying a dispatch-needed
+    // StandardTestDispatcher as the rule's effect context makes every resumption queue on
+    // the test scheduler and drain on the main thread instead, matching production, where
+    // the composition runs on AndroidUiDispatcher.Main and off-main resumptions dispatch.
+    private val composeRule = createComposeRule(StandardTestDispatcher())
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)

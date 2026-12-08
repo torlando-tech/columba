@@ -368,14 +368,32 @@ class ColumbaApplication : Application() {
         runDeferredRnsInit()
     }
 
+    /** Set when auto-init bailed on the password gate and still needs resuming. */
+    @Volatile
+    private var rnsInitDeferred = false
+
+    /**
+     * Resume auto-init that the startup password gate deferred. A no-op when
+     * Reticulum already initialized normally (and may still be running):
+     * initialize()'s success path commits pending discovery settings as the
+     * startup snapshot, so replaying it after a warm unlock would silently
+     * apply edits the user never pressed Apply on.
+     */
+    fun resumeDeferredRnsInit() {
+        if (rnsInitDeferred) {
+            rnsInitDeferred = false
+            runDeferredRnsInit()
+        }
+    }
+
     /**
      * Auto-initialize Reticulum from the database config.
      *
      * Extracted from onCreate so the lock screen can resume init after a
      * password-protected identity is unlocked: the password gate inside defers
      * auto-init until the key can be decrypted, and the unlock flow is the only
-     * way back. Also invoked by AppUnlockViewModel.unlockWithPassword on a
-     * successful password unlock.
+     * way back. [resumeDeferredRnsInit] is invoked by AppUnlockViewModel on a
+     * successful unlock.
      */
     fun runDeferredRnsInit() {
         applicationScope.launch {
@@ -524,6 +542,7 @@ class ColumbaApplication : Application() {
                         "Active identity ${activeIdentity.identityHash.take(8)}... is password-protected " +
                             "(or password status unreadable) - skipping auto-init until unlock",
                     )
+                    rnsInitDeferred = true
                     return@launch
                 }
 

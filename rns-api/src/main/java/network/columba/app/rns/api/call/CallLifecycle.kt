@@ -82,22 +82,17 @@ fun UnconnectedOutcome.toCallFinalOutcome(): CallFinalOutcome = when (this) {
  */
 data class CallAttemptRequest(
     val direction: CallAttemptDirection,
-    val localIdentityHash: String,
-    val remoteIdentityHash: String,
+    val localIdentityHash: IdentityHash,
+    val remoteIdentityHash: IdentityHash,
     val codecProfileCode: Int?,
-) {
-    init {
-        require(localIdentityHash.isNotBlank()) { "Local identity hash must not be blank" }
-        require(remoteIdentityHash.isNotBlank()) { "Remote identity hash must not be blank" }
-    }
-}
+)
 
 /** Exact immutable identity of the currently accepted service-local attempt. */
 data class CallAttemptSnapshot(
-    val callAttemptId: String,
+    val callAttemptId: CallAttemptId,
     val direction: CallAttemptDirection,
-    val localIdentityHash: String,
-    val remoteIdentityHash: String,
+    val localIdentityHash: IdentityHash,
+    val remoteIdentityHash: IdentityHash,
     val codecProfileCode: Int?,
     val attemptedAt: Long,
 )

@@ -42,7 +42,7 @@ internal class RecordingLifecycleRecorder(
         }
         val snapshot =
             CallAttemptSnapshot(
-                callAttemptId = "attempt-${++sequence}",
+                callAttemptId = CallAttemptId("attempt-${++sequence}"),
                 direction = request.direction,
                 localIdentityHash = request.localIdentityHash,
                 remoteIdentityHash = request.remoteIdentityHash,

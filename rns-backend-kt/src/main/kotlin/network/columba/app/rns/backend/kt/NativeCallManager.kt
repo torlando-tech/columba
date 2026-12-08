@@ -13,9 +13,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import network.columba.app.rns.api.call.AcceptedCallLifecycle
 import network.columba.app.rns.api.call.CallAttemptDirection
+import network.columba.app.rns.api.call.CallAttemptId
 import network.columba.app.rns.api.call.CallAttemptRequest
 import network.columba.app.rns.api.call.CallCallbackAdapter
 import network.columba.app.rns.api.call.CallLifecycleRecorder
+import network.columba.app.rns.api.call.IdentityHash
 import network.columba.app.rns.api.call.SerializedLifecycleCallbackAdapter
 import network.columba.app.rns.api.util.hexToBytes
 import network.reticulum.common.DestinationDirection
@@ -285,8 +287,8 @@ class NativeCallManager(
             val request =
                 CallAttemptRequest(
                     direction = CallAttemptDirection.OUTGOING,
-                    localIdentityHash = deliveryIdentity.hexHash,
-                    remoteIdentityHash = destinationHash,
+                    localIdentityHash = IdentityHash(deliveryIdentity.hexHash),
+                    remoteIdentityHash = IdentityHash(destinationHash),
                     codecProfileCode = profileCode,
                 )
             val result =

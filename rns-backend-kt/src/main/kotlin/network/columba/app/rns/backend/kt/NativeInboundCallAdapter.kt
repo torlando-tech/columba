@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import network.columba.app.rns.api.call.AcceptedCallLifecycle
 import network.columba.app.rns.api.call.CallAttemptDirection
+import network.columba.app.rns.api.call.CallAttemptId
+import network.columba.app.rns.api.call.IdentityHash
 import network.columba.app.rns.api.call.CallAttemptRequest
 import network.reticulum.common.DestinationDirection
 import network.reticulum.common.DestinationType
@@ -131,8 +133,8 @@ internal class NativeInboundCallAdapter(
                 owner.admitIncoming(
                     CallAttemptRequest(
                         direction = CallAttemptDirection.INCOMING,
-                        localIdentityHash = localIdentityHash(),
-                        remoteIdentityHash = identityHash,
+                        localIdentityHash = IdentityHash(localIdentityHash()),
+                        remoteIdentityHash = IdentityHash(identityHash),
                         codecProfileCode = null,
                     ),
                 ) { _ ->

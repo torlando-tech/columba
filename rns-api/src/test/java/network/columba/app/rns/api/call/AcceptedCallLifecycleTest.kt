@@ -16,8 +16,8 @@ class AcceptedCallLifecycleTest {
     private fun request(direction: CallAttemptDirection = CallAttemptDirection.OUTGOING) =
         CallAttemptRequest(
             direction = direction,
-            localIdentityHash = "local",
-            remoteIdentityHash = "remote",
+            localIdentityHash = IdentityHash("local"),
+            remoteIdentityHash = IdentityHash("remote"),
             codecProfileCode = 2,
         )
 
@@ -49,8 +49,8 @@ class AcceptedCallLifecycleTest {
             assertTrue(result.isSuccess)
             assertTrue(recorder.operations.contains("ringing"))
             assertTrue(recorder.operations.indexOf("ringing") < recorder.operations.indexOf("expose") || !recorder.operations.contains("expose"))
-            assertEquals("attempt-1", exposed?.callAttemptId)
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", exposed?.callAttemptId?.value)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
         }
 
     @Test
@@ -83,7 +83,7 @@ class AcceptedCallLifecycleTest {
 
             // After terminal finalization the owner is released and a replacement may be admitted.
             lifecycle.admitOutgoing(request()) {}
-            assertTrue(lifecycle.activeAttempt?.callAttemptId == "attempt-2")
+            assertTrue(lifecycle.activeAttempt?.callAttemptId?.value == "attempt-2")
         }
 
     @Test
@@ -99,12 +99,12 @@ class AcceptedCallLifecycleTest {
             assertNull(lifecycle.activeAttempt)
 
             lifecycle.admitOutgoing(request()) {}.getOrThrow()
-            assertEquals("attempt-2", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-2", lifecycle.activeAttempt?.callAttemptId?.value)
 
             // A late ended callback for the PRIOR attempt must not finalize attempt-2.
             lifecycle.observeEnded("attempt-1", "remote")
             runCurrent()
-            assertEquals("attempt-2", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-2", lifecycle.activeAttempt?.callAttemptId?.value)
             // attempt-2 was never finalized by the stale attempt-1 ended callback.
             assertEquals(0, recorder.completedAttempts.count { it == "attempt-2" })
         }
@@ -178,7 +178,7 @@ class AcceptedCallLifecycleTest {
             lifecycle2.observeBusy("attempt-1") // incoming busy is not allowed
             runCurrent()
             assertTrue(recorder2.finalizedOutcomes.isEmpty())
-            assertEquals("attempt-1", lifecycle2.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle2.activeAttempt?.callAttemptId?.value)
         }
 
     @Test
@@ -206,7 +206,7 @@ class AcceptedCallLifecycleTest {
             runCurrent()
 
             assertTrue(recorder.connectedAttempts.isEmpty())
-            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId)
+            assertEquals("attempt-1", lifecycle.activeAttempt?.callAttemptId?.value)
         }
 
     @Test

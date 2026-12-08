@@ -49,6 +49,21 @@ Node
           | Text = '[Anyone can call you, including unknown callers.]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
+          | Text = '[App Lock]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'Off'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | Text = '[Require unlock when returning to the app]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
           | Text = '[Message Privacy]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node

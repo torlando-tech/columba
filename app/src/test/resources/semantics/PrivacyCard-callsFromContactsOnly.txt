@@ -49,6 +49,21 @@ Node
           | Text = '[Only contacts can call you. Other callers' link attempts are silently dropped.]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
+          | Text = '[App Lock]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'Off'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | Text = '[Require unlock when returning to the app]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
           | Text = '[Message Privacy]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node

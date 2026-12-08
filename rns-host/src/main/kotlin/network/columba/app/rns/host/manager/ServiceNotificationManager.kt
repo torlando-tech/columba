@@ -643,6 +643,7 @@ class ServiceNotificationManager(
                 } else {
                     svc.startForeground(NOTIFICATION_ID, notification)
                 }
+                foregroundActive = true
             } catch (
                 // startForeground() makes a Binder IPC call; if the system server's ProcessRecord
                 // is null (race during process teardown) it throws a RemoteException that Parcel

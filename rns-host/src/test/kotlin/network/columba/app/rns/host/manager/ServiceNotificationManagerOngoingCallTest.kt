@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.os.Looper
 import io.mockk.every
 import io.mockk.mockk
 import network.columba.app.rns.host.state.ServiceState
@@ -145,6 +146,51 @@ class ServiceNotificationManagerOngoingCallTest {
         // The call ends, but the clearing startForeground() Binder call throws. The
         // notify() fallback must still swap in the normal notification so the
         // non-dismissible ongoing-call chip does not linger on the lock screen.
+        stubStartForegroundToFail()
+        manager.setCallState(service, null)
+
+        val notification = postedNotification()
+        assertNotNull("A notification should still be posted after the failed clear", notification)
+        assertEquals(
+            "After a failed clear the notification must fall back to the normal one",
+            ServiceNotificationManager.CHANNEL_ID,
+            notification!!.channelId,
+        )
+        assertNotEquals(
+            "After a failed clear the replacement must not be an ongoing-call notification",
+            Notification.CallStyle.CALL_TYPE_ONGOING,
+            notification.extras?.getInt(Notification.EXTRA_CALL_TYPE) ?: Notification.CallStyle.CALL_TYPE_UNKNOWN,
+        )
+    }
+
+    @Test
+    fun `recovered foreground via repostNotification still replaces stale chip on failed clear`() {
+        // Start of call: the initial startForeground() Binder call fails, so the
+        // service never enters the foreground and `foregroundActive` stays false.
+        stubStartForegroundToFail()
+        manager.setCallState(service, ServiceNotificationManager.ActiveCall("aabbccdd", "Maya", 1_000L))
+        assertNull(
+            "Precondition: the failed start posted no notification",
+            postedNotification(),
+        )
+
+        // A later network-status update reposts the notification through
+        // repostNotification(); this startForeground() succeeds and attaches the
+        // ongoing-call chip to the now-foreground service. The manager must treat
+        // the service as foreground-active again — otherwise the fallback below
+        // stays gated off.
+        stubStartForegroundToPost()
+        manager.updateNotification("READY")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            "Precondition: the recovered post put the ongoing-call chip up",
+            ServiceNotificationManager.CHANNEL_ID_CALL,
+            postedNotification()!!.channelId,
+        )
+
+        // The call ends, but the clearing startForeground() throws again. Since the
+        // chip was successfully attached via repostNotification, the notify() fallback
+        // must fire and swap in the normal notification.
         stubStartForegroundToFail()
         manager.setCallState(service, null)
 

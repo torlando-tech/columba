@@ -193,8 +193,10 @@ class LockScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.app_lock_open_security_settings))
             .assertDoesNotExist()
 
-        unlockButton().performClick()
-        composeRule.waitForIdle()
+        // The credential button is gated on the NOT_PROTECTED verdict (the prompt
+        // effect refuses to launch without one), so a still-loading verdict offers
+        // no Unlock control at all — a dead button would be the one thing on screen.
+        unlockButton().assertDoesNotExist()
 
         coVerify(exactly = 0) { viewModel.unlockWithPassword(any()) }
     }

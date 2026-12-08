@@ -177,12 +177,15 @@ fun LockScreen(
                 }
             }
 
-            if (canUseCredential && protection != IdentityProtection.PROTECTED) {
+            if (canUseCredential && protection == IdentityProtection.NOT_PROTECTED) {
                 // Re-prompt for identities that unlock with device credential
                 // alone. Password-protected identities don't show this: the
                 // prompt auto-launches on first composition, and the password
                 // field above is the manual path — a second "Unlock" button
-                // would be redundant with it.
+                // would be redundant with it. A still-loading verdict must not
+                // show it either: the prompt effect below refuses to launch
+                // without a NOT_PROTECTED verdict, so the button would be a
+                // dead control exactly when the key's protection is unknown.
                 OutlinedButton(
                     onClick = { biometricAttempt++ },
                     modifier = Modifier.fillMaxWidth(),

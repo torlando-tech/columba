@@ -107,6 +107,10 @@ cameraX-view = { module = "androidx.camera:camera-view", version.ref = "cameraX"
 # Testing
 junit = { module = "junit:junit", version = "4.13.2" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version = "5.11.4" }
+junit-vintage-engine = { module = "org.junit.vintage:junit-vintage-engine", version = "5.11.4" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version = "1.11.4" }
+# Property-based testing (ticket: repo-hardening-audit 02). Test-only.
+jqwik = { module = "net.jqwik:jqwik", version = "1.9.2" }
 mockk = { module = "io.mockk:mockk", version = "1.14.11" }
 mockk-android = { module = "io.mockk:mockk-android", version = "1.14.11" }
 turbine = { module = "app.cash.turbine:turbine", version = "1.2.1" }

@@ -972,7 +972,7 @@ private fun PasswordProtectionDialog(
         protected = isProtected(identityHash)
     }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Key, null) },
         title = { Text(stringResource(R.string.identity_password_protection_title)) },
@@ -1106,7 +1106,7 @@ private fun ExportPasswordDialog(
 ) {
     var password by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ScrollableAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Key, null) },
         title = { Text(stringResource(R.string.export_auth_password_title)) },

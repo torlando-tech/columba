@@ -194,6 +194,14 @@ tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
     finalizedBy(cpdBudget, cancellationBudget, budgetTests)
 }
 
+// Module import-boundary architecture tests (:domain, pure JVM, source-tree
+// scanner — see domain/src/test/.../arch/ModuleBoundaryArchTest.kt). They ride
+// the lint job's existing `cpdCheck` invocation via finalizedBy, same pattern
+// as the budget ratchets above, so no separate workflow step can drift.
+tasks.named("cpdCheck") {
+    finalizedBy(":domain:test")
+}
+
 // Android Lint — progressive enforcement, NO baseline by design.
 //
 // Round 1 enforces `NewApi` — the check that catches API-level/minSdk mismatches

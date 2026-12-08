@@ -237,6 +237,15 @@ jobs:
           # and commit the shrunk baseline.
           python3 scripts/check_layerb_coverage.py --layer a
 
+      - name: Check UI harness manifest gate
+        run: |
+          # UI extraction harness manifest gate (audit ticket 07): every file in
+          # the committed manifest must have its A/B (and C, for screens) harness
+          # tests, or an exact-gap-set waiver row in scripts/ui-harness-waivers.txt.
+          # Fails on unwaived gaps AND on stale waiver rows. Regenerates the
+          # manifest from the tree — reads files only, no Gradle.
+          python3 scripts/ci/check_ui_manifest.py
+
       - name: Upload lint reports
         if: always()
         uses: actions/upload-artifact@v7

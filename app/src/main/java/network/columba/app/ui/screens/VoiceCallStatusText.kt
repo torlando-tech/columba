@@ -1,34 +1,8 @@
 package network.columba.app.ui.screens
 
-import androidx.compose.runtime.Composable
 import androidx.annotation.StringRes
-import androidx.compose.ui.res.stringResource
 import network.columba.app.R
-import network.columba.app.rns.api.model.CallState
 import network.columba.app.viewmodel.CallInitiationFailure
-
-@Composable
-internal fun voiceCallStatusText(
-    callState: CallState,
-    initiationFailure: CallInitiationFailure?,
-    isPttMode: Boolean,
-    isPttActive: Boolean,
-    formattedDuration: String,
-): String =
-    initiationFailure?.let { stringResource(it.messageResource()) } ?: when (callState) {
-        is CallState.Connecting -> stringResource(R.string.call_status_connecting)
-        is CallState.Ringing -> stringResource(R.string.call_status_ringing)
-        is CallState.Active ->
-            if (isPttMode) {
-                stringResource(if (isPttActive) R.string.call_status_transmitting else R.string.call_status_listening)
-            } else {
-                formattedDuration
-            }
-        is CallState.Busy -> stringResource(R.string.call_status_busy)
-        is CallState.Rejected -> stringResource(R.string.call_status_rejected)
-        is CallState.Ended -> stringResource(R.string.call_status_ended)
-        else -> stringResource(R.string.call_status_calling)
-    }
 
 @StringRes
 internal fun CallInitiationFailure.messageResource(): Int =

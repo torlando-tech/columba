@@ -2,10 +2,10 @@
 plugins {
     id("com.android.application") version "9.1.0" apply false
     id("com.android.library") version "9.1.0" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
     id("com.google.dagger.hilt.android") version "2.60.1" apply false
     id("com.google.devtools.ksp") version "2.3.12" apply false
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21" apply false
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0" apply false
     id("io.sentry.android.gradle") version "6.1.0" apply false
     // Chaquopy — applied ONLY by :rns-backend-py (module-level, never at :app level)
     // so the kotlinBackend flavor's classpath is never polluted with the Python
@@ -42,6 +42,20 @@ allprojects {
 val robolectricRepoUrl =
     findProperty("robolectricRepoUrl")?.toString()
         ?: "https://maven-central.storage-download.googleapis.com/maven2"
+
+// The Hilt annotation processor reads Kotlin class metadata via
+// kotlin-metadata-jvm, which it pins to its own (older) Kotlin. The compiler
+// above (org.jetbrains.kotlin.plugin.*) writes metadata 2.5.0, which Hilt
+// 2.60.1/2.61 reject with "[Hilt] Provided Metadata instance has version
+// 2.5.0, while maximum supported version is 2.4.0". Since dagger-2.57 the
+// library is unshaded, so forcing the compiler-matching version on every
+// configuration (including the processor classpaths) resolves it until
+// Dagger ships the bump itself: https://github.com/google/dagger/issues/5415
+allprojects {
+    configurations.configureEach {
+        resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
+    }
+}
 
 subprojects {
     tasks.withType<Test>().configureEach {

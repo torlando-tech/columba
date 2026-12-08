@@ -4,7 +4,7 @@ Node
  |-Node
    IsTraversalGroup = 'true'
    Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
-   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=1339.0, reverseScrolling=false)'
+   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=1379.0, reverseScrolling=false)'
    Actions = [ScrollBy, ScrollByOffset]
     |-Node
     | IsContainer = 'true'
@@ -113,6 +113,9 @@ Node
        | TextSelectionRange = 'TextRange(0, 0)'
        | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
        | MergeDescendants = 'true'
+       |-Node
+       | Text = '[The RNode clamps to its board maximum (17/20/22 dBm) and cannot go below 0 dBm.]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
        |-Node
        | Text = '[Airtime Limits]'
        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

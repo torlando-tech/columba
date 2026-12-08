@@ -86,7 +86,7 @@ class PrivacyCardSemanticsTest {
             resText(R.string.settings_privacy_messages_blocked_hint),
             resText(R.string.settings_privacy_calls_blocked_hint),
         )
-        assertSwitchStates(tree, listOf("Off", "Off"))
+        assertSwitchStates(tree, listOf("Off", "Off", "Off"))
         assertEquals(
             "with nothing blocked the row must announce its label alone",
             "[${resText(R.string.settings_privacy_blocked_users)}]",
@@ -145,7 +145,7 @@ class PrivacyCardSemanticsTest {
             resText(R.string.settings_privacy_calls_open_hint),
         )
         assertTreeLacksContent(tree, resText(R.string.settings_privacy_messages_open_hint))
-        assertSwitchStates(tree, listOf("On", "Off"))
+        assertSwitchStates(tree, listOf("On", "Off", "Off"))
         assertSnapshot(
             "PrivacyCard-messagesFromContactsOnly",
             "expanded card with the messages restriction on: the first switch 'On' with the blocked " +
@@ -165,7 +165,7 @@ class PrivacyCardSemanticsTest {
             resText(R.string.settings_privacy_messages_open_hint),
         )
         assertTreeLacksContent(tree, resText(R.string.settings_privacy_calls_open_hint))
-        assertSwitchStates(tree, listOf("Off", "On"))
+        assertSwitchStates(tree, listOf("Off", "On", "Off"))
         assertSnapshot(
             "PrivacyCard-callsFromContactsOnly",
             "expanded card with the calls restriction on: the second switch 'On' with the blocked-call " +

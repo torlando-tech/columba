@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.MapStylePreference
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
+import network.columba.app.test.withPhoneWindow
 import network.columba.app.viewmodel.MapState
 import network.columba.app.viewmodel.MapViewModel
 import org.junit.Assert.assertEquals
@@ -72,11 +74,16 @@ abstract class MapScreenHarnessFixture {
     protected fun renderMapScreen(
         state: MapState,
         permissionCardDismissed: Boolean = false,
+        windowWidthDp: Int? = null,
+        windowHeightDp: Int? = null,
         beforeContent: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ) {
+        check((windowWidthDp == null) == (windowHeightDp == null)) {
+            "windowWidthDp and windowHeightDp must be set together"
+        }
         composeRule.setContent {
             MaterialTheme {
-                beforeContent {
+                val screen: @Composable () -> Unit = {
                     MapScreen(
                         viewModel = mapViewModel(state),
                         onNavigateToConversation = {},
@@ -93,9 +100,22 @@ abstract class MapScreenHarnessFixture {
                         },
                     )
                 }
+                if (windowWidthDp != null && windowHeightDp != null) {
+                    withPhoneWindow(windowWidthDp, windowHeightDp) {
+                        beforeContent { screen() }
+                    }
+                } else {
+                    beforeContent { screen() }
+                }
             }
         }
         composeRule.waitForIdle()
+        if (windowWidthDp != null && windowHeightDp != null) {
+            // Certify the frame before any containment claim: `requiredSize` draws the
+            // window even when the host viewport is smaller, and an oversized frame
+            // would make off-screen controls count as inside the window.
+            composeRule.assertHarnessWindowFitsViewport(windowWidthDp, windowHeightDp)
+        }
     }
 
     /**

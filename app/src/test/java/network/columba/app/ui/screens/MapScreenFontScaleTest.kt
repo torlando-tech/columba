@@ -2,7 +2,6 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import network.columba.app.test.WithFontScale
-import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.MapState
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,19 +19,24 @@ import org.robolectric.annotation.GraphicsMode
  * runtime out of the JVM while the real screen lays out around it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [34], qualifiers = "w411dp-h947dp-xhdpi", application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapScreenFontScaleTest : MapScreenHarnessFixture() {
     @Test
     fun largeFont_keepsMapPrimaryActionsReachable() {
+        // 411x891dp window (a Pixel-class phone's frame) inside a `h947dp` qualifier —
+        // Robolectric's fake system bars leave the viewport ~56dp shorter than the
+        // qualifier states, so 947 is what makes the 891dp window real; the fixture
+        // certifies the frame with assertHarnessWindowFitsViewport before any
+        // containment claim.
         renderMapScreen(
             MapState(isLoading = false, hasLocationPermission = true),
             permissionCardDismissed = true,
+            windowWidthDp = 411,
+            windowHeightDp = 891,
         ) { content ->
-            withWindowHeightDp(800) {
-                WithFontScale(2f) {
-                    content()
-                }
+            WithFontScale(2f) {
+                content()
             }
         }
 

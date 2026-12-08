@@ -58,9 +58,13 @@ class AppUnlockViewModel
          * Re-read the active identity's protection state. Called on every lock
          * screen composition: the state is otherwise cached from the previous
          * lock engagement, and protection may have changed (password removed /
-         * active identity switched) while the app was unlocked.
+         * active identity switched) while the app was unlocked. The cached
+         * verdict is dropped first — a stale NOT_PROTECTED would let the lock
+         * screen auto-launch the device-credential prompt for an identity that
+         * gained a password in between.
          */
         fun refreshProtection() {
+            _protection.value = IdentityProtection.LOADING
             viewModelScope.launch(Dispatchers.IO) {
                 readProtection()?.let { _protection.value = it }
             }
@@ -68,9 +72,9 @@ class AppUnlockViewModel
 
         /**
          * Read whether the active identity's key needs its password, or null when
-         * the read failed. The caller then keeps the previous state, so a broken
-         * read leaves the lock screen offering no unlock path (LOADING) rather
-         * than guessing; it refreshes on the next composition. Cancellation is
+         * the read failed. The caller then leaves the lock screen offering no
+         * unlock path (LOADING) rather than guessing; it refreshes on the next
+         * composition. Cancellation is
          * rethrown so a scope that is going away never writes state.
          */
         private suspend fun readProtection(): IdentityProtection? =
@@ -107,7 +111,7 @@ class AppUnlockViewModel
             if (ok) {
                 appLockController.markPasswordUnlocked(activeHash)
                 appLockController.unlock()
-                (application as ColumbaApplication).runDeferredRnsInit()
+                (application as ColumbaApplication).resumeDeferredRnsInit()
             }
             return ok
         }
@@ -133,9 +137,22 @@ class AppUnlockViewModel
          * Dismiss the lock screen after a successful device-credential
          * authentication for a NOT_PROTECTED identity, and resume the deferred
          * Reticulum auto-init that startup skipped while locked.
+         *
+         * Rechecks the identity first: the prompt can have been launched from a
+         * stale NOT_PROTECTED verdict while the identity gained a password, and
+         * the device credential cannot open a password-wrapped key. Failing
+         * closed (an unreadable flag counts as protected), it stays locked and
+         * refreshes the protection state so the password path takes over.
          */
         fun onCredentialUnlocked() {
-            appLockController.unlock()
-            (application as ColumbaApplication).runDeferredRnsInit()
+            viewModelScope.launch {
+                val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
+                if (activeHash == null || requiresPasswordOrProtected(activeHash)) {
+                    refreshProtection()
+                    return@launch
+                }
+                appLockController.unlock()
+                (application as ColumbaApplication).resumeDeferredRnsInit()
+            }
         }
     }

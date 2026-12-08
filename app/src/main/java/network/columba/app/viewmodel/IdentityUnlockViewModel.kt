@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import network.columba.app.R
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
@@ -24,6 +25,24 @@ import network.columba.app.rns.api.RnsCore
 import javax.inject.Inject
 
 private const val TAG = "IdentityUnlockVM"
+
+/**
+ * Read an identity credential state without [runCatching]: a bare `runCatching`
+ * also swallows [CancellationException], which must propagate out of coroutine
+ * scopes or the cancellation ratchet breaks (and cancelled reads would report
+ * stale fail-closed values). [failClosed] is the value used when the read
+ * itself fails for any other reason.
+ */
+@Suppress("TooGenericExceptionCaught")
+private inline fun <T> readIdentityStateFailsClosed(failClosed: T, block: () -> T): T =
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "identity credential state read failed; failing closed", e)
+        failClosed
+    }
 
 /**
  * ViewModel for the screen shown after an Auto Backup restore when the active
@@ -152,9 +171,9 @@ class IdentityUnlockViewModel
             activeIdentity
                 .map { active ->
                     active != null &&
-                        runCatching {
+                        readIdentityStateFailsClosed(failClosed = true) {
                             identityRepository.requiresPassword(active.identityHash)
-                        }.getOrDefault(true)
+                        }
                 }
                 .stateIn(
                     scope = viewModelScope,
@@ -174,14 +193,14 @@ class IdentityUnlockViewModel
                 val active = identityRepository.getActiveIdentitySync()
                 val protected =
                     active != null &&
-                        runCatching {
+                        readIdentityStateFailsClosed(failClosed = true) {
                             identityRepository.requiresPassword(active.identityHash)
-                        }.getOrDefault(true)
+                        }
                 val verified =
                     !protected ||
-                        runCatching {
+                        readIdentityStateFailsClosed(failClosed = false) {
                             identityRepository.verifyPassword(active.identityHash, password)
-                        }.getOrDefault(false)
+                        }
                 password.fill(' ')
                 if (!verified) {
                     _uiState.value =

@@ -2,6 +2,8 @@ package network.columba.app.rns.ipc.server
 
 import android.os.Bundle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.InterfaceConfig
@@ -28,6 +30,14 @@ internal class ServerRnsTransportAdmin(
      */
     private val onInterfacesReloaded: (List<InterfaceConfig>) -> Unit = {},
 ) : IRnsTransportAdmin.Stub() {
+    /**
+     * Serializes each live reload with its snapshot update so concurrent
+     * requests cannot interleave as "apply A, apply B, save B, save A" —
+     * that inversion would make a restart restore the stale list A and
+     * resurrect interfaces the user just disabled.
+     */
+    private val reloadMutex = Mutex()
+
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
         scope = scope,
         upstream = { impl.interfaceStatusChanged },
@@ -46,8 +56,10 @@ internal class ServerRnsTransportAdmin(
 
     override fun reloadInterfaces(configs: MutableList<InterfaceConfig>, cb: IRnsResultCallback) =
         dispatch(cb, scope) {
-            impl.reloadInterfaces(configs)
-            onInterfacesReloaded(configs)
+            reloadMutex.withLock {
+                impl.reloadInterfaces(configs)
+                onInterfacesReloaded(configs)
+            }
             Bundle.EMPTY
         }
 

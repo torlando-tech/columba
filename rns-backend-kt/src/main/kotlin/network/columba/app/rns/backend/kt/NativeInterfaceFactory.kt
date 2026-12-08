@@ -191,8 +191,10 @@ internal object NativeInterfaceFactory {
     /**
      * The subset of an [InterfaceConfig] baked into the running object that a
      * later edit must restart the interface to apply: the mode, plus KISS
-     * framing and the pinned MTU for TCP clients (both are baked into the
-     * object at construction).
+     * framing and the pinned MTU for TCP clients (all baked into the
+     * object at construction), plus the client's endpoint and IFAC
+     * netname/netkey (the constructor dials that host and derives IFAC
+     * framing from them).
      *
      * An RNode also bakes in its transport endpoint and every radio parameter
      * (`frequency`/`bandwidth`/`txPower`/`spreadingFactor`/`codingRate`) plus
@@ -204,9 +206,13 @@ internal object NativeInterfaceFactory {
         when (config) {
             is InterfaceConfig.AutoInterface -> config.mode
             is InterfaceConfig.TCPClient ->
-                config.mode +
-                    (if (config.kissFraming) "|kiss" else "|raw") +
-                    "|mtu=" + (config.fixedMtu?.toString() ?: "auto")
+                listOf(
+                    config.mode,
+                    if (config.kissFraming) "kiss" else "raw",
+                    "mtu=" + (config.fixedMtu?.toString() ?: "auto"),
+                    "${config.targetHost}:${config.targetPort}",
+                    "ifac=" + (config.networkName ?: "") + ":" + (config.passphrase ?: ""),
+                ).joinToString("|")
             is InterfaceConfig.TCPServer -> config.mode
             is InterfaceConfig.UDP -> config.mode
             is InterfaceConfig.RNode ->

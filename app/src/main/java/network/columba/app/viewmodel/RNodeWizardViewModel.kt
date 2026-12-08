@@ -1235,9 +1235,11 @@ class RNodeWizardViewModel
                 }
 
             try {
-                scanner.startScan(listOf(filter), settings, callback)
+                // startScan/stopScan can block on Object.wait() while the BLE stack
+                // registers the scanner client - never run them on the main thread.
+                withContext(Dispatchers.IO) { scanner.startScan(listOf(filter), settings, callback) }
                 delay(SCAN_DURATION_MS)
-                scanner.stopScan(callback)
+                withContext(Dispatchers.IO) { scanner.stopScan(callback) }
             } catch (e: SecurityException) {
                 Log.e(TAG, "BLE scan permission denied", e)
                 setScanError(UiMessage.Text(R.string.rnode_wizard_bt_permission_required))
@@ -1312,7 +1314,8 @@ class RNodeWizardViewModel
                 }
 
             try {
-                scanner.startScan(listOf(filter), settings, callback)
+                // startScan can block on BLE scanner registration - keep it off the main thread.
+                withContext(Dispatchers.IO) { scanner.startScan(listOf(filter), settings, callback) }
 
                 // Poll for device with timeout
                 val startTime = System.currentTimeMillis()
@@ -1327,7 +1330,7 @@ class RNodeWizardViewModel
                     delay(200)
                 }
 
-                scanner.stopScan(callback)
+                withContext(Dispatchers.IO) { scanner.stopScan(callback) }
             } catch (e: SecurityException) {
                 Log.e(TAG, "Reconnect scan permission denied", e)
             }

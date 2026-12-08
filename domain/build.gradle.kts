@@ -31,14 +31,11 @@ dependencies {
 // skipped as UP-TO-DATE whenever only other modules change — false green.
 val archScannedModules = listOf(
     "app", "data", "domain", "micron", "rns-api",
-    "rns-ipc", "rns-host", "rns-backend-kt", "rns-stats",
+    "rns-ipc", "rns-host", "rns-backend-kt", "rns-backend-py", "rns-stats",
 )
 tasks.test {
     for (module in archScannedModules) {
         inputs.dir(rootDir.resolve(module).resolve("src"))
             .withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     }
-    inputs.dir(rootDir.resolve("rns-backend-py/src/main/python"))
-        .withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
-        .optional(true)
 }

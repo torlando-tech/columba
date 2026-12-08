@@ -32,7 +32,10 @@ class ModuleBoundaryArchTest {
         ?: error("Could not locate repo root (no settings.gradle.kts ancestor)")
 
     /** module dir name -> whether its Kotlin lives under src/(set)/java (app) vs src/(set)/kotlin. */
-    private val modules = listOf("app", "data", "domain", "micron", "rns-api", "rns-ipc", "rns-host", "rns-backend-kt", "rns-stats")
+    private val modules = listOf(
+        "app", "data", "domain", "micron", "rns-api", "rns-ipc",
+        "rns-host", "rns-backend-kt", "rns-backend-py", "rns-stats",
+    )
 
     private data class SourceFile(val module: String, val path: String, val file: File) {
         val isTest: Boolean get() = path.startsWith("src/test/") || path.startsWith("src/androidTest/")
@@ -54,15 +57,32 @@ class ModuleBoundaryArchTest {
             .filter { it.value.startsWith("import ") }
             .map { it.index + 1 to it.value.removePrefix("import ").trim().substringBefore(" //") }
 
+    /**
+     * A recorded exemption: the exact (module-relative path, import) pairs the
+     * rule currently tolerates, plus the reviewer-facing reason. A new data.db
+     * import in the same file, or the same basename in another file, is NOT
+     * covered — and a pinned import that disappears makes the entry stale so
+     * the ledger shrinks as violations are fixed.
+     */
+    private data class AllowEntry(val imports: Set<String>, val reason: String)
+
     private fun violations(
         files: List<SourceFile>,
         forbiddenPrefix: String,
-        allowed: Map<String, String> = emptyMap(),
+        allowed: Map<String, AllowEntry> = emptyMap(),
     ): List<String> =
-        files.filter { it.file.name !in allowed }.flatMap { sf ->
-            sf.imports()
+        files.flatMap { sf ->
+            val entry = allowed[sf.path]
+            val findings = sf.imports()
                 .filter { it.second.startsWith(forbiddenPrefix) }
+                .filter { (_, imp) -> entry == null || imp !in entry.imports }
                 .map { (line, imp) -> "${sf.module}/${sf.path}:$line imports $imp" }
+            // Stale ledger entries: the pinned import is gone, prune the row.
+            val stale = entry?.imports
+                ?.filter { pinned -> pinned !in sf.imports().map { it.second } }
+                ?.map { pinned -> "STALE allowlist entry ${sf.module}/${sf.path} no longer imports $pinned — prune it" }
+                ?: emptyList()
+            findings + stale
         }
 
     private fun assertEmpty(rule: String, findings: List<String>) {
@@ -76,20 +96,51 @@ class ModuleBoundaryArchTest {
         // Boundary: Compose UI and viewmodels talk to repositories, never to
         // `network.columba.app.data.db` (entities/DAOs) — keeps Room types out
         // of the UI layer so storage schema changes stay behind repositories.
+        val db = "network.columba.app.data.db."
         val allowed = mapOf(
-            "ThreadUiModels.kt" to "known violation: maps Room DAO projection types (ThreadFirst/Last/Count) it receives from the repository; fixing means DTO mirroring, tracked as follow-up",
-            "BlockedUsersScreen.kt" to "known violation: holds BlockedPeerEntity passed through from viewmodel state; unblock flow refactor needed",
-            "ContactsScreen.kt" to "known violation: reads ContactStatus enum straight from the DAO layer",
-            "IdentityManagerScreen.kt" to "known violation: holds LocalIdentityEntity as dialog state; identity UI state refactor needed",
-            "AnnounceStreamViewModel.kt" to "known violation: exposes AnnounceArrivalMarker DAO projection in state",
-            "BlockedUsersViewModel.kt" to "known violation: StateFlow<List<BlockedPeerEntity>> is its public state; needs an unblock-flow DTO refactor",
-            "IdentityManagerViewModel.kt" to "known violation: StateFlows expose LocalIdentityEntity; needs identity UI-state DTOs",
-            "IdentityUnlockViewModel.kt" to "known violation: StateFlow exposes LocalIdentityEntity; needs identity UI-state DTOs",
-            "MapViewModel.kt" to "known violation: injects AnnounceDao/ReceivedLocationDao directly instead of a repository",
-            "MessagingViewModel.kt" to "known violation: consumes ThreadEntity + Thread*Count/Last DAO projections from repository flows",
+            "src/main/java/network/columba/app/ui/model/ThreadUiModels.kt" to AllowEntry(
+                (3..8).map { n -> listOf("dao.ThreadFirstMessage", "dao.ThreadLastMessage", "dao.ThreadMessageCount", "dao.ThreadUnreadCount", "entity.MessageEntity", "entity.ThreadEntity")[n - 3].let { db + it } }.toSet(),
+                "maps Room DAO projection types (ThreadFirst/Last/Count) it receives from the repository; fixing means DTO mirroring, tracked as follow-up",
+            ),
+            "src/main/java/network/columba/app/ui/screens/BlockedUsersScreen.kt" to AllowEntry(
+                setOf(db + "entity.BlockedPeerEntity"),
+                "holds BlockedPeerEntity passed through from viewmodel state; unblock flow refactor needed",
+            ),
+            "src/main/java/network/columba/app/ui/screens/ContactsScreen.kt" to AllowEntry(
+                setOf(db + "entity.ContactStatus"),
+                "reads ContactStatus enum straight from the DAO layer",
+            ),
+            "src/main/java/network/columba/app/ui/screens/IdentityManagerScreen.kt" to AllowEntry(
+                setOf(db + "entity.LocalIdentityEntity"),
+                "holds LocalIdentityEntity as dialog state; identity UI state refactor needed",
+            ),
+            "src/main/java/network/columba/app/viewmodel/AnnounceStreamViewModel.kt" to AllowEntry(
+                setOf(db + "dao.AnnounceArrivalMarker"),
+                "exposes AnnounceArrivalMarker DAO projection in state",
+            ),
+            "src/main/java/network/columba/app/viewmodel/BlockedUsersViewModel.kt" to AllowEntry(
+                setOf(db + "entity.BlockedPeerEntity"),
+                "StateFlow<List<BlockedPeerEntity>> is its public state; needs an unblock-flow DTO refactor",
+            ),
+            "src/main/java/network/columba/app/viewmodel/IdentityManagerViewModel.kt" to AllowEntry(
+                setOf(db + "entity.LocalIdentityEntity"),
+                "StateFlows expose LocalIdentityEntity; needs identity UI-state DTOs",
+            ),
+            "src/main/java/network/columba/app/viewmodel/IdentityUnlockViewModel.kt" to AllowEntry(
+                setOf(db + "entity.LocalIdentityEntity"),
+                "StateFlow exposes LocalIdentityEntity; needs identity UI-state DTOs",
+            ),
+            "src/main/java/network/columba/app/viewmodel/MapViewModel.kt" to AllowEntry(
+                setOf(db + "dao.AnnounceDao", db + "dao.ReceivedLocationDao"),
+                "injects AnnounceDao/ReceivedLocationDao directly instead of a repository",
+            ),
+            "src/main/java/network/columba/app/viewmodel/MessagingViewModel.kt" to AllowEntry(
+                (listOf("dao.ThreadFirstMessage", "dao.ThreadLastMessage", "dao.ThreadMessageCount", "dao.ThreadUnreadCount", "entity.ThreadEntity")).map { db + it }.toSet(),
+                "consumes ThreadEntity + Thread*Count/Last DAO projections from repository flows",
+            ),
         )
         assertEmpty(
-            "UI -> data.db; go through repositories (allowlisted files: $allowed)",
+            "UI -> data.db; go through repositories (allowlisted path+import pairs: ${allowed.keys.size})",
             violations(sourceFiles().filter { it.module == "app" && !it.isTest && it.isUi }, "network.columba.app.data.db", allowed),
         )
     }
@@ -116,11 +167,33 @@ class ModuleBoundaryArchTest {
     @Test
     fun `domain is a leaf module`() {
         // Boundary: :domain holds shared value types and imports no sibling
-        // module (data currently depends on domain, never the reverse).
-        val forbidden = listOf("network.columba.app.data", "network.columba.app.ui", "network.columba.app.viewmodel", "network.columba.app.micron", "network.columba.app.rns")
+        // module code (data currently depends on domain, never the reverse).
+        // Ownership is decided per import by which OTHER module's source tree
+        // actually declares that file — not by a package-prefix list, which
+        // any new sibling package outside the list would slip past. Domain's
+        // own files are excluded from the map: an import domain resolves from
+        // itself is definitionally fine.
+        val owner = sourceFiles()
+            .filter { !it.isTest && it.module != "domain" }
+            .associateBy { fileFqcnPath(it) }
         val files = sourceFiles().filter { it.module == "domain" && !it.isTest }
-        assertEmpty("domain -> other modules", files.flatMap { sf -> forbidden.flatMap { prefix -> violations(listOf(sf), prefix) } })
+        val findings = files.flatMap { sf ->
+            sf.imports().mapNotNull { (line, imp) ->
+                val imported = owner[fileFqcnPath(imp)] ?: return@mapNotNull null
+                "${sf.module}/${sf.path}:$line imports $imp (owned by :${imported.module})"
+            }
+        }
+        assertEmpty("domain -> other modules", findings)
     }
+
+    /** 'network/columba/app/x/Y' key for a source file or an import FQCN. */
+    private fun fileFqcnPath(item: SourceFile): String {
+        // item.path is module-relative: "src/<set>/(java|kotlin)/network/...".
+        val afterSrc = item.path.substringAfter("src/")
+        return afterSrc.split('/').drop(2).joinToString("/").removeSuffix(".kt")
+    }
+
+    private fun fileFqcnPath(import: String): String = import.replace('.', '/')
 
     @Test
     fun `no rns facade python files in the python backend`() {

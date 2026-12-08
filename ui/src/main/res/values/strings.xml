@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PresetTheme labels/descriptions (moved from app/src/main/res with the theme package) -->
+    <string name="preset_theme_vibrant_label">Vibrant</string>
+    <string name="preset_theme_vibrant_desc">Purple-pink gradient matching the app icon</string>
+    <string name="preset_theme_dynamic_label">Dynamic</string>
+    <string name="preset_theme_dynamic_desc">Extracts colors from your device wallpaper</string>
+    <string name="preset_theme_ocean_label">Ocean</string>
+    <string name="preset_theme_ocean_desc">Cool blue tones for clarity and focus</string>
+    <string name="preset_theme_forest_label">Forest</string>
+    <string name="preset_theme_forest_desc">Natural green tones, easy on the eyes</string>
+    <string name="preset_theme_sunset_label">Sunset</string>
+    <string name="preset_theme_sunset_desc">Warm orange-red tones for energy</string>
+    <string name="preset_theme_monochrome_label">Monochrome</string>
+    <string name="preset_theme_monochrome_desc">Grayscale minimalism for professionals</string>
+    <string name="preset_theme_oled_black_label">OLED Black</string>
+    <string name="preset_theme_oled_black_desc">True black (#000000) for OLED screens - maximum battery savings</string>
+    <string name="preset_theme_expressive_label">Expressive</string>
+    <string name="preset_theme_expressive_desc">Purple/lavender palette with sage/mint green accents</string>
+</resources>

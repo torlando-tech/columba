@@ -45,11 +45,14 @@ from pathlib import Path
 
 # UI source roots whose public composables are gated. `plan-migration.md` moves this tree
 # into a `:ui` module; add its source root here when that lands.
-UI_SOURCE_ROOTS = ["app/src/main/java/network/columba/app/ui"]
+UI_SOURCE_ROOTS = [
+    "app/src/main/java/network/columba/app/ui",
+    "ui/src/main/java/network/columba/app/ui",
+]
 
 # Where a Layer-A/B test may live: the Robolectric unit-test source sets, which is where the
 # harness runs and where CI shards tests from (app/build.gradle.kts `testShard` block).
-TEST_SOURCE_ROOTS = ["app/src/test", "app/src/testSentry", "app/src/testNoSentry"]
+TEST_SOURCE_ROOTS = ["app/src/test", "app/src/testSentry", "app/src/testNoSentry", "ui/src/test"]
 
 # Per-layer gate parameters: the required test-file suffix and that layer's baseline.
 LAYERS = {
@@ -230,6 +233,11 @@ def find_ui_composables(root):
     for rel_root in UI_SOURCE_ROOTS:
         ui_root = root / rel_root
         if not ui_root.is_dir():
+            # A module that has not been created yet contributes no composables
+            # (e.g. :ui before its module lands); only a tree with NO UI source
+            # root at all is a scanning error.
+            if any((root / other).is_dir() for other in UI_SOURCE_ROOTS):
+                continue
             raise OSError(f"UI source root missing: {rel_root}")
         for path in sorted(ui_root.rglob("*.kt")):
             rel = path.relative_to(root).as_posix()

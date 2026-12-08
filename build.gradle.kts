@@ -151,6 +151,7 @@ tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
     source =
         files(
             "app/src/main/java",
+            "ui/src/main/java",
             "data/src/main/java",
             "domain/src/main/kotlin",
             "reticulum/src/main/java",
@@ -222,7 +223,7 @@ subprojects {
     // `UnspecifiedRegisterReceiverFlag` is deliberately NOT enabled: it only hits
     // the deliberate USB-permission receiver (custom action) and mock receivers
     // in tests today.
-    val composeModules = setOf("app", "rns-stats", "screenshot-tests")
+    val composeModules = setOf("app", "rns-stats", "screenshot-tests", "ui")
     val composeLint: com.android.build.api.dsl.Lint.() -> Unit = {
         checkOnly +=
             listOf(

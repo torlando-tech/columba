@@ -415,7 +415,10 @@ jobs:
         # feeds) unrendered at golden-capture time for any of these classes, not just
         # MessagingScreenTest (run 48221224689: MessagingScreenSemanticsTest and
         # MessagingScreenLandscapeTest failed with semantics drift only inside the shards).
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest,network.columba.app.ui.screens.MessagingScreenSemanticsTest,network.columba.app.ui.screens.MessagingScreenLandscapeTest,network.columba.app.ui.screens.MessagingScreenFontScaleTest,network.columba.app.ui.screens.MessagingScreenLifecycleTest --stacktrace --max-workers=4
+        # Runs 48221224689/48230263830 added exactly two more golden-capture classes to that
+        # evidence set — MicronImageBlockSemanticsTest (shard 1) and
+        # AnnounceStreamScreenSemanticsTest (shard 3) — so they ride the same isolated job.
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest,network.columba.app.ui.screens.MessagingScreenSemanticsTest,network.columba.app.ui.screens.MessagingScreenLandscapeTest,network.columba.app.ui.screens.MessagingScreenFontScaleTest,network.columba.app.ui.screens.MessagingScreenLifecycleTest,network.columba.app.ui.components.MicronImageBlockSemanticsTest,network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest --stacktrace --max-workers=4
 
       - name: Upload unit test results
         if: always()
@@ -538,7 +541,7 @@ jobs:
         # daemon fails this step and names itself, instead of being swept into the job
         # timeout as an unattributable `cancelled`.
         timeout-minutes: 20
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' --tests 'network.columba.app.ui.screens.MessagingScreenSemanticsTest' --tests 'network.columba.app.ui.screens.MessagingScreenLandscapeTest' --tests 'network.columba.app.ui.screens.MessagingScreenFontScaleTest' --tests 'network.columba.app.ui.screens.MessagingScreenLifecycleTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' --tests 'network.columba.app.ui.screens.MessagingScreenSemanticsTest' --tests 'network.columba.app.ui.screens.MessagingScreenLandscapeTest' --tests 'network.columba.app.ui.screens.MessagingScreenFontScaleTest' --tests 'network.columba.app.ui.screens.MessagingScreenLifecycleTest' --tests 'network.columba.app.ui.components.MicronImageBlockSemanticsTest' --tests 'network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
 
       - name: Upload isolated MessagingScreenTest results
         if: always()

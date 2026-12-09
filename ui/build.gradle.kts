@@ -64,6 +64,9 @@ dependencies {
     implementation(project(":data"))
     implementation(libs.compose.activity)
     implementation(libs.core.ktx)
+    // Copied from :app — shared model types the migrated components take as parameters.
+    implementation(project(":domain"))
+    implementation(libs.lxst.kt)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

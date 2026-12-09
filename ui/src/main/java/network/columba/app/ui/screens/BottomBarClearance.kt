@@ -29,7 +29,7 @@ import androidx.core.view.WindowInsetsCompat
  * material3 1.4.0 are the same insets, so the difference was always zero).
  */
 @Composable
-internal fun bottomBarClearance(): Dp {
+fun bottomBarClearance(): Dp {
     val density = LocalDensity.current
     val systemNavPx = ViewCompat.getRootWindowInsets(LocalView.current)
         ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom

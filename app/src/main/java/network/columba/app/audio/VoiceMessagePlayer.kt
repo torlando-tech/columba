@@ -26,15 +26,6 @@ import network.columba.app.ui.model.AudioAttachmentUi
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-data class VoiceMessagePlayerState(
-    val loading: Boolean = false,
-    val playing: Boolean = false,
-    val progressMs: Int = 0,
-    val durationMs: Int = 0,
-    val error: String? = null,
-    val messageKey: String? = null,
-)
-
 data class VoiceMessageMetadata(
     val durationMs: Int,
     val waveformLevels: List<Float>,
@@ -174,7 +165,7 @@ internal class VoiceMessagePlayer(
                 _state.value = VoiceMessagePlayerState(loading = true, messageKey = messageKey)
                 loadJob = scope.launch(ioDispatcher) { playFile(messageKey, file, releaseFirst = false) }
             } else {
-                playCodec2File(messageKey, file, format.codec2Mode)
+                playCodec2File(messageKey, file, checkNotNull(format.codec2Mode))
             }
             return
         }

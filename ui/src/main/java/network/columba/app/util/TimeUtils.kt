@@ -1,7 +1,7 @@
 package network.columba.app.util
 
 import android.content.Context
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Formats a timestamp into a human-readable relative time string.

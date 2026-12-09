@@ -420,7 +420,7 @@ fun ReplyInputBar(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = replyPreview.firstFileName,
+                            text = checkNotNull(replyPreview.firstFileName),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

@@ -33,7 +33,7 @@ import java.io.File
  * `.scratch/ui-extraction-harness/findings/relay-icon-choice-is-pixel-only.md`.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the files under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the files under `ui/src/test/resources/semantics/`
  * instead of asserting against them (omit the flag to compare — `-PrecordTexts=false`
  * still records, see `app/build.gradle.kts:409`).
  */

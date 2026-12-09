@@ -38,7 +38,7 @@ import java.io.File
  *
  * Record mode follows the text-goldens convention ([TextGoldens]): run the
  * unit-test task with `-PrecordTexts` to rewrite the files under
- * `app/src/test/resources/semantics/` instead of asserting against them.
+ * `ui/src/test/resources/semantics/` instead of asserting against them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
@@ -207,6 +207,6 @@ class SyncStatusBottomSheetSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 }

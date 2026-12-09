@@ -24,7 +24,7 @@ import java.io.File
  * golden there would only record the empty root, so it is not recorded.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the files under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the files under `ui/src/test/resources/semantics/`
  * instead of asserting against them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -124,7 +124,7 @@ class SignatureStatusChipSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     private companion object {

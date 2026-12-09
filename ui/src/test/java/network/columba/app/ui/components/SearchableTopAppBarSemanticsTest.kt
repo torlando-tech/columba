@@ -20,11 +20,11 @@ import java.io.File
  * tree of the three states — collapsed (search icon), expanded with an empty
  * query (placeholder, close icon, no clear action), and expanded with a live
  * query (value plus the clear icon) — recorded as text under
- * `app/src/test/resources/semantics/`.
+ * `ui/src/test/resources/semantics/`.
  *
  * Record mode follows the text-goldens convention ([TextGoldens]): run the
  * unit-test task with `-PrecordTexts` to rewrite the files under
- * `app/src/test/resources/semantics/` instead of asserting against them.
+ * `ui/src/test/resources/semantics/` instead of asserting against them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -153,6 +153,6 @@ class SearchableTopAppBarSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 }

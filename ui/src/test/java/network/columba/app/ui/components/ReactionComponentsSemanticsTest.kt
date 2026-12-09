@@ -18,7 +18,7 @@ import java.io.File
 /**
  * Layer A (harness plan §1) for `ReactionComponents.kt`: the accessibility tree of
  * every public composable in that file, one committed golden each under
- * `app/src/test/resources/semantics/`.
+ * `ui/src/test/resources/semantics/`.
  *
  * The file holds eight unrelated UIs (two bars, two dialogs, a chip row, a
  * full-screen overlay, and the selectable-text pair), so a single snapshot could
@@ -181,7 +181,7 @@ class ReactionComponentsSemanticsTest {
     }
 
     /**
-     * Compares [actual] with `app/src/test/resources/semantics/ReactionComponents.[composable].txt`.
+     * Compares [actual] with `ui/src/test/resources/semantics/ReactionComponents.[composable].txt`.
      * A missing golden is recorded and the test fails, so a first run can never
      * pass vacuously: the recorded tree has to be reviewed and committed. Header
      * lines — any line starting with `#` at column 0 — document the captured state

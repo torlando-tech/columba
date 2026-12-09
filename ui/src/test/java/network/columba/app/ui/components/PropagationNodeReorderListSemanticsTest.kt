@@ -93,7 +93,7 @@ class PropagationNodeReorderListSemanticsTest {
     }
 
     /**
-     * Compare [tree] against `app/src/test/resources/semantics/<name>.txt`.
+     * Compare [tree] against `ui/src/test/resources/semantics/<name>.txt`.
      *
      * The first run writes the file and fails, so a snapshot can never pass
      * without having been read and committed; every later run compares
@@ -128,11 +128,11 @@ class PropagationNodeReorderListSemanticsTest {
         }
     }
 
-    /** `app/src/test/resources/semantics`, resolved from either the module or the repo root. */
+    /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */
     private fun semanticsDir(): File {
         val cwd = File(System.getProperty("user.dir"))
         val moduleRelative = File(cwd, "src/test/resources/semantics")
-        val repoRelative = File(cwd, "app/src/test/resources/semantics")
+        val repoRelative = File(cwd, "ui/src/test/resources/semantics")
         return when {
             moduleRelative.isDirectory -> moduleRelative
             repoRelative.isDirectory -> repoRelative

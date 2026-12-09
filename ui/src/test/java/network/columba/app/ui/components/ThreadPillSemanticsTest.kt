@@ -29,7 +29,7 @@ import java.io.File
  * the test scaffold.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the files under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the files under `ui/src/test/resources/semantics/`
  * instead of asserting against them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -148,6 +148,6 @@ class ThreadPillSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 }

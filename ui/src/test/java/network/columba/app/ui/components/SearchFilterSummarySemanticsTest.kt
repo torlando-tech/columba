@@ -21,11 +21,11 @@ import java.io.File
  * (`.scratch/ui-extraction-harness/plan-harness.md` §1): the merged accessibility
  * trees of the chip summary with and without a match count, and of the
  * matched-nothing empty state — recorded as text under
- * `app/src/test/resources/semantics/`.
+ * `ui/src/test/resources/semantics/`.
  *
  * Record mode follows the text-goldens convention ([TextGoldens]): run the
  * unit-test task with `-PrecordTexts` to rewrite the files under
- * `app/src/test/resources/semantics/` instead of asserting against them.
+ * `ui/src/test/resources/semantics/` instead of asserting against them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -166,6 +166,6 @@ class SearchFilterSummarySemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 }

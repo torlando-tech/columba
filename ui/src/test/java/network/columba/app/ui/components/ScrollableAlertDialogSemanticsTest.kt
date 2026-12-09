@@ -19,7 +19,7 @@ import java.io.File
 /**
  * Layer A (harness plan §1) for [ScrollableAlertDialog]: the accessibility tree of
  * the freshly-opened dialog, committed as text under
- * `app/src/test/resources/semantics/`.
+ * `ui/src/test/resources/semantics/`.
  *
  * The golden pins the helper's composition shape: the icon, title and text slots
  * render as Material3 `AlertDialog` slots, the text body is wrapped in the
@@ -60,7 +60,7 @@ class ScrollableAlertDialogSemanticsTest {
     }
 
     /**
-     * Compares [actual] with `app/src/test/resources/semantics/ScrollableAlertDialog.txt`.
+     * Compares [actual] with `ui/src/test/resources/semantics/ScrollableAlertDialog.txt`.
      * A missing golden is recorded and the test fails, so a first run can never
      * pass vacuously: the recorded tree has to be reviewed and committed. Header
      * lines — any line starting with `#` at column 0 — document the captured

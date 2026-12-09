@@ -1,7 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -46,6 +46,10 @@ import java.io.File
 @Config(sdk = [34], application = Application::class)
 class MessagingScreenSemanticsTest {
     private val registerActivityRule = RegisterComponentActivityRule()
+    // Left on the v1 rule deliberately: the v2 StandardTestDispatcher environment's idling/clock
+    // strategy changes what is composed when the recorded semantics goldens are captured
+    // ("Semantics drift"), and re-recording fixtures is out of scope for the migration. Keep v1
+    // pending a dedicated v2 migration + golden re-record PR.
     private val composeRule = createComposeRule()
 
     @get:Rule

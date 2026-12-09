@@ -17,4 +17,7 @@
     <string name="preset_theme_oled_black_desc">True black (#000000) for OLED screens - maximum battery savings</string>
     <string name="preset_theme_expressive_label">Expressive</string>
     <string name="preset_theme_expressive_desc">Purple/lavender palette with sage/mint green accents</string>
+
+    <!-- Wave 1B component migration (harness issues 017-030); :app copies intentionally kept -->
+    <string name="profile_icon_description">Profile icon</string>
 </resources>

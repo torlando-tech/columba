@@ -44,7 +44,8 @@ import check_layerb_coverage as lbc  # noqa: E402
 
 WAIVERS = "scripts/ui-harness-waivers.txt"
 MANIFEST_ROOTS = ["app/src/main/java/network/columba/app/ui/components",
-                  "app/src/main/java/network/columba/app/ui/screens"]
+                  "app/src/main/java/network/columba/app/ui/screens",
+                  "ui/src/main/java/network/columba/app/ui/components"]
 SCREENS_MARKER = "app/src/main/java/network/columba/app/ui/screens/"
 
 # <Name> -> test-file suffix per layer; C demands BOTH of its suffixes.

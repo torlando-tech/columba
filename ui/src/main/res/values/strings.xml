@@ -2418,4 +2418,824 @@
         <item quantity="one">All %1$d images failed to compress</item>
         <item quantity="other">All %1$d images failed to compress</item>
     </plurals>
+    <!-- 038: SearchableTopAppBar + SearchFilterSummary -->
+    <string name="search_no_results_clear">Clear search</string>
+
+    <!-- SortModeSelector -->
+    <string name="sort_mode_quality">Quality</string>
+    <string name="sort_mode_proximity">Proximity</string>
+    <string name="attach_panel_choose_photos">Choose photos</string>
+    <string name="file_attach_card_file_type">File type: %1$s</string>
+    <string name="file_attach_opts_open_with">Open with...</string>
+    <string name="file_attach_opts_open_with_description">Open in another app</string>
+    <string name="file_attach_opts_save_to_device">Save to device</string>
+    <string name="file_attach_opts_save_description">Save to a folder on your device</string>
+    <string name="file_attach_preview_remove">Remove %1$s</string>
+    <string name="file_attach_preview_total">Total: %1$s</string>
+    <string name="image_opts_title">Image</string>
+    <string name="image_opts_save_to_device">Save to device</string>
+    <string name="image_opts_save_description">Save to a folder on your device</string>
+    <string name="image_opts_share">Share</string>
+    <string name="image_opts_share_description">Share via another app</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="add_contact_action">Add Contact</string>
+    <string name="add_contact_title">Add Contact?</string>
+    <string name="add_contact_destination_hash">Destination Hash</string>
+    <string name="add_contact_show_less">Show less</string>
+    <string name="add_contact_show_full">Show full</string>
+    <string name="add_contact_nickname_label">Nickname (optional)</string>
+    <string name="add_contact_nickname_placeholder">Enter a friendly name</string>
+    <string name="add_contact_nickname_helper">You can add a nickname to easily identify this contact.</string>
+    <string name="collapsible_card_collapse">Collapse</string>
+    <string name="collapsible_card_expand">Expand</string>
+    <!-- MarkdownMessageText.kt -->
+    <string name="markdown_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronComposables.kt -->
+    <string name="micron_partial_load_failed">Failed to load partial</string>
+    <string name="micron_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronImageBlock.kt -->
+    <string name="micron_img_default_alt">Image</string>
+    <string name="micron_img_placeholder_alt">image</string>
+    <string name="micron_img_access_denied">Access denied by node</string>
+    <string name="micron_img_save_to_gallery">Save to gallery</string>
+    <string name="micron_img_reload">Reload image</string>
+    <string name="micron_img_copy_link">Copy image link</string>
+    <string name="micron_img_tap_to_load">Tap to load image</string>
+    <string name="micron_img_loading">Loading...</string>
+    <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
+    <string name="micron_img_saved_to_gallery">Saved to gallery</string>
+    <string name="micron_img_save_failed">Could not save image</string>
+
+    <!-- ProfileIcon.kt -->
+    <string name="profile_icon_description">Profile icon</string>
+
+    <!-- PropagationNodeReorderList.kt -->
+    <string name="prop_reorder_restriction_any">Any</string>
+    <string name="prop_reorder_reorder_node">Reorder %1$s</string>
+    <string name="prop_reorder_current_relay">Current relay</string>
+    <string name="prop_reorder_set_active_now">Set active now</string>
+    <string name="prop_reorder_remove">Remove</string>
+
+    <!-- ReplyComponents.kt -->
+    <string name="reply_comp_reply">Reply</string>
+    <string name="reply_comp_image">Image</string>
+    <string name="reply_comp_message">Message</string>
+    <string name="reply_comp_photo">Photo</string>
+    <string name="reply_comp_cancel_reply">Cancel reply</string>
+    <string name="reply_comp_replying_to">Replying to %1$s</string>
+
+    <!-- StarToggleButton.kt -->
+    <string name="star_toggle_remove">Remove from contacts</string>
+    <string name="star_toggle_save">Save to contacts</string>
+    <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
+    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
+    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
+    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
+    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
+    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
+    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
+    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
+    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
+    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
+    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
+    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
+    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
+    <string name="signal_quality_rssi_sub_good">Strong signal</string>
+    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
+    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
+    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
+    <!-- SignalQualityInfo (SNR) -->
+    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
+    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
+    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
+    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
+    <string name="signal_quality_snr_sub_good">Low noise level</string>
+    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
+    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
+    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
+    <!-- AnnounceFilterChips -->
+    <string name="announce_filter_aspect_peers">Peers</string>
+    <string name="announce_filter_aspect_sites">Sites</string>
+    <string name="announce_filter_aspect_relays">Relays</string>
+    <string name="announce_filter_aspect_audio">Audio</string>
+    <string name="announce_filter_iface_local">Local</string>
+    <string name="announce_filter_iface_tcp_server">TCP Server</string>
+    <string name="announce_filter_iface_rnode">RNode</string>
+    <string name="announce_filter_all">All</string>
+    <string name="announce_filter_label">"Filtering: "</string>
+    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
+    <!-- CodecSelectionDialog -->
+    <string name="codec_selection_title">Select Call Quality</string>
+    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
+    <string name="codec_selection_confirm">Call</string>
+    <!-- QualitySelectionDialog -->
+    <string name="quality_dialog_confirm">Confirm</string>
+    <string name="quality_path_probing">Probing link...</string>
+    <string name="quality_path_connecting">Connecting...</string>
+    <string name="quality_path_mtu">%1$dB MTU</string>
+    <string name="quality_path_failed">Connection failed</string>
+    <string name="quality_path_no_link">No active link</string>
+    <string name="quality_recommended">Recommended</string>
+    <string name="quality_experimental">Experimental</string>
+    <!-- PeerCard -->
+    <string name="peer_card_path_current">Current path %1$s</string>
+    <plurals name="peer_card_path_history">
+        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
+        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
+    </plurals>
+    <string name="search_no_results_hint">Try a different search, or clear it to see everything.</string>
+    <string name="search_no_results_clear">Clear search</string>
+
+    <!-- SortModeSelector -->
+    <string name="sort_mode_quality">Quality</string>
+    <string name="sort_mode_proximity">Proximity</string>
+    <string name="attach_panel_choose_photos">Choose photos</string>
+    <string name="file_attach_card_file_type">File type: %1$s</string>
+    <string name="file_attach_opts_open_with">Open with...</string>
+    <string name="file_attach_opts_open_with_description">Open in another app</string>
+    <string name="file_attach_opts_save_to_device">Save to device</string>
+    <string name="file_attach_opts_save_description">Save to a folder on your device</string>
+    <string name="file_attach_preview_remove">Remove %1$s</string>
+    <string name="file_attach_preview_total">Total: %1$s</string>
+    <string name="image_opts_title">Image</string>
+    <string name="image_opts_save_to_device">Save to device</string>
+    <string name="image_opts_save_description">Save to a folder on your device</string>
+    <string name="image_opts_share">Share</string>
+    <string name="image_opts_share_description">Share via another app</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="add_contact_action">Add Contact</string>
+    <string name="add_contact_title">Add Contact?</string>
+    <string name="add_contact_destination_hash">Destination Hash</string>
+    <string name="add_contact_show_less">Show less</string>
+    <string name="add_contact_show_full">Show full</string>
+    <string name="add_contact_nickname_label">Nickname (optional)</string>
+    <string name="add_contact_nickname_placeholder">Enter a friendly name</string>
+    <string name="add_contact_nickname_helper">You can add a nickname to easily identify this contact.</string>
+    <string name="collapsible_card_collapse">Collapse</string>
+    <string name="collapsible_card_expand">Expand</string>
+    <!-- MarkdownMessageText.kt -->
+    <string name="markdown_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronComposables.kt -->
+    <string name="micron_partial_load_failed">Failed to load partial</string>
+    <string name="micron_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronImageBlock.kt -->
+    <string name="micron_img_default_alt">Image</string>
+    <string name="micron_img_placeholder_alt">image</string>
+    <string name="micron_img_access_denied">Access denied by node</string>
+    <string name="micron_img_save_to_gallery">Save to gallery</string>
+    <string name="micron_img_reload">Reload image</string>
+    <string name="micron_img_copy_link">Copy image link</string>
+    <string name="micron_img_tap_to_load">Tap to load image</string>
+    <string name="micron_img_loading">Loading...</string>
+    <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
+    <string name="micron_img_saved_to_gallery">Saved to gallery</string>
+    <string name="micron_img_save_failed">Could not save image</string>
+
+    <!-- ProfileIcon.kt -->
+    <string name="profile_icon_description">Profile icon</string>
+
+    <!-- PropagationNodeReorderList.kt -->
+    <string name="prop_reorder_restriction_any">Any</string>
+    <string name="prop_reorder_reorder_node">Reorder %1$s</string>
+    <string name="prop_reorder_current_relay">Current relay</string>
+    <string name="prop_reorder_set_active_now">Set active now</string>
+    <string name="prop_reorder_remove">Remove</string>
+
+    <!-- ReplyComponents.kt -->
+    <string name="reply_comp_reply">Reply</string>
+    <string name="reply_comp_image">Image</string>
+    <string name="reply_comp_message">Message</string>
+    <string name="reply_comp_photo">Photo</string>
+    <string name="reply_comp_cancel_reply">Cancel reply</string>
+    <string name="reply_comp_replying_to">Replying to %1$s</string>
+
+    <!-- StarToggleButton.kt -->
+    <string name="star_toggle_remove">Remove from contacts</string>
+    <string name="star_toggle_save">Save to contacts</string>
+    <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
+    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
+    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
+    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
+    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
+    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
+    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
+    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
+    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
+    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
+    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
+    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
+    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
+    <string name="signal_quality_rssi_sub_good">Strong signal</string>
+    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
+    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
+    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
+    <!-- SignalQualityInfo (SNR) -->
+    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
+    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
+    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
+    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
+    <string name="signal_quality_snr_sub_good">Low noise level</string>
+    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
+    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
+    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
+    <!-- AnnounceFilterChips -->
+    <string name="announce_filter_aspect_peers">Peers</string>
+    <string name="announce_filter_aspect_sites">Sites</string>
+    <string name="announce_filter_aspect_relays">Relays</string>
+    <string name="announce_filter_aspect_audio">Audio</string>
+    <string name="announce_filter_iface_local">Local</string>
+    <string name="announce_filter_iface_tcp_server">TCP Server</string>
+    <string name="announce_filter_iface_rnode">RNode</string>
+    <string name="announce_filter_all">All</string>
+    <string name="announce_filter_label">"Filtering: "</string>
+    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
+    <!-- CodecSelectionDialog -->
+    <string name="codec_selection_title">Select Call Quality</string>
+    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
+    <string name="codec_selection_confirm">Call</string>
+    <!-- QualitySelectionDialog -->
+    <string name="quality_dialog_confirm">Confirm</string>
+    <string name="quality_path_probing">Probing link...</string>
+    <string name="quality_path_connecting">Connecting...</string>
+    <string name="quality_path_mtu">%1$dB MTU</string>
+    <string name="quality_path_failed">Connection failed</string>
+    <string name="quality_path_no_link">No active link</string>
+    <string name="quality_recommended">Recommended</string>
+    <string name="quality_experimental">Experimental</string>
+    <!-- PeerCard -->
+    <string name="peer_card_path_current">Current path %1$s</string>
+    <plurals name="peer_card_path_history">
+        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
+        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
+    </plurals>
+    <string name="search_no_results_title_calls">No calls match \"%1$s\"</string>
+    <string name="search_no_results_hint">Try a different search, or clear it to see everything.</string>
+    <string name="search_no_results_clear">Clear search</string>
+
+    <!-- SortModeSelector -->
+    <string name="sort_mode_quality">Quality</string>
+    <string name="sort_mode_proximity">Proximity</string>
+    <string name="attach_panel_choose_photos">Choose photos</string>
+    <string name="file_attach_card_file_type">File type: %1$s</string>
+    <string name="file_attach_opts_open_with">Open with...</string>
+    <string name="file_attach_opts_open_with_description">Open in another app</string>
+    <string name="file_attach_opts_save_to_device">Save to device</string>
+    <string name="file_attach_opts_save_description">Save to a folder on your device</string>
+    <string name="file_attach_preview_remove">Remove %1$s</string>
+    <string name="file_attach_preview_total">Total: %1$s</string>
+    <string name="image_opts_title">Image</string>
+    <string name="image_opts_save_to_device">Save to device</string>
+    <string name="image_opts_save_description">Save to a folder on your device</string>
+    <string name="image_opts_share">Share</string>
+    <string name="image_opts_share_description">Share via another app</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="add_contact_action">Add Contact</string>
+    <string name="add_contact_title">Add Contact?</string>
+    <string name="add_contact_destination_hash">Destination Hash</string>
+    <string name="add_contact_show_less">Show less</string>
+    <string name="add_contact_show_full">Show full</string>
+    <string name="add_contact_nickname_label">Nickname (optional)</string>
+    <string name="add_contact_nickname_placeholder">Enter a friendly name</string>
+    <string name="add_contact_nickname_helper">You can add a nickname to easily identify this contact.</string>
+    <string name="collapsible_card_collapse">Collapse</string>
+    <string name="collapsible_card_expand">Expand</string>
+    <!-- MarkdownMessageText.kt -->
+    <string name="markdown_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronComposables.kt -->
+    <string name="micron_partial_load_failed">Failed to load partial</string>
+    <string name="micron_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronImageBlock.kt -->
+    <string name="micron_img_default_alt">Image</string>
+    <string name="micron_img_placeholder_alt">image</string>
+    <string name="micron_img_access_denied">Access denied by node</string>
+    <string name="micron_img_save_to_gallery">Save to gallery</string>
+    <string name="micron_img_reload">Reload image</string>
+    <string name="micron_img_copy_link">Copy image link</string>
+    <string name="micron_img_tap_to_load">Tap to load image</string>
+    <string name="micron_img_loading">Loading...</string>
+    <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
+    <string name="micron_img_saved_to_gallery">Saved to gallery</string>
+    <string name="micron_img_save_failed">Could not save image</string>
+
+    <!-- ProfileIcon.kt -->
+    <string name="profile_icon_description">Profile icon</string>
+
+    <!-- PropagationNodeReorderList.kt -->
+    <string name="prop_reorder_restriction_any">Any</string>
+    <string name="prop_reorder_reorder_node">Reorder %1$s</string>
+    <string name="prop_reorder_current_relay">Current relay</string>
+    <string name="prop_reorder_set_active_now">Set active now</string>
+    <string name="prop_reorder_remove">Remove</string>
+
+    <!-- ReplyComponents.kt -->
+    <string name="reply_comp_reply">Reply</string>
+    <string name="reply_comp_image">Image</string>
+    <string name="reply_comp_message">Message</string>
+    <string name="reply_comp_photo">Photo</string>
+    <string name="reply_comp_cancel_reply">Cancel reply</string>
+    <string name="reply_comp_replying_to">Replying to %1$s</string>
+
+    <!-- StarToggleButton.kt -->
+    <string name="star_toggle_remove">Remove from contacts</string>
+    <string name="star_toggle_save">Save to contacts</string>
+    <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
+    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
+    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
+    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
+    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
+    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
+    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
+    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
+    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
+    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
+    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
+    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
+    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
+    <string name="signal_quality_rssi_sub_good">Strong signal</string>
+    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
+    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
+    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
+    <!-- SignalQualityInfo (SNR) -->
+    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
+    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
+    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
+    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
+    <string name="signal_quality_snr_sub_good">Low noise level</string>
+    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
+    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
+    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
+    <!-- AnnounceFilterChips -->
+    <string name="announce_filter_aspect_peers">Peers</string>
+    <string name="announce_filter_aspect_sites">Sites</string>
+    <string name="announce_filter_aspect_relays">Relays</string>
+    <string name="announce_filter_aspect_audio">Audio</string>
+    <string name="announce_filter_iface_local">Local</string>
+    <string name="announce_filter_iface_tcp_server">TCP Server</string>
+    <string name="announce_filter_iface_rnode">RNode</string>
+    <string name="announce_filter_all">All</string>
+    <string name="announce_filter_label">"Filtering: "</string>
+    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
+    <!-- CodecSelectionDialog -->
+    <string name="codec_selection_title">Select Call Quality</string>
+    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
+    <string name="codec_selection_confirm">Call</string>
+    <!-- QualitySelectionDialog -->
+    <string name="quality_dialog_confirm">Confirm</string>
+    <string name="quality_path_probing">Probing link...</string>
+    <string name="quality_path_connecting">Connecting...</string>
+    <string name="quality_path_mtu">%1$dB MTU</string>
+    <string name="quality_path_failed">Connection failed</string>
+    <string name="quality_path_no_link">No active link</string>
+    <string name="quality_recommended">Recommended</string>
+    <string name="quality_experimental">Experimental</string>
+    <!-- PeerCard -->
+    <string name="peer_card_path_current">Current path %1$s</string>
+    <plurals name="peer_card_path_history">
+        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
+        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
+    </plurals>
+    <string name="search_no_results_title_contacts">No contacts match \"%1$s\"</string>
+    <string name="search_no_results_title_nodes">No nodes match \"%1$s\"</string>
+    <string name="search_no_results_title_calls">No calls match \"%1$s\"</string>
+    <string name="search_no_results_hint">Try a different search, or clear it to see everything.</string>
+    <string name="search_no_results_clear">Clear search</string>
+
+    <!-- SortModeSelector -->
+    <string name="sort_mode_quality">Quality</string>
+    <string name="sort_mode_proximity">Proximity</string>
+    <string name="attach_panel_choose_photos">Choose photos</string>
+    <string name="file_attach_card_file_type">File type: %1$s</string>
+    <string name="file_attach_opts_open_with">Open with...</string>
+    <string name="file_attach_opts_open_with_description">Open in another app</string>
+    <string name="file_attach_opts_save_to_device">Save to device</string>
+    <string name="file_attach_opts_save_description">Save to a folder on your device</string>
+    <string name="file_attach_preview_remove">Remove %1$s</string>
+    <string name="file_attach_preview_total">Total: %1$s</string>
+    <string name="image_opts_title">Image</string>
+    <string name="image_opts_save_to_device">Save to device</string>
+    <string name="image_opts_save_description">Save to a folder on your device</string>
+    <string name="image_opts_share">Share</string>
+    <string name="image_opts_share_description">Share via another app</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="add_contact_action">Add Contact</string>
+    <string name="add_contact_title">Add Contact?</string>
+    <string name="add_contact_destination_hash">Destination Hash</string>
+    <string name="add_contact_show_less">Show less</string>
+    <string name="add_contact_show_full">Show full</string>
+    <string name="add_contact_nickname_label">Nickname (optional)</string>
+    <string name="add_contact_nickname_placeholder">Enter a friendly name</string>
+    <string name="add_contact_nickname_helper">You can add a nickname to easily identify this contact.</string>
+    <string name="collapsible_card_collapse">Collapse</string>
+    <string name="collapsible_card_expand">Expand</string>
+    <!-- MarkdownMessageText.kt -->
+    <string name="markdown_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronComposables.kt -->
+    <string name="micron_partial_load_failed">Failed to load partial</string>
+    <string name="micron_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronImageBlock.kt -->
+    <string name="micron_img_default_alt">Image</string>
+    <string name="micron_img_placeholder_alt">image</string>
+    <string name="micron_img_access_denied">Access denied by node</string>
+    <string name="micron_img_save_to_gallery">Save to gallery</string>
+    <string name="micron_img_reload">Reload image</string>
+    <string name="micron_img_copy_link">Copy image link</string>
+    <string name="micron_img_tap_to_load">Tap to load image</string>
+    <string name="micron_img_loading">Loading...</string>
+    <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
+    <string name="micron_img_saved_to_gallery">Saved to gallery</string>
+    <string name="micron_img_save_failed">Could not save image</string>
+
+    <!-- ProfileIcon.kt -->
+    <string name="profile_icon_description">Profile icon</string>
+
+    <!-- PropagationNodeReorderList.kt -->
+    <string name="prop_reorder_restriction_any">Any</string>
+    <string name="prop_reorder_reorder_node">Reorder %1$s</string>
+    <string name="prop_reorder_current_relay">Current relay</string>
+    <string name="prop_reorder_set_active_now">Set active now</string>
+    <string name="prop_reorder_remove">Remove</string>
+
+    <!-- ReplyComponents.kt -->
+    <string name="reply_comp_reply">Reply</string>
+    <string name="reply_comp_image">Image</string>
+    <string name="reply_comp_message">Message</string>
+    <string name="reply_comp_photo">Photo</string>
+    <string name="reply_comp_cancel_reply">Cancel reply</string>
+    <string name="reply_comp_replying_to">Replying to %1$s</string>
+
+    <!-- StarToggleButton.kt -->
+    <string name="star_toggle_remove">Remove from contacts</string>
+    <string name="star_toggle_save">Save to contacts</string>
+    <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
+    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
+    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
+    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
+    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
+    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
+    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
+    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
+    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
+    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
+    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
+    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
+    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
+    <string name="signal_quality_rssi_sub_good">Strong signal</string>
+    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
+    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
+    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
+    <!-- SignalQualityInfo (SNR) -->
+    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
+    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
+    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
+    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
+    <string name="signal_quality_snr_sub_good">Low noise level</string>
+    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
+    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
+    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
+    <!-- AnnounceFilterChips -->
+    <string name="announce_filter_aspect_peers">Peers</string>
+    <string name="announce_filter_aspect_sites">Sites</string>
+    <string name="announce_filter_aspect_relays">Relays</string>
+    <string name="announce_filter_aspect_audio">Audio</string>
+    <string name="announce_filter_iface_local">Local</string>
+    <string name="announce_filter_iface_tcp_server">TCP Server</string>
+    <string name="announce_filter_iface_rnode">RNode</string>
+    <string name="announce_filter_all">All</string>
+    <string name="announce_filter_label">"Filtering: "</string>
+    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
+    <!-- CodecSelectionDialog -->
+    <string name="codec_selection_title">Select Call Quality</string>
+    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
+    <string name="codec_selection_confirm">Call</string>
+    <!-- QualitySelectionDialog -->
+    <string name="quality_dialog_confirm">Confirm</string>
+    <string name="quality_path_probing">Probing link...</string>
+    <string name="quality_path_connecting">Connecting...</string>
+    <string name="quality_path_mtu">%1$dB MTU</string>
+    <string name="quality_path_failed">Connection failed</string>
+    <string name="quality_path_no_link">No active link</string>
+    <string name="quality_recommended">Recommended</string>
+    <string name="quality_experimental">Experimental</string>
+    <!-- PeerCard -->
+    <string name="peer_card_path_current">Current path %1$s</string>
+    <plurals name="peer_card_path_history">
+        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
+        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
+    </plurals>
+    <string name="search_no_results_title_conversations">No conversations match \"%1$s\"</string>
+    <string name="search_no_results_title_contacts">No contacts match \"%1$s\"</string>
+    <string name="search_no_results_title_nodes">No nodes match \"%1$s\"</string>
+    <string name="search_no_results_title_calls">No calls match \"%1$s\"</string>
+    <string name="search_no_results_hint">Try a different search, or clear it to see everything.</string>
+    <string name="search_no_results_clear">Clear search</string>
+
+    <!-- SortModeSelector -->
+    <string name="sort_mode_quality">Quality</string>
+    <string name="sort_mode_proximity">Proximity</string>
+    <string name="attach_panel_choose_photos">Choose photos</string>
+    <string name="file_attach_card_file_type">File type: %1$s</string>
+    <string name="file_attach_opts_open_with">Open with...</string>
+    <string name="file_attach_opts_open_with_description">Open in another app</string>
+    <string name="file_attach_opts_save_to_device">Save to device</string>
+    <string name="file_attach_opts_save_description">Save to a folder on your device</string>
+    <string name="file_attach_preview_remove">Remove %1$s</string>
+    <string name="file_attach_preview_total">Total: %1$s</string>
+    <string name="image_opts_title">Image</string>
+    <string name="image_opts_save_to_device">Save to device</string>
+    <string name="image_opts_save_description">Save to a folder on your device</string>
+    <string name="image_opts_share">Share</string>
+    <string name="image_opts_share_description">Share via another app</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="add_contact_action">Add Contact</string>
+    <string name="add_contact_title">Add Contact?</string>
+    <string name="add_contact_destination_hash">Destination Hash</string>
+    <string name="add_contact_show_less">Show less</string>
+    <string name="add_contact_show_full">Show full</string>
+    <string name="add_contact_nickname_label">Nickname (optional)</string>
+    <string name="add_contact_nickname_placeholder">Enter a friendly name</string>
+    <string name="add_contact_nickname_helper">You can add a nickname to easily identify this contact.</string>
+    <string name="collapsible_card_collapse">Collapse</string>
+    <string name="collapsible_card_expand">Expand</string>
+    <!-- MarkdownMessageText.kt -->
+    <string name="markdown_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronComposables.kt -->
+    <string name="micron_partial_load_failed">Failed to load partial</string>
+    <string name="micron_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronImageBlock.kt -->
+    <string name="micron_img_default_alt">Image</string>
+    <string name="micron_img_placeholder_alt">image</string>
+    <string name="micron_img_access_denied">Access denied by node</string>
+    <string name="micron_img_save_to_gallery">Save to gallery</string>
+    <string name="micron_img_reload">Reload image</string>
+    <string name="micron_img_copy_link">Copy image link</string>
+    <string name="micron_img_tap_to_load">Tap to load image</string>
+    <string name="micron_img_loading">Loading...</string>
+    <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
+    <string name="micron_img_saved_to_gallery">Saved to gallery</string>
+    <string name="micron_img_save_failed">Could not save image</string>
+
+    <!-- ProfileIcon.kt -->
+    <string name="profile_icon_description">Profile icon</string>
+
+    <!-- PropagationNodeReorderList.kt -->
+    <string name="prop_reorder_restriction_any">Any</string>
+    <string name="prop_reorder_reorder_node">Reorder %1$s</string>
+    <string name="prop_reorder_current_relay">Current relay</string>
+    <string name="prop_reorder_set_active_now">Set active now</string>
+    <string name="prop_reorder_remove">Remove</string>
+
+    <!-- ReplyComponents.kt -->
+    <string name="reply_comp_reply">Reply</string>
+    <string name="reply_comp_image">Image</string>
+    <string name="reply_comp_message">Message</string>
+    <string name="reply_comp_photo">Photo</string>
+    <string name="reply_comp_cancel_reply">Cancel reply</string>
+    <string name="reply_comp_replying_to">Replying to %1$s</string>
+
+    <!-- StarToggleButton.kt -->
+    <string name="star_toggle_remove">Remove from contacts</string>
+    <string name="star_toggle_save">Save to contacts</string>
+    <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
+    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
+    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
+    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
+    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
+    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
+    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
+    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
+    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
+    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
+    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
+    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
+    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
+    <string name="signal_quality_rssi_sub_good">Strong signal</string>
+    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
+    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
+    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
+    <!-- SignalQualityInfo (SNR) -->
+    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
+    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
+    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
+    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
+    <string name="signal_quality_snr_sub_good">Low noise level</string>
+    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
+    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
+    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
+    <!-- AnnounceFilterChips -->
+    <string name="announce_filter_aspect_peers">Peers</string>
+    <string name="announce_filter_aspect_sites">Sites</string>
+    <string name="announce_filter_aspect_relays">Relays</string>
+    <string name="announce_filter_aspect_audio">Audio</string>
+    <string name="announce_filter_iface_local">Local</string>
+    <string name="announce_filter_iface_tcp_server">TCP Server</string>
+    <string name="announce_filter_iface_rnode">RNode</string>
+    <string name="announce_filter_all">All</string>
+    <string name="announce_filter_label">"Filtering: "</string>
+    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
+    <!-- CodecSelectionDialog -->
+    <string name="codec_selection_title">Select Call Quality</string>
+    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
+    <string name="codec_selection_confirm">Call</string>
+    <!-- QualitySelectionDialog -->
+    <string name="quality_dialog_confirm">Confirm</string>
+    <string name="quality_path_probing">Probing link...</string>
+    <string name="quality_path_connecting">Connecting...</string>
+    <string name="quality_path_mtu">%1$dB MTU</string>
+    <string name="quality_path_failed">Connection failed</string>
+    <string name="quality_path_no_link">No active link</string>
+    <string name="quality_recommended">Recommended</string>
+    <string name="quality_experimental">Experimental</string>
+    <!-- PeerCard -->
+    <string name="peer_card_path_current">Current path %1$s</string>
+    <plurals name="peer_card_path_history">
+        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
+        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
+    </plurals>
+    <string name="search_no_results_title_nodes">No nodes match \"%1$s\"</string>
+    <string name="search_no_results_title_calls">No calls match \"%1$s\"</string>
+    <string name="search_no_results_hint">Try a different search, or clear it to see everything.</string>
+    <string name="search_no_results_clear">Clear search</string>
+
+    <!-- SortModeSelector -->
+    <string name="sort_mode_quality">Quality</string>
+    <string name="sort_mode_proximity">Proximity</string>
+    <string name="attach_panel_choose_photos">Choose photos</string>
+    <string name="file_attach_card_file_type">File type: %1$s</string>
+    <string name="file_attach_opts_open_with">Open with...</string>
+    <string name="file_attach_opts_open_with_description">Open in another app</string>
+    <string name="file_attach_opts_save_to_device">Save to device</string>
+    <string name="file_attach_opts_save_description">Save to a folder on your device</string>
+    <string name="file_attach_preview_remove">Remove %1$s</string>
+    <string name="file_attach_preview_total">Total: %1$s</string>
+    <string name="image_opts_title">Image</string>
+    <string name="image_opts_save_to_device">Save to device</string>
+    <string name="image_opts_save_description">Save to a folder on your device</string>
+    <string name="image_opts_share">Share</string>
+    <string name="image_opts_share_description">Share via another app</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="add_contact_action">Add Contact</string>
+    <string name="add_contact_title">Add Contact?</string>
+    <string name="add_contact_destination_hash">Destination Hash</string>
+    <string name="add_contact_show_less">Show less</string>
+    <string name="add_contact_show_full">Show full</string>
+    <string name="add_contact_nickname_label">Nickname (optional)</string>
+    <string name="add_contact_nickname_placeholder">Enter a friendly name</string>
+    <string name="add_contact_nickname_helper">You can add a nickname to easily identify this contact.</string>
+    <string name="collapsible_card_collapse">Collapse</string>
+    <string name="collapsible_card_expand">Expand</string>
+    <!-- MarkdownMessageText.kt -->
+    <string name="markdown_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronComposables.kt -->
+    <string name="micron_partial_load_failed">Failed to load partial</string>
+    <string name="micron_unable_to_open_link">Unable to open link</string>
+
+    <!-- MicronImageBlock.kt -->
+    <string name="micron_img_default_alt">Image</string>
+    <string name="micron_img_placeholder_alt">image</string>
+    <string name="micron_img_access_denied">Access denied by node</string>
+    <string name="micron_img_save_to_gallery">Save to gallery</string>
+    <string name="micron_img_reload">Reload image</string>
+    <string name="micron_img_copy_link">Copy image link</string>
+    <string name="micron_img_tap_to_load">Tap to load image</string>
+    <string name="micron_img_loading">Loading...</string>
+    <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
+    <string name="micron_img_saved_to_gallery">Saved to gallery</string>
+    <string name="micron_img_save_failed">Could not save image</string>
+
+    <!-- ProfileIcon.kt -->
+    <string name="profile_icon_description">Profile icon</string>
+
+    <!-- PropagationNodeReorderList.kt -->
+    <string name="prop_reorder_restriction_any">Any</string>
+    <string name="prop_reorder_reorder_node">Reorder %1$s</string>
+    <string name="prop_reorder_current_relay">Current relay</string>
+    <string name="prop_reorder_set_active_now">Set active now</string>
+    <string name="prop_reorder_remove">Remove</string>
+
+    <!-- ReplyComponents.kt -->
+    <string name="reply_comp_reply">Reply</string>
+    <string name="reply_comp_image">Image</string>
+    <string name="reply_comp_message">Message</string>
+    <string name="reply_comp_photo">Photo</string>
+    <string name="reply_comp_cancel_reply">Cancel reply</string>
+    <string name="reply_comp_replying_to">Replying to %1$s</string>
+
+    <!-- StarToggleButton.kt -->
+    <string name="star_toggle_remove">Remove from contacts</string>
+    <string name="star_toggle_save">Save to contacts</string>
+    <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
+    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
+    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
+    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
+    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
+    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
+    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
+    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
+    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
+    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
+    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
+    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
+    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
+    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
+    <string name="signal_quality_rssi_sub_good">Strong signal</string>
+    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
+    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
+    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
+    <!-- SignalQualityInfo (SNR) -->
+    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
+    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
+    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
+    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
+    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
+    <string name="signal_quality_snr_sub_good">Low noise level</string>
+    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
+    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
+    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
+    <!-- AnnounceFilterChips -->
+    <string name="announce_filter_aspect_peers">Peers</string>
+    <string name="announce_filter_aspect_sites">Sites</string>
+    <string name="announce_filter_aspect_relays">Relays</string>
+    <string name="announce_filter_aspect_audio">Audio</string>
+    <string name="announce_filter_iface_local">Local</string>
+    <string name="announce_filter_iface_tcp_server">TCP Server</string>
+    <string name="announce_filter_iface_rnode">RNode</string>
+    <string name="announce_filter_all">All</string>
+    <string name="announce_filter_label">"Filtering: "</string>
+    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
+    <!-- CodecSelectionDialog -->
+    <string name="codec_selection_title">Select Call Quality</string>
+    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
+    <string name="codec_selection_confirm">Call</string>
+    <!-- QualitySelectionDialog -->
+    <string name="quality_dialog_confirm">Confirm</string>
+    <string name="quality_path_probing">Probing link...</string>
+    <string name="quality_path_connecting">Connecting...</string>
+    <string name="quality_path_mtu">%1$dB MTU</string>
+    <string name="quality_path_failed">Connection failed</string>
+    <string name="quality_path_no_link">No active link</string>
+    <string name="quality_recommended">Recommended</string>
+    <string name="quality_experimental">Experimental</string>
+    <!-- PeerCard -->
+    <string name="peer_card_path_current">Current path %1$s</string>
+    <plurals name="peer_card_path_history">
+        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
+        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
+    </plurals>
 </resources>

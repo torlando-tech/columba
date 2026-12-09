@@ -410,7 +410,12 @@ jobs:
         # `Sentry Privacy and Memory Diagnostics` job, never inside a shard.
         # MessagingScreenTest is excluded here: it runs alone in the `MessagingScreenTest
         # (isolated JVM)` job below, so it costs this shard no part of its budget (issue 159).
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest --stacktrace --max-workers=4
+        # The whole MessagingScreen Compose family runs in the isolated job below: sharing a
+        # fork with the rest of a shard leaves Paging's lazy items (and the empty state it
+        # feeds) unrendered at golden-capture time for any of these classes, not just
+        # MessagingScreenTest (run 48221224689: MessagingScreenSemanticsTest and
+        # MessagingScreenLandscapeTest failed with semantics drift only inside the shards).
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest,network.columba.app.ui.screens.MessagingScreenSemanticsTest,network.columba.app.ui.screens.MessagingScreenLandscapeTest,network.columba.app.ui.screens.MessagingScreenFontScaleTest,network.columba.app.ui.screens.MessagingScreenLifecycleTest --stacktrace --max-workers=4
 
       - name: Upload unit test results
         if: always()
@@ -450,7 +455,7 @@ jobs:
           retention-days: 7
 
   messaging-isolated-tests:
-    name: MessagingScreenTest (isolated JVM)
+    name: MessagingScreen tests (isolated JVM)
     needs: [lint, validate-wrapper]
     runs-on: ubuntu-latest
     # Own job, own budget (issue 159). This used to be the first step of "Kotlin Tests
@@ -522,7 +527,7 @@ jobs:
             sleep 15
           done
 
-      - name: Run MessagingScreenTest in an isolated JVM
+      - name: Run the MessagingScreen family in an isolated JVM
         # Why it is alone: in a shard fork the class fails CI-only with every Paging-backed
         # test stuck on the empty state, even after the main looper is drained (see #1296);
         # in a fresh JVM it passes deterministically.
@@ -533,7 +538,7 @@ jobs:
         # daemon fails this step and names itself, instead of being swept into the job
         # timeout as an unattributable `cancelled`.
         timeout-minutes: 20
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' --tests 'network.columba.app.ui.screens.MessagingScreenSemanticsTest' --tests 'network.columba.app.ui.screens.MessagingScreenLandscapeTest' --tests 'network.columba.app.ui.screens.MessagingScreenFontScaleTest' --tests 'network.columba.app.ui.screens.MessagingScreenLifecycleTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
 
       - name: Upload isolated MessagingScreenTest results
         if: always()

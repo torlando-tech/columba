@@ -25,4 +25,10 @@
     <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
     <string name="qr_sheet_show_title">Show QR Code</string>
     <string name="qr_sheet_title">QR Code</string>
+    <string name="ifac_card_description">Leave blank unless the remote interface requires an IFAC network name and passphrase. Auto-filled when adding from a discovered interface.</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
 </resources>

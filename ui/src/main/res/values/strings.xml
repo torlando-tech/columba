@@ -2412,4 +2412,10 @@
         <item quantity="one">%1$d unread</item>
         <item quantity="other">%1$d unread</item>
     </plurals>
+    <!-- 037: ReplyComponents -->
+    <string name="message_deleted">Message deleted</string>
+    <plurals name="images_all_failed_to_compress">
+        <item quantity="one">All %1$d images failed to compress</item>
+        <item quantity="other">All %1$d images failed to compress</item>
+    </plurals>
 </resources>

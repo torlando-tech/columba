@@ -691,4 +691,110 @@
         <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
         <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
     </plurals>
+    <!-- 032: QrCodeComposables -->
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
 </resources>

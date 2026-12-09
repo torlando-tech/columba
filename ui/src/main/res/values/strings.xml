@@ -3238,4 +3238,30 @@
         <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
         <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
     </plurals>
+    <!-- 042: ThreadPill + ThreadRenameDialog -->
+    <string name="thread_chip_main">Main</string>
+    <string name="thread_untitled">New thread</string>
+    <string name="thread_sheet_title">Threads</string>
+    <string name="thread_sheet_section_active">Active</string>
+    <string name="thread_sheet_section_dormant">Dormant</string>
+    <string name="thread_sheet_section_archived">Archived</string>
+    <string name="thread_sheet_empty">No threads yet \u2014 long-press a message to start one.</string>
+    <string name="thread_sheet_new_thread">+ New</string>
+    <string name="thread_view_all">View all (%1$d)</string>
+    <plurals name="thread_card_thread_count">
+        <item quantity="one">%1$d thread</item>
+        <item quantity="other">%1$d threads</item>
+    </plurals>
+    <string name="thread_untitled">New thread</string>
+    <string name="thread_sheet_title">Threads</string>
+    <string name="thread_sheet_section_active">Active</string>
+    <string name="thread_sheet_section_dormant">Dormant</string>
+    <string name="thread_sheet_section_archived">Archived</string>
+    <string name="thread_sheet_empty">No threads yet \u2014 long-press a message to start one.</string>
+    <string name="thread_sheet_new_thread">+ New</string>
+    <string name="thread_view_all">View all (%1$d)</string>
+    <plurals name="thread_card_thread_count">
+        <item quantity="one">%1$d thread</item>
+        <item quantity="other">%1$d threads</item>
+    </plurals>
 </resources>

@@ -50,6 +50,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1239,10 +1240,20 @@ class RNodeWizardViewModel
                 // registers the scanner client - never run them on the main thread.
                 withContext(Dispatchers.IO) { scanner.startScan(listOf(filter), settings, callback) }
                 delay(SCAN_DURATION_MS)
-                withContext(Dispatchers.IO) { scanner.stopScan(callback) }
             } catch (e: SecurityException) {
                 Log.e(TAG, "BLE scan permission denied", e)
                 setScanError(UiMessage.Text(R.string.rnode_wizard_bt_permission_required))
+            } finally {
+                // The scope can be cancelled after the delay before the stop would run;
+                // NonCancellable guarantees the scanner is unregistered and stops draining
+                // the battery. Only startScan's permission failure precedes stop here.
+                withContext(NonCancellable + Dispatchers.IO) {
+                    try {
+                        scanner.stopScan(callback)
+                    } catch (_: SecurityException) {
+                        // startScan already reported the missing permission.
+                    }
+                }
             }
         }
 
@@ -1329,10 +1340,18 @@ class RNodeWizardViewModel
                     }
                     delay(200)
                 }
-
-                withContext(Dispatchers.IO) { scanner.stopScan(callback) }
             } catch (e: SecurityException) {
                 Log.e(TAG, "Reconnect scan permission denied", e)
+            } finally {
+                // Cancellation (scope cleared, user leaving) must not skip the unregister:
+                // NonCancellable guarantees stopScan runs once startScan succeeded.
+                withContext(NonCancellable + Dispatchers.IO) {
+                    try {
+                        scanner.stopScan(callback)
+                    } catch (_: SecurityException) {
+                        // startScan already reported the missing permission.
+                    }
+                }
             }
 
             return foundDevice

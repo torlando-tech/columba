@@ -2,7 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import network.columba.app.test.ChatsScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories

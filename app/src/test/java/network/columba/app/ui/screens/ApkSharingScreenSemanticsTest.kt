@@ -2,7 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
@@ -58,7 +58,7 @@ class ApkSharingScreenSemanticsTest {
     // StandardTestDispatcher as the rule's effect context makes every resumption queue on
     // the test scheduler and drain on the main thread instead, matching production, where
     // the composition runs on AndroidUiDispatcher.Main and off-main resumptions dispatch.
-    private val composeRule = createComposeRule(StandardTestDispatcher())
+    private val composeRule = createComposeRule()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)

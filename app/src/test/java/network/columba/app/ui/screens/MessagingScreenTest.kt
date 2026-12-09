@@ -124,6 +124,10 @@ class MessagingScreenTest {
     }
 
     private val registerActivityRule = RegisterComponentActivityRule()
+    // Left on the v1 rule deliberately: under the v2 StandardTestDispatcher environment this
+    // class's rows compose but report as not-displayed (see messageList_displaysMessages), so it
+    // still depends on the v1 UnconfinedTestDispatcher's inline execution. Migrate with test-body
+    // synchronization changes as a follow-up.
     private val composeRule = createComposeRule()
 
     @get:Rule

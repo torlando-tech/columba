@@ -3,7 +3,7 @@ package network.columba.app.ui.components
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import org.junit.Assert.assertEquals

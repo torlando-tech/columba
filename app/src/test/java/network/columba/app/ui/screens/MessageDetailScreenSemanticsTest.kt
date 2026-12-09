@@ -1,7 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import network.columba.app.domain.model.SignatureStatus
 import network.columba.app.test.MessageDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule

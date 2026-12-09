@@ -42,6 +42,10 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w800dp-h400dp", sdk = [34], application = Application::class)
 class MessagingScreenLandscapeTest {
     private val registerActivityRule = RegisterComponentActivityRule()
+    // Left on the v1 rule deliberately: the v2 StandardTestDispatcher environment's idling/clock
+    // strategy changes what is composed when the recorded semantics goldens are captured
+    // ("Semantics drift"), and re-recording fixtures is out of scope for the migration. Keep v1
+    // pending a dedicated v2 migration + golden re-record PR.
     private val composeRule = createComposeRule()
 
     @get:Rule

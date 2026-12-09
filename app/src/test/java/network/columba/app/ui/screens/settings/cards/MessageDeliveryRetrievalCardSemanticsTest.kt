@@ -2,7 +2,7 @@ package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.MessageDeliveryRetrievalTestFixtures

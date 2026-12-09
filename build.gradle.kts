@@ -18,6 +18,17 @@ plugins {
     id("de.aaschmid.cpd") version "3.5"
 }
 
+// Dependency locking: pin every configuration's resolved versions to a
+// per-project gradle.lockfile so a changed transitive version cannot silently
+// enter a build. Lockfiles are written with `./gradlew dependencies --write-locks`
+// and updated deliberately; builds fail if resolution no longer matches a lockfile.
+// (Root has no dependencies of its own but is included for completeness.)
+allprojects {
+    dependencyLocking {
+        lockAllConfigurations()
+    }
+}
+
 // Reproducible archives across all subprojects (including detekt-rules):
 // strip per-file timestamps and sort entries by name so ZIP/JAR/APK outputs are
 // byte-identical for the same inputs.

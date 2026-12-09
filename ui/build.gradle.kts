@@ -15,6 +15,27 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            all {
+                // Same record mode plumbing as :app (issue #24): the moved
+                // semantics-snapshot tests read the `recordTexts` system property, and
+                // the Robolectric fork drops Test.systemProperty, so the flag must ride
+                // JAVA_TOOL_OPTIONS here too. Explicit `-PrecordTexts=false` has to
+                // mean false (a bare -PrecordTexts has an empty value).
+                val coroutinePoolFloor = maxOf(16, Runtime.getRuntime().availableProcessors())
+                val recordTextsValue = project.findProperty("recordTexts")?.toString()?.lowercase()
+                val recordTextsArg =
+                    when {
+                        recordTextsValue == null -> ""
+                        recordTextsValue.toBooleanStrictOrNull() == false -> "-DrecordTexts=false "
+                        else -> "-DrecordTexts=true "
+                    }
+                it.environment(
+                    "JAVA_TOOL_OPTIONS",
+                    recordTextsArg +
+                        "-Dkotlinx.coroutines.scheduler.core.pool.size=$coroutinePoolFloor " +
+                        "-Dkotlinx.coroutines.scheduler.max.pool.size=${maxOf(32, coroutinePoolFloor * 2)}",
+                )
+            }
         }
     }
 

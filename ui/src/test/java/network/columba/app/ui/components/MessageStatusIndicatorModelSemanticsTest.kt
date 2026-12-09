@@ -136,7 +136,7 @@ class MessageStatusIndicatorModelSemanticsTest {
             if (File("src/test/resources/semantics").isDirectory()) {
                 "src/test/resources/semantics"
             } else {
-                "app/src/test/resources/semantics"
+                "ui/src/test/resources/semantics"
             },
             "$name.txt",
         )

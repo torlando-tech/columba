@@ -31,4 +31,6 @@
     <string name="ifac_card_network_name_label">Network Name</string>
     <string name="ifac_card_passphrase_label">Passphrase</string>
     <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="message_status_sending_to_relay">Sending to relay network</string>
+    <string name="message_status_stored_on_relay">Stored on relay network</string>
 </resources>

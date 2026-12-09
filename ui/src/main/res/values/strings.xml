@@ -38,4 +38,10 @@
     <string name="notif_perm_denied_forever_body">Android is no longer showing the permission dialog. Grant the notification permission in system settings to receive notifications.</string>
     <string name="notif_perm_grant">Grant permission</string>
     <string name="notif_perm_open_settings">Open app settings</string>
+    <string name="offline_banner_error">Connection error</string>
+    <string name="offline_banner_reconnect">Reconnect</string>
+    <string name="offline_banner_reconnecting">Reconnecting\u2026</string>
+    <string name="offline_banner_reconnecting_description">Reconnecting in progress</string>
+    <string name="offline_banner_shutdown">Columba is offline</string>
+    <string name="service_restart_banner">Restarting Reticulum service\u2026</string>
 </resources>

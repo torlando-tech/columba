@@ -57,6 +57,22 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all { test ->
+                val coroutinePoolFloor = maxOf(16, Runtime.getRuntime().availableProcessors())
+                val recordTextsValue = project.findProperty("recordTexts")?.toString()?.lowercase()
+                val recordTextsArg =
+                    when {
+                        recordTextsValue == null -> ""
+                        recordTextsValue.toBooleanStrictOrNull() == false -> "-DrecordTexts=false "
+                        else -> "-DrecordTexts=true "
+                    }
+                test.environment(
+                    "JAVA_TOOL_OPTIONS",
+                    recordTextsArg +
+                        "-Dkotlinx.coroutines.scheduler.core.pool.size=$coroutinePoolFloor " +
+                        "-Dkotlinx.coroutines.scheduler.max.pool.size=${maxOf(32, coroutinePoolFloor * 2)}",
+                )
+            }
         }
     }
 }

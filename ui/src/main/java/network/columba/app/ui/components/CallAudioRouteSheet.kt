@@ -85,7 +85,7 @@ fun CallAudioRouteSheet(
  * tested without the modal window.
  */
 @Composable
-public fun CallAudioRouteSheetContent(
+internal fun CallAudioRouteSheetContent(
     routes: List<CallAudioRoute>,
     onRouteSelected: (Int) -> Unit,
 ) {

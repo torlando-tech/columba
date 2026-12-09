@@ -797,4 +797,388 @@
         <item quantity="one">%1$d match</item>
         <item quantity="other">%1$d matches</item>
     </plurals>
+    <!-- 034: QuickShareLocationBottomSheet + ShareLocationBottomSheet -->
+    <string name="quick_share_duration_label">Duration:</string>
+    <string name="quick_share_start_sharing">Start Sharing</string>
+
+    <!-- ShareLocationBottomSheet -->
+    <string name="share_loc_title">Share your location</string>
+    <string name="share_loc_search_contacts">Search contacts</string>
+    <string name="share_loc_search">Search</string>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="quick_share_start_sharing">Start Sharing</string>
+
+    <!-- ShareLocationBottomSheet -->
+    <string name="share_loc_title">Share your location</string>
+    <string name="share_loc_search_contacts">Search contacts</string>
+    <string name="share_loc_search">Search</string>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="quick_share_title">Share your location</string>
+    <string name="quick_share_with_contact">with %1$s</string>
+    <string name="quick_share_duration_label">Duration:</string>
+    <string name="quick_share_start_sharing">Start Sharing</string>
+
+    <!-- ShareLocationBottomSheet -->
+    <string name="share_loc_title">Share your location</string>
+    <string name="share_loc_search_contacts">Search contacts</string>
+    <string name="share_loc_search">Search</string>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="quick_share_with_contact">with %1$s</string>
+    <string name="quick_share_duration_label">Duration:</string>
+    <string name="quick_share_start_sharing">Start Sharing</string>
+
+    <!-- ShareLocationBottomSheet -->
+    <string name="share_loc_title">Share your location</string>
+    <string name="share_loc_search_contacts">Search contacts</string>
+    <string name="share_loc_search">Search</string>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="share_loc_search">Search</string>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="share_loc_search_contacts">Search contacts</string>
+    <string name="share_loc_search">Search</string>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="share_loc_title">Share your location</string>
+    <string name="share_loc_search_contacts">Search contacts</string>
+    <string name="share_loc_search">Search</string>
+    <string name="share_loc_remove_contact">Remove %1$s</string>
+    <string name="share_loc_duration_label">Duration:</string>
+    <string name="share_loc_start_sharing">Start Sharing</string>
+
+    <!-- QrCodeBottomSheet -->
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+
+    <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_qr_code_expanded">QR Code (tap to close)</string>
+    <string name="qr_composables_copy">Copy</string>
+
+    <!-- IdentityQrCodeDialogContent -->
+    <string name="identity_qr_title">Your Identity</string>
+    <string name="identity_qr_close">Close</string>
+    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+
+    <!-- SearchableTopAppBar -->
+    <string name="search_app_bar_search_placeholder">Search...</string>
+    <string name="search_app_bar_close_search">Close search</string>
+    <string name="search_app_bar_search">Search</string>
+    <string name="search_app_bar_clear_search">Clear search</string>
+
+    <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
+    <plurals name="search_filter_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
 </resources>

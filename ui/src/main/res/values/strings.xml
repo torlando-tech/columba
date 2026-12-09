@@ -213,8 +213,6 @@
     <string name="transfer_retrying_direct">Retrying direct send (%1$d/%2$d)</string>
     <string name="transfer_sending_to_relay">Sending to relay network</string>
     <string name="transfer_transferring_resource">Transferring Resource</string>
-    <string name="message_status_sending_to_relay">Sending to relay network</string>
-    <string name="message_status_stored_on_relay">Stored on relay network</string>
     <string name="transfer_receiving_via_relay">Receiving messages via relay</string>
     <plurals name="transfer_receiving_directly">
         <item quantity="one">Receiving a message directly</item>
@@ -485,11 +483,6 @@
     <string name="share_loc_remove_contact">Remove %1$s</string>
     <string name="share_loc_duration_label">Duration:</string>
     <string name="share_loc_start_sharing">Start Sharing</string>
-    <string name="qr_sheet_title">QR Code</string>
-    <string name="qr_sheet_scan_title">Scan QR Code</string>
-    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
-    <string name="qr_sheet_show_title">Show QR Code</string>
-    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
     <string name="quick_share_title">Share your location</string>
     <string name="quick_share_with_contact">with %1$s</string>
     <string name="message_detail_signature_invalid">Invalid signature</string>
@@ -577,7 +570,6 @@
     <string name="reaction_selected_message">Selected message</string>
     <string name="reaction_select_text">Select text</string>
     <string name="color_picker_title">Pick a Color</string>
-    <string name="ifac_card_description">Leave blank unless the remote interface requires an IFAC network name and passphrase. Auto-filled when adding from a discovered interface.</string>
     <string name="messaging_sync_complete">Sync complete</string>
     <string name="messaging_sync_complete_count">Sync complete: %1$d new messages</string>
     <string name="messaging_sync_failed">Sync failed: %1$s</string>
@@ -789,12 +781,6 @@
     <string name="message_voice_resend">Re-send</string>
     <string name="message_voice_resend_confirm_body">Send a copy of this voice message to the same chat? The original message stays unchanged.</string>
     <string name="locate_on_map">Locate on Map</string>
-    <string name="service_restart_banner">Restarting Reticulum service\u2026</string>
-    <string name="offline_banner_shutdown">Columba is offline</string>
-    <string name="offline_banner_error">Connection error</string>
-    <string name="offline_banner_reconnecting">Reconnecting\u2026</string>
-    <string name="offline_banner_reconnect">Reconnect</string>
-    <string name="offline_banner_reconnecting_description">Reconnecting in progress</string>
     <string name="delete_interface">Delete interface</string>
     <string name="view_interface_details">View interface details</string>
     <string name="interface_actions">Interface actions</string>
@@ -955,11 +941,6 @@
     <string name="image_opts_save_description">Save to a folder on your device</string>
     <string name="image_opts_share">Share</string>
     <string name="image_opts_share_description">Share via another app</string>
-    <string name="ifac_card_header">IFAC (Network Access)</string>
-    <string name="ifac_card_network_name_label">Network Name</string>
-    <string name="ifac_card_passphrase_label">Passphrase</string>
-    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
-    <string name="ifac_card_show_passphrase">Show passphrase</string>
     <string name="add_contact_action">Add Contact</string>
     <string name="add_contact_title">Add Contact?</string>
     <string name="add_contact_destination_hash">Destination Hash</string>
@@ -984,7 +965,6 @@
     <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
     <string name="micron_img_saved_to_gallery">Saved to gallery</string>
     <string name="micron_img_save_failed">Could not save image</string>
-    <string name="profile_icon_description">Profile icon</string>
     <string name="search_no_results_hint">Try a different search, or clear it to see everything.</string>
     <string name="search_no_results_title_calls">No calls match \"%1$s\"</string>
     <string name="search_no_results_title_contacts">No contacts match \"%1$s\"</string>

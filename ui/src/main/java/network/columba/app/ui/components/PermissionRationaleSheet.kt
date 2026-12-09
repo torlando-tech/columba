@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PermissionRationaleSheet(
+public fun PermissionRationaleSheet(
     icon: ImageVector,
     title: String,
     rationale: String,

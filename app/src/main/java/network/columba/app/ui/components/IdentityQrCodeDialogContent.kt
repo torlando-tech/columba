@@ -1,5 +1,8 @@
 package network.columba.app.ui.components
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +56,7 @@ fun IdentityQrCodeDialogContent(
     actionsContent: @Composable ColumnScope.() -> Unit,
 ) {
     // Capture Activity context before Dialog (inside Dialog, LocalContext is a ContextThemeWrapper)
-    val activity = LocalContext.current.findActivity()
+    val activity = LocalContext.current.findActivityPrivate()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -141,4 +144,14 @@ fun IdentityQrCodeDialogContent(
             }
         }
     }
+}
+
+/** Unwrap a Context to find the Activity, since Dialog wraps context in ContextThemeWrapper. */
+private fun Context.findActivityPrivate(): Activity {
+    var ctx: Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    error("No Activity found in context chain")
 }

@@ -90,5 +90,6 @@ dependencies {
     testImplementation(libs.junit.android)
     testImplementation(libs.test.core)
     debugImplementation(libs.compose.tooling)
+    implementation(libs.compose.preview)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

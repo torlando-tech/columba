@@ -3,6 +3,7 @@ package network.columba.app.migration
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.coEvery
@@ -10,6 +11,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.Json
 import network.columba.app.data.crypto.IdentityKeyEncryptor
 import network.columba.app.data.crypto.IdentityKeyProvider
 import network.columba.app.data.database.InterfaceDatabase
@@ -19,9 +22,14 @@ import network.columba.app.data.db.entity.CallHistoryEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.service.PropagationNodeManager
+import network.columba.app.migration.MigrationBundle
+import network.columba.app.migration.MigrationCrypto
+import network.columba.app.migration.MigrationExporter
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -30,6 +38,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.zip.ZipInputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -348,6 +357,92 @@ class MigrationCallHistoryRoundTripTest {
                 requireNotNull(imported)
                 assertEquals(IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(), imported.keyEncryptionVersion)
                 assertArrayEquals(rewrappedBlob, imported.encryptedKeyData)
+            } finally {
+                source.close()
+            }
+        }
+
+    @Test
+    fun `data export bundle keeps password-protected identities encrypted with no plaintext key`() =
+        runTest {
+            val source = Room.inMemoryDatabaseBuilder(context, ColumbaDatabase::class.java).allowMainThreadQueries().build()
+            try {
+                val storedBlob = ByteArray(140) { (it + 1).toByte() }
+                val portableBlob = ByteArray(124) { (it + 2).toByte() }
+                source.localIdentityDao().insert(
+                    identity().copy(
+                        identityHash = PORTABLE_IDENTITY,
+                        keyData = null,
+                        encryptedKeyData = storedBlob,
+                        keyEncryptionVersion = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
+                    ),
+                )
+
+                val interfaceDao = mockk<InterfaceDao>(relaxed = true)
+                every { interfaceDao.getAllInterfaces() } returns flowOf(emptyList())
+                val interfaceDatabase = mockk<InterfaceDatabase>(relaxed = true)
+                every { interfaceDatabase.interfaceDao() } returns interfaceDao
+                val settings = mockk<SettingsRepository>(relaxed = true)
+                coEvery { settings.exportAllPreferences() } returns emptyList()
+                val keyEncryptor = mockk<IdentityKeyEncryptor>()
+                every { keyEncryptor.peelToPortableEncrypted(storedBlob) } returns portableBlob
+
+                val exporter =
+                    MigrationExporter(
+                        context,
+                        source,
+                        interfaceDatabase,
+                        settings,
+                        keyEncryptor,
+                        mockk<IdentityKeyProvider>(relaxed = true),
+                    )
+
+                val exportDirectory = File(context.cacheDir, "migration_export").apply {
+                    listFiles()?.forEach(File::delete)
+                }
+                exporter.exportData(password = "archive-password", includeAttachments = false)
+                val encryptedExport = exportDirectory.listFiles()?.singleOrNull()
+                    ?: error("Production exporter did not create exactly one archive")
+
+                // decryptFile decrypts in place; work on a copy.
+                val archive = File(context.cacheDir, "manifest_inspect.bin").apply {
+                    deleteOnExit()
+                    writeBytes(encryptedExport.readBytes())
+                }
+                MigrationCrypto.decryptFile(archive, "archive-password")
+
+                val json =
+                    Json {
+                        ignoreUnknownKeys = true
+                        isLenient = true
+                    }
+                val bundle =
+                    ZipInputStream(archive.inputStream()).use { zipIn ->
+                        var entry = zipIn.nextEntry
+                        while (entry != null) {
+                            if (entry.name == "manifest.json") {
+                                return@use json.decodeFromStream<MigrationBundle>(zipIn)
+                            }
+                            entry = zipIn.nextEntry
+                        }
+                        error("No manifest in export archive")
+                    }
+
+                // The protected identity is exported as its portable password
+                // blob: no plaintext key data, and not even the local device
+                // wrapper leaves the device.
+                val exported = bundle.identities.single { it.identityHash == PORTABLE_IDENTITY }
+                assertEquals("", exported.keyData)
+                assertTrue(exported.isKeyEncrypted)
+                assertEquals(
+                    Base64.encodeToString(portableBlob, Base64.NO_WRAP),
+                    exported.encryptedKeyData,
+                )
+
+                // The plaintext key never appears anywhere in the archive.
+                val plaintextKey = ByteArray(64) { (it + 10).toByte() }
+                val raw = archive.readBytes()
+                assertFalse(raw.toString(Charsets.ISO_8859_1).contains(plaintextKey.toString(Charsets.ISO_8859_1)))
             } finally {
                 source.close()
             }

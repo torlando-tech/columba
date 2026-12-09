@@ -36,7 +36,7 @@ internal fun getMessageStatusIndicator(status: String): MessageStatusIndicatorMo
     }
 
 @Composable
-internal fun MessageStatusIndicator(
+fun MessageStatusIndicator(
     status: String,
     color: Color,
 ) {

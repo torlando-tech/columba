@@ -109,7 +109,7 @@ class AddContactConfirmationDialogSemanticsTest {
             children.any { child -> child.containsText(text) }
 
     /**
-     * Compare [tree] against `app/src/test/resources/semantics/<name>.txt`.
+     * Compare [tree] against `ui/src/test/resources/semantics/<name>.txt`.
      *
      * The first run writes the file and fails, so a snapshot can never pass
      * without having been read and committed; every later run compares
@@ -146,10 +146,10 @@ class AddContactConfirmationDialogSemanticsTest {
      */
     private fun stabilizeObjectIds(tree: String): String = FILLABLE_DATA_VALUE.replace(tree, "FillableData = '<AndroidFillableData>'")
 
-    /** `app/src/test/resources/semantics`, resolved from either the module or the repo root. */
+    /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */
     private fun semanticsDir(): File {
         val cwd = File("").absoluteFile
-        listOf("src/test/resources/semantics", "app/src/test/resources/semantics")
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
             .map { File(cwd, it) }
             .firstOrNull { it.isDirectory }
             ?.let { return it }
@@ -157,7 +157,7 @@ class AddContactConfirmationDialogSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private companion object {

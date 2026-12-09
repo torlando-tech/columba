@@ -1,6 +1,8 @@
 package network.columba.app.ui.components
 
 import android.app.Application
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -19,27 +21,23 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Layer A for the background-location rationale sheet
+ * Layer A for [PermissionRationaleSheet]
  * (`.scratch/ui-extraction-harness/plan-harness.md` §1): the merged accessibility
- * tree of [BackgroundLocationPermissionBottomSheet] recorded as text, so a later
- * extraction of `ui/components` into `:ui` can be shown to expose the same nodes —
- * the title, the rationale body, and the Not Now / Continue buttons — unchanged.
+ * tree recorded as text — the icon+title row, the rationale body, and the
+ * Not Now / primary action buttons.
  *
  * The sheet is a [androidx.compose.material3.ModalBottomSheet], whose content may
- * live in a window the plain test root does not cover. Rather than grab one root
- * blindly (which can capture an empty host window instead of the sheet), this test
- * walks every reachable semantics root and keeps only the roots that actually
- * carry the sheet title, so a snapshot that captured the wrong tree fails loudly
- * instead of recording a blank golden.
+ * live in a window the plain test root does not cover, so every reachable semantics
+ * root is walked and only the roots carrying the sheet title are kept.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the file under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the file under `ui/src/test/resources/semantics/`
  * instead of asserting against it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class BackgroundLocationPermissionBottomSheetSemanticsTest {
+class PermissionRationaleSheetSemanticsTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -51,25 +49,30 @@ class BackgroundLocationPermissionBottomSheetSemanticsTest {
         renderSheet()
         val tree = sheetTree()
         assertSnapshot(
-            name = "BackgroundLocationPermissionBottomSheet-default",
-            state = "Default: title 'Background Location', background rationale body, Not Now and Continue buttons",
+            name = "PermissionRationaleSheet-default",
+            state = "Default: title 'Title', rationale 'Rationale body', Not Now and 'Do It' buttons",
             tree = tree,
         )
         assertSnapshotHasContent(
             tree,
             TITLE,
-            "Group Tracker",
+            RATIONALE,
             NOT_NOW_LABEL,
-            CONTINUE_LABEL,
+            ACTION_LABEL,
         )
     }
 
     private fun renderSheet() {
         composeRule.setContent {
             MaterialTheme {
-                BackgroundLocationPermissionBottomSheet(
+                PermissionRationaleSheet(
+                    icon = Icons.Filled.Bluetooth,
+                    title = TITLE,
+                    rationale = RATIONALE,
+                    notNowLabel = NOT_NOW_LABEL,
+                    actionLabel = ACTION_LABEL,
                     onDismiss = {},
-                    onRequestPermission = {},
+                    onAction = {},
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 )
             }
@@ -79,15 +82,13 @@ class BackgroundLocationPermissionBottomSheetSemanticsTest {
 
     /**
      * The sheet's merged semantics tree. A [androidx.compose.material3.ModalBottomSheet]
-     * can contribute a semantics root separate from the host window, so rather than
-     * assume which root the content landed in (grabbing the wrong one records a blank
-     * golden) every root is snapshotted and only the roots that carry the sheet title
-     * are kept.
+     * can contribute a semantics root separate from the host window, so every root is
+     * snapshotted and only the roots that carry the sheet title are kept.
      */
     private fun sheetTree(): String {
         val collection = composeRule.onAllNodes(isRoot())
         val count = collection.fetchSemanticsNodes().size
-val trees = (0 until count).map { collection[it].snapshotTree() }
+        val trees = (0 until count).map { collection[it].snapshotTree() }
         val sheetTrees = trees.filter { it.contains(TITLE) }
         assertTrue(
             "No semantics root carried the sheet title '$TITLE'; the snapshot captured the wrong " +
@@ -97,11 +98,6 @@ val trees = (0 until count).map { collection[it].snapshotTree() }
         return sheetTrees.joinToString("\n")
     }
 
-    /**
-     * Guards against a snapshot that captured the wrong root: the tree must still
-     * name the [expected] strings the sheet is supposed to expose, not just an
-     * empty scaffold.
-     */
     private fun assertSnapshotHasContent(
         tree: String,
         vararg expected: String,
@@ -137,24 +133,23 @@ val trees = (0 until count).map { collection[it].snapshotTree() }
         )
     }
 
-    /** Same record switch as the text goldens: `-PrecordTexts` reaches the test JVM as `-DrecordTexts=true`. */
     private fun recordRequested(): Boolean {
         val value = System.getProperty("recordTexts").orEmpty()
         return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
     }
 
-    /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
     private fun snapshotFile(name: String): File {
         var dir = File("").absoluteFile
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     private companion object {
-        const val TITLE = "Background Location"
+        const val TITLE = "Title"
+        const val RATIONALE = "Rationale body"
         const val NOT_NOW_LABEL = "Not Now"
-        const val CONTINUE_LABEL = "Continue"
+        const val ACTION_LABEL = "Do It"
     }
 }

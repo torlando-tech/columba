@@ -147,7 +147,7 @@ class ContactFilterChipsSemanticsTest {
 
     /**
      * Compares [tree] with the snapshot recorded as [name] under
-     * `app/src/test/resources/semantics/`, recording it and then failing when the file is
+     * `ui/src/test/resources/semantics/`, recording it and then failing when the file is
      * absent: a golden can never reach review unread, and CI cannot pass by regenerating
      * it.
      */
@@ -179,7 +179,7 @@ class ContactFilterChipsSemanticsTest {
         while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private companion object {

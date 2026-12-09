@@ -33,7 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.CallAudioRoute
 
 /**
@@ -161,7 +161,7 @@ private fun CallAudioRouteRow(
 
 /** Localized label: builtin devices are named from resources, headsets by product name. */
 @Composable
-internal fun callAudioRouteLabel(route: CallAudioRoute): String =
+public fun callAudioRouteLabel(route: CallAudioRoute): String =
     when (route.type) {
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> stringResource(R.string.call_earpiece)
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> stringResource(R.string.call_speaker)
@@ -176,7 +176,7 @@ internal fun callAudioRouteLabel(route: CallAudioRoute): String =
  * "Bluetooth" on the call screen and device names in the picker.
  */
 @Composable
-internal fun callAudioRouteShortLabel(route: CallAudioRoute): String =
+public fun callAudioRouteShortLabel(route: CallAudioRoute): String =
     when (route.type) {
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> stringResource(R.string.call_earpiece)
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> stringResource(R.string.call_speaker)
@@ -194,7 +194,7 @@ internal fun callAudioRouteShortLabel(route: CallAudioRoute): String =
         else -> callAudioRouteLabel(route)
     }
 
-internal fun callAudioRouteIcon(type: Int): ImageVector =
+public fun callAudioRouteIcon(type: Int): ImageVector =
     when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Icons.Default.PhoneInTalk
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Icons.Default.VolumeUp

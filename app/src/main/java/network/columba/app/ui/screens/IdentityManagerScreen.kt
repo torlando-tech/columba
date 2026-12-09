@@ -414,6 +414,22 @@ fun IdentityManagerScreen(
         )
     }
 
+    when (val importAuth = uiState) {
+        is IdentityManagerUiState.ImportPasswordRequired -> {
+            ExportPasswordDialog(
+                onDismiss = { viewModel.resetUiState() },
+                onConfirm = { password ->
+                    viewModel.continueEncryptedImport(
+                        importAuth.portableBlob,
+                        importAuth.displayName,
+                        password,
+                    )
+                },
+            )
+        }
+        else -> {}
+    }
+
     if (showImportTypeDialog) {
         ImportTypeDialog(
             onDismiss = { showImportTypeDialog = false },

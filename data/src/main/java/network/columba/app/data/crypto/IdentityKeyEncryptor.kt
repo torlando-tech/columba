@@ -53,8 +53,21 @@ class IdentityKeyEncryptor
             const val VERSION_DEVICE_ONLY: Byte = 0x01
             const val VERSION_DEVICE_AND_PASSWORD: Byte = 0x02
 
+            /**
+             * Password-protected storage whose password layer is the OUTERMOST
+             * unwrap after the device layer: [0x03][IV][AES_dev(passwordBlob)],
+             * where passwordBlob is the portable [salt][IV][AES_pw(pt)] wire
+             * format. The device layer unwraps automatically (Keystore), so the
+             * portable blob can be exported without the password, and the
+             * password is only needed to USE the key.
+             */
+            const val VERSION_PASSWORD_PORTABLE: Byte = 0x03
+
             // Expected key size
             const val IDENTITY_KEY_SIZE = 64
+
+            /** Portable password blob: [salt 32][IV 12][AES_pw(64-byte key)+tag 16]. */
+            const val PORTABLE_BLOB_SIZE = SALT_LENGTH + GCM_IV_LENGTH + IDENTITY_KEY_SIZE + GCM_TAG_LENGTH / 8
         }
 
         private val secureRandom = SecureRandom()
@@ -449,6 +462,29 @@ class IdentityKeyEncryptor
                 "Identity key must be $IDENTITY_KEY_SIZE bytes, got ${plainKeyData.size}"
             }
 
+            return createPasswordBlob(plainKeyData, password)
+        }
+
+        /**
+         * Decrypt key data from migration export.
+         *
+         * @param encryptedData Encrypted export data
+         * @param password Export password
+         * @return Decrypted 64-byte identity key
+         */
+        fun decryptFromExport(
+            encryptedData: ByteArray,
+            password: CharArray,
+        ): ByteArray = unwrapPasswordBlob(encryptedData, password)
+
+        /**
+         * Build the portable password blob: [32-byte salt][12-byte IV][AES_pw(pt)][16-byte tag].
+         * The wire format shared by [encryptForExport] and the v3 local-store format.
+         */
+        private fun createPasswordBlob(
+            plainKeyData: ByteArray,
+            password: CharArray,
+        ): ByteArray {
             val salt = ByteArray(SALT_LENGTH)
             secureRandom.nextBytes(salt)
 
@@ -469,22 +505,19 @@ class IdentityKeyEncryptor
         }
 
         /**
-         * Decrypt key data from migration export.
-         *
-         * @param encryptedData Encrypted export data
-         * @param password Export password
-         * @return Decrypted 64-byte identity key
+         * Password-unwrap a blob produced by [createPasswordBlob] — no version
+         * byte, unlike [decryptFromExport]'s historical contract.
          */
-        fun decryptFromExport(
-            encryptedData: ByteArray,
+        private fun unwrapPasswordBlob(
+            passwordBlob: ByteArray,
             password: CharArray,
         ): ByteArray {
             val minSize = SALT_LENGTH + GCM_IV_LENGTH + IDENTITY_KEY_SIZE
-            if (encryptedData.size < minSize) {
-                throw CorruptedKeyException("Export data too short")
+            if (passwordBlob.size < minSize) {
+                throw CorruptedKeyException("Password blob too short")
             }
 
-            val buffer = ByteBuffer.wrap(encryptedData)
+            val buffer = ByteBuffer.wrap(passwordBlob)
 
             val salt = ByteArray(SALT_LENGTH)
             buffer.get(salt)
@@ -502,9 +535,135 @@ class IdentityKeyEncryptor
                 cipher.init(Cipher.DECRYPT_MODE, exportKey, GCMParameterSpec(GCM_TAG_LENGTH, iv))
                 cipher.doFinal(ciphertext)
             } catch (e: Exception) {
-                throw WrongPasswordException("Export password incorrect or data corrupted", e)
+                secureWipe(exportKey.encoded)
+                throw WrongPasswordException("Password incorrect or data corrupted", e)
             } finally {
                 secureWipe(exportKey.encoded)
+            }
+        }
+
+        /**
+         * Encrypt identity key data for local password-protected storage (v3).
+         *
+         * Format: [0x03][12-byte IV][AES_dev(password blob)]
+         *
+         * Unlike the legacy v2 format (password outermost), the device layer is
+         * OUTERMOST here: it unwraps automatically via the Keystore, so the
+         * inner portable password blob can be exported without the password,
+         * while using the key still requires it.
+         *
+         * @param plainKeyData The 64-byte identity key to encrypt
+         * @param password The user's password
+         * @return v3 storage blob
+         */
+        fun encryptForLocalStore(
+            plainKeyData: ByteArray,
+            password: CharArray,
+        ): ByteArray {
+            require(plainKeyData.size == IDENTITY_KEY_SIZE) {
+                "Identity key must be $IDENTITY_KEY_SIZE bytes, got ${plainKeyData.size}"
+            }
+
+            val passwordBlob = createPasswordBlob(plainKeyData, password)
+
+            val masterKey = getOrCreateMasterKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, masterKey)
+            val iv = cipher.iv
+            val encrypted = cipher.doFinal(passwordBlob)
+
+            return ByteBuffer.allocate(1 + GCM_IV_LENGTH + encrypted.size)
+                .put(VERSION_PASSWORD_PORTABLE)
+                .put(iv)
+                .put(encrypted)
+                .array()
+        }
+
+        /**
+         * Wrap an already-portable password blob for local v3 storage without
+         * any plaintext access. Used on import: the blob arrives password-
+         * encrypted, the device layer is added locally, and the password is
+         * only asked for when the identity is first used.
+         */
+        fun wrapPortableForLocalStore(portableBlob: ByteArray): ByteArray {
+            val masterKey = getOrCreateMasterKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, masterKey)
+            val iv = cipher.iv
+            val encrypted = cipher.doFinal(portableBlob)
+
+            return ByteBuffer.allocate(1 + GCM_IV_LENGTH + encrypted.size)
+                .put(VERSION_PASSWORD_PORTABLE)
+                .put(iv)
+                .put(encrypted)
+                .array()
+        }
+
+        /**
+         * Decrypt a v3 local-store blob: device-unwrap, then password-unwrap.
+         *
+         * @throws WrongPasswordException if the password is incorrect
+         * @throws CorruptedKeyException if data is corrupted or tampered
+         */
+        fun decryptForLocalStore(
+            encryptedData: ByteArray,
+            password: CharArray,
+        ): ByteArray {
+            val tooShort = encryptedData.size < 1 + GCM_IV_LENGTH + SALT_LENGTH + GCM_IV_LENGTH + IDENTITY_KEY_SIZE
+            if (encryptedData.isEmpty() || encryptedData[0] != VERSION_PASSWORD_PORTABLE || tooShort) {
+                throw CorruptedKeyException("Unsupported encryption version (expected portable password)")
+            }
+
+            val buffer = ByteBuffer.wrap(encryptedData)
+            buffer.get() // Skip version byte
+
+            val iv = ByteArray(GCM_IV_LENGTH)
+            buffer.get(iv)
+            val wrappedBlob = ByteArray(buffer.remaining())
+            buffer.get(wrappedBlob)
+
+            val passwordBlob =
+                try {
+                    val masterKey = getOrCreateMasterKey()
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, masterKey, GCMParameterSpec(GCM_TAG_LENGTH, iv))
+                    cipher.doFinal(wrappedBlob)
+                } catch (e: Exception) {
+                    throw CorruptedKeyException("Device unwrap failed - key may be corrupted or tampered", e)
+                }
+
+            return unwrapPasswordBlob(passwordBlob, password)
+        }
+
+        /**
+         * Strip the device layer from a v3 storage blob, yielding the portable
+         * password blob ([salt][IV][AES_pw(pt)][tag]) for export. Requires no
+         * password — the device layer unwraps via the Keystore — which is the
+         * point: exporting a password-protected identity never needs its
+         * password, only using or restoring the key does.
+         *
+         * @throws CorruptedKeyException if the blob is not a v3 blob
+         */
+        fun peelToPortableEncrypted(encryptedData: ByteArray): ByteArray {
+            if (encryptedData.isEmpty() || encryptedData[0] != VERSION_PASSWORD_PORTABLE) {
+                throw CorruptedKeyException("Unsupported encryption version (expected portable password)")
+            }
+
+            val buffer = ByteBuffer.wrap(encryptedData)
+            buffer.get() // Skip version byte
+
+            val iv = ByteArray(GCM_IV_LENGTH)
+            buffer.get(iv)
+            val wrappedBlob = ByteArray(buffer.remaining())
+            buffer.get(wrappedBlob)
+
+            return try {
+                val masterKey = getOrCreateMasterKey()
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, masterKey, GCMParameterSpec(GCM_TAG_LENGTH, iv))
+                cipher.doFinal(wrappedBlob)
+            } catch (e: Exception) {
+                throw CorruptedKeyException("Device unwrap failed - key may be corrupted or tampered", e)
             }
         }
 

@@ -20,6 +20,7 @@ import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.service.PropagationNodeManager
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -118,7 +119,6 @@ class MigrationCallHistoryRoundTripTest {
             exporter.exportData(
                 password = "archive-password",
                 includeAttachments = false,
-                exportPassword = exportPassword,
             )
             val encryptedExport = exportDirectory.listFiles()?.singleOrNull()
                 ?: error("Production exporter did not create exactly one archive")
@@ -177,16 +177,27 @@ class MigrationCallHistoryRoundTripTest {
                         keyEncryptor,
                         mockk<IdentityKeyProvider>(relaxed = true),
                     )
+                // The setup() importer holds its own relaxed mock; this test
+                // needs the pinned crypto stubs on the import side too.
+                val portableImporter =
+                    MigrationImporter(
+                        context = context,
+                        database = database,
+                        interfaceDatabase = interfaceDatabase,
+                        settingsRepository = settings,
+                        propagationNodeManager = mockk<PropagationNodeManager>(relaxed = true),
+                        keyEncryptor = keyEncryptor,
+                    )
                 val exportDirectory = File(context.cacheDir, "migration_export").apply {
                     listFiles()?.forEach(File::delete)
                 }
-                exporter.exportData(password = "archive-password", includeAttachments = false, exportPassword = null)
+                exporter.exportData(password = "archive-password", includeAttachments = false)
                 val encryptedExport = exportDirectory.listFiles()?.singleOrNull()
                     ?: error("Production exporter did not create exactly one archive")
 
                 val result =
                     requireSuccess(
-                        importer.importData(writeTempFile(encryptedExport.readBytes()), password = "archive-password"),
+                        portableImporter.importData(writeTempFile(encryptedExport.readBytes()), password = "archive-password"),
                     )
 
                 assertEquals(0, result.callHistoryImported)
@@ -260,8 +271,91 @@ class MigrationCallHistoryRoundTripTest {
         return Uri.fromFile(file)
     }
 
+    @Test
+    fun `portable v3 key blob round trips without a password and stays password-protected`() =
+        runTest {
+            val source = Room.inMemoryDatabaseBuilder(context, ColumbaDatabase::class.java).allowMainThreadQueries().build()
+            try {
+                // A v3 (portable password) identity: stored blob is the device
+                // wrapper over the portable password blob. A distinct hash, so
+                // the destination DB (which pre-inserts LOCAL_IDENTITY) imports
+                // it as a new identity rather than skipping it.
+                val storedBlob = ByteArray(140) { (it + 1).toByte() }
+                val portableBlob = ByteArray(124) { (it + 2).toByte() }
+                source.localIdentityDao().insert(
+                    identity().copy(
+                        identityHash = PORTABLE_IDENTITY,
+                        keyData = null,
+                        encryptedKeyData = storedBlob,
+                        keyEncryptionVersion = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
+                    ),
+                )
+
+                val interfaceDao = mockk<InterfaceDao>(relaxed = true)
+                every { interfaceDao.getAllInterfaces() } returns flowOf(emptyList())
+                val interfaceDatabase = mockk<InterfaceDatabase>(relaxed = true)
+                every { interfaceDatabase.interfaceDao() } returns interfaceDao
+                val settings = mockk<SettingsRepository>(relaxed = true)
+                coEvery { settings.exportAllPreferences() } returns emptyList()
+                val keyEncryptor = mockk<IdentityKeyEncryptor>()
+                // The device layer peels without any password.
+                every { keyEncryptor.peelToPortableEncrypted(storedBlob) } returns portableBlob
+                // The importer re-wraps the portable blob with the local device key.
+                val rewrappedBlob = ByteArray(140) { (it + 3).toByte() }
+                every { keyEncryptor.wrapPortableForLocalStore(portableBlob) } returns rewrappedBlob
+
+                val exporter =
+                    MigrationExporter(
+                        context,
+                        source,
+                        interfaceDatabase,
+                        settings,
+                        keyEncryptor,
+                        mockk<IdentityKeyProvider>(relaxed = true),
+                    )
+                // The setup() importer holds its own relaxed mock; this test
+                // needs the pinned crypto stubs on the import side too.
+                val portableImporter =
+                    MigrationImporter(
+                        context = context,
+                        database = database,
+                        interfaceDatabase = interfaceDatabase,
+                        settingsRepository = settings,
+                        propagationNodeManager = mockk<PropagationNodeManager>(relaxed = true),
+                        keyEncryptor = keyEncryptor,
+                    )
+
+                val exportDirectory = File(context.cacheDir, "migration_export").apply {
+                    listFiles()?.forEach(File::delete)
+                }
+                exporter.exportData(password = "archive-password", includeAttachments = false)
+                val encryptedExport = exportDirectory.listFiles()?.singleOrNull()
+                    ?: error("Production exporter did not create exactly one archive")
+
+                val result =
+                    requireSuccess(
+                        portableImporter.importData(
+                            writeTempFile(encryptedExport.readBytes()),
+                            password = "archive-password",
+                            importPassword = null,
+                        ),
+                    )
+                assertEquals(1, result.identitiesImported)
+
+                // The imported identity is stored as v3 with the re-wrapped
+                // blob: still password-protected, never decrypted in transit.
+                val imported = database.localIdentityDao().getIdentity(PORTABLE_IDENTITY)
+                requireNotNull(imported)
+                assertEquals(IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(), imported.keyEncryptionVersion)
+                assertArrayEquals(rewrappedBlob, imported.encryptedKeyData)
+            } finally {
+                source.close()
+            }
+        }
+
     private companion object {
         const val LOCAL_IDENTITY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         const val REMOTE_IDENTITY = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        const val PORTABLE_IDENTITY = "cccccccccccccccccccccccccccccccc"
     }
 }

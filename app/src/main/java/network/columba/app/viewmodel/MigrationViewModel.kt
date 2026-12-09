@@ -145,10 +145,6 @@ class MigrationViewModel
                             password = password,
                             onProgress = { progress -> _exportProgress.value = progress },
                             includeAttachments = _includeAttachments.value,
-                            // Same password protects the keys themselves, so
-                            // keysEncrypted=true and import re-derives them
-                            // from the one password the importer already asks for.
-                            exportPassword = password.toCharArray(),
                         )
 
                     result.fold(

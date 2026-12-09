@@ -32,7 +32,10 @@ data class MigrationBundle(
     val keysEncrypted: Boolean = false,
 ) {
     companion object {
-        const val CURRENT_VERSION = 10
+        const val CURRENT_VERSION = 11
+
+        /** First bundle version whose protected identities carry portable (v3) blobs. */
+        const val PORTABLE_KEY_VERSION = 11
 
         /** First bundle version whose `ConversationExport` carries the preview's thread. */
         const val PREVIEW_THREAD_FIELD_VERSION = 10

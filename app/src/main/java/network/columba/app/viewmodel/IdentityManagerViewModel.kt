@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.columba.app.R
+import network.columba.app.data.crypto.IdentityKeyEncryptor
 import network.columba.app.data.crypto.WrongPasswordException
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
@@ -322,6 +323,15 @@ class IdentityManagerViewModel
                             return@launch
                         }
 
+                    // A 124-byte file is a portable encrypted (v3) key exported
+                    // by this app: its password verifies the blob and derives
+                    // the identity hash before registration.
+                    if (fileData.size == IdentityKeyEncryptor.PORTABLE_BLOB_SIZE) {
+                        _uiState.value =
+                            IdentityManagerUiState.ImportPasswordRequired(fileData, displayName)
+                        return@launch
+                    }
+
                     // Import via Python service
                     val result = rnsCore.importIdentityFile(fileData, displayName)
 
@@ -402,7 +412,16 @@ class IdentityManagerViewModel
         ) {
             viewModelScope.launch {
                 try {
-                    val needsPassword = identityRepository.requiresPassword(identityHash)
+                    // v3 (portable password) identities export in their
+                    // encrypted state: the device layer peels via the Keystore,
+                    // so no identity password is needed — only the
+                    // device-credential gate, like unprotected identities.
+                    // Legacy v2 identities keep their password dialog: their
+                    // password layer is outermost and cannot be peeled.
+                    val needsPassword =
+                        identityRepository.requiresPassword(identityHash) &&
+                            identities.value.find { it.identityHash == identityHash }?.keyEncryptionVersion !=
+                            IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
                     _uiState.value =
                         IdentityManagerUiState.ExportAuthRequired(
                             identityHash = identityHash,
@@ -423,9 +442,16 @@ class IdentityManagerViewModel
          * Continue an export after the auth gate: the password came from the
          * password dialog, or [password] is null for the device-credential path.
          *
-         * Clears any cached decrypted key first so the supplied password is
-         * actually verified against the encrypted blob instead of hitting the
-         * in-memory cache, then proceeds with the former export bodies.
+         * For v3 (portable password) identities the stored key is exported in
+         * its encrypted state — the portable password blob — with no password
+         * prompt: the device layer peels via the Keystore, and the password is
+         * only needed to USE or RESTORE the key. The exported artifact is a
+         * Columba encrypted key file, not a plaintext RNS identity file.
+         *
+         * For everything else the cached decrypted key is cleared first so the
+         * supplied password is actually verified against the encrypted blob
+         * instead of hitting the in-memory cache, then the plaintext key is
+         * written through the native protocol as before.
          */
         fun continueExport(
             identityHash: String,
@@ -437,27 +463,33 @@ class IdentityManagerViewModel
                 try {
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_exporting))
 
-                    identityRepository.clearCachedKey(identityHash)
+                    val portable = identityKeyProvider.getPortableEncryptedKeyData(identityHash)
+                    val fileData =
+                        if (portable.isSuccess) {
+                            portable.getOrThrow()
+                        } else {
+                            identityRepository.clearCachedKey(identityHash)
 
-                    // Decrypt the Keystore-wrapped key, hand it to the native
-                    // protocol which just writes it to the user-chosen scratch
-                    // path. No plaintext file touches reticulum/identities/.
-                    val keyData =
-                        identityKeyProvider.getDecryptedKeyData(identityHash, password).getOrElse { error ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    if (error is WrongPasswordException) {
-                                        UiMessage.Text(R.string.identity_password_wrong)
-                                    } else {
-                                        UiMessage.Text(
-                                            R.string.identity_decrypt_key_failed,
-                                            listOf(error.message ?: "null"),
+                            // Decrypt the Keystore-wrapped key, hand it to the native
+                            // protocol which just writes it to the user-chosen scratch
+                            // path. No plaintext file touches reticulum/identities/.
+                            val keyData =
+                                identityKeyProvider.getDecryptedKeyData(identityHash, password).getOrElse { error ->
+                                    _uiState.value =
+                                        IdentityManagerUiState.Error(
+                                            if (error is WrongPasswordException) {
+                                                UiMessage.Text(R.string.identity_password_wrong)
+                                            } else {
+                                                UiMessage.Text(
+                                                    R.string.identity_decrypt_key_failed,
+                                                    listOf(error.message ?: "null"),
+                                                )
+                                            },
                                         )
-                                    },
-                                )
-                            return@launch
+                                    return@launch
+                                }
+                            rnsCore.exportIdentityFile(keyData, filePath)
                         }
-                    val fileData = rnsCore.exportIdentityFile(keyData, filePath)
 
                     if (fileData.isEmpty()) {
                         _uiState.value = IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_export_failed))
@@ -492,6 +524,71 @@ class IdentityManagerViewModel
         }
 
         /**
+         * Continue an encrypted (v3) key-file import after the password
+         * dialog: verify the portable blob by unwrapping it, register the
+         * identity through the normal import path, then re-protect it with
+         * the same password so the imported identity stays password-protected.
+         */
+        fun continueEncryptedImport(
+            portableBlob: ByteArray,
+            displayName: String,
+            password: CharArray,
+        ) {
+            viewModelScope.launch {
+                try {
+                    _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_importing))
+
+                    val keyData =
+                        try {
+                            identityKeyProvider.decryptPortableBlob(portableBlob, password)
+                        } catch (_: WrongPasswordException) {
+                            _uiState.value =
+                                IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_password_wrong))
+                            return@launch
+                        }
+
+                    val result = rnsCore.importIdentityFile(keyData, displayName)
+                    if (result.containsKey("error")) {
+                        _uiState.value =
+                            IdentityManagerUiState.Error(
+                                (result["error"] as? String)?.let { UiMessage.Raw(it) }
+                                    ?: UiMessage.Text(R.string.error_unknown),
+                            )
+                        return@launch
+                    }
+
+                    val identityHash = checkNotNull(result["identity_hash"] as? String) { "No identity_hash in result" }
+
+                    if (identities.value.any { it.identityHash == identityHash }) {
+                        _uiState.value =
+                            IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_already_exists))
+                        return@launch
+                    }
+
+                    // Re-register the imported plaintext through the repository
+                    // (device-layer storage), then re-apply the password layer
+                    // so the identity arrives protected, exactly as it was.
+                    identityRepository.importIdentity(
+                        identityHash = identityHash,
+                        displayName = displayName,
+                        destinationHash = checkNotNull(result["destination_hash"] as? String),
+                        filePath = checkNotNull(result["file_path"] as? String),
+                        keyData = keyData,
+                    ).onSuccess {
+                        identityKeyProvider.enablePasswordProtection(identityHash, password)
+                        _uiState.value =
+                            IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
+                    }.onFailure { e ->
+                        _uiState.value = IdentityManagerUiState.Error(e.toUiMessage(R.string.identity_save_imported_failed))
+                    }
+                } catch (e: Exception) {
+                    _uiState.value =
+                        IdentityManagerUiState.Error(e.toUiMessage(R.string.identity_import_failed))
+                }
+            }
+        }
+
+        /**
          * Import an identity from a Base32-encoded text string.
          *
          * This is the primary import path for Sideband interoperability.
@@ -517,6 +614,14 @@ class IdentityManagerViewModel
                         }
 
                     if (fileData.size != 64) {
+                        // A 124-byte file is a portable encrypted (v3) key
+                        // exported by this app: its password is required to
+                        // verify the blob and derive the identity hash.
+                        if (fileData.size == IdentityKeyEncryptor.PORTABLE_BLOB_SIZE) {
+                            _uiState.value =
+                                IdentityManagerUiState.ImportPasswordRequired(fileData, displayName)
+                            return@launch
+                        }
                         throw IdentityFileInvalidException(
                             UiMessage.Text(R.string.identity_invalid_key_size, listOf(fileData.size)),
                         )
@@ -880,6 +985,17 @@ sealed class IdentityManagerUiState {
         val filePath: String,
         val asText: Boolean,
         val needsPassword: Boolean,
+    ) : IdentityManagerUiState()
+
+    /**
+     * An imported key file is a portable encrypted (v3) blob: its password is
+     * needed to verify the blob and derive the identity hash before it can be
+     * registered. The screen shows a password dialog, then calls back into
+     * `continueEncryptedImport`.
+     */
+    data class ImportPasswordRequired(
+        val portableBlob: ByteArray,
+        val displayName: String,
     ) : IdentityManagerUiState()
 }
 

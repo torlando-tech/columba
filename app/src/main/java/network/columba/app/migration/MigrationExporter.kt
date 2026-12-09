@@ -71,20 +71,20 @@ class MigrationExporter
          *
          * @param onProgress Callback for progress updates (0.0 to 1.0)
          * @param includeAttachments Whether to include file/image attachments in the export
-         * @param exportPassword Optional password to encrypt identity keys in the export.
-         *                       If null, keys are exported in plaintext (legacy format).
+         *                         Password-protected (v3) identities export
+         *                         their portable encrypted blob regardless; the
+         *                         password never touches the export flow.
          * @return URI to the exported file via FileProvider, or null on failure
          */
         suspend fun exportData(
             password: String,
             onProgress: (Float) -> Unit = {},
             includeAttachments: Boolean = true,
-            exportPassword: CharArray? = null,
         ): Result<Uri> =
             withContext(Dispatchers.IO) {
                 val diagnosticSession = MemoryDiagnostics.operationStarted(MemoryDiagnosticOperation.EXPORT)
                 try {
-                    Log.i(TAG, "Starting migration export (encrypted: ${exportPassword != null})...")
+                    Log.i(TAG, "Starting migration export...")
                     onProgress(0.05f)
 
                     // Collect all data
@@ -95,8 +95,7 @@ class MigrationExporter
                     val userData = collectUserData(identities, onProgress)
                     onProgress(0.5f)
 
-                    val identityExports = exportIdentities(identities, exportPassword)
-                    val keysEncrypted = exportPassword != null
+                    val identityExports = exportIdentities(identities)
                     onProgress(0.55f)
 
                     val announceExports = exportAnnounces()
@@ -141,7 +140,7 @@ class MigrationExporter
                             settings = settingsExport,
                             attachmentManifest = attachmentRefs,
                             ratchetFiles = ratchetRefs,
-                            keysEncrypted = keysEncrypted,
+                            keysEncrypted = false,
                         )
 
                     // Create ZIP file, then encrypt it
@@ -271,21 +270,28 @@ class MigrationExporter
 
         private suspend fun exportIdentities(
             identities: List<network.columba.app.data.db.entity.LocalIdentityEntity>,
-            exportPassword: CharArray? = null,
         ): List<IdentityExport> {
             return identities.map { identity ->
-                // Get decrypted key data (from encrypted storage or file)
-                val plainKeyData = getDecryptedKeyData(identity)
-
-                if (plainKeyData != null && exportPassword != null) {
-                    // Encrypt for export with password
-                    val encryptedForExport = keyEncryptor.encryptForExport(plainKeyData, exportPassword)
+                if (identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()) {
+                    // Password-protected (v3): export the portable password
+                    // blob AS-IS. The device layer peels without the password,
+                    // and the importer re-wraps it locally, so the identity
+                    // arrives still password-protected. Never decrypted here.
+                    val storedBlob = identity.encryptedKeyData
+                    if (storedBlob == null) {
+                        Log.w(TAG, "v3 identity ${identity.identityHash} has no stored blob; exporting without key")
+                    }
                     IdentityExport(
                         identityHash = identity.identityHash,
                         displayName = identity.displayName,
                         destinationHash = identity.destinationHash,
-                        keyData = "", // Empty for encrypted exports
-                        encryptedKeyData = Base64.encodeToString(encryptedForExport, Base64.NO_WRAP),
+                        keyData = "",
+                        encryptedKeyData = storedBlob?.let {
+                            Base64.encodeToString(
+                                keyEncryptor.peelToPortableEncrypted(it),
+                                Base64.NO_WRAP,
+                            )
+                        },
                         isKeyEncrypted = true,
                         createdTimestamp = identity.createdTimestamp,
                         lastUsedTimestamp = identity.lastUsedTimestamp,
@@ -295,7 +301,21 @@ class MigrationExporter
                         iconBackgroundColor = identity.iconBackgroundColor,
                     )
                 } else {
-                    // Legacy unencrypted format
+                    // Unprotected (v0/v1) or legacy v2: decrypt what we can and
+                    // export the plaintext key inside the password-encrypted
+                    // bundle. v2 blobs whose keys are not cached cannot be
+                    // decrypted without their password — they export metadata-
+                    // only, with a warning (pre-existing behavior).
+                    val plainKeyData = getDecryptedKeyData(identity)
+                    if (plainKeyData == null &&
+                        identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt()
+                    ) {
+                        Log.w(
+                            TAG,
+                            "Password-protected identity ${identity.identityHash} not cached; exporting without " +
+                                "key. Change its password to upgrade it to portable storage.",
+                        )
+                    }
                     IdentityExport(
                         identityHash = identity.identityHash,
                         displayName = identity.displayName,

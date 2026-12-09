@@ -112,12 +112,59 @@ class IdentityKeyProvider
             }
 
         /**
+         * Get the portable encrypted form of a password-protected identity's
+         * key — the inner password blob, restorable on any device — without
+         * needing the password. Only possible for v3 storage (device layer
+         * outermost); legacy v2 blobs keep their password layer outermost and
+         * cannot be peeled without the password.
+         */
+        suspend fun getPortableEncryptedKeyData(identityHash: String): Result<ByteArray> =
+            withContext(Dispatchers.IO) {
+                try {
+                    val identity =
+                        identityDao.getIdentity(identityHash)
+                            ?: return@withContext Result.failure(
+                                KeyNotFoundException("Identity not found: ${identityHash.take(8)}..."),
+                            )
+
+                    if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()) {
+                        return@withContext Result.failure(
+                            IllegalStateException(
+                                "Identity key is not in portable encrypted form (v3); password required to export",
+                            ),
+                        )
+                    }
+
+                    val encryptedData = identity.encryptedKeyData
+                        ?: return@withContext Result.failure(
+                            CorruptedKeyException("No encrypted key data for password-protected identity"),
+                        )
+
+                    Result.success(encryptor.peelToPortableEncrypted(encryptedData))
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to peel portable key for ${identityHash.take(8)}...", e)
+                    Result.failure(e)
+                }
+            }
+
+        /**
+         * Verify and unwrap a portable password blob with the identity's
+         * password. Used on import of individually exported encrypted key
+         * files, where the identity hash can only be derived after unwrap.
+         */
+        fun decryptPortableBlob(
+            portableBlob: ByteArray,
+            password: CharArray,
+        ): ByteArray = encryptor.decryptFromExport(portableBlob, password)
+
+        /**
          * Check if an identity requires a password to unlock.
          */
         suspend fun requiresPassword(identityHash: String): Boolean =
             withContext(Dispatchers.IO) {
                 val identity = identityDao.getIdentity(identityHash) ?: return@withContext false
-                identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt()
+                identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() ||
+                    identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
             }
 
         /**
@@ -130,7 +177,9 @@ class IdentityKeyProvider
             withContext(Dispatchers.IO) {
                 val identity = identityDao.getIdentity(identityHash) ?: return@withContext false
 
-                if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt()) {
+                if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() &&
+                    identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
+                ) {
                     return@withContext true // Not password protected
                 }
 
@@ -177,14 +226,17 @@ class IdentityKeyProvider
                     // Create password verification hash
                     val verificationHash = encryptor.createPasswordVerificationHash(password, salt)
 
-                    // Add password protection layer
-                    val passwordEncrypted = encryptor.addPasswordProtection(currentEncryptedData, password)
+                    // Add password protection as a v3 portable layer: device
+                    // layer outermost, portable password blob innermost, so the
+                    // stored key can be exported without the password.
+                    val plainKeyData = encryptor.decryptWithDeviceKey(currentEncryptedData)
+                    val passwordEncrypted = encryptor.encryptForLocalStore(plainKeyData, password)
 
                     // Update database
                     identityDao.updatePasswordProtection(
                         identityHash = identityHash,
                         encryptedKeyData = passwordEncrypted,
-                        version = IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt(),
+                        version = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
                         passwordSalt = salt,
                         passwordVerificationHash = verificationHash,
                     )
@@ -217,7 +269,9 @@ class IdentityKeyProvider
                         identityDao.getIdentity(identityHash)
                             ?: return@withContext Result.failure(KeyNotFoundException("Identity not found"))
 
-                    if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt()) {
+                    if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() &&
+                        identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
+                    ) {
                         return@withContext Result.failure(
                             IllegalStateException("Identity is not password protected"),
                         )
@@ -228,7 +282,13 @@ class IdentityKeyProvider
                             ?: return@withContext Result.failure(IllegalStateException("No encrypted data"))
 
                     // Remove password protection
-                    val deviceOnlyEncrypted = encryptor.removePasswordProtection(encryptedData, currentPassword)
+                    val deviceOnlyEncrypted =
+                        if (identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()) {
+                            val plainKeyData = encryptor.decryptForLocalStore(encryptedData, currentPassword)
+                            encryptor.encryptWithDeviceKey(plainKeyData)
+                        } else {
+                            encryptor.removePasswordProtection(encryptedData, currentPassword)
+                        }
 
                     // Update database: set device-only key data and clear password metadata
                     identityDao.clearPasswordProtection(
@@ -261,7 +321,9 @@ class IdentityKeyProvider
                         identityDao.getIdentity(identityHash)
                             ?: return@withContext Result.failure(KeyNotFoundException("Identity not found"))
 
-                    if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt()) {
+                    if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() &&
+                        identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
+                    ) {
                         return@withContext Result.failure(
                             IllegalStateException("Identity is not password protected"),
                         )
@@ -272,7 +334,13 @@ class IdentityKeyProvider
                             ?: return@withContext Result.failure(IllegalStateException("No encrypted data"))
 
                     // Change password
-                    val newEncrypted = encryptor.changePassword(encryptedData, oldPassword, newPassword)
+                    val newEncrypted =
+                        if (identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()) {
+                            val plainKeyData = encryptor.decryptForLocalStore(encryptedData, oldPassword)
+                            encryptor.encryptForLocalStore(plainKeyData, newPassword)
+                        } else {
+                            encryptor.changePassword(encryptedData, oldPassword, newPassword)
+                        }
 
                     // Generate new salt and verification hash
                     val newSalt = ByteArray(32)
@@ -283,7 +351,7 @@ class IdentityKeyProvider
                     identityDao.updatePasswordProtection(
                         identityHash = identityHash,
                         encryptedKeyData = newEncrypted,
-                        version = IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt(),
+                        version = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
                         passwordSalt = newSalt,
                         passwordVerificationHash = newVerificationHash,
                     )
@@ -452,7 +520,7 @@ class IdentityKeyProvider
                         encryptor.decryptWithDeviceKey(encryptedData)
                     }
                     IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() -> {
-                        // Device + password encryption
+                        // Device + password encryption (legacy v2: password outermost)
                         if (password == null) {
                             throw WrongPasswordException("Password required for this identity")
                         }
@@ -460,6 +528,16 @@ class IdentityKeyProvider
                             identity.encryptedKeyData
                                 ?: throw CorruptedKeyException("No encrypted key data for password-protected identity")
                         encryptor.decryptWithPassword(encryptedData, password)
+                    }
+                    IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt() -> {
+                        // Portable password storage (v3: device layer outermost)
+                        if (password == null) {
+                            throw WrongPasswordException("Password required for this identity")
+                        }
+                        val encryptedData =
+                            identity.encryptedKeyData
+                                ?: throw CorruptedKeyException("No encrypted key data for password-protected identity")
+                        encryptor.decryptForLocalStore(encryptedData, password)
                     }
                     else -> {
                         throw CorruptedKeyException("Unknown encryption version: ${identity.keyEncryptionVersion}")

@@ -76,6 +76,11 @@ class IdentityManagerViewModelTest {
             Result.success(Unit)
         }
 
+        // Default stub: no identity is in portable (v3) encrypted form, so
+        // continueExport falls through to the password-decrypt path.
+        coEvery { mockKeyProvider.getPortableEncryptedKeyData(any()) } returns
+            Result.failure(IllegalStateException("not portable"))
+
         // Default stub: any identity's Keystore-wrapped key decrypts cleanly.
         coEvery { mockKeyProvider.getDecryptedKeyData(any(), any()) } returns
             Result.success("stub_key_data".toByteArray())
@@ -821,6 +826,39 @@ class IdentityManagerViewModelTest {
                     mockRepository.clearCachedKey("id1")
                     mockKeyProvider.getDecryptedKeyData("id1", null)
                 }
+            }
+        }
+
+    @Test
+    fun continueExport_portableIdentity_exportsEncryptedBlobWithoutDecrypt() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            // Given — the identity is in portable (v3) encrypted form: the
+            // device layer peels without any password, and the exported
+            // artifact is the password blob itself, never the plaintext.
+            val portableBlob = ByteArray(124) { it.toByte() }
+            val mockUri = mockk<Uri>()
+            coEvery { mockKeyProvider.getPortableEncryptedKeyData("id1") } returns
+                Result.success(portableBlob)
+            coEvery { mockRepository.exportIdentity("id1", portableBlob) } returns Result.success(mockUri)
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When — password is null: no password is required to export.
+                viewModel.continueExport("id1", "/test/path", asText = false, password = null)
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then — the blob goes to the share flow and the native
+                // plaintext export path is never touched.
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                val exportState = awaitItem()
+                assertTrue(exportState is IdentityManagerUiState.ExportReady)
+                assertEquals(mockUri, (exportState as IdentityManagerUiState.ExportReady).uri)
+                coVerify(exactly = 0) { mockRepository.clearCachedKey("id1") }
+                coVerify(exactly = 0) { mockKeyProvider.getDecryptedKeyData(any(), any()) }
+                coVerify(exactly = 0) { mockProtocol.exportIdentityFile(any(), any()) }
             }
         }
 

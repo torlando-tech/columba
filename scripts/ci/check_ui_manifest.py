@@ -65,7 +65,7 @@ def manifest(root):
     for rel_root in MANIFEST_ROOTS:
         ui_root = root / rel_root
         if not ui_root.is_dir():
-            if "/ui/" in rel_root:
+            if rel_root.startswith("ui/"):
                 continue  # :ui module root not yet populated for this subtree
             raise OSError(f"UI source root missing: {rel_root}")
         for path in sorted(ui_root.rglob("*.kt")):

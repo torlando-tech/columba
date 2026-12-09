@@ -84,6 +84,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended") // copied from app/build.gradle.kts
     implementation(project(":rns-api")) // NetworkStatus for OfflineModeBanner; module dep copied from app/build.gradle.kts
     implementation(project(":data"))
+    implementation(libs.compose.activity)
+    implementation(libs.core.ktx)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

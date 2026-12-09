@@ -17,11 +17,12 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Layer A for [ServiceRestartBanner]
+ * Layer A for the notification-permission warning card
  * (`.scratch/ui-extraction-harness/plan-harness.md` §1): the merged accessibility
- * tree recorded as text. The banner is stateless — one visible state — so a
- * single golden pins its copy plus the indeterminate `ProgressBarRangeInfo` of
- * the spinner that marks it as work-in-progress rather than a static label.
+ * tree of [NotificationPermissionWarningCard] recorded as text for the two states
+ * it branches on — the system dialog can still appear, or Android has stopped
+ * showing it — so a later extraction of `ui/components` into `:ui` can be shown to
+ * expose the same title, body and action label per state.
  *
  * Record mode follows the text-goldens convention ([TextGoldens]): run the
  * unit-test task with `-PrecordTexts` to rewrite the files under
@@ -29,7 +30,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class ServiceRestartBannerSemanticsTest {
+class NotificationPermissionWarningCardSemanticsTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -37,17 +38,38 @@ class ServiceRestartBannerSemanticsTest {
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
     @Test
-    fun restartBanner_matchesSemanticsSnapshot() {
-        render {
-            ServiceRestartBanner()
-        }
+    fun grantableCard_matchesSemanticsSnapshot() {
+        renderCard(permanentlyDenied = false)
         val tree = rootTree()
         assertSnapshot(
-            name = "ServiceRestartBanner-restarting",
-            state = "the only state: 'Restarting Reticulum service…' copy plus an indeterminate progress spinner",
+            name = "NotificationPermissionWarningCard-grantable",
+            state = "permanentlyDenied = false: title, 'Android is blocking them' body, 'Grant permission' button (no 'Open app settings')",
             tree = tree,
         )
-        assertTreeHasContent(tree, "Restarting Reticulum service", "ProgressBarRangeInfo")
+        assertTreeHasContent(tree, "Notifications are blocked", "Grant permission")
+        assertTreeLacksContent(tree, "Open app settings", "no longer showing the permission dialog")
+    }
+
+    @Test
+    fun permanentlyDeniedCard_matchesSemanticsSnapshot() {
+        renderCard(permanentlyDenied = true)
+        val tree = rootTree()
+        assertSnapshot(
+            name = "NotificationPermissionWarningCard-permanentlyDenied",
+            state = "permanentlyDenied = true: same title, 'no longer showing the permission dialog' body, 'Open app settings' button (no 'Grant permission')",
+            tree = tree,
+        )
+        assertTreeHasContent(tree, "Notifications are blocked", "no longer showing the permission dialog", "Open app settings")
+        assertTreeLacksContent(tree, "Grant permission")
+    }
+
+    private fun renderCard(permanentlyDenied: Boolean) {
+        render {
+            NotificationPermissionWarningCard(
+                permanentlyDenied = permanentlyDenied,
+                onAction = {},
+            )
+        }
     }
 
     private fun render(content: @Composable () -> Unit) {
@@ -73,6 +95,17 @@ class ServiceRestartBannerSemanticsTest {
         assertTrue(
             "Semantics snapshot is missing $missing; the captured tree was:\n$tree",
             missing.isEmpty(),
+        )
+    }
+
+    private fun assertTreeLacksContent(
+        tree: String,
+        vararg forbidden: String,
+    ) {
+        val present = forbidden.filter { tree.contains(it) }
+        assertTrue(
+            "Semantics snapshot must not contain $present; the captured tree was:\n$tree",
+            present.isEmpty(),
         )
     }
 
@@ -112,6 +145,13 @@ class ServiceRestartBannerSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(
+            if (File("src/test/resources/semantics").isDirectory()) {
+                "src/test/resources/semantics"
+            } else {
+                "ui/src/test/resources/semantics"
+            },
+            "$name.txt",
+        )
     }
 }

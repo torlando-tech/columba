@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.MaterialDesignIcons
 
 /**

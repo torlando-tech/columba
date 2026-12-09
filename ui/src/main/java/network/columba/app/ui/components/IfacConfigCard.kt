@@ -27,7 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Reusable Material card that renders the two IFAC (network access) fields —

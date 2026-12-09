@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import network.columba.app.rns.api.model.NetworkStatus
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import org.junit.Assert.assertEquals
@@ -17,12 +18,13 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Layer A for the notification-permission warning card
+ * Layer A for [OfflineModeBanner]
  * (`.scratch/ui-extraction-harness/plan-harness.md` §1): the merged accessibility
- * tree of [NotificationPermissionWarningCard] recorded as text for the two states
- * it branches on — the system dialog can still appear, or Android has stopped
- * showing it — so a later extraction of `ui/components` into `:ui` can be shown to
- * expose the same title, body and action label per state.
+ * tree recorded as text for the three visible states — SHUTDOWN copy with the
+ * Reconnect button, ERROR copy with the Reconnect button, and the restarting
+ * state that swaps the button for a spinner carrying its own content description
+ * — so a later extraction of `ui/components` into `:ui` can be shown to expose the
+ * same nodes per state.
  *
  * Record mode follows the text-goldens convention ([TextGoldens]): run the
  * unit-test task with `-PrecordTexts` to rewrite the files under
@@ -30,7 +32,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class NotificationPermissionWarningCardSemanticsTest {
+class OfflineModeBannerSemanticsTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -38,36 +40,53 @@ class NotificationPermissionWarningCardSemanticsTest {
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
     @Test
-    fun grantableCard_matchesSemanticsSnapshot() {
-        renderCard(permanentlyDenied = false)
+    fun shutdownBanner_matchesSemanticsSnapshot() {
+        renderBanner(networkStatus = NetworkStatus.SHUTDOWN, isRestarting = false)
         val tree = rootTree()
         assertSnapshot(
-            name = "NotificationPermissionWarningCard-grantable",
-            state = "permanentlyDenied = false: title, 'Android is blocking them' body, 'Grant permission' button (no 'Open app settings')",
+            name = "OfflineModeBanner-shutdown",
+            state = "SHUTDOWN, not restarting: 'Columba is offline' copy plus the Reconnect button",
             tree = tree,
         )
-        assertTreeHasContent(tree, "Notifications are blocked", "Grant permission")
-        assertTreeLacksContent(tree, "Open app settings", "no longer showing the permission dialog")
+        assertTreeHasContent(tree, "Columba is offline", "Reconnect", "Role = 'Button'")
+        assertTreeLacksContent(tree, "Reconnecting", "Connection error")
     }
 
     @Test
-    fun permanentlyDeniedCard_matchesSemanticsSnapshot() {
-        renderCard(permanentlyDenied = true)
+    fun errorBanner_matchesSemanticsSnapshot() {
+        renderBanner(networkStatus = NetworkStatus.ERROR(message = "interface down"), isRestarting = false)
         val tree = rootTree()
         assertSnapshot(
-            name = "NotificationPermissionWarningCard-permanentlyDenied",
-            state = "permanentlyDenied = true: same title, 'no longer showing the permission dialog' body, 'Open app settings' button (no 'Grant permission')",
+            name = "OfflineModeBanner-error",
+            state = "ERROR, not restarting: 'Connection error' copy plus the Reconnect button",
             tree = tree,
         )
-        assertTreeHasContent(tree, "Notifications are blocked", "no longer showing the permission dialog", "Open app settings")
-        assertTreeLacksContent(tree, "Grant permission")
+        assertTreeHasContent(tree, "Connection error", "Reconnect", "Role = 'Button'")
+        assertTreeLacksContent(tree, "Columba is offline", "Reconnecting in progress")
     }
 
-    private fun renderCard(permanentlyDenied: Boolean) {
+    @Test
+    fun restartingBanner_matchesSemanticsSnapshot() {
+        renderBanner(networkStatus = NetworkStatus.SHUTDOWN, isRestarting = true)
+        val tree = rootTree()
+        assertSnapshot(
+            name = "OfflineModeBanner-restarting",
+            state = "isRestarting = true: 'Reconnecting…' copy, spinner with 'Reconnecting in progress' description, no Reconnect button",
+            tree = tree,
+        )
+        assertTreeHasContent(tree, "Reconnecting…", "Reconnecting in progress", "ProgressBarRangeInfo")
+        assertTreeLacksContent(tree, "Role = 'Button'", "Columba is offline")
+    }
+
+    private fun renderBanner(
+        networkStatus: NetworkStatus,
+        isRestarting: Boolean,
+    ) {
         render {
-            NotificationPermissionWarningCard(
-                permanentlyDenied = permanentlyDenied,
-                onAction = {},
+            OfflineModeBanner(
+                networkStatus = networkStatus,
+                isRestarting = isRestarting,
+                onReconnect = {},
             )
         }
     }
@@ -145,6 +164,13 @@ class NotificationPermissionWarningCardSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(
+            if (File("src/test/resources/semantics").isDirectory()) {
+                "src/test/resources/semantics"
+            } else {
+                "ui/src/test/resources/semantics"
+            },
+            "$name.txt",
+        )
     }
 }

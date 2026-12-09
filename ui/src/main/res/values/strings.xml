@@ -17,4 +17,34 @@
     <string name="preset_theme_oled_black_desc">True black (#000000) for OLED screens - maximum battery savings</string>
     <string name="preset_theme_expressive_label">Expressive</string>
     <string name="preset_theme_expressive_desc">Purple/lavender palette with sage/mint green accents</string>
+
+    <!-- Wave 1B component migration (harness issues 017-030); :app copies intentionally kept -->
+    <string name="profile_icon_description">Profile icon</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_title">QR Code</string>
+    <string name="ifac_card_description">Leave blank unless the remote interface requires an IFAC network name and passphrase. Auto-filled when adding from a discovered interface.</string>
+    <string name="ifac_card_header">IFAC (Network Access)</string>
+    <string name="ifac_card_hide_passphrase">Hide passphrase</string>
+    <string name="ifac_card_network_name_label">Network Name</string>
+    <string name="ifac_card_passphrase_label">Passphrase</string>
+    <string name="ifac_card_show_passphrase">Show passphrase</string>
+    <string name="message_status_sending_to_relay">Sending to relay network</string>
+    <string name="message_status_stored_on_relay">Stored on relay network</string>
+    <string name="notif_perm_blocked_body">Notifications are enabled, but Android is blocking them. Grant the notification permission to receive them.</string>
+    <string name="notif_perm_blocked_title">Notifications are blocked</string>
+    <string name="notif_perm_denied_forever_body">Android is no longer showing the permission dialog. Grant the notification permission in system settings to receive notifications.</string>
+    <string name="notif_perm_grant">Grant permission</string>
+    <string name="notif_perm_open_settings">Open app settings</string>
+    <string name="offline_banner_error">Connection error</string>
+    <string name="offline_banner_reconnect">Reconnect</string>
+    <string name="offline_banner_reconnecting">Reconnecting\u2026</string>
+    <string name="offline_banner_reconnecting_description">Reconnecting in progress</string>
+    <string name="offline_banner_shutdown">Columba is offline</string>
+    <string name="service_restart_banner">Restarting Reticulum service\u2026</string>
+    <string name="perm_denied_default_message">Bluetooth permissions have been denied. To use BLE features in Columba, please grant Bluetooth permissions in your device settings.\n\nWithout these permissions, Columba cannot discover or connect to nearby devices via Bluetooth.</string>
+    <string name="perm_denied_open_settings">Open Settings</string>
+    <string name="perm_denied_title">Permissions Required</string>
 </resources>

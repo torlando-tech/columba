@@ -1,1 +1,5 @@
 # Layer-B coverage baseline: empty. All 114 campaign entries fulfilled.
+# Wave 1B: MessageStatusIndicator became public in its move commit (160b257fd) —
+# internal in :app, so it was invisible to this ratchet at the base; its coverage
+# (MessageStatusIndicatorModelTest/-SemanticsTest) exists under <Model>Test names.
+MessageStatusIndicator

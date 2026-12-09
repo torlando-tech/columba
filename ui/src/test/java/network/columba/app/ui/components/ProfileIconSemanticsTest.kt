@@ -115,7 +115,7 @@ class ProfileIconSemanticsTest {
     private fun semanticsDir(): File {
         val cwd = File(System.getProperty("user.dir"))
         val moduleRelative = File(cwd, "src/test/resources/semantics")
-        val repoRelative = File(cwd, "app/src/test/resources/semantics")
+        val repoRelative = File(cwd, "ui/src/test/resources/semantics")
         return when {
             moduleRelative.isDirectory -> moduleRelative
             repoRelative.isDirectory -> repoRelative

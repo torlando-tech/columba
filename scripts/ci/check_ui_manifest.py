@@ -44,7 +44,8 @@ import check_layerb_coverage as lbc  # noqa: E402
 
 WAIVERS = "scripts/ui-harness-waivers.txt"
 MANIFEST_ROOTS = ["app/src/main/java/network/columba/app/ui/components",
-                  "app/src/main/java/network/columba/app/ui/screens"]
+                  "app/src/main/java/network/columba/app/ui/screens",
+                  "ui/src/main/java/network/columba/app/ui/components"]
 SCREENS_MARKER = "app/src/main/java/network/columba/app/ui/screens/"
 
 # <Name> -> test-file suffix per layer; C demands BOTH of its suffixes.
@@ -62,7 +63,9 @@ def manifest(root):
     for rel_root in MANIFEST_ROOTS:
         ui_root = root / rel_root
         if not ui_root.is_dir():
-            raise OSError(f"UI source root missing: {rel_root}")
+            # Mirrors check_layerb_coverage.py: tolerate trees without a root
+            # (e.g. repos older than the :ui module) instead of hard-failing.
+            continue
         for path in sorted(ui_root.rglob("*.kt")):
             if "@Composable" not in path.read_text(encoding="utf-8"):
                 continue

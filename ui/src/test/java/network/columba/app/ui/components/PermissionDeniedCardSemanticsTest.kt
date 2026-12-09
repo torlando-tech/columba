@@ -106,7 +106,7 @@ class PermissionDeniedCardSemanticsTest {
     /** `app/src/test/resources/semantics`, resolved from either the module or the repo root. */
     private fun semanticsDir(): File {
         val cwd = File("").absoluteFile
-        listOf("src/test/resources/semantics", "app/src/test/resources/semantics")
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
             .map { File(cwd, it) }
             .firstOrNull { it.isDirectory }
             ?.let { return it }
@@ -114,7 +114,7 @@ class PermissionDeniedCardSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private companion object {

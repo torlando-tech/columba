@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
-import network.columba.app.R
+import network.columba.app.ui.R
 
 internal sealed interface MessageStatusIndicatorModel {
     data class Glyph(val value: String) : MessageStatusIndicatorModel
@@ -36,7 +36,7 @@ internal fun getMessageStatusIndicator(status: String): MessageStatusIndicatorMo
     }
 
 @Composable
-internal fun MessageStatusIndicator(
+fun MessageStatusIndicator(
     status: String,
     color: Color,
 ) {

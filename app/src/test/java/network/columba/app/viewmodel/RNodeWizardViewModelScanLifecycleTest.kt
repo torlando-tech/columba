@@ -1,3 +1,7 @@
+// Context, SharedPreferences and the repository collaborators follow the sibling
+// RNodeWizardViewModel tests; the scan-relevant collaborators are stubbed explicitly.
+@file:Suppress("NoRelaxedMocks")
+
 package network.columba.app.viewmodel
 
 import android.bluetooth.BluetoothAdapter

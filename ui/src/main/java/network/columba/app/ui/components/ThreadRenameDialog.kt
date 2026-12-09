@@ -19,7 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.util.ThreadPolicy
 
 /**
@@ -31,7 +31,7 @@ import network.columba.app.data.util.ThreadPolicy
  * the same rules; [onResetToAutomatic] is wired by both callers.
  */
 @Composable
-internal fun ThreadRenameDialog(
+fun ThreadRenameDialog(
     initialTitle: String,
     onConfirm: (String) -> Unit,
     onResetToAutomatic: () -> Unit,
@@ -96,7 +96,7 @@ internal fun ThreadRenameDialog(
  * unchanged value cannot be saved; reset is offered only when a local title
  * is stored (the automatic-excerpt state has nothing to reset).
  */
-internal data class ThreadRenameRules(
+data class ThreadRenameRules(
     val saveValue: String?,
     val canSave: Boolean,
     val canReset: Boolean,
@@ -110,10 +110,10 @@ internal data class ThreadRenameRules(
  * user cannot shrink would make Rename a dead end, so deletions are always
  * accepted; growth stops at the cap.
  */
-internal fun renameInputAllowed(current: String, proposed: String): Boolean =
+fun renameInputAllowed(current: String, proposed: String): Boolean =
     proposed.length <= ThreadPolicy.MAX_THREAD_TITLE_LENGTH || proposed.length < current.length
 
-internal fun threadRenameRules(
+fun threadRenameRules(
     initialTitle: String,
     input: String,
 ): ThreadRenameRules {

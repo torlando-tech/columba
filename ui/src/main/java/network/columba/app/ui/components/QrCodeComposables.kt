@@ -54,10 +54,10 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /** Unwrap a Context to find the Activity, since Dialog wraps context in ContextThemeWrapper. */
-internal fun Context.findActivity(): Activity {
+fun Context.findActivity(): Activity {
     var ctx = this
     while (ctx is ContextWrapper) {
         if (ctx is Activity) return ctx

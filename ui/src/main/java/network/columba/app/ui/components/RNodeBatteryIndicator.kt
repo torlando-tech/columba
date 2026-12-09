@@ -14,7 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.MaterialDesignIcons
 
 /**

@@ -76,7 +76,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.model.ReactionUi
 import kotlinx.coroutines.launch
 

@@ -5,8 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,14 +72,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import network.columba.app.R
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.ui.components.ScrollableAlertDialog
+import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.util.launchSafely
 import network.columba.app.viewmodel.IdentityManagerUiState
 import network.columba.app.viewmodel.IdentityManagerViewModel
@@ -1138,45 +1135,6 @@ private fun ExportPasswordDialog(
         },
     )
 }
-
-/**
- * Device-credential gate for exporting an unprotected identity. Suspends until
- * the user authenticates (true) or cancels/fails (false).
- */
-private suspend fun runExportCredentialPrompt(activity: FragmentActivity): Boolean =
-    suspendCancellableCoroutine { continuation ->
-        var resumed = false
-        val prompt =
-            BiometricPrompt(
-                activity,
-                ContextCompat.getMainExecutor(activity),
-                object : BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                        if (!resumed) {
-                            resumed = true
-                            continuation.resume(true, null)
-                        }
-                    }
-
-                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        if (!resumed) {
-                            resumed = true
-                            continuation.resume(false, null)
-                        }
-                    }
-                },
-            )
-        val info =
-            BiometricPrompt.PromptInfo.Builder()
-                .setTitle(activity.getString(R.string.export_auth_biometric_title))
-                .setSubtitle(activity.getString(R.string.export_auth_biometric_subtitle))
-                .setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-                )
-                .build()
-        prompt.authenticate(info)
-    }
 
 /**
  * Dialog to choose import type: raw identity file, Sideband backup, or paste key.

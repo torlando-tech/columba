@@ -155,7 +155,7 @@ class MigrationViewModelTest {
     fun `exportData sets state to Exporting then ExportComplete on success`() =
         runTest {
             val mockUri = mockk<Uri>()
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.success(mockUri)
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.success(mockUri)
 
             viewModel.exportData("testpass1")
 
@@ -184,7 +184,7 @@ class MigrationViewModelTest {
     fun `exportData sets state to Error on failure`() =
         runTest {
             val errorMessage = "Export failed: disk full"
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.failure(Exception(errorMessage))
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.failure(Exception(errorMessage))
 
             viewModel.exportData("testpass1")
             advanceUntilIdle()
@@ -203,7 +203,7 @@ class MigrationViewModelTest {
     fun `exportData updates progress during export`() =
         runTest {
             val mockUri = mockk<Uri>()
-            coEvery { migrationExporter.exportData(any(), any(), any()) } coAnswers {
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } coAnswers {
                 val progressCallback = secondArg<(Float) -> Unit>()
                 progressCallback(0.25f)
                 progressCallback(0.50f)
@@ -368,7 +368,7 @@ class MigrationViewModelTest {
     fun `resetState returns to Idle and clears progress`() =
         runTest {
             val mockUri = mockk<Uri>()
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.success(mockUri)
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.success(mockUri)
 
             // First export
             viewModel.exportData("testpass1")
@@ -443,7 +443,7 @@ class MigrationViewModelTest {
     fun `exportData passes includeAttachments false to exporter`() =
         runTest {
             val mockUri = mockk<Uri>()
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.success(mockUri)
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.success(mockUri)
 
             // Set includeAttachments to false
             viewModel.setIncludeAttachments(false)
@@ -456,14 +456,14 @@ class MigrationViewModelTest {
             // Assert operation completed successfully
             assertTrue("exportData should complete without throwing", result.isSuccess)
             // Verify exporter was called with includeAttachments = false
-            coVerify { migrationExporter.exportData(any(), any(), includeAttachments = false) }
+            coVerify { migrationExporter.exportData(any(), any(), includeAttachments = false, exportPassword = any<CharArray>()) }
         }
 
     @Test
     fun `exportData passes includeAttachments true to exporter by default`() =
         runTest {
             val mockUri = mockk<Uri>()
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.success(mockUri)
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.success(mockUri)
 
             // Export without changing default
             val result = runCatching { viewModel.exportData("testpass1") }
@@ -472,7 +472,7 @@ class MigrationViewModelTest {
             // Assert operation completed successfully
             assertTrue("exportData should complete without throwing", result.isSuccess)
             // Verify exporter was called with includeAttachments = true
-            coVerify { migrationExporter.exportData(any(), any(), includeAttachments = true) }
+            coVerify { migrationExporter.exportData(any(), any(), includeAttachments = true, exportPassword = any<CharArray>()) }
         }
 
     // endregion
@@ -483,7 +483,7 @@ class MigrationViewModelTest {
     fun `onExportSaveDialogLaunched sets state to Idle`() =
         runTest {
             val mockUri = mockk<Uri>()
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.success(mockUri)
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.success(mockUri)
 
             // Get into ExportComplete state first
             viewModel.exportData("testpass1")
@@ -510,7 +510,7 @@ class MigrationViewModelTest {
             val mockContentResolver = mockk<android.content.ContentResolver>()
             val sourceData = "export data".toByteArray()
 
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.success(sourceUri)
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.success(sourceUri)
 
             // Export first to populate _exportedFileUri
             viewModel.exportData("testpass1")
@@ -540,7 +540,7 @@ class MigrationViewModelTest {
             val destinationUri = mockk<Uri>()
             val mockContentResolver = mockk<android.content.ContentResolver>()
 
-            coEvery { migrationExporter.exportData(any(), any(), any()) } returns Result.success(sourceUri)
+            coEvery { migrationExporter.exportData(any(), any(), any(), any()) } returns Result.success(sourceUri)
 
             // Export first to populate _exportedFileUri
             viewModel.exportData("testpass1")

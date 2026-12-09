@@ -2341,6 +2341,7 @@
     <!-- Export authentication -->
     <string name="export_auth_biometric_title">Unlock export</string>
     <string name="export_auth_biometric_subtitle">Authenticate to export this identity key</string>
+    <string name="export_auth_biometric_subtitle_migration">Authenticate to export your data, including private identity keys</string>
     <string name="export_auth_password_title">Identity Password Required</string>
     <string name="export_auth_password_body">This identity is password-protected. Enter its password to export the key.</string>
 

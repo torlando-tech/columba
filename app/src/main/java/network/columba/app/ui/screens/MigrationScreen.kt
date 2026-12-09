@@ -54,6 +54,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.biometric.BiometricManager
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -70,6 +72,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
+import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.migration.ExportResult
 import network.columba.app.migration.MigrationPreview
 import network.columba.app.viewmodel.MigrationUiState
@@ -107,6 +110,7 @@ fun MigrationScreen(
 
     // Surfaces the "no file manager" snackbar from picker callbacks
     val snackbarScope = rememberCoroutineScope()
+    val exportAuthScope = rememberCoroutineScope()
 
     // Notification permission launcher for Android 13+
     val notificationPermissionLauncher =
@@ -266,7 +270,20 @@ fun MigrationScreen(
             isWrongPassword = false,
             onConfirm = { password ->
                 showExportPasswordDialog = false
-                viewModel.exportData(password)
+                exportAuthScope.launch {
+                    // Full export contains every private identity key: require
+                    // the same device-credential gate as individual key export.
+                    val activity = context as? FragmentActivity
+                    val granted =
+                        activity != null &&
+                            runExportCredentialPrompt(
+                                activity,
+                                R.string.export_auth_biometric_subtitle_migration,
+                            )
+                    if (granted) {
+                        viewModel.exportData(password)
+                    }
+                }
             },
             onDismiss = {
                 showExportPasswordDialog = false

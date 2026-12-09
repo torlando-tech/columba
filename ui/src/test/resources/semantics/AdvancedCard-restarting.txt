@@ -1,0 +1,115 @@
+# expanded card while a service restart is in flight: the inline Restart button replaced by a spinner and 'Restarting…', and disabled
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'columba-ui-harness-window'
+    |-Node
+      IsContainer = 'true'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+       |-Node
+       | Focused = 'false'
+       | Text = '[Advanced]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | ContentDescription = '[Collapse]'
+       | Focused = 'false'
+       | Role = 'Button'
+       | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+       | Actions = [OnClick, RequestFocus]
+       | MergeDescendants = 'true'
+       |-Node
+          |-Node
+          | Text = '[Transport Node]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node, Tag: 'transport_node_toggle'
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'On'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | Text = '[Forward traffic for the mesh network. When disabled, this device will only handle its own traffic and won't relay messages for other peers. It's generally not recommended for mobile devices to be transport nodes. They are less likely to maintain a fixed position in the network, and thus can negatively impact multihop routing. Enabling this will increase data usage and battery drain. However, in a BLE-only mesh, it's required for multi-hop messaging.]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Share Instance]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node, Tag: 'share_instance_hosting_toggle'
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'On'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | Text = '[Make Columba available as a shared RNS instance so other apps on this device (Sideband, rnsd, …) can route through Columba's transport. Requires a service restart to take effect. If another app is already hosting a shared instance on this device, Columba will join it as a client instead — see the Shared Instance banner.]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Change pending — restart Reticulum to apply.]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Text = '[Restarting…]'
+          | [Disabled]
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
+          | MergeDescendants = 'true'
+          |  |-Node
+          |    ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=0.0, range=0.0..0.0, steps=0)'
+          |    MergeDescendants = 'true'
+          |-Node
+          | Text = '[Filter Announces]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node, Tag: 'announce_filter_toggle'
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'On'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | Text = '[Drop Reticulum announces Columba never uses before any further processing, saving battery on busy networks. Requires a restart to apply.]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node, Tag: 'announce_filter_options'
+          | Focused = 'false'
+          | Role = 'Button'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | Text = '[Filter Options]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+          | MergeDescendants = 'true'
+          |-Node
+          | Text = '[Threads]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node, Tag: 'threads_enabled_toggle'
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'Off'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | Text = '[Group conversations with a contact into topic threads: a thread switcher in the message header, expanding cards in the chat list, and a searchable thread sheet. Experimental — off by default.]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Start on boot]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node, Tag: 'auto_start_on_boot_toggle'
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'On'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+            Text = '[Start the mesh service automatically after the phone reboots, so messages keep arriving without opening Columba. Turn this off if you prefer to start the node yourself; it also stays off after you use Stop.]'
+            Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

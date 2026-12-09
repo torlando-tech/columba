@@ -1,0 +1,114 @@
+# step 2 with LARGE selected and zooms pinned off the defaults: five radius radios, two zoom sliders, estimate card
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node, Tag: 'columba-ui-harness-window'
+    |-Node
+      IsContainer = 'true'
+      Shape = 'RectangleShape'
+       |-Node
+       | IsTraversalGroup = 'true'
+       | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+       | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+       | Actions = [ScrollBy, ScrollByOffset]
+       |  |-Node
+       |  | Text = '[Select Area Size]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | [SelectableGroup]
+       |  |  |-Node
+       |  |  | Focused = 'false'
+       |  |  | Role = 'RadioButton'
+       |  |  | Selected = 'false'
+       |  |  | Text = '[5 km]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |  | MergeDescendants = 'true'
+       |  |  |-Node
+       |  |  | Focused = 'false'
+       |  |  | Role = 'RadioButton'
+       |  |  | Selected = 'false'
+       |  |  | Text = '[10 km]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |  | MergeDescendants = 'true'
+       |  |  |-Node
+       |  |  | Focused = 'false'
+       |  |  | Role = 'RadioButton'
+       |  |  | Selected = 'true'
+       |  |  | Text = '[25 km]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |  | MergeDescendants = 'true'
+       |  |  |-Node
+       |  |  | Focused = 'false'
+       |  |  | Role = 'RadioButton'
+       |  |  | Selected = 'false'
+       |  |  | Text = '[50 km]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |  | MergeDescendants = 'true'
+       |  |  |-Node
+       |  |    Focused = 'false'
+       |  |    Role = 'RadioButton'
+       |  |    Selected = 'false'
+       |  |    Text = '[100 km]'
+       |  |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |    MergeDescendants = 'true'
+       |  |-Node
+       |  | Text = '[Zoom Range]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | Text = '[Min zoom: 1 (less detail, smaller size)]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | Focused = 'false'
+       |  | ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=1.0, range=0.0..14.0, steps=13)'
+       |  | StateDescription = '1.0'
+       |  | Actions = [RequestFocus, SetProgress]
+       |  | MergeDescendants = 'true'
+       |  |-Node
+       |  | Text = '[Max zoom: 12 (more detail, larger size)]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | Focused = 'false'
+       |  | ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=12.0, range=0.0..14.0, steps=13)'
+       |  | StateDescription = '12.0'
+       |  | Actions = [RequestFocus, SetProgress]
+       |  | MergeDescendants = 'true'
+       |  |-Node
+       |  | IsContainer = 'true'
+       |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+       |  |  |-Node
+       |  |  | Text = '[Estimated Download]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |  |-Node
+       |  |  | Text = '[4321 tiles]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |  |-Node
+       |  |    Text = '[~23 MB]'
+       |  |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | Focused = 'false'
+       |  | Role = 'Button'
+       |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+       |  | Text = '[Back]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  | MergeDescendants = 'true'
+       |  |-Node
+       |    Focused = 'false'
+       |    Role = 'Button'
+       |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+       |    Text = '[Next]'
+       |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |    MergeDescendants = 'true'
+       |-Node
+         IsTraversalGroup = 'true'
+          |-Node
+            Shape = 'RectangleShape'
+             |-Node
+             | ContentDescription = '[Back]'
+             | Focused = 'false'
+             | Role = 'Button'
+             | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+             | Actions = [OnClick, RequestFocus]
+             | MergeDescendants = 'true'
+             |-Node
+                |-Node
+                  Text = '[Choose Area]'
+                  Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

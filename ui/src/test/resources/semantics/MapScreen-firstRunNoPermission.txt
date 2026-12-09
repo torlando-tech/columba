@@ -1,0 +1,142 @@
+# MapScreen first run, location permission not granted: permission rationale sheet, 'Location permission required' hint card with dismiss, map layers top-bar button, offline-maps + my-location FABs and the Share Location action over the (inert) map host
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   [IsDialog]
+    |-Node
+      IsTraversalGroup = 'true'
+       |-Node
+       | ContentDescription = '[Close sheet]'
+       | TraversalIndex = '1.0'
+       | Actions = [OnClick]
+       | MergeDescendants = 'true'
+       |-Node
+         IsContainer = 'true'
+         PaneTitle = 'Bottom Sheet'
+         Shape = 'RoundedCornerShape(topStart = CornerSize(size = 28.0.dp), topEnd = CornerSize(size = 28.0.dp), bottomEnd = CornerSize(size = 0.0.dp), bottomStart = CornerSize(size = 0.0.dp))'
+         TraversalIndex = '0.0'
+          |-Node
+             |-Node
+             | Actions = [OnLongClick]
+             | MergeDescendants = 'true'
+             |  |-Node
+             |    ContentDescription = '[Drag handle]'
+             |    Focused = 'true'
+             |    IsContainer = 'true'
+             |    Actions = [Dismiss, OnClick, RequestFocus]
+             |    MergeDescendants = 'true'
+             |-Node
+               IsTraversalGroup = 'true'
+               Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+               VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
+               Actions = [ScrollBy, ScrollByOffset]
+                |-Node
+                | Text = '[How Columba uses your location]'
+                | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+                |-Node
+                | Text = '[Columba collects your device's location (precise or approximate, depending on what you grant) to:
+
+• Show your position on the map
+• Calculate distance and direction to contacts
+• Share your location with contacts you choose, for as long as you choose
+• Power Group Tracker: automatically send your location to the group host you choose, who may share it with your group
+• Choose an area for offline maps
+• Sort nearby interfaces by distance
+
+Group Tracker and active Location Sharing sessions can also keep sending while the app is closed or not in use. When Group Tracker is on, Columba also receives locations shared by your group. Location is encrypted and sent only to the contacts or group host you choose. It is never stored on a central server. You can stop sharing at any time.
+]'
+                | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+                |-Node
+                | Focused = 'false'
+                | Role = 'Button'
+                | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+                | Text = '[Not Now]'
+                | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+                | MergeDescendants = 'true'
+                |-Node
+                  Focused = 'false'
+                  Role = 'Button'
+                  Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+                  Text = '[Agree and continue]'
+                  Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+                  MergeDescendants = 'true'
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   [IsPopup]
+    |-Node
+      LiveRegion = 'Assertive'
+      PaneTitle = 'tooltip'
+       |-Node
+          |-Node
+            IsContainer = 'true'
+            Shape = 'RoundedCornerShape(topStart = CornerSize(size = 4.0.dp), topEnd = CornerSize(size = 4.0.dp), bottomEnd = CornerSize(size = 4.0.dp), bottomStart = CornerSize(size = 4.0.dp))'
+             |-Node
+               Text = '[Drag handle]'
+               Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | MergeDescendants = 'true'
+ |-Node
+ | Shape = 'RectangleShape'
+ |-Node
+ | IsTraversalGroup = 'true'
+ |  |-Node
+ |    Shape = 'RectangleShape'
+ |     |-Node
+ |     |-Node
+ |       ContentDescription = '[Map layers]'
+ |       Focused = 'false'
+ |       Role = 'Button'
+ |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ |       Actions = [OnClick, RequestFocus]
+ |       MergeDescendants = 'true'
+ |-Node
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 2.0.dp), topEnd = CornerSize(size = 2.0.dp), bottomEnd = CornerSize(size = 2.0.dp), bottomStart = CornerSize(size = 2.0.dp))'
+ | Text = '[100 m]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+ | Shape = 'RectangleShape'
+ |-Node
+ | Shape = 'RectangleShape'
+ |-Node
+ | Shape = 'RectangleShape'
+ |-Node
+ | ContentDescription = '[Offline Maps]'
+ | Focused = 'false'
+ | Role = 'Button'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+ | Actions = [OnClick, RequestFocus]
+ | MergeDescendants = 'true'
+ |-Node
+ | ContentDescription = '[My location]'
+ | Focused = 'false'
+ | Role = 'Button'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+ | Actions = [OnClick, RequestFocus]
+ | MergeDescendants = 'true'
+ |-Node
+ | Focused = 'false'
+ | Role = 'Button'
+ | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 16.0.dp), topEnd = CornerSize(size = 16.0.dp), bottomEnd = CornerSize(size = 16.0.dp), bottomStart = CornerSize(size = 16.0.dp))'
+ | Actions = [OnClick, RequestFocus]
+ | MergeDescendants = 'true'
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |-Node
+    | Text = '[Location permission required]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Text = '[Enable location access to see your position on the map.]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+      ContentDescription = '[Dismiss]'
+      Focused = 'false'
+      Role = 'Button'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+      Actions = [OnClick, RequestFocus]
+      MergeDescendants = 'true'

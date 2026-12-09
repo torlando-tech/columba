@@ -1,0 +1,5 @@
+# EMPTY reason with no format args rendered through a Text host
+Printing with useUnmergedTree = 'false'
+Node, Tag: 'localized-hash-error-host'
+Text = '[Hash cannot be empty]'
+Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

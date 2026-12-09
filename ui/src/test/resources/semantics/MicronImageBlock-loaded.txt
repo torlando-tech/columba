@@ -1,0 +1,9 @@
+Printing with useUnmergedTree = 'false'
+Node, Tag: 'micron-image-loaded'
+ |-Node
+   ContentDescription = '[Node map]'
+   Focused = 'false'
+   Role = 'Image'
+   Shape = 'RectangleShape'
+   Actions = [OnClick, OnLongClick, RequestFocus]
+   MergeDescendants = 'true'

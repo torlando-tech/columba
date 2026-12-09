@@ -1,0 +1,255 @@
+# Bluetooth connection, advanced settings expanded: radio settings fields, airtime limits, the TCP-only hint under the network restriction selector (not TCP), IFAC card with the network name, framebuffer toggle on
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsTraversalGroup = 'true'
+   Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
+   VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=1339.0, reverseScrolling=false)'
+   Actions = [ScrollBy, ScrollByOffset]
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |  | Text = '[Device]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[CP210x USB serial]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    Text = '[Bluetooth LE]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    | EditableText = 'RNode LoRa'
+    | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    | Focused = 'false'
+    | ImeAction = 'Default'
+    | InputText = 'RNode LoRa'
+    | IsEditable = 'true'
+    | Text = '[Interface Name]'
+    | TextSelectionRange = 'TextRange(0, 0)'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+    | IsContainer = 'true'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+    |  |-Node
+    |  | Text = '[Modem Preset]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Long Fast]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    Text = '[SF11 • 250 kHz • 4/5]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | Focused = 'false'
+    | Role = 'Button'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    | Text = '[Advanced Settings]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+       |-Node
+       | Text = '[Radio Settings]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = '914875000'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = '914875000'
+       | IsEditable = 'true'
+       | Text = '[Frequency (Hz), ]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = '250000'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = '250000'
+       | IsEditable = 'true'
+       | Text = '[Bandwidth (Hz)]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = '11'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = '11'
+       | IsEditable = 'true'
+       | Text = '[SF]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = '5'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = '5'
+       | IsEditable = 'true'
+       | Text = '[CR]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = '17'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = '17'
+       | IsEditable = 'true'
+       | Text = '[TX (dBm), Max: 27 dBm]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | Text = '[Airtime Limits]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = ''
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = ''
+       | IsEditable = 'true'
+       | Text = '[Short-term (%)]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = ''
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = ''
+       | IsEditable = 'true'
+       | Text = '[Long-term (%)]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | Text = '[Limits duty cycle to prevent overuse. Leave empty for no limit.]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | EditableText = 'Boundary'
+       | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       | Focused = 'false'
+       | ImeAction = 'Default'
+       | InputText = 'Boundary'
+       | IsEditable = 'false'
+       | Role = 'DropdownList'
+       | Text = '[Interface Mode]'
+       | TextSelectionRange = 'TextRange(0, 0)'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, OnFillData, OnLongClick, PerformImeAction, RequestFocus, SetSelection, SetTextSubstitution, ShowTextSubstitution]
+       | MergeDescendants = 'true'
+       |-Node
+       | Text = '[For devices at the edge of the network.]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | ContentDescription = '[Network restriction]'
+       |  |-Node
+       |  | Text = '[Active On Network]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | [SelectableGroup]
+       |  |  |-Node
+       |  |  | Focused = 'false'
+       |  |  | Role = 'RadioButton'
+       |  |  | Selected = 'false'
+       |  |  | Shape = 'RectangleShape'
+       |  |  | Text = '[Wi-Fi only]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |  | MergeDescendants = 'true'
+       |  |  |-Node
+       |  |  | Focused = 'false'
+       |  |  | Role = 'RadioButton'
+       |  |  | Selected = 'false'
+       |  |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 0.0.dp), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 0.0.dp))'
+       |  |  | Text = '[Cellular only]'
+       |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |  | MergeDescendants = 'true'
+       |  |  |-Node
+       |  |    Focused = 'false'
+       |  |    Role = 'RadioButton'
+       |  |    Selected = 'true'
+       |  |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 0.0.dp), bottomEnd = CornerSize(size = 0.0.dp), bottomStart = CornerSize(size = 50.0%))'
+       |  |    Text = '[Any]'
+       |  |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+       |  |    MergeDescendants = 'true'
+       |  |-Node
+       |    Text = '[Skip starting this interface when the device's active network doesn't match. Wi-Fi/Ethernet are bucketed together; cellular includes mobile data.]'
+       |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Text = '[TCP-only field — does not apply to Bluetooth or USB connections.]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | IsContainer = 'true'
+       | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 12.0.dp), topEnd = CornerSize(size = 12.0.dp), bottomEnd = CornerSize(size = 12.0.dp), bottomStart = CornerSize(size = 12.0.dp))'
+       |  |-Node
+       |  | Text = '[IFAC (Network Access)]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | Text = '[Leave blank unless the RNode network requires an IFAC network name and passphrase. Only interfaces with matching credentials can communicate.]'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |  |-Node
+       |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       |  | EditableText = 'columba'
+       |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       |  | Focused = 'false'
+       |  | ImeAction = 'Default'
+       |  | InputText = 'columba'
+       |  | IsEditable = 'true'
+       |  | Text = '[Network Name]'
+       |  | TextSelectionRange = 'TextRange(0, 0)'
+       |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       |  | MergeDescendants = 'true'
+       |  |-Node
+       |    ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       |    ContentType = 'androidx.compose.ui.autofill.AndroidContentType@<id>'
+       |    EditableText = ''
+       |    FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+       |    Focused = 'false'
+       |    ImeAction = 'Default'
+       |    InputText = ''
+       |    IsEditable = 'true'
+       |    Text = '[Passphrase]'
+       |    TextSelectionRange = 'TextRange(0, 0)'
+       |    [Password]
+       |    Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+       |    MergeDescendants = 'true'
+       |     |-Node
+       |       ContentDescription = '[Show passphrase]'
+       |       Focused = 'false'
+       |       Role = 'Button'
+       |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+       |       Actions = [OnClick, RequestFocus]
+       |       MergeDescendants = 'true'
+       |-Node
+       | Text = '[Display Logo on RNode]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+       | Text = '[Show Columba logo on RNode's display when connected]'
+       | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+       |-Node
+         ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+         FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+         Focused = 'false'
+         Role = 'Switch'
+         Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+         ToggleableState = 'On'
+         Actions = [OnClick, OnFillData, RequestFocus]
+         MergeDescendants = 'true'

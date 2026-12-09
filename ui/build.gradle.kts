@@ -53,6 +53,17 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric must see this module's resources (migrated component strings).
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+            all {
+                it.maxHeapSize = "2048m"
+            }
+        }
+    }
 }
 
 dependencies {

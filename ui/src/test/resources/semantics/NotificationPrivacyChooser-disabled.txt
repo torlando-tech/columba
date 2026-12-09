@@ -1,0 +1,26 @@
+# enabled = false with NAME_ONLY selected: every row carries the [Disabled] marker, selection stays on 'Name only'
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   [SelectableGroup]
+    |-Node
+    | Role = 'RadioButton'
+    | Selected = 'false'
+    | Text = '[Name and message, Notifications show the sender's name and the message text.]'
+    | [Disabled]
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+    | Role = 'RadioButton'
+    | Selected = 'true'
+    | Text = '[Name only, Notifications show the sender's name, never the message text.]'
+    | [Disabled]
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+      Role = 'RadioButton'
+      Selected = 'false'
+      Text = '[No name or message, Notifications only say that a message arrived.]'
+      [Disabled]
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
+      MergeDescendants = 'true'

@@ -1,0 +1,9 @@
+# call-details profile row, codecProfileCode = null (the guarded fallback)
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[Quality profile]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   Text = '[Unknown]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

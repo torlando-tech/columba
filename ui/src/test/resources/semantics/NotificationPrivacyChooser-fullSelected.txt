@@ -1,0 +1,26 @@
+# selected = FULL: all three levels with name + description, only the 'Name and message' row selected
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   [SelectableGroup]
+    |-Node
+    | Focused = 'false'
+    | Role = 'RadioButton'
+    | Selected = 'true'
+    | Text = '[Name and message, Notifications show the sender's name and the message text.]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+    | Focused = 'false'
+    | Role = 'RadioButton'
+    | Selected = 'false'
+    | Text = '[Name only, Notifications show the sender's name, never the message text.]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    | MergeDescendants = 'true'
+    |-Node
+      Focused = 'false'
+      Role = 'RadioButton'
+      Selected = 'false'
+      Text = '[No name or message, Notifications only say that a message arrived.]'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+      MergeDescendants = 'true'

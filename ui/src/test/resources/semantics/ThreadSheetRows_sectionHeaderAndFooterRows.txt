@@ -1,0 +1,16 @@
+# section label above two pinned footer rows: Dormant collapsed, Archived expanded
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[Active]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+ | Focused = 'false'
+ | Text = '[Dormant, 3]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+ | MergeDescendants = 'true'
+ |-Node
+   Focused = 'false'
+   Text = '[Archived, 12]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+   MergeDescendants = 'true'

@@ -1,0 +1,34 @@
+# isSearching = true, empty query: field with 'Search...' placeholder, 'Close search' action, no clear icon
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | IsTraversalGroup = 'true'
+ |  |-Node
+ |    Shape = 'RectangleShape'
+ |     |-Node
+ |     |  |-Node
+ |     |  | Text = '[Chats]'
+ |     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |     |  |-Node
+ |     |    Text = '[12 conversations]'
+ |     |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |     |-Node
+ |       ContentDescription = '[Close search]'
+ |       Focused = 'false'
+ |       Role = 'Button'
+ |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+ |       Actions = [OnClick, RequestFocus]
+ |       MergeDescendants = 'true'
+ |-Node
+    |-Node
+      ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+      EditableText = ''
+      FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+      Focused = 'false'
+      ImeAction = 'Default'
+      InputText = ''
+      IsEditable = 'true'
+      Text = '[Search...]'
+      TextSelectionRange = 'TextRange(0, 0)'
+      Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+      MergeDescendants = 'true'

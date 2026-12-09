@@ -1,0 +1,30 @@
+# reply input bar over an image + file preview: photo label, the file name and the attachment icons
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+   IsContainer = 'true'
+   Shape = 'RectangleShape'
+    |-Node
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 2.0.dp), topEnd = CornerSize(size = 2.0.dp), bottomEnd = CornerSize(size = 2.0.dp), bottomStart = CornerSize(size = 2.0.dp))'
+    |-Node
+    | Text = '[Replying to Dave]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | ContentDescription = '[Image]'
+    | Role = 'Image'
+    |-Node
+    | Text = '[Photo]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+    | ContentDescription = '[File]'
+    | Role = 'Image'
+    |-Node
+    | Text = '[notes.txt]'
+    | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |-Node
+      ContentDescription = '[Cancel reply]'
+      Focused = 'false'
+      Role = 'Button'
+      Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+      Actions = [OnClick, RequestFocus]
+      MergeDescendants = 'true'

@@ -20,4 +20,9 @@
 
     <!-- Wave 1B component migration (harness issues 017-030); :app copies intentionally kept -->
     <string name="profile_icon_description">Profile icon</string>
+    <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>
+    <string name="qr_sheet_scan_title">Scan QR Code</string>
+    <string name="qr_sheet_show_supporting">Show your QR code for others to scan</string>
+    <string name="qr_sheet_show_title">Show QR Code</string>
+    <string name="qr_sheet_title">QR Code</string>
 </resources>

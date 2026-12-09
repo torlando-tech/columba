@@ -2,6 +2,8 @@ package network.columba.app.rns.ipc.server
 
 import android.os.Bundle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.InterfaceConfig
@@ -19,7 +21,23 @@ import network.columba.app.rns.ipc.toBundle
 internal class ServerRnsTransportAdmin(
     private val impl: RnsTransportAdmin,
     private val scope: CoroutineScope,
+    /**
+     * Invoked after a live interface reload succeeds. The host service uses
+     * this to mirror the live interface set into the restart snapshot so a
+     * `:reticulum` restart cannot resurrect interfaces the user just
+     * disabled (the snapshot is otherwise written only by cold start and
+     * Apply & Restart).
+     */
+    private val onInterfacesReloaded: (List<InterfaceConfig>) -> Unit = {},
 ) : IRnsTransportAdmin.Stub() {
+    /**
+     * Serializes each live reload with its snapshot update so concurrent
+     * requests cannot interleave as "apply A, apply B, save B, save A" —
+     * that inversion would make a restart restore the stale list A and
+     * resurrect interfaces the user just disabled.
+     */
+    private val reloadMutex = Mutex()
+
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
         scope = scope,
         upstream = { impl.interfaceStatusChanged },
@@ -37,7 +55,13 @@ internal class ServerRnsTransportAdmin(
     }
 
     override fun reloadInterfaces(configs: MutableList<InterfaceConfig>, cb: IRnsResultCallback) =
-        dispatch(cb, scope) { impl.reloadInterfaces(configs); Bundle.EMPTY }
+        dispatch(cb, scope) {
+            reloadMutex.withLock {
+                impl.reloadInterfaces(configs)
+                onInterfacesReloaded(configs)
+            }
+            Bundle.EMPTY
+        }
 
     override fun setDiscoveryEnabled(enabled: Boolean, cb: IRnsResultCallback) =
         dispatch(cb, scope) { impl.setDiscoveryEnabled(enabled); Bundle.EMPTY }

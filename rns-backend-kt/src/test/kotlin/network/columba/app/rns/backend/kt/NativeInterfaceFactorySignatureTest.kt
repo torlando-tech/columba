@@ -14,18 +14,45 @@ import org.junit.Test
  * toggle until the app restarts (PR #1226 P1).
  */
 class NativeInterfaceFactorySignatureTest {
+    @Test
+    fun `endpoint and credential edits change the TCP client signature`() {
+        // TCPClientInterface bakes the host/port pair in at construction and
+        // derives the IFAC netname/netkey from networkName/passphrase, so those
+        // edits must restart the running interface too (greptile P1 on #1283).
+        assertNotEquals(
+            NativeInterfaceFactory.configSignatureOf(tcpClient("full", kissFraming = true)),
+            NativeInterfaceFactory.configSignatureOf(tcpClient("full", kissFraming = true, host = "10.0.0.9")),
+        )
+        assertNotEquals(
+            NativeInterfaceFactory.configSignatureOf(tcpClient("full", kissFraming = true)),
+            NativeInterfaceFactory.configSignatureOf(tcpClient("full", kissFraming = true, port = 4243)),
+        )
+        assertNotEquals(
+            NativeInterfaceFactory.configSignatureOf(tcpClient("full", kissFraming = true)),
+            NativeInterfaceFactory.configSignatureOf(
+                tcpClient("full", kissFraming = true, networkName = "columba", passphrase = "s3cret"),
+            ),
+        )
+    }
+
     private fun tcpClient(
         mode: String,
         kissFraming: Boolean,
         fixedMtu: Int? = null,
+        host: String = "127.0.0.1",
+        port: Int = 4242,
+        networkName: String? = null,
+        passphrase: String? = null,
     ) = InterfaceConfig.TCPClient(
         name = "tcp-test",
         enabled = true,
-        targetHost = "127.0.0.1",
-        targetPort = 4242,
+        targetHost = host,
+        targetPort = port,
         mode = mode,
         kissFraming = kissFraming,
         fixedMtu = fixedMtu,
+        networkName = networkName,
+        passphrase = passphrase,
     )
 
     @Test
@@ -109,5 +136,43 @@ class NativeInterfaceFactorySignatureTest {
         // not invent a framing axis for the others.
         val udp = InterfaceConfig.UDP(name = "udp", enabled = true, mode = "full")
         assertEquals(udp.mode, NativeInterfaceFactory.configSignatureOf(udp))
+    }
+
+    private fun rnode(
+        txPower: Int = 7,
+        connectionMode: String = "ble",
+        targetDeviceName: String = "AA:BB:CC:DD:EE:FF",
+    ) = InterfaceConfig.RNode(
+        name = "rnode",
+        enabled = true,
+        mode = "full",
+        connectionMode = connectionMode,
+        targetDeviceName = targetDeviceName,
+        frequency = 915000000,
+        bandwidth = 125000,
+        txPower = txPower,
+        spreadingFactor = 7,
+        codingRate = 5,
+    )
+
+    @Test
+    fun `TX power edit changes the RNode signature`() {
+        // The RNodeInterface constructor takes txPower, so a live edit is only
+        // applied by restarting the interface — the signature must force that
+        // (issue #1255: a 1 dBm setting was dropped as an unchanged config).
+        assertNotEquals(
+            NativeInterfaceFactory.configSignatureOf(rnode(txPower = 1)),
+            NativeInterfaceFactory.configSignatureOf(rnode(txPower = 17)),
+        )
+    }
+
+    @Test
+    fun `RNode endpoint edit changes the signature`() {
+        assertNotEquals(
+            NativeInterfaceFactory.configSignatureOf(rnode()),
+            NativeInterfaceFactory.configSignatureOf(
+                rnode(connectionMode = "tcp", targetDeviceName = "").copy(tcpHost = "10.0.0.5"),
+            ),
+        )
     }
 }

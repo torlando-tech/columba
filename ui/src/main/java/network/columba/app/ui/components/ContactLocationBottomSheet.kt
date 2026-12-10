@@ -40,7 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.model.ContactMarker
 import network.columba.app.ui.model.MarkerState
 

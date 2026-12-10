@@ -1,22 +1,14 @@
 package network.columba.app.util
 
-import network.columba.app.ui.util.FileAttachment
-
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.VideoFile
-import androidx.compose.ui.graphics.vector.ImageVector
 import java.io.File
-import java.util.Locale
 import network.columba.app.R
+import network.columba.app.ui.util.FileAttachment
+import network.columba.app.ui.util.fileIconForMimeType
+import network.columba.app.ui.util.formatFileSize as formatFileSizeUi
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.toUiMessage
 
@@ -203,19 +195,7 @@ object FileUtils {
      * @param mimeType The MIME type to get an icon for
      * @return An ImageVector icon appropriate for the file type
      */
-    fun getFileIconForMimeType(mimeType: String): ImageVector =
-        when {
-            mimeType.startsWith("application/pdf") -> Icons.Default.PictureAsPdf
-            mimeType.startsWith("text/") -> Icons.Default.Description
-            mimeType.startsWith("audio/") -> Icons.Default.AudioFile
-            mimeType.startsWith("video/") -> Icons.Default.VideoFile
-            mimeType.contains("zip") ||
-                mimeType.contains("compressed") ||
-                mimeType.contains("archive") ||
-                mimeType.contains("tar") ||
-                mimeType.contains("gzip") -> Icons.Default.FolderZip
-            else -> Icons.Default.InsertDriveFile
-        }
+    fun getFileIconForMimeType(mimeType: String): androidx.compose.ui.graphics.vector.ImageVector = fileIconForMimeType(mimeType)
 
     /**
      * Format file size in human-readable format.
@@ -223,12 +203,7 @@ object FileUtils {
      * @param bytes The file size in bytes
      * @return A formatted string like "1.5 KB" or "512 B"
      */
-    fun formatFileSize(bytes: Int): String =
-        when {
-            bytes < 1024 -> "$bytes B"
-            bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-            else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-        }
+    fun formatFileSize(bytes: Int): String = formatFileSizeUi(bytes)
 
     /**
      * Map of file extensions to MIME types.

@@ -195,6 +195,6 @@ class FileAttachmentPreviewRowSemanticsTest {
         while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 }

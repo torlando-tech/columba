@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +33,80 @@ private const val TAG = "IdentityManagerVM"
  * ViewModel for the Identity Manager screen.
  * Handles creation, deletion, switching, importing, and exporting of identities.
  */
+/**
+ * Decode a Base32-shared key and validate its size. Portable (v3)
+ * blobs are returned for the password flow; raw 64-byte keys decode
+ * straight to key material.
+ */
+private fun decodeImportedKey(base32Text: String): DecodedImportedKey {
+    val fileData =
+        try {
+            Base32.decode(base32Text.trim())
+        } catch (e: IllegalArgumentException) {
+            throw IdentityFileInvalidException(
+                UiMessage.Text(R.string.identity_invalid_base32_key, listOf(e.message ?: "null")),
+                e,
+            )
+        }
+    return if (fileData.size == IdentityKeyEncryptor.PORTABLE_BLOB_SIZE) {
+        DecodedImportedKey.Portable(fileData)
+    } else {
+        if (fileData.size != IDENTITY_KEY_SIZE) {
+            throw IdentityFileInvalidException(
+                UiMessage.Text(R.string.identity_invalid_key_size, listOf(fileData.size)),
+            )
+        }
+        DecodedImportedKey.Raw(fileData)
+    }
+}
+
+private fun validateImportResult(result: Map<String, Any?>): ImportValidation {
+    if (result.containsKey("error")) {
+        return ImportValidation.Invalid(
+            (result["error"] as? String)?.let { UiMessage.Raw(it) }
+                ?: UiMessage.Text(R.string.error_unknown),
+        )
+    }
+
+    // Extract identity info
+    val identityHash = result["identity_hash"] as? String
+    val destinationHash = result["destination_hash"] as? String
+    val filePath = result["file_path"] as? String
+    if (identityHash == null || destinationHash == null || filePath == null) {
+        return ImportValidation.Invalid(UiMessage.Text(R.string.error_unknown))
+    }
+    return ImportValidation.Valid(
+        ImportedIdentity(
+            identityHash = identityHash,
+            destinationHash = destinationHash,
+            filePath = filePath,
+            keyData = result["key_data"] as? ByteArray,
+        ),
+    )
+}
+
+private data class ImportedIdentity(
+        val identityHash: String,
+        val destinationHash: String,
+        val filePath: String,
+        val keyData: ByteArray?,
+    )
+
+
+private sealed interface ImportValidation {
+    data class Valid(val import: ImportedIdentity) : ImportValidation
+
+    data class Invalid(val message: UiMessage) : ImportValidation
+}
+
+private sealed interface DecodedImportedKey {
+    data class Portable(val keyFileData: ByteArray) : DecodedImportedKey
+
+    data class Raw(val keyFileData: ByteArray) : DecodedImportedKey
+}
+
+private const val IDENTITY_KEY_SIZE = 64
+
 @HiltViewModel
 class IdentityManagerViewModel
     @Inject
@@ -334,59 +409,9 @@ class IdentityManagerViewModel
 
                     // Import via Python service
                     val result = rnsCore.importIdentityFile(fileData, displayName)
-
-                    if (result.containsKey("error")) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                (result["error"] as? String)?.let { UiMessage.Raw(it) }
-                                    ?: UiMessage.Text(R.string.error_unknown),
-                            )
-                        return@launch
-                    }
-
-                    // Extract identity info
-                    val identityHash =
-                        result["identity_hash"] as? String
-                            ?: throw Exception("No identity_hash in result")
-                    val destinationHash =
-                        result["destination_hash"] as? String
-                            ?: throw Exception("No destination_hash in result")
-                    val filePath =
-                        result["file_path"] as? String
-                            ?: throw Exception("No file_path in result")
-                    val keyData =
-                        result["key_data"] as? ByteArray
-
-                    // Check if identity already exists
-                    val existingIdentities = identities.value
-                    val existingIdentity = existingIdentities.find { it.identityHash == identityHash }
-                    if (existingIdentity != null) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                UiMessage.Text(
-                                    R.string.identity_already_exists,
-                                    listOf(existingIdentity.displayName),
-                                ),
-                            )
-                        return@launch
-                    }
-
-                    // Save to database
-                    identityRepository
-                        .importIdentity(
-                            identityHash = identityHash,
-                            displayName = displayName,
-                            destinationHash = destinationHash,
-                            filePath = filePath,
-                            keyData = keyData,
-                        ).onSuccess {
-                            _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_save_imported_failed),
-                                )
-                        }
+                    if (!registerImportedIdentity(result, displayName)) return@launch
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(
@@ -394,6 +419,57 @@ class IdentityManagerViewModel
                         )
                 }
             }
+        }
+
+        /**
+         * Validate a native import result and register the identity. Shared by
+         * the file-import and base32-import paths: both receive the same
+         * `importIdentityFile` result map.
+         */
+        private suspend fun registerImportedIdentity(
+            result: Map<String, Any?>,
+            displayName: String,
+        ): Boolean {
+            val validated = validateImportResult(result)
+            val import =
+                when (validated) {
+                    is ImportValidation.Invalid -> {
+                        _uiState.value = IdentityManagerUiState.Error(validated.message)
+                        return false
+                    }
+                    is ImportValidation.Valid -> validated.import
+                }
+
+            // Check if identity already exists
+            val existingIdentity = identities.value.find { it.identityHash == import.identityHash }
+            if (existingIdentity != null) {
+                _uiState.value =
+                    IdentityManagerUiState.Error(
+                        UiMessage.Text(
+                            R.string.identity_already_exists,
+                            listOf(existingIdentity.displayName),
+                        ),
+                    )
+                return false
+            }
+
+            // Save to database
+            identityRepository
+                .importIdentity(
+                    identityHash = import.identityHash,
+                    displayName = displayName,
+                    destinationHash = import.destinationHash,
+                    filePath = import.filePath,
+                    keyData = import.keyData,
+                ).onSuccess {
+                    _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
+                }.onFailure { e ->
+                    _uiState.value =
+                        IdentityManagerUiState.Error(
+                            e.toUiMessage(R.string.identity_save_imported_failed),
+                        )
+                }
+            return true
         }
 
         /**
@@ -602,80 +678,25 @@ class IdentityManagerViewModel
                 try {
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_importing))
 
-                    // Decode Base32 to raw bytes
+                    // Decode Base32 to raw bytes; a 124-byte file is a
+                    // portable encrypted (v3) key exported by this app: its
+                    // password is required to verify the blob and derive the
+                    // identity hash.
                     val fileData =
-                        try {
-                            Base32.decode(base32Text.trim())
-                        } catch (e: IllegalArgumentException) {
-                            throw IdentityFileInvalidException(
-                                UiMessage.Text(R.string.identity_invalid_base32_key, listOf(e.message ?: "null")),
-                                e,
-                            )
+                        when (val decoded = decodeImportedKey(base32Text)) {
+                            is DecodedImportedKey.Portable -> {
+                                _uiState.value =
+                                    IdentityManagerUiState.ImportPasswordRequired(decoded.keyFileData, displayName)
+                                return@launch
+                            }
+                            is DecodedImportedKey.Raw -> decoded.keyFileData
                         }
-
-                    if (fileData.size != 64) {
-                        // A 124-byte file is a portable encrypted (v3) key
-                        // exported by this app: its password is required to
-                        // verify the blob and derive the identity hash.
-                        if (fileData.size == IdentityKeyEncryptor.PORTABLE_BLOB_SIZE) {
-                            _uiState.value =
-                                IdentityManagerUiState.ImportPasswordRequired(fileData, displayName)
-                            return@launch
-                        }
-                        throw IdentityFileInvalidException(
-                            UiMessage.Text(R.string.identity_invalid_key_size, listOf(fileData.size)),
-                        )
-                    }
 
                     // Import via Python service (same path as file import)
                     val result = rnsCore.importIdentityFile(fileData, displayName)
-
-                    if (result.containsKey("error")) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                (result["error"] as? String)?.let { UiMessage.Raw(it) }
-                                    ?: UiMessage.Text(R.string.error_unknown),
-                            )
-                        return@launch
-                    }
-
-                    // Extract identity info
-                    val identityHash = checkNotNull(result["identity_hash"] as? String) { "No identity_hash in result" }
-                    val destinationHash = checkNotNull(result["destination_hash"] as? String) { "No destination_hash in result" }
-                    val filePath = checkNotNull(result["file_path"] as? String) { "No file_path in result" }
-                    val keyData =
-                        result["key_data"] as? ByteArray
-
-                    // Check if identity already exists
-                    val existingIdentity = identities.value.find { it.identityHash == identityHash }
-                    if (existingIdentity != null) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                UiMessage.Text(
-                                    R.string.identity_already_exists,
-                                    listOf(existingIdentity.displayName),
-                                ),
-                            )
-                        return@launch
-                    }
-
-                    // Save to database
-                    identityRepository
-                        .importIdentity(
-                            identityHash = identityHash,
-                            displayName = displayName,
-                            destinationHash = destinationHash,
-                            filePath = filePath,
-                            keyData = keyData,
-                        ).onSuccess {
-                            _uiState.value =
-                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_save_imported_failed),
-                                )
-                        }
+                    if (!registerImportedIdentity(result, displayName)) return@launch
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(

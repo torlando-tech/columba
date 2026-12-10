@@ -262,6 +262,34 @@ class IdentityKeyProvider
             }
 
         /**
+         * Load an identity that must be password-protected (v2 or v3) and
+         * return it with its encrypted key data. Shared by the disable and
+         * change-password flows.
+         */
+        private suspend fun loadProtectedIdentity(
+            identityHash: String,
+        ): Result<Pair<LocalIdentityEntity, ByteArray>> =
+            withContext(Dispatchers.IO) {
+                val identity =
+                    identityDao.getIdentity(identityHash)
+                        ?: return@withContext Result.failure(KeyNotFoundException("Identity not found"))
+
+                if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() &&
+                    identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
+                ) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Identity is not password protected"),
+                    )
+                }
+
+                val encryptedData =
+                    identity.encryptedKeyData
+                        ?: return@withContext Result.failure(IllegalStateException("No encrypted data"))
+
+                Result.success(identity to encryptedData)
+            }
+
+        /**
          * Disable password protection on an identity.
          *
          * @param identityHash The identity to unprotect
@@ -274,21 +302,7 @@ class IdentityKeyProvider
         ): Result<Unit> =
             withContext(Dispatchers.IO) {
                 try {
-                    val identity =
-                        identityDao.getIdentity(identityHash)
-                            ?: return@withContext Result.failure(KeyNotFoundException("Identity not found"))
-
-                    if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() &&
-                        identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
-                    ) {
-                        return@withContext Result.failure(
-                            IllegalStateException("Identity is not password protected"),
-                        )
-                    }
-
-                    val encryptedData =
-                        identity.encryptedKeyData
-                            ?: return@withContext Result.failure(IllegalStateException("No encrypted data"))
+                    val (identity, encryptedData) = loadProtectedIdentity(identityHash).getOrThrow()
 
                     // Remove password protection
                     val deviceOnlyEncrypted =
@@ -326,21 +340,7 @@ class IdentityKeyProvider
         ): Result<Unit> =
             withContext(Dispatchers.IO) {
                 try {
-                    val identity =
-                        identityDao.getIdentity(identityHash)
-                            ?: return@withContext Result.failure(KeyNotFoundException("Identity not found"))
-
-                    if (identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() &&
-                        identity.keyEncryptionVersion != IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
-                    ) {
-                        return@withContext Result.failure(
-                            IllegalStateException("Identity is not password protected"),
-                        )
-                    }
-
-                    val encryptedData =
-                        identity.encryptedKeyData
-                            ?: return@withContext Result.failure(IllegalStateException("No encrypted data"))
+                    val (identity, encryptedData) = loadProtectedIdentity(identityHash).getOrThrow()
 
                     // Change password
                     val newEncrypted =

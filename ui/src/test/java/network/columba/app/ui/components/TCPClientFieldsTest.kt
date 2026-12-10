@@ -24,7 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.model.InterfaceConfigState
 import network.columba.app.viewmodel.UiMessage

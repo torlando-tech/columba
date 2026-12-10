@@ -5,11 +5,11 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import network.columba.app.data.config.InterfaceConfigCodec
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
-import network.columba.app.viewmodel.InterfaceImportViewModel
+import network.columba.app.ui.model.InterfaceImportItem
+import network.columba.app.ui.model.InterfaceImportState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -194,7 +194,7 @@ class InterfaceConfigImportDialogSemanticsTest {
 
     @Test
     fun snapshot_suggestionCardSingle() {
-        showCard(parsed = parse(1))
+        showCard(configs = parse(1))
 
         val tree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
         expects(tree, "Reticulum interface", "Interface Node 0", "Add to interfaces")
@@ -207,7 +207,7 @@ class InterfaceConfigImportDialogSemanticsTest {
 
     @Test
     fun snapshot_suggestionCardMultiple() {
-        showCard(parsed = parse(3))
+        showCard(configs = parse(3))
 
         val tree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
         expects(tree, "Reticulum interface", "Interface Node 0", "· +2")
@@ -216,7 +216,7 @@ class InterfaceConfigImportDialogSemanticsTest {
 
     @Test
     fun suggestionCard_rendersNothingWithoutAParsedInterface() {
-        showCard(parsed = emptyList())
+        showCard(configs = emptyList())
 
         composeRule.onNodeWithText("Reticulum interface").assertDoesNotExist()
         assertTrue(
@@ -240,32 +240,25 @@ class InterfaceConfigImportDialogSemanticsTest {
         composeRule.waitForIdle()
     }
 
-    private fun showCard(parsed: List<InterfaceConfigCodec.ParsedInterface>) {
+    private fun showCard(configs: List<InterfaceConfig>) {
         composeRule.setContent {
-            MaterialTheme { InterfaceConfigSuggestionCard(parsed = parsed, onAdd = {}) }
+            MaterialTheme { InterfaceConfigSuggestionCard(configs = configs, onAdd = {}) }
         }
         composeRule.waitForIdle()
     }
 
-    /** @param count how many `[[Interface Node n]]` TCP client sections to parse. */
-    private fun parse(count: Int): List<InterfaceConfigCodec.ParsedInterface> {
-        val snippet =
-            (0 until count).joinToString("\n") { index ->
-                """
-                [[Interface Node $index]]
-                  type = TCPClientInterface
-                  enabled = yes
-                  target_host = node$index.example
-                  target_port = 424$index
-                """.trimIndent()
-            }
-        val result = InterfaceConfigCodec.parseSnippet(snippet)
-        assertTrue(
-            "fixture parse failed: issues=${result.issues}",
-            result.interfaces.size == count,
-        )
-        return result.interfaces
-    }
+    /** @param count how many `Interface Node n` TCP client configs to build. The
+     * codec that parsed the original snippet stays in :app; the card only
+     * renders the resulting configs, which is what these goldens pin. */
+    private fun parse(count: Int): List<InterfaceConfig> =
+        (0 until count).map { index ->
+            InterfaceConfig.TCPClient(
+                name = "Interface Node $index",
+                enabled = true,
+                targetHost = "node$index.example",
+                targetPort = 4240 + index,
+            )
+        }
 
     /**
      * `AlertDialog` content lives in its own window, so the compose test root may be a

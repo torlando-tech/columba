@@ -45,7 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.InterfaceMode
 import network.columba.app.rns.api.ble.model.BlePowerPreset
 import network.columba.app.ui.util.validation.ValidationConstants

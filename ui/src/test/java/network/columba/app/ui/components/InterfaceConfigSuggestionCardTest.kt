@@ -9,9 +9,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.data.config.InterfaceConfigCodec
 import network.columba.app.rns.api.model.InterfaceConfig
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -23,7 +22,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Layer B (interaction contract) for [InterfaceConfigSuggestionCard]: Robolectric over the real production
- * composable (`InterfaceConfigImportDialog.kt:274-333`), fed real `InterfaceConfigCodec` outputs and a
+ * composable (`InterfaceConfigImportDialog.kt:274-333`), fed real `InterfaceConfig` values and a
  * recorder for the single `onAdd` callback.
  *
  * The card is the affordance that turns a received message into interfaces
@@ -33,7 +32,7 @@ import org.robolectric.annotation.Config
  * a card that dropped the separator, described the wrong entry, or added a phantom `+N` fails on the exact
  * composed string.
  *
- * `parsed.isEmpty()` returns before any UI is composed (`:278`), so an empty list must leave nothing at all -
+ * `configs.isEmpty()` returns before any UI is composed (`:278`), so an empty list must leave nothing at all -
  * no heading, no button - which is what keeps the MessagingScreen call site from painting an empty card above
  * every ordinary message (`MessagingScreen.kt:3013-3018`).
  *
@@ -155,8 +154,7 @@ class InterfaceConfigSuggestionCardTest {
 
     // ========== Rig ==========
 
-    private fun parsed(config: InterfaceConfig) =
-        InterfaceConfigCodec.ParsedInterface(sectionName = config.name, config = config)
+    private fun parsed(config: InterfaceConfig) = config
 
     private fun tcp(
         name: String,
@@ -165,13 +163,13 @@ class InterfaceConfigSuggestionCardTest {
     ) = InterfaceConfig.TCPClient(name = name, targetHost = host, targetPort = port)
 
     private fun renderCard(
-        parsed: List<InterfaceConfigCodec.ParsedInterface>,
+        configs: List<InterfaceConfig>,
         recorder: Recorder,
     ) {
         composeRule.setContent {
             MaterialTheme {
                 InterfaceConfigSuggestionCard(
-                    parsed = parsed,
+                    configs = configs,
                     onAdd = { recorder.addCalls++ },
                 )
             }

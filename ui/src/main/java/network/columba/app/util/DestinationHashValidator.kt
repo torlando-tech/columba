@@ -1,7 +1,7 @@
 package network.columba.app.util
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Validates destination hash strings for Reticulum network addresses.

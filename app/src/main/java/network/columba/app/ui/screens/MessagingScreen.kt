@@ -2672,7 +2672,8 @@ fun MessageBubble(
                 message.content.contains("[[") &&
                 message.content.contains('=')
             ) {
-                InterfaceConfigCodec.parseSnippet(message.content).interfaces
+                InterfaceConfigCodec.parseSnippet(message.content)
+                    .interfaces.map { it.config }
             } else {
                 emptyList()
             }
@@ -3126,7 +3127,7 @@ fun MessageBubble(
         // inline "Add to interfaces" affordance.
         if (detectedInterfaceConfigs.isNotEmpty()) {
             InterfaceConfigSuggestionCard(
-                parsed = detectedInterfaceConfigs,
+                configs = detectedInterfaceConfigs,
                 onAdd = { onAddInterfaceConfig(message.content) },
             )
         }

@@ -36,8 +36,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
-import network.columba.app.data.config.InterfaceConfigCodec
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.ui.model.InterfaceImportItem
 import network.columba.app.ui.model.InterfaceImportState
@@ -270,15 +269,18 @@ private fun ImportItemRow(
 /**
  * Small card rendered under a received message that contains interface config
  * text. Tapping "Add" opens the import dialog prefilled with the message body.
+ *
+ * Takes already-parsed interface configs (the parse itself stays in :app's
+ * `InterfaceConfigCodec`, which :ui cannot depend on).
  */
 @Composable
 fun InterfaceConfigSuggestionCard(
-    parsed: List<InterfaceConfigCodec.ParsedInterface>,
+    configs: List<InterfaceConfig>,
     onAdd: () -> Unit,
 ) {
-    if (parsed.isEmpty()) return
-    val first = parsed.first().config
-    val more = parsed.size - 1
+    if (configs.isEmpty()) return
+    val first = configs.first()
+    val more = configs.size - 1
 
     Surface(
         shape = MaterialTheme.shapes.medium,

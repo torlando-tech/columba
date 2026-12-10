@@ -15,7 +15,7 @@ import androidx.paging.cachedIn
 import androidx.paging.map
 import network.columba.app.R
 import network.columba.app.data.model.EnrichedContact
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.data.repository.ReceivedLocationRepository
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.DeliveryMethod
@@ -72,7 +72,7 @@ import network.columba.app.ui.model.ThreadSheetUiState
 import network.columba.app.ui.model.ThreadUiDerivation
 import network.columba.app.ui.model.ThreadViewUi
 import kotlinx.coroutines.flow.emitAll
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import network.columba.app.util.FileUtils
 import network.columba.app.util.ImageUtils
 import network.columba.app.util.streamHexToFile

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule

@@ -1,6 +1,6 @@
 package network.columba.app.ui.screens
 
-import network.columba.app.viewmodel.ContactMarker
+import network.columba.app.ui.model.ContactMarker
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

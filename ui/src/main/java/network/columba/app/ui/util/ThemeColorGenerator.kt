@@ -1,4 +1,4 @@
-package network.columba.app.util
+package network.columba.app.ui.util
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme

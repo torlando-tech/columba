@@ -26,7 +26,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.ui.theme.ColumbaTheme
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import network.columba.app.util.FileUtils
 
 /**

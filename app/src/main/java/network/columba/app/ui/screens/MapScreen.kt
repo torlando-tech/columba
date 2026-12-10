@@ -115,10 +115,10 @@ import network.columba.app.ui.util.ScreenToLatLng
 import network.columba.app.ui.util.calculateDeclutteredPositions
 import network.columba.app.util.LocationCompat
 import network.columba.app.util.LocationPermissionManager
-import network.columba.app.viewmodel.ContactMarker
+import network.columba.app.ui.model.ContactMarker
 import network.columba.app.viewmodel.InterfaceMarker
 import network.columba.app.viewmodel.MapViewModel
-import network.columba.app.viewmodel.MarkerState
+import network.columba.app.ui.model.MarkerState
 import network.columba.app.viewmodel.toFocusInterfaceDetails
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -1035,9 +1035,9 @@ fun MapScreen(
                             marker.iconBackgroundColor != null
                         ) {
                             MarkerBitmapFactory.createProfileIconMarker(
-                                iconName = marker.iconName,
-                                foregroundColor = marker.iconForegroundColor,
-                                backgroundColor = marker.iconBackgroundColor,
+                                iconName = marker.iconName!!,
+                                foregroundColor = marker.iconForegroundColor!!,
+                                backgroundColor = marker.iconBackgroundColor!!,
                                 displayName = marker.displayName.resolve(context),
                                 density = screenDensity,
                                 context = context,

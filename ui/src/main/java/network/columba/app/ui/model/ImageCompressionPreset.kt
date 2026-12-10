@@ -1,7 +1,7 @@
-package network.columba.app.data.model
+package network.columba.app.ui.model
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Image compression presets for adaptive network-aware compression.

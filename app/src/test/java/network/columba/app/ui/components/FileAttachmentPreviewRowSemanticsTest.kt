@@ -5,7 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

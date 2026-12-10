@@ -1,4 +1,4 @@
-package network.columba.app.util
+package network.columba.app.ui.util
 
 /**
  * Represents a file attachment for LXMF messages.

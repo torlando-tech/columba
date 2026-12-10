@@ -1,5 +1,7 @@
 package network.columba.app.util
 
+import network.columba.app.ui.util.FileAttachment
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns

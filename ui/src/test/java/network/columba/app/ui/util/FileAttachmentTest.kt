@@ -1,4 +1,4 @@
-package network.columba.app.util
+package network.columba.app.ui.util
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals

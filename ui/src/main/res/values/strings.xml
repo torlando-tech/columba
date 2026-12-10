@@ -823,4 +823,16 @@
     <string name="call_history_error_body">Your records were not deleted. Try again in a moment.</string>
     <!-- 042: ThreadRenameDialog (missing from earlier append) -->
         <string name="thread_rename_reset">Reset to automatic</string>
+
+    <!-- Copied from :app for the CodecProfile / ImageCompressionPreset enums (ledger precedent: copies, no deletions) -->
+    <string name="compression_preset_low">Low</string>
+    <string name="compression_preset_medium">Medium</string>
+    <string name="compression_preset_high">High</string>
+    <string name="compression_preset_original">Original</string>
+    <string name="compression_preset_auto">Auto</string>
+    <string name="compression_desc_low">32KB max - optimized for LoRa and BLE</string>
+    <string name="compression_desc_medium">128KB max - balanced for mixed networks</string>
+    <string name="compression_desc_high">512KB max - good quality for general use</string>
+    <string name="compression_desc_original">25MB max - minimal compression for fast networks</string>
+    <string name="compression_desc_auto">Automatically select based on enabled interfaces</string>
 </resources>

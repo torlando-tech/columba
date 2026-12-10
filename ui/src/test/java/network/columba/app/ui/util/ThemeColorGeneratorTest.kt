@@ -1,4 +1,4 @@
-package network.columba.app.util
+package network.columba.app.ui.util
 
 import android.app.Application
 import androidx.compose.ui.graphics.Color

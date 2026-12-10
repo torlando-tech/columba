@@ -35,6 +35,11 @@ class IdentityKeyProviderTest {
         private val TEST_KEY_DATA = ByteArray(64) { it.toByte() }
         private val ENCRYPTED_KEY_DATA = ByteArray(100) { (it + 50).toByte() }
         private val PASSWORD_ENCRYPTED_DATA = ByteArray(150) { (it + 100).toByte() }
+        private val V3_STORED_BLOB = ByteArray(200) { (it + 25).toByte() }
+        private val PORTABLE_BLOB = ByteArray(125) { (it + 75).toByte() }
+        private val NEW_V3_BLOB = ByteArray(200) { (it + 12).toByte() }
+        private val VERIFICATION_HASH = ByteArray(32) { (it + 3).toByte() }
+        private val WRONG_PASSWORD = "wrongPassword!".toCharArray()
         private const val TEST_IDENTITY_HASH = "abc123def456"
         private val TEST_PASSWORD = "testPassword123!".toCharArray()
     }
@@ -413,7 +418,8 @@ class IdentityKeyProviderTest {
                 )
 
             coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
-            every { encryptor.addPasswordProtection(ENCRYPTED_KEY_DATA, TEST_PASSWORD) } returns newPasswordEncrypted
+            every { encryptor.decryptWithDeviceKey(ENCRYPTED_KEY_DATA) } returns TEST_KEY_DATA
+            every { encryptor.encryptForLocalStore(TEST_KEY_DATA, TEST_PASSWORD) } returns newPasswordEncrypted
             every { encryptor.createPasswordVerificationHash(any(), any()) } returns newVerificationHash
             coEvery {
                 identityDao.updatePasswordProtection(
@@ -432,7 +438,7 @@ class IdentityKeyProviderTest {
                 identityDao.updatePasswordProtection(
                     identityHash = TEST_IDENTITY_HASH,
                     encryptedKeyData = newPasswordEncrypted,
-                    version = IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt(),
+                    version = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
                     passwordSalt = any(),
                     passwordVerificationHash = newVerificationHash,
                 )
@@ -620,7 +626,7 @@ class IdentityKeyProviderTest {
                 identityDao.updatePasswordProtection(
                     identityHash = TEST_IDENTITY_HASH,
                     encryptedKeyData = newEncryptedData,
-                    version = IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt(),
+                    version = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
                     passwordSalt = any(),
                     passwordVerificationHash = any(),
                 )
@@ -658,4 +664,248 @@ class IdentityKeyProviderTest {
             assertTrue(result.isFailure)
             assertTrue(result.exceptionOrNull() is WrongPasswordException)
         }
+
+    // ==================== Portable (v3) Storage Tests ====================
+
+    /**
+     * Build a v3 (portable password) identity row. [salt]/[verificationHash]
+     * default to null because migration-imported v3 identities cannot carry
+     * them — the hash cannot be derived without the password.
+     */
+    private fun v3Identity(
+        hash: String = TEST_IDENTITY_HASH,
+        salt: ByteArray? = null,
+        verificationHash: ByteArray? = null,
+    ): LocalIdentityEntity =
+        LocalIdentityEntity(
+            identityHash = hash,
+            displayName = "Test Identity",
+            destinationHash = "dest123",
+            filePath = "",
+            keyData = null,
+            encryptedKeyData = V3_STORED_BLOB,
+            keyEncryptionVersion = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
+            createdTimestamp = System.currentTimeMillis(),
+            lastUsedTimestamp = System.currentTimeMillis(),
+            isActive = true,
+            passwordSalt = salt,
+            passwordVerificationHash = verificationHash,
+        )
+
+    @Test
+    fun `getPortableEncryptedKeyData peels v3 blob without needing the password`() =
+        runTest {
+            val identity = v3Identity()
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
+            every { encryptor.peelToPortableEncrypted(V3_STORED_BLOB) } returns PORTABLE_BLOB
+
+            val result = keyProvider.getPortableEncryptedKeyData(TEST_IDENTITY_HASH)
+
+            assertTrue(result.isSuccess)
+            assertArrayEquals(PORTABLE_BLOB, result.getOrNull())
+            verify(exactly = 1) { encryptor.peelToPortableEncrypted(V3_STORED_BLOB) }
+        }
+
+    @Test
+    fun `getPortableEncryptedKeyData rejects legacy v2 identity`() =
+        runTest {
+            val identity =
+                LocalIdentityEntity(
+                    identityHash = TEST_IDENTITY_HASH,
+                    displayName = "Test Identity",
+                    destinationHash = "dest123",
+                    filePath = "/fake/path",
+                    keyData = null,
+                    encryptedKeyData = PASSWORD_ENCRYPTED_DATA,
+                    keyEncryptionVersion = IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt(),
+                    createdTimestamp = System.currentTimeMillis(),
+                    lastUsedTimestamp = System.currentTimeMillis(),
+                    isActive = true,
+                )
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
+
+            val result = keyProvider.getPortableEncryptedKeyData(TEST_IDENTITY_HASH)
+
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+        }
+
+    @Test
+    fun `verifyPassword falls back to decrypt for v3 identity without verification hash`() =
+        runTest {
+            // Separate hashes per assertion: a successful verify caches the key,
+            // which would otherwise mask the wrong-password case.
+            val correctHash = "v3-no-hash-correct"
+            val wrongHash = "v3-no-hash-wrong"
+
+            coEvery { identityDao.getIdentity(correctHash) } returns v3Identity(hash = correctHash)
+            every {
+                encryptor.decryptForLocalStore(V3_STORED_BLOB, TEST_PASSWORD)
+            } returns TEST_KEY_DATA
+
+            assertTrue(keyProvider.verifyPassword(correctHash, TEST_PASSWORD))
+
+            coEvery { identityDao.getIdentity(wrongHash) } returns v3Identity(hash = wrongHash)
+            every {
+                encryptor.decryptForLocalStore(V3_STORED_BLOB, WRONG_PASSWORD)
+            } throws WrongPasswordException("Password incorrect")
+
+            assertFalse(keyProvider.verifyPassword(wrongHash, WRONG_PASSWORD))
+        }
+
+    @Test
+    fun `enablePasswordProtection rejects v3 identity as already protected`() =
+        runTest {
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns v3Identity()
+
+            val result = keyProvider.enablePasswordProtection(TEST_IDENTITY_HASH, TEST_PASSWORD)
+
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+        }
+
+    @Test
+    fun `changePassword for v3 decrypts with old password and rewraps with new`() =
+        runTest {
+            val oldPassword = TEST_PASSWORD
+            val newPassword = "newPassword456!".toCharArray()
+            val identity = v3Identity()
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
+
+            every { encryptor.decryptForLocalStore(V3_STORED_BLOB, oldPassword) } returns TEST_KEY_DATA
+            every { encryptor.encryptForLocalStore(TEST_KEY_DATA, newPassword) } returns NEW_V3_BLOB
+            every {
+                encryptor.createPasswordVerificationHash(newPassword, any<ByteArray>())
+            } returns VERIFICATION_HASH
+            coEvery {
+                identityDao.updatePasswordProtection(any(), any(), any(), any(), any())
+            } returns Unit
+
+            val result = keyProvider.changePassword(TEST_IDENTITY_HASH, oldPassword, newPassword)
+
+            assertTrue(result.isSuccess)
+            coVerify {
+                identityDao.updatePasswordProtection(
+                    identityHash = TEST_IDENTITY_HASH,
+                    encryptedKeyData = NEW_V3_BLOB,
+                    version = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
+                    passwordSalt = any<ByteArray>(),
+                    passwordVerificationHash = VERIFICATION_HASH,
+                )
+            }
+        }
+
+    @Test
+    fun `disablePasswordProtection for v3 decrypts portable blob and stores device-only`() =
+        runTest {
+            val identity = v3Identity()
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
+
+            every { encryptor.decryptForLocalStore(V3_STORED_BLOB, TEST_PASSWORD) } returns TEST_KEY_DATA
+            every { encryptor.encryptWithDeviceKey(TEST_KEY_DATA) } returns ENCRYPTED_KEY_DATA
+            coEvery {
+                identityDao.clearPasswordProtection(any(), any(), any())
+            } returns Unit
+
+            val result = keyProvider.disablePasswordProtection(TEST_IDENTITY_HASH, TEST_PASSWORD)
+
+            assertTrue(result.isSuccess)
+            coVerify {
+                identityDao.clearPasswordProtection(
+                    identityHash = TEST_IDENTITY_HASH,
+                    encryptedKeyData = ENCRYPTED_KEY_DATA,
+                    version = IdentityKeyEncryptor.VERSION_DEVICE_ONLY.toInt(),
+                )
+            }
+        }
+
+    @Test
+    fun `verifyPassword falls back to decrypt attempt for imported v3 without verification hash`() =
+        runTest {
+            @Suppress("DEPRECATION")
+            val identity =
+                LocalIdentityEntity(
+                    identityHash = TEST_IDENTITY_HASH,
+                    displayName = "Test Identity",
+                    destinationHash = "dest123",
+                    filePath = "/fake/path",
+                    keyData = null,
+                    encryptedKeyData = PASSWORD_ENCRYPTED_DATA,
+                    keyEncryptionVersion = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
+                    // A v3 blob imported from another device cannot carry a
+                    // verification hash: it is derived from the password,
+                    // which the exporting device never had in hashed form.
+                    passwordSalt = null,
+                    passwordVerificationHash = null,
+                    createdTimestamp = System.currentTimeMillis(),
+                    lastUsedTimestamp = System.currentTimeMillis(),
+                    isActive = true,
+                )
+
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
+            every { encryptor.decryptForLocalStore(PASSWORD_ENCRYPTED_DATA, TEST_PASSWORD) } returns TEST_KEY_DATA
+
+            assertTrue(keyProvider.verifyPassword(TEST_IDENTITY_HASH, TEST_PASSWORD))
+        }
+
+    @Test
+    fun `verifyPassword rejects wrong password for imported v3 without verification hash`() =
+        runTest {
+            @Suppress("DEPRECATION")
+            val identity =
+                LocalIdentityEntity(
+                    identityHash = TEST_IDENTITY_HASH,
+                    displayName = "Test Identity",
+                    destinationHash = "dest123",
+                    filePath = "/fake/path",
+                    keyData = null,
+                    encryptedKeyData = PASSWORD_ENCRYPTED_DATA,
+                    keyEncryptionVersion = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
+                    passwordSalt = null,
+                    passwordVerificationHash = null,
+                    createdTimestamp = System.currentTimeMillis(),
+                    lastUsedTimestamp = System.currentTimeMillis(),
+                    isActive = true,
+                )
+
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
+            every {
+                encryptor.decryptForLocalStore(PASSWORD_ENCRYPTED_DATA, TEST_PASSWORD)
+            } throws WrongPasswordException("wrong password")
+
+            assertFalse(keyProvider.verifyPassword(TEST_IDENTITY_HASH, TEST_PASSWORD))
+        }
+
+    @Test
+    fun `enablePasswordProtection rejects already-protected v3 identity`() =
+        runTest {
+            @Suppress("DEPRECATION")
+            val identity =
+                LocalIdentityEntity(
+                    identityHash = TEST_IDENTITY_HASH,
+                    displayName = "Test Identity",
+                    destinationHash = "dest123",
+                    filePath = "/fake/path",
+                    keyData = null,
+                    encryptedKeyData = PASSWORD_ENCRYPTED_DATA,
+                    keyEncryptionVersion = IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt(),
+                    passwordSalt = null,
+                    passwordVerificationHash = null,
+                    createdTimestamp = System.currentTimeMillis(),
+                    lastUsedTimestamp = System.currentTimeMillis(),
+                    isActive = true,
+                )
+
+            coEvery { identityDao.getIdentity(TEST_IDENTITY_HASH) } returns identity
+
+            val result = keyProvider.enablePasswordProtection(TEST_IDENTITY_HASH, TEST_PASSWORD)
+
+            // Enabling over an existing v3 identity without the old password
+            // would silently reset the password: it must be rejected, and the
+            // stored blob must not be touched.
+            assertTrue(result.isFailure)
+            coVerify(exactly = 0) { encryptor.decryptWithDeviceKey(any()) }
+            coVerify(exactly = 0) { identityDao.updatePasswordProtection(any(), any(), any(), any(), any()) }
+        }
 }
+

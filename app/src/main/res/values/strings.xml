@@ -809,6 +809,7 @@
     <!-- ViewModels + helpers: identity manager, identity unlock, migration (i18n ticket 08) -->
     <string name="identity_creating">Creating identity...</string>
     <string name="identity_switching">Switching identity...</string>
+    <string name="identity_switch_password_body">This identity is password-protected. Enter its password to switch to it.</string>
     <string name="identity_restarting_service">Restarting service...</string>
     <string name="identity_deleting">Deleting identity...</string>
     <string name="identity_renaming">Renaming identity...</string>

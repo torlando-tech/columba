@@ -59,6 +59,7 @@
     <ID>TooGenericExceptionThrown:IdentityManagerViewModel.kt$IdentityManagerViewModel$throw Exception("No file_path in result")</ID>
     <ID>TooGenericExceptionThrown:IdentityManagerViewModel.kt$IdentityManagerViewModel$throw Exception("No identity_hash in result")</ID>
     <ID>TooManyFunctions:IdentityManagerScreen.kt$network.columba.app.ui.screens.IdentityManagerScreen.kt</ID>
+    <ID>TooManyFunctions:IdentityManagerViewModel.kt$IdentityManagerViewModel : ViewModel</ID>
     <ID>TooManyFunctions:InputValidator.kt$InputValidator</ID>
     <ID>TooManyFunctions:InterfaceManagementViewModel.kt$InterfaceManagementViewModel : ViewModel</ID>
     <ID>TooManyFunctions:RNodeWizardViewModel.kt$RNodeWizardViewModel : ViewModel</ID>

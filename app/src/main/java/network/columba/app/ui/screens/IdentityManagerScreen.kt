@@ -427,6 +427,14 @@ fun IdentityManagerScreen(
                 },
             )
         }
+        is IdentityManagerUiState.SwitchPasswordRequired -> {
+            SwitchPasswordDialog(
+                onDismiss = { viewModel.resetUiState() },
+                onConfirm = { password ->
+                    viewModel.switchToIdentity(importAuth.identityHash, password)
+                },
+            )
+        }
         else -> {}
     }
 
@@ -1142,6 +1150,50 @@ private fun ExportPasswordDialog(
                 enabled = password.isNotBlank(),
             ) {
                 Text(stringResource(R.string.identity_export_as_file))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.identity_cancel_action))
+            }
+        },
+    )
+}
+
+/**
+ * Password prompt shown when switching to a password-protected identity
+ * whose key is not cached: the service restart needs the decrypted key.
+ */
+@Composable
+private fun SwitchPasswordDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+
+    ScrollableAlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Key, null) },
+        title = { Text(stringResource(R.string.export_auth_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.identity_switch_password_body))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.identity_password_old)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password.toCharArray()) },
+                enabled = password.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.identity_switch_action))
             }
         },
         dismissButton = {

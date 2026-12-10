@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -223,73 +224,51 @@ class IdentityManagerViewModel
         }
 
         /**
-         * Switch to a different identity.
-         * This restarts the service process with the new identity - no app restart needed.
-         * The service runs in a separate process, so we reuse InterfaceConfigManager
-         * which handles the full service restart lifecycle.
+         * Switch the active identity and restart the service with it - no app
+         * restart needed. The service runs in a separate process, so we reuse
+         * InterfaceConfigManager which handles the full service restart
+         * lifecycle. If the identity file is missing but keyData is available
+         * in the database, it will be recovered automatically.
          *
-         * If the identity file is missing but keyData is available in the database,
-         * it will be recovered automatically.
+         * A password-protected identity whose key is not cached needs its
+         * password first: with [password] null the flow stops at
+         * [IdentityManagerUiState.SwitchPasswordRequired] so the screen can
+         * prompt, then re-enters with the password. Decrypting with the
+         * password both verifies it and caches the key for the restart.
          */
-        fun switchToIdentity(identityHash: String) {
+        fun switchToIdentity(
+            identityHash: String,
+            password: CharArray? = null,
+        ) {
             viewModelScope.launch {
                 try {
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_switching))
 
-                    // The identity's private key lives Keystore-wrapped in Room
-                    // (LocalIdentityEntity.keyData / encryptedKeyData).
-                    // InterfaceConfigManager.applyInterfaceChanges decrypts it
-                    // on-demand and passes it to the native stack via
-                    // ReticulumConfig.deliveryIdentityKey — no plaintext file
-                    // has to exist on disk, so no recovery step here.
-
-                    identityRepository
-                        .switchActiveIdentity(identityHash)
-                        .onSuccess {
-                            // Restart service with new identity (no app restart needed)
-                            Log.d(TAG, "Identity switched in database, restarting service...")
-                            _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_restarting_service))
-
-                            interfaceConfigManager
-                                .applyInterfaceChanges(
-                                    onServiceReady = {
-                                        // Flip the spinner to Success once RNS is
-                                        // up with the new identity (Step 9), not
-                                        // when the full apply (Steps 10-12) finishes.
-                                        // Step 10 batch-restores peer identities,
-                                        // which can take minutes on devices with
-                                        // thousands of stored peers — blocking the
-                                        // identity-switch UI on that bookkeeping
-                                        // makes the spinner look hung even though
-                                        // the user can already act on the new
-                                        // identity. Same fix pattern as the Manage
-                                        // Interfaces Apply button (32e6549f /
-                                        // 8b39a66b).
-                                        Log.d(TAG, "Service restarted with new identity (Step 9 complete)")
-                                        _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_switched))
-                                    },
-                                ).onSuccess {
-                                    // Defense-in-depth: re-set Success in case
-                                    // onServiceReady didn't fire (shouldn't happen
-                                    // on the success path but harmless to idempotently
-                                    // re-assert).
-                                    Log.d(TAG, "Service restart fully complete")
-                                }.onFailure { e ->
-                                    Log.e(TAG, "Failed to restart service", e)
-                                    _uiState.value =
-                                        IdentityManagerUiState.Error(
-                                            UiMessage.Text(
-                                                R.string.identity_switch_restart_failed,
-                                                listOf(e.toUiMessage(R.string.identity_switch_failed)),
-                                            ),
-                                        )
-                                }
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_switch_failed),
-                                )
+                    // Probe before flipping the active row, so a refused
+                    // restart can't leave the database pointing at an
+                    // identity the service never loaded.
+                    val keyProbe = identityKeyProvider.getDecryptedKeyData(identityHash)
+                    if (keyProbe.isFailure && identityKeyProvider.requiresPassword(identityHash)) {
+                        if (password == null) {
+                            _uiState.value = IdentityManagerUiState.SwitchPasswordRequired(identityHash)
+                            return@launch
                         }
+                        identityKeyProvider
+                            .getDecryptedKeyData(identityHash, password)
+                            .onFailure { e ->
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        if (e is WrongPasswordException) {
+                                            UiMessage.Text(R.string.identity_password_wrong)
+                                        } else {
+                                            e.toUiMessage(R.string.identity_switch_failed)
+                                        },
+                                    )
+                                return@launch
+                            }
+                    }
+
+                    performSwitch(identityHash)
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(
@@ -297,6 +276,73 @@ class IdentityManagerViewModel
                         )
                 }
             }
+        }
+
+        /**
+         * Flip the active row and restart the service. On restart failure the
+         * active row rolls back to the previous identity, keeping the
+         * database consistent with the still-running service.
+         */
+        private suspend fun performSwitch(identityHash: String) {
+            // Read the repository flow directly (not the screen-facing
+            // stateIn copy): WhileSubscribed leaves the stateIn value null
+            // until the screen subscribes, and a null previousHash would skip
+            // the rollback below.
+            val previousHash = identityRepository.activeIdentity.first()?.identityHash
+
+            identityRepository
+                .switchActiveIdentity(identityHash)
+                .onSuccess {
+                    // Restart service with new identity (no app restart needed)
+                    Log.d(TAG, "Identity switched in database, restarting service...")
+                    _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_restarting_service))
+
+                    interfaceConfigManager
+                        .applyInterfaceChanges(
+                            onServiceReady = {
+                                // Flip the spinner to Success once RNS is
+                                // up with the new identity (Step 9), not
+                                // when the full apply (Steps 10-12) finishes.
+                                // Step 10 batch-restores peer identities,
+                                // which can take minutes on devices with
+                                // thousands of stored peers — blocking the
+                                // identity-switch UI on that bookkeeping
+                                // makes the spinner look hung even though
+                                // the user can already act on the new
+                                // identity. Same fix pattern as the Manage
+                                // Interfaces Apply button (32e6549f /
+                                // 8b39a66b).
+                                Log.d(TAG, "Service restarted with new identity (Step 9 complete)")
+                                _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_switched))
+                            },
+                        ).onSuccess {
+                            // Defense-in-depth: re-set Success in case
+                            // onServiceReady didn't fire (shouldn't happen
+                            // on the success path but harmless to idempotently
+                            // re-assert).
+                            Log.d(TAG, "Service restart fully complete")
+                        }.onFailure { e ->
+                            Log.e(TAG, "Failed to restart service", e)
+                            // Roll the active row back: the service is still
+                            // running the previous identity, so the database
+                            // must not claim the new one is active.
+                            if (previousHash != null && previousHash != identityHash) {
+                                identityRepository.switchActiveIdentity(previousHash)
+                            }
+                            _uiState.value =
+                                IdentityManagerUiState.Error(
+                                    UiMessage.Text(
+                                        R.string.identity_switch_restart_failed,
+                                        listOf(e.toUiMessage(R.string.identity_switch_failed)),
+                                    ),
+                                )
+                        }
+                }.onFailure { e ->
+                    _uiState.value =
+                        IdentityManagerUiState.Error(
+                            e.toUiMessage(R.string.identity_switch_failed),
+                        )
+                }
         }
 
         /**
@@ -1034,6 +1080,16 @@ sealed class IdentityManagerUiState {
     data class ImportPasswordRequired(
         val portableBlob: ByteArray,
         val displayName: String,
+    ) : IdentityManagerUiState()
+
+    /**
+     * The target identity is password-protected and its key is not cached:
+     * the password is needed before the active row can be flipped and the
+     * service restarted. The screen shows a password dialog, then calls back
+     * back into `switchToIdentity` with the password.
+     */
+    data class SwitchPasswordRequired(
+        val identityHash: String,
     ) : IdentityManagerUiState()
 }
 

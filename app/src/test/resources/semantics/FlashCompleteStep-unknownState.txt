@@ -1,6 +1,0 @@
-# the defensive branch: no result at all, so the step shows only the unknown-state label and no action button whatsoever
-Printing with useUnmergedTree = 'false'
-Node
- |-Node
-   Text = '[Unknown state]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

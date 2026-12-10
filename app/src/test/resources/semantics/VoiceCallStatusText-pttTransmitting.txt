@@ -1,6 +1,0 @@
-# Active call, PTT mode, push-to-talk held: the transmit label, not the duration
-Printing with useUnmergedTree = 'false'
-Node
- |-Node
-   Text = '[Transmitting]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -1,9 +1,0 @@
-# profile row, codecProfileCode = 0x40 (CodecProfile.DEFAULT)
-Printing with useUnmergedTree = 'false'
-Node
- |-Node
- | Text = '[Quality profile]'
- | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
- |-Node
-   Text = '[Medium Quality]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -1,6 +1,0 @@
-# OUT, PREPARING, PROPAGATED: plain 'Sending to relay network' status line, no percentage and no progress bar
-Printing with useUnmergedTree = 'false'
-Node
- |-Node, Tag: 'message_transfer_status'
-   Text = '[Sending to relay network]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

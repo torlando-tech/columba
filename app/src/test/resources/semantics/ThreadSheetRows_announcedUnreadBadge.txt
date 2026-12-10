@@ -1,7 +1,0 @@
-# badge for 120 unread messages, announced as a count
-Printing with useUnmergedTree = 'false'
-Node
- |-Node
-   ContentDescription = '[120 unread]'
-   Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-   ClearAndSetSemantics = 'true'

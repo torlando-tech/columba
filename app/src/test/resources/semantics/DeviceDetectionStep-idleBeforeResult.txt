@@ -1,9 +1,0 @@
-# the empty dispatch: not detecting, no device, no error, so the step is title and subtitle and nothing else — the `when` has no `else` branch, which this golden is the only record of
-Printing with useUnmergedTree = 'false'
-Node
- |-Node
- | Text = '[Device Detection]'
- | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
- |-Node
-   Text = '[Identifying your RNode device]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

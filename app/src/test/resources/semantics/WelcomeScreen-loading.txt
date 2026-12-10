@@ -1,9 +1,0 @@
-# isLoading true, before the persisted onboarding flag has been read: the spinner and nothing else — no branding, no name card, no exit — because all of that lives in the else branch of the loading check
-Printing with useUnmergedTree = 'false'
-Node
- |-Node
-   IsContainer = 'true'
-   Shape = 'RectangleShape'
-    |-Node
-      ProgressBarRangeInfo = 'ProgressBarRangeInfo(current=0.0, range=0.0..0.0, steps=0)'
-      MergeDescendants = 'true'

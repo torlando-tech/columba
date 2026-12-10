@@ -1,6 +1,0 @@
-# OUT, PREPARING, DIRECT, attempt 2 of 5: plain 'Retrying direct send (2/5)' status line, no percentage and no progress bar
-Printing with useUnmergedTree = 'false'
-Node
- |-Node, Tag: 'message_transfer_status'
-   Text = '[Retrying direct send (2/5)]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

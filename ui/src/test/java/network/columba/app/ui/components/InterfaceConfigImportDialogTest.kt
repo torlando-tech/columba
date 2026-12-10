@@ -9,10 +9,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import network.columba.app.data.config.InterfaceConfigCodec
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.InterfaceImportViewModel
+import network.columba.app.ui.model.InterfaceImportItem
+import network.columba.app.ui.model.InterfaceImportState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,7 +44,7 @@ class InterfaceConfigImportDialogTest {
         duplicate: Boolean = false,
         selected: Boolean = true,
         warnings: List<String> = emptyList(),
-    ) = InterfaceImportViewModel.ImportItem(
+    ) = InterfaceImportItem(
         config = config,
         originalName = config.name,
         duplicate = duplicate,
@@ -59,7 +59,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[x]]",
                             items = listOf(item()),
@@ -84,7 +84,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[x]]",
                             items = listOf(item(duplicate = true, selected = false)),
@@ -107,7 +107,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[Broken]]",
                             errors = listOf("Broken: Unsupported interface type 'AndroidBLE'"),
@@ -128,21 +128,21 @@ class InterfaceConfigImportDialogTest {
     @Test
     fun `suggestion card shows the parsed interface and fires on add`() {
         var added = false
+        // The codec that produced this config from a BackboneInterface snippet
+        // stays in :app; the card only renders the resulting configs.
         val parsed =
-            InterfaceConfigCodec
-                .parseSnippet(
-                    """
-                    [[Central Oklahoma Reticulum Hub]]
-                      type = BackboneInterface
-                      enabled = yes
-                      remote = reticulum.mcswain.dev
-                      target_port = 4242
-                    """.trimIndent(),
-                ).interfaces
+            listOf(
+                InterfaceConfig.TCPClient(
+                    name = "Central Oklahoma Reticulum Hub",
+                    enabled = true,
+                    targetHost = "reticulum.mcswain.dev",
+                    targetPort = 4242,
+                ),
+            )
 
         composeRule.setContent {
             MaterialTheme {
-                InterfaceConfigSuggestionCard(parsed = parsed, onAdd = { added = true })
+                InterfaceConfigSuggestionCard(configs = parsed, onAdd = { added = true })
             }
         }
 
@@ -169,7 +169,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[x]]",
                             items =
@@ -207,7 +207,7 @@ class InterfaceConfigImportDialogTest {
         composeRule.setContent {
             MaterialTheme {
                 InterfaceConfigImportDialog(
-                    state = InterfaceImportViewModel.State(isOpen = true),
+                    state = InterfaceImportState(isOpen = true),
                     onDismiss = { dismissed = true },
                     onTextChange = { reported = it },
                     onToggle = {},

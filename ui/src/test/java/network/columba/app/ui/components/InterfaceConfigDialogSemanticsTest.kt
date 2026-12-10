@@ -7,7 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.InterfaceConfigState
+import network.columba.app.ui.model.InterfaceConfigState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -224,7 +224,7 @@ class InterfaceConfigDialogSemanticsTest {
         }
         assertTrue(
             "Semantics snapshot '$name' is missing - record it with " +
-                "./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests " +
+                "./gradlew :ui:testDebugUnitTest --tests " +
                 "'${javaClass.name}' -PrecordTexts, review the recorded tree, and re-run.",
             file.exists(),
         )

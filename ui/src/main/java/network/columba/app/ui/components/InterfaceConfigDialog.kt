@@ -45,11 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.InterfaceMode
-import network.columba.app.rns.host.ble.model.BlePowerPreset
+import network.columba.app.rns.api.ble.model.BlePowerPreset
 import network.columba.app.ui.util.validation.ValidationConstants
-import network.columba.app.viewmodel.InterfaceConfigState
+import network.columba.app.ui.model.InterfaceConfigState
 
 /**
  * Dialog for adding or editing a Reticulum network interface configuration.

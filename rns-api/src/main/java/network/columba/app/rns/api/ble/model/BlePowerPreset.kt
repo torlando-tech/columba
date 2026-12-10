@@ -1,4 +1,4 @@
-package network.columba.app.rns.host.ble.model
+package network.columba.app.rns.api.ble.model
 
 data class BlePowerSettings(
     val preset: BlePowerPreset = BlePowerPreset.BALANCED,

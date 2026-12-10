@@ -505,6 +505,39 @@ class IdentityManagerViewModelTest {
             coVerify { mockRepository.switchActiveIdentity("id1") }
         }
 
+    @Test
+    fun switchToIdentity_postLoadFailure_keepsNewIdentityActive() =
+        runTest {
+            // Stub the active flow BEFORE construction: the VM subscribes to
+            // `activeIdentity` in its init and keeps that flow instance.
+            every { mockRepository.activeIdentity } returns
+                MutableStateFlow(createTestIdentity(hash = "id1", isActive = true))
+            val viewModel = createTestViewModel()
+
+            // Given — Reticulum loaded the new identity (onServiceReady
+            // fired), then a post-load bookkeeping step failed
+            coEvery { mockRepository.getIdentity(any()) } returns null
+            coEvery { mockRepository.switchActiveIdentity("id2") } returns Result.success(Unit)
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } answers {
+                firstArg<() -> Unit>().invoke() // onServiceReady: Step 9 done
+                Result.failure(RuntimeException("step 11 failed"))
+            }
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.switchToIdentity("id2")
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then — service runs the new identity: no rollback, no error
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Success)
+            }
+            coVerify(exactly = 1) { mockRepository.switchActiveIdentity(any()) }
+        }
+
     // ========== Delete Identity Tests ==========
 
     @Test

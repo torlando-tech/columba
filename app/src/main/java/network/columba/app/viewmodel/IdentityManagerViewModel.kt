@@ -297,6 +297,13 @@ class IdentityManagerViewModel
                     Log.d(TAG, "Identity switched in database, restarting service...")
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_restarting_service))
 
+                    // Whether Reticulum actually came up with the new
+                    // identity: once onServiceReady fired, the database row
+                    // and the running service agree, so a later apply
+                    // failure must NOT roll the row back (the inverse of the
+                    // locked-identity desync this rollback exists to fix).
+                    var newIdentityLoaded = false
+
                     interfaceConfigManager
                         .applyInterfaceChanges(
                             onServiceReady = {
@@ -312,6 +319,7 @@ class IdentityManagerViewModel
                                 // identity. Same fix pattern as the Manage
                                 // Interfaces Apply button (32e6549f /
                                 // 8b39a66b).
+                                newIdentityLoaded = true
                                 Log.d(TAG, "Service restarted with new identity (Step 9 complete)")
                                 _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_switched))
                             },
@@ -323,19 +331,34 @@ class IdentityManagerViewModel
                             Log.d(TAG, "Service restart fully complete")
                         }.onFailure { e ->
                             Log.e(TAG, "Failed to restart service", e)
-                            // Roll the active row back: the service is still
-                            // running the previous identity, so the database
-                            // must not claim the new one is active.
-                            if (previousHash != null && previousHash != identityHash) {
-                                identityRepository.switchActiveIdentity(previousHash)
-                            }
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    UiMessage.Text(
-                                        R.string.identity_switch_restart_failed,
-                                        listOf(e.toUiMessage(R.string.identity_switch_failed)),
-                                    ),
+                            if (newIdentityLoaded) {
+                                // Reticulum is running the new identity;
+                                // the failure was post-load bookkeeping
+                                // (Steps 10-12). Keep the flipped row and
+                                // the Success state onServiceReady set —
+                                // rolling back would desync the database
+                                // from the running service.
+                                Log.w(
+                                    TAG,
+                                    "Post-load apply step failed; keeping new identity active",
+                                    e,
                                 )
+                            } else {
+                                // The service never loaded the new
+                                // identity: roll the active row back so the
+                                // database keeps matching the still-running
+                                // previous identity.
+                                if (previousHash != null && previousHash != identityHash) {
+                                    identityRepository.switchActiveIdentity(previousHash)
+                                }
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        UiMessage.Text(
+                                            R.string.identity_switch_restart_failed,
+                                            listOf(e.toUiMessage(R.string.identity_switch_failed)),
+                                        ),
+                                    )
+                            }
                         }
                 }.onFailure { e ->
                     _uiState.value =

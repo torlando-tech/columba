@@ -53,6 +53,7 @@ class IdentityUnlockViewModelTest {
     private lateinit var identityRepository: IdentityRepository
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var rnsCore: RnsCore
+    private lateinit var identityKeyProvider: network.columba.app.data.crypto.IdentityKeyProvider
 
     @Before
     fun setUp() {
@@ -63,6 +64,7 @@ class IdentityUnlockViewModelTest {
         identityRepository = mockk()
         settingsRepository = mockk()
         rnsCore = mockk()
+        identityKeyProvider = mockk()
         every { context.contentResolver } returns contentResolver
         coEvery { settingsRepository.setNeedsIdentityUnlock(any()) } just Runs
     }
@@ -157,7 +159,8 @@ class IdentityUnlockViewModelTest {
     @Test
     fun `overlong identity file is rejected before backend or persistence`() = runBlocking {
         stubActive(activeIdentity())
-        stubFile(ByteArray(65))
+        // 125+ bytes: larger than both a native key (64) and a portable blob (124)
+        stubFile(ByteArray(200))
         val viewModel = createViewModel()
 
         viewModel.importIdentityFile(uri)
@@ -170,6 +173,63 @@ class IdentityUnlockViewModelTest {
         )
         coVerify(exactly = 0) { rnsCore.importIdentityFile(any(), any()) }
         verifyNoPersistenceCalls()
+    }
+
+    @Test
+    fun `portable backup asks for the password before touching backend or persistence`() = runBlocking {
+        stubActive(activeIdentity())
+        stubFile(ByteArray(124))
+        val viewModel = createViewModel()
+
+        viewModel.importIdentityFile(uri)
+
+        val state = viewModel.awaitTerminalState()
+        assertTrue(state is IdentityUnlockUiState.ImportPasswordRequired)
+        coVerify(exactly = 0) { rnsCore.importIdentityFile(any(), any()) }
+        verifyNoPersistenceCalls()
+    }
+
+    @Test
+    fun `portable backup with wrong password surfaces error without persistence`() = runBlocking {
+        stubActive(activeIdentity())
+        stubFile(ByteArray(124))
+        val blob = ByteArray(124)
+        every {
+            identityKeyProvider.decryptPortableBlob(blob, "wrong".toCharArray())
+        } throws network.columba.app.data.crypto.WrongPasswordException("bad password")
+        val viewModel = createViewModel()
+
+        viewModel.importIdentityFile(uri)
+        viewModel.continuePortableImport(blob, "wrong".toCharArray())
+
+        val state = viewModel.awaitTerminalState()
+        assertTrue(state is IdentityUnlockUiState.Error)
+        assertEquals(
+            UiMessage.Text(R.string.identity_password_wrong),
+            (state as IdentityUnlockUiState.Error).message,
+        )
+        coVerify(exactly = 0) { rnsCore.importIdentityFile(any(), any()) }
+        verifyNoPersistenceCalls()
+    }
+
+    @Test
+    fun `portable backup with correct password rewraps and clears recovery flag`() = runBlocking {
+        val active = activeIdentity()
+        stubActive(active)
+        stubFile(ByteArray(124))
+        val blob = ByteArray(124)
+        every { identityKeyProvider.decryptPortableBlob(blob, "right".toCharArray()) } returns keyData
+        coEvery { rnsCore.importIdentityFile(keyData, active.displayName) } returns successResult(activeHash)
+        coEvery { identityRepository.rewrapKeyWithDeviceKey(activeHash, keyData) } returns Result.success(Unit)
+        val viewModel = createViewModel()
+
+        viewModel.importIdentityFile(uri)
+        viewModel.continuePortableImport(blob, "right".toCharArray())
+
+        assertEquals(IdentityUnlockUiState.Restored, viewModel.awaitTerminalState())
+        coVerify(exactly = 1) { identityRepository.rewrapKeyWithDeviceKey(activeHash, keyData) }
+        coVerify(exactly = 1) { settingsRepository.setNeedsIdentityUnlock(false) }
+        verifyNoDestructiveIdentityCalls()
     }
 
     @Test
@@ -240,6 +300,7 @@ class IdentityUnlockViewModelTest {
             identityRepository = identityRepository,
             settingsRepository = settingsRepository,
             rnsCore = rnsCore,
+            identityKeyProvider = identityKeyProvider,
         )
 
     private suspend fun IdentityUnlockViewModel.awaitTerminalState(): IdentityUnlockUiState =

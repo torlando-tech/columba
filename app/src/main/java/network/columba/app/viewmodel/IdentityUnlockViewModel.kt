@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import network.columba.app.R
+import network.columba.app.data.crypto.WrongPasswordException
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.repository.SettingsRepository
@@ -58,6 +59,7 @@ class IdentityUnlockViewModel
         private val identityRepository: IdentityRepository,
         private val settingsRepository: SettingsRepository,
         private val rnsCore: RnsCore,
+        private val identityKeyProvider: network.columba.app.data.crypto.IdentityKeyProvider,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow<IdentityUnlockUiState>(IdentityUnlockUiState.Idle)
         val uiState: StateFlow<IdentityUnlockUiState> = _uiState.asStateFlow()
@@ -85,7 +87,7 @@ class IdentityUnlockViewModel
                     return@launch
                 }
 
-                val fileData =
+                val parsed =
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(fileUri)?.use(IdentityFileReader::read)
                     }?.getOrElse { e ->
@@ -101,44 +103,98 @@ class IdentityUnlockViewModel
                         return@launch
                     }
 
-                val parse = rnsCore.importIdentityFile(fileData, active.displayName)
-                if (parse["success"] != true) {
-                    _uiState.value =
-                        IdentityUnlockUiState.Error(
-                            (parse["error"] as? String)?.let { UiMessage.Raw(it) }
-                                ?: UiMessage.Text(R.string.identity_unlock_invalid_file),
-                        )
-                    return@launch
+                when (parsed) {
+                    // A portable (v3) blob is password-wrapped: ask for the
+                    // identity password before it can be unwrapped and
+                    // re-wrapped with this device's Keystore.
+                    is IdentityFileReader.Parsed.Portable -> {
+                        _uiState.value =
+                            IdentityUnlockUiState.ImportPasswordRequired(parsed.portableBlob)
+                    }
+                    is IdentityFileReader.Parsed.NativeKey -> registerAndRewrap(parsed.keyData, active)
                 }
-                val importedHash =
-                    parse["identity_hash"] as? String
-                        ?: run {
-                            _uiState.value = IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_hash))
-                            return@launch
-                        }
-                val keyData =
-                    parse["key_data"] as? ByteArray
-                        ?: run {
-                            _uiState.value = IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_key))
-                            return@launch
-                        }
-
-                if (importedHash != active.identityHash) {
-                    Log.w(
-                        TAG,
-                        "Imported identity hash ${importedHash.take(8)}... doesn't match active " +
-                            "${active.identityHash.take(8)}...",
-                    )
-                    _uiState.value =
-                        IdentityUnlockUiState.HashMismatch(
-                            importedHash = importedHash,
-                            activeHash = active.identityHash,
-                        )
-                    return@launch
-                }
-
-                completeRewrap(active.identityHash, keyData)
             }
+        }
+
+        /**
+         * Continue a portable (v3) backup import after the password dialog:
+         * unwrap the blob with the identity password, then run the same
+         * register-and-rewrap path as a native import.
+         */
+        fun continuePortableImport(
+            portableBlob: ByteArray,
+            password: CharArray,
+        ) {
+            viewModelScope.launch {
+                _uiState.value = IdentityUnlockUiState.Loading(UiMessage.Text(R.string.identity_unlock_reading))
+
+                val keyData =
+                    try {
+                        identityKeyProvider.decryptPortableBlob(portableBlob, password)
+                    } catch (_: WrongPasswordException) {
+                        _uiState.value =
+                            IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_password_wrong))
+                        return@launch
+                    }
+
+                val active = identityRepository.getActiveIdentitySync()
+                if (active == null) {
+                    _uiState.value = IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_active))
+                    return@launch
+                }
+                registerAndRewrap(keyData, active)
+            }
+        }
+
+        /**
+         * Parse key material through the native stack, verify it matches the
+         * active identity (fail-closed on mismatch), and re-wrap it with this
+         * device's Keystore. Shared by the native and portable import paths.
+         */
+        private suspend fun registerAndRewrap(
+            fileData: ByteArray,
+            active: LocalIdentityEntity,
+        ) {
+            val parse = rnsCore.importIdentityFile(fileData, active.displayName)
+            if (parse["success"] != true) {
+                _uiState.value =
+                    IdentityUnlockUiState.Error(
+                        (parse["error"] as? String)?.let { UiMessage.Raw(it) }
+                            ?: UiMessage.Text(R.string.identity_unlock_invalid_file),
+                    )
+                return
+            }
+            val importedHash = parse["identity_hash"] as? String
+            val keyData = parse["key_data"] as? ByteArray
+            if (importedHash == null || keyData == null) {
+                _uiState.value =
+                    IdentityUnlockUiState.Error(
+                        UiMessage.Text(
+                            if (importedHash == null) {
+                                R.string.identity_unlock_no_hash
+                            } else {
+                                R.string.identity_unlock_no_key
+                            },
+                        ),
+                    )
+                return
+            }
+
+            if (importedHash != active.identityHash) {
+                Log.w(
+                    TAG,
+                    "Imported identity hash ${importedHash.take(8)}... doesn't match active " +
+                        "${active.identityHash.take(8)}...",
+                )
+                _uiState.value =
+                    IdentityUnlockUiState.HashMismatch(
+                        importedHash = importedHash,
+                        activeHash = active.identityHash,
+                    )
+                return
+            }
+
+            completeRewrap(active.identityHash, keyData)
         }
 
         fun cancelHashMismatch() {
@@ -155,8 +211,11 @@ class IdentityUnlockViewModel
          * with no way to start over.
          */
         fun dismissError() {
-            if (_uiState.value is IdentityUnlockUiState.Error) {
-                _uiState.value = IdentityUnlockUiState.Idle
+            when (_uiState.value) {
+                is IdentityUnlockUiState.Error, is IdentityUnlockUiState.ImportPasswordRequired -> {
+                    _uiState.value = IdentityUnlockUiState.Idle
+                }
+                else -> Unit
             }
         }
 
@@ -310,6 +369,11 @@ sealed class IdentityUnlockUiState {
     data class HashMismatch(
         val importedHash: String,
         val activeHash: String,
+    ) : IdentityUnlockUiState()
+
+    /** A portable (v3) backup was read: its identity password unwraps it. */
+    data class ImportPasswordRequired(
+        val portableBlob: ByteArray,
     ) : IdentityUnlockUiState()
 
     object Restored : IdentityUnlockUiState()

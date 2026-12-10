@@ -299,6 +299,11 @@ class MigrationExporter
                         iconName = identity.iconName,
                         iconForegroundColor = identity.iconForegroundColor,
                         iconBackgroundColor = identity.iconBackgroundColor,
+                        passwordSalt = identity.passwordSalt?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
+                        passwordVerificationHash =
+                            identity.passwordVerificationHash?.let {
+                                Base64.encodeToString(it, Base64.NO_WRAP)
+                            },
                     )
                 } else {
                     // Unprotected (v0/v1) or legacy v2: decrypt what we can and

@@ -980,6 +980,23 @@ class MigrationImporter
                     keyData = null, // No longer store unencrypted
                     encryptedKeyData = encryptedKeyData,
                     keyEncryptionVersion = keyVersion,
+                    // Carry the exported password-verification material so
+                    // hash-based password verification (which needs no
+                    // Keystore key) survives an Auto Backup restore. Absent in
+                    // older bundles: verification then falls back to decrypting
+                    // the stored blob on this device.
+                    passwordSalt =
+                        if (portableKey) {
+                            identityExport.passwordSalt?.let { Base64.decode(it, Base64.NO_WRAP) }
+                        } else {
+                            null
+                        },
+                    passwordVerificationHash =
+                        if (portableKey) {
+                            identityExport.passwordVerificationHash?.let { Base64.decode(it, Base64.NO_WRAP) }
+                        } else {
+                            null
+                        },
                     createdTimestamp = identityExport.createdTimestamp,
                     lastUsedTimestamp = identityExport.lastUsedTimestamp,
                     isActive = identityExport.isActive,

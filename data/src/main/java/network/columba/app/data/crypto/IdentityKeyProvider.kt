@@ -191,8 +191,16 @@ class IdentityKeyProvider
                     // Portable (v3) blobs imported from another device carry no
                     // verification hash — it cannot be derived without the
                     // password. The decrypt attempt itself is the verification:
-                    // only the correct password unwraps the blob.
-                    getDecryptedKeyData(identityHash, password).isSuccess
+                    // only the correct password unwraps the blob. Decrypt from
+                    // the stored bytes directly — the cache-first getter would
+                    // accept any password once the key is already cached.
+                    try {
+                        decryptIdentityKey(identity, password) != null
+                    } catch (_: WrongPasswordException) {
+                        false
+                    } catch (_: CorruptedKeyException) {
+                        false
+                    }
                 }
             }
 

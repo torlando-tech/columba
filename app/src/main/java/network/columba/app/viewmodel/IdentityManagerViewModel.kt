@@ -651,9 +651,23 @@ class IdentityManagerViewModel
                         filePath = checkNotNull(result["file_path"] as? String),
                         keyData = keyData,
                     ).onSuccess {
-                        identityKeyProvider.enablePasswordProtection(identityHash, password)
-                        _uiState.value =
-                            IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
+                        // The identity is only as protected as it was on the
+                        // exporting device when the password layer is restored;
+                        // anything else leaves a private key usable without its
+                        // password, so a failed re-protect must not report a
+                        // successful import.
+                        identityKeyProvider
+                            .enablePasswordProtection(identityHash, password)
+                            .onSuccess {
+                                _uiState.value =
+                                    IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
+                            }.onFailure { protectError ->
+                                identityRepository.deleteIdentity(identityHash)
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        protectError.toUiMessage(R.string.identity_save_imported_failed),
+                                    )
+                            }
                     }.onFailure { e ->
                         _uiState.value = IdentityManagerUiState.Error(e.toUiMessage(R.string.identity_save_imported_failed))
                     }

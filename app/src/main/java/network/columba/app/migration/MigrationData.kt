@@ -74,6 +74,14 @@ data class IdentityExport(
     val iconName: String? = null,
     val iconForegroundColor: String? = null,
     val iconBackgroundColor: String? = null,
+    /**
+     * Base64 password-verification material for portable (v3) identities.
+     * Carried so the importer can store them and hash-based password
+     * verification (which needs no Keystore key) keeps working after an
+     * Auto Backup restore. Absent in bundles older than this field.
+     */
+    val passwordSalt: String? = null,
+    val passwordVerificationHash: String? = null,
 )
 
 /**

@@ -158,6 +158,14 @@ fun IdentityUnlockScreen(
                         onDismiss = { viewModel.cancelHashMismatch() },
                     )
                 }
+                is IdentityUnlockUiState.ImportPasswordRequired -> {
+                    PortableImportPasswordDialog(
+                        onDismiss = { viewModel.dismissError() },
+                        onConfirm = { password ->
+                            viewModel.continuePortableImport(state.portableBlob, password)
+                        },
+                    )
+                }
                 else -> Unit
             }
 
@@ -359,5 +367,48 @@ private fun HashMismatchDialog(
             )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.unlock_choose_another)) } },
+    )
+}
+
+/**
+ * Password prompt for a portable (v3) backup: the blob is password-wrapped,
+ * so the identity password unwraps it before the Keystore re-wrap.
+ */
+@Composable
+private fun PortableImportPasswordDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+
+    ScrollableAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.export_auth_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.export_auth_password_body))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.identity_password_old)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password.toCharArray()) },
+                enabled = password.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.unlock_import_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.identity_cancel_action))
+            }
+        },
     )
 }

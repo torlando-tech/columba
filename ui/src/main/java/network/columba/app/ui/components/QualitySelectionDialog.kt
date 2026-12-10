@@ -46,9 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
-import network.columba.app.service.ConversationLinkManager
+import network.columba.app.ui.R
 import java.util.Locale
+import network.columba.app.domain.model.LinkState
 
 /**
  * Data class representing an option in a quality selection dialog.
@@ -98,7 +98,7 @@ fun <T> QualitySelectionDialog(
     options: List<QualityOption<T>>,
     initialSelection: T,
     recommendedOption: T,
-    linkState: ConversationLinkManager.LinkState? = null,
+    linkState: LinkState? = null,
     isProbing: Boolean = false,
     transferTimeEstimates: Map<T, String?>? = null,
     confirmButtonText: String? = null,
@@ -195,7 +195,7 @@ fun <T> QualitySelectionDialog(
  */
 @Composable
 fun PathInfoSection(
-    linkState: ConversationLinkManager.LinkState?,
+    linkState: LinkState?,
     isProbing: Boolean = false,
 ) {
     val pathInfo =

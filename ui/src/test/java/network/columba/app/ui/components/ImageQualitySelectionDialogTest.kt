@@ -7,8 +7,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import network.columba.app.domain.model.LinkState
 import network.columba.app.ui.model.ImageCompressionPreset
-import network.columba.app.service.ConversationLinkManager
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -157,7 +157,7 @@ class ImageQualitySelectionDialogTest {
         composeTestRule.setContent {
             ImageQualitySelectionDialog(
                 recommendedPreset = ImageCompressionPreset.MEDIUM,
-                linkState = ConversationLinkManager.LinkState(isActive = false, isEstablishing = true),
+                linkState = LinkState(isActive = false, isEstablishing = true),
                 transferTimeEstimates = emptyMap(),
                 onSelect = {},
                 onDismiss = {},
@@ -172,7 +172,7 @@ class ImageQualitySelectionDialogTest {
         composeTestRule.setContent {
             ImageQualitySelectionDialog(
                 recommendedPreset = ImageCompressionPreset.MEDIUM,
-                linkState = ConversationLinkManager.LinkState(isActive = false, error = "timeout"),
+                linkState = LinkState(isActive = false, error = "timeout"),
                 transferTimeEstimates = emptyMap(),
                 onSelect = {},
                 onDismiss = {},
@@ -185,7 +185,7 @@ class ImageQualitySelectionDialogTest {
     @Test
     fun dialog_displaysHopsAndBitrate_whenLinkActive() {
         val linkState =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 establishmentRateBps = 10000L,
                 expectedRateBps = 12000L,
@@ -214,7 +214,7 @@ class ImageQualitySelectionDialogTest {
         composeTestRule.setContent {
             ImageQualitySelectionDialog(
                 recommendedPreset = ImageCompressionPreset.LOW,
-                linkState = ConversationLinkManager.LinkState(isActive = false),
+                linkState = LinkState(isActive = false),
                 transferTimeEstimates = emptyMap(),
                 onSelect = {},
                 onDismiss = {},

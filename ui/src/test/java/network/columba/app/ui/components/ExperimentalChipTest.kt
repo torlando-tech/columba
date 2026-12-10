@@ -18,7 +18,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,41 +30,39 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 
 /**
- * Layer B (interaction contract) for [RecommendedChip] — `QualitySelectionDialog.kt:359`, issue 175.
+ * Layer B (interaction contract) for [ExperimentalChip] — `QualitySelectionDialog.kt:372`, issue 175.
  *
- * The chip is an 18dp star beside a transfer-quality option. It takes no parameters, so the whole
- * contract is what it puts on screen: the accessibility label the option carries for a screen reader,
- * the height the option row is laid out around, the color that makes it read as a positive mark, and —
- * the part semantics cannot see — the glyph itself. `RecommendedChip` and [ExperimentalChip] differ ONLY
- * in glyph and tint (`Icons.Filled.Star`/primary vs `Icons.Filled.Warning`/tertiary), so pointing one at
- * the other's icon or color role is a change no text or description assertion can observe, and it is the
- * failure this file exists to catch: a recommended option wearing a warning triangle tells the user the
- * opposite of what the dialog means.
+ * The counterpart of `RecommendedChipTest`, and the more consequential of the two: this chip marks a
+ * transfer-quality option as one that "may not work well", so a user who picks it having seen a star
+ * instead has been told the opposite of what the dialog knows. Like its sibling it takes no parameters,
+ * which leaves four observable promises — the accessibility label, the 18dp height the option row is
+ * laid out around, the warning tint, and the triangle. Only the first two reach the accessibility tree;
+ * glyph and tint exist only as pixels, and they are exactly the two things a copy-paste from the
+ * recommended chip would get wrong while leaving every semantics query intact.
  *
- * The glyph is therefore identified by ink geometry: a star's widest painted row is its two side points
- * at about 40% down the glyph, while a warning triangle's widest row is its base, at the very bottom.
- * The palette is supplied here so the color expectation is this file's own value. Requires
- * [GraphicsMode.Mode.NATIVE] for real draw commands (plan §2.1); capture follows
- * `SignalStrengthIndicatorTest`.
+ * The triangle is identified by silhouette the other way round: its widest painted row is its base, at
+ * the very bottom of the glyph, where a star's widest row is its two side points well above the middle.
+ * The palette is this file's own. Requires [GraphicsMode.Mode.NATIVE] for real draw commands (plan §2.1);
+ * capture follows `SignalStrengthIndicatorTest`.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], application = Application::class)
-class RecommendedChipTest {
+class ExperimentalChipTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val label: String
-        get() = ApplicationProvider.getApplicationContext<Application>().getString(R.string.quality_recommended)
+        get() = ApplicationProvider.getApplicationContext<Application>().getString(R.string.quality_experimental)
 
     @Test
-    fun isLabeledWithTheRecommendedAccessibilityString() {
+    fun isLabeledWithTheExperimentalAccessibilityString() {
         mountChip()
 
         composeRule.onNodeWithContentDescription(label, substring = false).assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(
-                ApplicationProvider.getApplicationContext<Application>().getString(R.string.quality_experimental),
+                ApplicationProvider.getApplicationContext<Application>().getString(R.string.quality_recommended),
                 substring = false,
             ).assertDoesNotExist()
     }
@@ -83,27 +81,27 @@ class RecommendedChipTest {
     }
 
     @Test
-    fun paintsTheThemesPrimaryRole() {
+    fun paintsTheWarningTintNotTheRecommendedColor() {
         mountChip()
 
         val ink = inkOfChip()
         assertEquals(
-            "a recommended mark must be painted in the primary role, not the warning tint",
-            PRIMARY.toArgb().hex(),
+            "an experimental mark must be painted in the warning role, not the recommended one",
+            EXPERIMENTAL.toArgb().hex(),
             ink.dominantColor.hex(),
         )
         assertTrue(
-            "the recommended color must be tellable apart from the experimental one: ${ink.dominantColor.hex()}",
-            driftTo(ink.dominantColor, EXPERIMENTAL.toArgb()) > DISTINGUISH_TOLERANCE,
+            "the experimental color must be tellable apart from the recommended one: ${ink.dominantColor.hex()}",
+            driftTo(ink.dominantColor, RECOMMENDED.toArgb()) > DISTINGUISH_TOLERANCE,
         )
     }
 
     /**
-     * The star reads as a star because of its silhouette: the two side points are its widest span, well
-     * above the middle of the glyph. A warning triangle puts its widest row at the base — ratio ≈ 1.
+     * The warning triangle is widest at its base. A star puts its widest row near the side points, which
+     * is what the recommended chip is asserted to do in `RecommendedChipTest`.
      */
     @Test
-    fun theGlyphIsAStarWithItsWidestRowAboveTheMiddle() {
+    fun theGlyphIsAWarningTriangleWidestAtItsBase() {
         mountChip()
 
         val ink = inkOfChip()
@@ -113,8 +111,8 @@ class RecommendedChipTest {
         )
         assertTrue(
             "the chip's widest ink row sits ${(ink.widestRowRatio * 100).toInt()}% down the glyph; " +
-                "a star puts it near the side points, a warning triangle at the base",
-            ink.widestRowRatio < STAR_WIDEST_ROW_MAX_RATIO,
+                "a warning triangle puts it at the base, a star at its side points",
+            ink.widestRowRatio > TRIANGLE_WIDEST_ROW_MIN_RATIO,
         )
     }
 
@@ -122,7 +120,7 @@ class RecommendedChipTest {
         composeRule.setContent {
             MaterialTheme(colorScheme = HARNESS_SCHEME) {
                 Box(modifier = Modifier.fillMaxSize().background(FIELD)) {
-                    RecommendedChip()
+                    ExperimentalChip()
                 }
             }
         }
@@ -210,24 +208,25 @@ class RecommendedChipTest {
     }
 
     private companion object {
-        /** Below this the "widest row" would be a guess about a handful of antialiased pixels. */
-        const val MIN_INK_PIXELS = 60
         const val CHIP_HEIGHT_DP = 18f
         const val SIZE_TOLERANCE_DP = 1f
 
-        /** A star's widest row is ~40% down; a triangle's is ~100%. This sits between, far from both. */
-        const val STAR_WIDEST_ROW_MAX_RATIO = 0.6f
+        /** Below this the "widest row" would be a guess about a handful of antialiased pixels. */
+        const val MIN_INK_PIXELS = 60
+
+        /** A triangle's base is the widest row; a star's is ~40% down. This sits between, far from both. */
+        const val TRIANGLE_WIDEST_ROW_MIN_RATIO = 0.85f
 
         const val WHITE_CHANNEL = 250
         const val DISTINGUISH_TOLERANCE = 40
 
         val FIELD = Color.White
-        val PRIMARY = Color(0xFF303F9F)
+        val RECOMMENDED = Color(0xFF303F9F)
         val EXPERIMENTAL = Color(0xFF00A050)
 
         val HARNESS_SCHEME =
             lightColorScheme(
-                primary = PRIMARY,
+                primary = RECOMMENDED,
                 tertiary = EXPERIMENTAL,
             )
 

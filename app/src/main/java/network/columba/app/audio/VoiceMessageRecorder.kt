@@ -106,15 +106,6 @@ class LxstVoiceRecorderBackend internal constructor(
     }
 }
 
-data class VoiceMessageRecordingState(
-    val recorderState: RecorderState = RecorderState.Idle,
-    val selectedRecording: RecordedAudio? = null,
-    val selectedFormat: VoiceMessageFormat? = null,
-    val activeRecordingFile: File? = null,
-    val errorMessage: UiMessage? = null,
-    val elapsedMillis: Long = 0L,
-)
-
 class VoiceMessageRecorder(
     context: Context,
     private val scope: CoroutineScope,

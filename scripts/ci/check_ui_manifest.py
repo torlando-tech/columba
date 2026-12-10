@@ -62,17 +62,25 @@ LAYER_ORDER = ["A", "B", "C"]
 def manifest(root):
     """sorted [(rel path, [public composable names])] for every file with @Composable."""
     entries = []
+    present_roots = 0
     for rel_root in MANIFEST_ROOTS:
         ui_root = root / rel_root
         if not ui_root.is_dir():
+            # Tolerate trees older than the :ui module (mirrors
+            # check_layerb_coverage's absent-root handling); the gate still
+            # fails if NO manifest root exists at all, and always fails on a
+            # missing :app root.
             if rel_root.startswith("ui/"):
                 continue  # :ui module root not yet populated for this subtree
             raise OSError(f"UI source root missing: {rel_root}")
+        present_roots += 1
         for path in sorted(ui_root.rglob("*.kt")):
             if "@Composable" not in path.read_text(encoding="utf-8"):
                 continue
             rel = path.relative_to(root).as_posix()
             entries.append((rel, lbc.composables_in(path.read_text(encoding="utf-8"))))
+    if present_roots == 0:
+        raise OSError("no UI source root found: " + ", ".join(MANIFEST_ROOTS))
     return entries
 
 

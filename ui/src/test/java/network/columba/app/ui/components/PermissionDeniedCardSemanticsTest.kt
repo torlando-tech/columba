@@ -73,7 +73,7 @@ class PermissionDeniedCardSemanticsTest {
     }
 
     /**
-     * Compare [tree] against `app/src/test/resources/semantics/<name>.txt`.
+     * Compare [tree] against `ui/src/test/resources/semantics/<name>.txt`.
      *
      * The first run writes the file and fails, so a snapshot can never pass
      * without having been read and committed; every later run compares
@@ -103,7 +103,7 @@ class PermissionDeniedCardSemanticsTest {
         )
     }
 
-    /** `app/src/test/resources/semantics`, resolved from either the module or the repo root. */
+    /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */
     private fun semanticsDir(): File {
         val cwd = File("").absoluteFile
         listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")

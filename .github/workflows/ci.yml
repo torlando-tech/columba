@@ -424,7 +424,13 @@ jobs:
         # (shard 0) and LocationSharingCardTest.allowedRequestersDialogCancelClick/DoneClick
         # (shard 1). Neither exercises a moved component — the same fork-composition
         # sensitivity — so they ride the same isolated job.
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest,network.columba.app.ui.screens.MessagingScreenSemanticsTest,network.columba.app.ui.screens.MessagingScreenLandscapeTest,network.columba.app.ui.screens.MessagingScreenFontScaleTest,network.columba.app.ui.screens.MessagingScreenLifecycleTest,network.columba.app.ui.components.MicronImageBlockSemanticsTest,network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest,network.columba.app.ui.screens.EditNicknameDialogTest,network.columba.app.ui.screens.settings.cards.LocationSharingCardTest --stacktrace --max-workers=4
+        # Run 48410298480 (PR #1557, head 87fbfee53) added the whole AnnounceStream
+        # interaction family: AnnounceStreamScreenTest (14 tests) and
+        # AnnounceStreamContentTest (8 tests) fail deterministically inside shard 2's
+        # shared fork (and the :ui test-class move changed that fork's composition
+        # again), while a fresh JVM passes both classes clean (50/0/0 and 8/0/0,
+        # isolation run on this exact head). They ride the same isolated job.
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest,network.columba.app.ui.screens.MessagingScreenSemanticsTest,network.columba.app.ui.screens.MessagingScreenLandscapeTest,network.columba.app.ui.screens.MessagingScreenFontScaleTest,network.columba.app.ui.screens.MessagingScreenLifecycleTest,network.columba.app.ui.components.MicronImageBlockSemanticsTest,network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest,network.columba.app.ui.screens.EditNicknameDialogTest,network.columba.app.ui.screens.settings.cards.LocationSharingCardTest,network.columba.app.ui.screens.AnnounceStreamScreenTest,network.columba.app.ui.screens.AnnounceStreamContentTest --stacktrace --max-workers=4
 
       - name: Upload unit test results
         if: always()
@@ -547,7 +553,7 @@ jobs:
         # daemon fails this step and names itself, instead of being swept into the job
         # timeout as an unattributable `cancelled`.
         timeout-minutes: 20
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' --tests 'network.columba.app.ui.screens.MessagingScreenSemanticsTest' --tests 'network.columba.app.ui.screens.MessagingScreenLandscapeTest' --tests 'network.columba.app.ui.screens.MessagingScreenFontScaleTest' --tests 'network.columba.app.ui.screens.MessagingScreenLifecycleTest' --tests 'network.columba.app.ui.components.MicronImageBlockSemanticsTest' --tests 'network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest' --tests 'network.columba.app.ui.screens.EditNicknameDialogTest' --tests 'network.columba.app.ui.screens.settings.cards.LocationSharingCardTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' --tests 'network.columba.app.ui.screens.MessagingScreenSemanticsTest' --tests 'network.columba.app.ui.screens.MessagingScreenLandscapeTest' --tests 'network.columba.app.ui.screens.MessagingScreenFontScaleTest' --tests 'network.columba.app.ui.screens.MessagingScreenLifecycleTest' --tests 'network.columba.app.ui.components.MicronImageBlockSemanticsTest' --tests 'network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest' --tests 'network.columba.app.ui.screens.EditNicknameDialogTest' --tests 'network.columba.app.ui.screens.settings.cards.LocationSharingCardTest' --tests 'network.columba.app.ui.screens.AnnounceStreamScreenTest' --tests 'network.columba.app.ui.screens.AnnounceStreamContentTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
 
       - name: Upload isolated MessagingScreenTest results
         if: always()

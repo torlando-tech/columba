@@ -16,6 +16,7 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             all {
+                it.maxHeapSize = "2048m"
                 // Same record mode plumbing as :app (issue #24): the moved
                 // semantics-snapshot tests read the `recordTexts` system property, and
                 // the Robolectric fork drops Test.systemProperty, so the flag must ride
@@ -53,6 +54,7 @@ android {
     buildFeatures {
         compose = true
     }
+
 }
 
 dependencies {
@@ -64,6 +66,12 @@ dependencies {
     implementation(project(":data"))
     implementation(libs.compose.activity)
     implementation(libs.core.ktx)
+    // Copied from :app — shared model types the migrated components take as parameters.
+    implementation(project(":domain"))
+    implementation(libs.lxst.kt)
+    // Copied from :app — migrated components use material/lucide icons.
+    implementation("com.composables:icons-lucide-android:2.2.1")
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
@@ -72,4 +80,7 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit.android)
     testImplementation(libs.test.core)
+    debugImplementation(libs.compose.tooling)
+    implementation(libs.compose.preview)
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

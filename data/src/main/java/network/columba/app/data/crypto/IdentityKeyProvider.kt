@@ -183,10 +183,17 @@ class IdentityKeyProvider
                     return@withContext true // Not password protected
                 }
 
-                val salt = identity.passwordSalt ?: return@withContext false
-                val expectedHash = identity.passwordVerificationHash ?: return@withContext false
-
-                encryptor.verifyPassword(password, salt, expectedHash)
+                val salt = identity.passwordSalt
+                val expectedHash = identity.passwordVerificationHash
+                if (salt != null && expectedHash != null) {
+                    encryptor.verifyPassword(password, salt, expectedHash)
+                } else {
+                    // Portable (v3) blobs imported from another device carry no
+                    // verification hash — it cannot be derived without the
+                    // password. The decrypt attempt itself is the verification:
+                    // only the correct password unwraps the blob.
+                    getDecryptedKeyData(identityHash, password).isSuccess
+                }
             }
 
         /**
@@ -213,7 +220,9 @@ class IdentityKeyProvider
                                 IllegalStateException("Identity not yet encrypted with device key"),
                             )
 
-                    if (identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt()) {
+                    if (identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_DEVICE_AND_PASSWORD.toInt() ||
+                        identity.keyEncryptionVersion == IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
+                    ) {
                         return@withContext Result.failure(
                             IllegalStateException("Identity is already password protected"),
                         )
@@ -339,7 +348,15 @@ class IdentityKeyProvider
                             val plainKeyData = encryptor.decryptForLocalStore(encryptedData, oldPassword)
                             encryptor.encryptForLocalStore(plainKeyData, newPassword)
                         } else {
-                            encryptor.changePassword(encryptedData, oldPassword, newPassword)
+                            // Legacy v2 (password layer outermost): a password
+                            // change is the natural point to upgrade to v3 —
+                            // unwrap with the old password, re-wrap as portable
+                            // v3 (device layer outermost), and store the v3
+                            // label the blob now actually carries.
+                            val plainKeyData = encryptor.decryptWithPassword(encryptedData, oldPassword)
+                            val rewrapped = encryptor.encryptForLocalStore(plainKeyData, newPassword)
+                            encryptor.secureWipe(plainKeyData)
+                            rewrapped
                         }
 
                     // Generate new salt and verification hash

@@ -85,8 +85,9 @@ class InterfaceConfigManager
          * This RESTARTS THE SERVICE PROCESS to ensure clean port release.
          * The process typically takes 8-12 seconds.
          *
-         * @param onServiceReady Called after Reticulum is initialized (Step 9) but before
-         *   post-init bookkeeping (identity restore, manager restart). Callers can use this
+         * @param onServiceReady Called as soon as Reticulum is initialized with the new
+         *   identity (inside the apply timeout, before snapshot writes and post-init
+         *   bookkeeping). Callers can use this
          *   to clear UI loading state early since the service is usable at this point.
          * @param onAppliedConfig Called right after the discovery settings are read from
          *   DataStore (and coerced) and just before the config is applied. Reports the
@@ -435,6 +436,13 @@ class InterfaceConfigManager
                     }
                     Log.d(TAG, "✓ Reticulum initialized successfully")
 
+                    // Signal caller that the service is usable BEFORE the
+                    // remaining bookkeeping: from this point Reticulum runs
+                    // the new identity, so the caller must treat the switch
+                    // as committed even if a later step fails or the 60s
+                    // apply window expires during snapshot writes.
+                    onServiceReady?.invoke()
+
                     // Refresh the persisted snapshot with the config we just
                     // applied. Without this, the snapshot only ever reflects
                     // ColumbaApplication.onCreate's cold-start config — so any
@@ -459,10 +467,8 @@ class InterfaceConfigManager
                     // an otherwise-successful restart (the daemon is already up).
                     SharedInstanceStatus.persist(rnsTransportAdmin, settingsRepository)
 
-                    // Signal caller that service is usable (before post-init bookkeeping)
-                    onServiceReady?.invoke()
                     Unit // Hint inference: function return is Result<Unit>.
-                } // withTimeout — wraps ONLY the critical-path RNS restart (Steps 1-9).
+                } // withTimeout — wraps ONLY the critical-path RNS restart (Steps 1-9, onServiceReady fires inside).
                 // Post-init bookkeeping (Steps 10-12) runs outside the timeout: by
                 // this point RNS is up and the user-facing apply has succeeded.
                 // Identity restoration on devices with thousands of stored peers
@@ -492,16 +498,28 @@ class InterfaceConfigManager
                 }
 
                 // Step 11: Restart message collector
+                // Best-effort: RNS is already up with the new identity, so a
+                // failure here must not fail the Result — callers would show
+                // an error for an apply that effectively succeeded (same rule
+                // as Steps 10/10b above).
                 Log.d(TAG, "Step 11: Starting message collector...")
-                messageCollector.startCollecting()
-                Log.d(TAG, "✓ Message collector started")
+                try {
+                    messageCollector.startCollecting()
+                    Log.d(TAG, "✓ Message collector started")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error starting message collector", e)
+                }
 
                 // Step 12: Restart managers (same as ColumbaApplication.onCreate)
                 Log.d(TAG, "Step 12: Restarting managers...")
-                autoAnnounceManager.start()
-                identityResolutionManager.start(applicationScope)
-                propagationNodeManager.start()
-                Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
+                try {
+                    autoAnnounceManager.start()
+                    identityResolutionManager.start(applicationScope)
+                    propagationNodeManager.start()
+                    Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error restarting managers", e)
+                }
 
                 Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
                 Unit // Hint inference: function return is Result<Unit>, not Result<Int> from Log.i.

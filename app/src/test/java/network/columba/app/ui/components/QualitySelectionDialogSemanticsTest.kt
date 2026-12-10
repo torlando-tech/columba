@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import network.columba.app.domain.model.LinkState
 
 /**
  * Layer A for [QualitySelectionDialog]
@@ -101,7 +102,7 @@ class QualitySelectionDialogSemanticsTest {
             initialSelection = "high",
             recommendedOption = "high",
             linkState =
-                ConversationLinkManager.LinkState(
+                LinkState(
                     isActive = true,
                     hops = 2,
                     linkMtu = 250,
@@ -124,7 +125,7 @@ class QualitySelectionDialogSemanticsTest {
         initialSelection: String,
         recommendedOption: String,
         isProbing: Boolean = false,
-        linkState: ConversationLinkManager.LinkState? = null,
+        linkState: LinkState? = null,
         transferTimeEstimates: Map<String, String?>? = null,
     ) {
         composeRule.setContent {

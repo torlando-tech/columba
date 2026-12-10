@@ -77,6 +77,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import network.columba.app.domain.model.LinkState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -742,7 +743,7 @@ class MessagingScreenTest {
         every { mockViewModel.currentConversationHash } returns MutableStateFlow("different-peer")
         every { mockViewModel.conversationLinkState } returns
             MutableStateFlow(
-                network.columba.app.service.ConversationLinkManager.LinkState(isActive = true),
+                LinkState(isActive = true),
             )
 
         composeTestRule.setContent {

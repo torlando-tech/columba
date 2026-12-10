@@ -32,6 +32,7 @@ import network.columba.app.service.LocationSharingManager
 import network.columba.app.service.PropagationNodeManager
 import network.columba.app.service.SyncProgress
 import network.columba.app.service.SyncResult
+import network.columba.app.service.recommendPreset
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.audio.Codec2RawAudioCodec
 import network.columba.app.audio.codec2Bitrate
@@ -116,6 +117,7 @@ import kotlin.concurrent.thread
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import network.columba.app.data.repository.Message as DataMessage
+import network.columba.app.domain.model.LinkState
 import network.columba.app.rns.api.model.Message as ReticulumMessage
 
 data class ComposerSendResult(
@@ -796,11 +798,11 @@ class MessagingViewModel
                 )
 
         // Link state for current conversation - provides real-time connectivity status
-        val conversationLinkState: StateFlow<network.columba.app.service.ConversationLinkManager.LinkState?> =
+        val conversationLinkState: StateFlow<LinkState?> =
             _currentConversation
                 .flatMapLatest { peerHash ->
                     if (peerHash != null) {
-                        flow<network.columba.app.service.ConversationLinkManager.LinkState?> {
+                        flow<LinkState?> {
                             emit(null)
                             conversationLinkManager.linkStates
                                 .map { states -> states[peerHash] }
@@ -910,7 +912,7 @@ class MessagingViewModel
         private var pendingSharedImageThreadRootHex: String? = null
 
         // Expose current conversation's link state for UI
-        val currentLinkState: StateFlow<ConversationLinkManager.LinkState?> =
+        val currentLinkState: StateFlow<LinkState?> =
             combine(
                 _currentConversation,
                 conversationLinkManager.linkStates,
@@ -3280,7 +3282,7 @@ class MessagingViewModel
          * For other presets, uses the target size (worst-case estimate).
          */
         private fun calculateTransferTimeEstimates(
-            linkState: ConversationLinkManager.LinkState?,
+            linkState: LinkState?,
             context: Context,
             imageUri: Uri,
         ): Map<ImageCompressionPreset, String?> {

@@ -26,7 +26,7 @@ import java.io.File
  * The dialog is stateless: every branch of its preview - clipboard affordance, "checking"
  * row, parse errors and warnings, the found / none-found split, per-item duplicate,
  * renamed and warning lines, and the singular/plural confirm label driven by
- * `selectedCount` - is a function of [InterfaceImportViewModel.State]. That makes it a
+ * `selectedCount` - is a function of [InterfaceImportState]. That makes it a
  * good characterization target: the snapshot records the branch that rendered, not just
  * the strings the existing `InterfaceConfigImportDialogTest` asserts on.
  *
@@ -68,7 +68,7 @@ class InterfaceConfigImportDialogSemanticsTest {
         duplicate: Boolean = false,
         selected: Boolean = true,
         warnings: List<String> = emptyList(),
-    ) = InterfaceImportViewModel.ImportItem(
+    ) = InterfaceImportItem(
         config = config,
         originalName = originalName,
         duplicate = duplicate,
@@ -78,7 +78,7 @@ class InterfaceConfigImportDialogSemanticsTest {
 
     @Test
     fun snapshot_emptyState() {
-        showState(InterfaceImportViewModel.State(isOpen = true))
+        showState(InterfaceImportState(isOpen = true))
 
         val tree = dialogTree()
         expects(tree, "Paste interface config", "Interface config", "Add interface")
@@ -88,7 +88,7 @@ class InterfaceConfigImportDialogSemanticsTest {
     @Test
     fun snapshot_singleSelectedItem() {
         showState(
-            InterfaceImportViewModel.State(
+            InterfaceImportState(
                 isOpen = true,
                 text = "[[x]]",
                 items = listOf(item(tcp)),
@@ -109,7 +109,7 @@ class InterfaceConfigImportDialogSemanticsTest {
     @Test
     fun snapshot_selectedRenamedAndDuplicate() {
         showState(
-            InterfaceImportViewModel.State(
+            InterfaceImportState(
                 isOpen = true,
                 text = "[[x]]",
                 items =
@@ -140,7 +140,7 @@ class InterfaceConfigImportDialogSemanticsTest {
     @Test
     fun snapshot_loadingExisting() {
         showState(
-            InterfaceImportViewModel.State(
+            InterfaceImportState(
                 isOpen = true,
                 text = "[[x]]",
                 items = listOf(item(tcp)),
@@ -156,7 +156,7 @@ class InterfaceConfigImportDialogSemanticsTest {
     @Test
     fun snapshot_importing() {
         showState(
-            InterfaceImportViewModel.State(
+            InterfaceImportState(
                 isOpen = true,
                 text = "[[x]]",
                 items = listOf(item(tcp)),
@@ -174,7 +174,7 @@ class InterfaceConfigImportDialogSemanticsTest {
     @Test
     fun snapshot_noneFound() {
         showState(
-            InterfaceImportViewModel.State(
+            InterfaceImportState(
                 isOpen = true,
                 text = "[[Nothing usable]]",
                 errors = listOf("Broken: Unsupported interface type 'ModemInterface'"),
@@ -225,7 +225,7 @@ class InterfaceConfigImportDialogSemanticsTest {
         )
     }
 
-    private fun showState(state: InterfaceImportViewModel.State) {
+    private fun showState(state: InterfaceImportState) {
         composeRule.setContent {
             MaterialTheme {
                 InterfaceConfigImportDialog(

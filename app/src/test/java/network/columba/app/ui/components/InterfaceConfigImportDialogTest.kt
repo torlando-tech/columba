@@ -44,7 +44,7 @@ class InterfaceConfigImportDialogTest {
         duplicate: Boolean = false,
         selected: Boolean = true,
         warnings: List<String> = emptyList(),
-    ) = InterfaceImportViewModel.ImportItem(
+    ) = InterfaceImportItem(
         config = config,
         originalName = config.name,
         duplicate = duplicate,
@@ -59,7 +59,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[x]]",
                             items = listOf(item()),
@@ -84,7 +84,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[x]]",
                             items = listOf(item(duplicate = true, selected = false)),
@@ -107,7 +107,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[Broken]]",
                             errors = listOf("Broken: Unsupported interface type 'AndroidBLE'"),
@@ -169,7 +169,7 @@ class InterfaceConfigImportDialogTest {
             MaterialTheme {
                 InterfaceConfigImportDialog(
                     state =
-                        InterfaceImportViewModel.State(
+                        InterfaceImportState(
                             isOpen = true,
                             text = "[[x]]",
                             items =
@@ -207,7 +207,7 @@ class InterfaceConfigImportDialogTest {
         composeRule.setContent {
             MaterialTheme {
                 InterfaceConfigImportDialog(
-                    state = InterfaceImportViewModel.State(isOpen = true),
+                    state = InterfaceImportState(isOpen = true),
                     onDismiss = { dismissed = true },
                     onTextChange = { reported = it },
                     onToggle = {},

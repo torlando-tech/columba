@@ -6,7 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import network.columba.app.viewmodel.InterfaceConfigState
+import network.columba.app.ui.model.InterfaceConfigState
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Before
 import org.junit.Rule

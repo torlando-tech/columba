@@ -39,7 +39,8 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.data.config.InterfaceConfigCodec
 import network.columba.app.rns.api.model.InterfaceConfig
-import network.columba.app.viewmodel.InterfaceImportViewModel
+import network.columba.app.ui.model.InterfaceImportItem
+import network.columba.app.ui.model.InterfaceImportState
 
 /**
  * Paste/import dialog for Reticulum interface config text.
@@ -50,7 +51,7 @@ import network.columba.app.viewmodel.InterfaceImportViewModel
  */
 @Composable
 fun InterfaceConfigImportDialog(
-    state: InterfaceImportViewModel.State,
+    state: InterfaceImportState,
     onDismiss: () -> Unit,
     onTextChange: (String) -> Unit,
     onToggle: (Int) -> Unit,
@@ -204,7 +205,7 @@ fun InterfaceConfigImportDialog(
 
 @Composable
 private fun ImportItemRow(
-    item: InterfaceImportViewModel.ImportItem,
+    item: InterfaceImportItem,
     onToggle: () -> Unit,
 ) {
     Card(

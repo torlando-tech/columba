@@ -20,6 +20,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -192,7 +193,14 @@ class InterfaceStatsViewModelTest {
             advanceTimeBy(1100) // Allow one poll cycle (1000ms + buffer)
 
             viewModel.state.test {
-                val state = awaitItem()
+                // The first item can still be the initial loading state when
+                // the poll cycle lands late: wait for the error to arrive.
+                var state = awaitItem()
+                withTimeout(5_000) {
+                    while (state.errorMessage == null) {
+                        state = awaitItem()
+                    }
+                }
                 assertFalse(state.isLoading)
                 assertEquals(
                     UiMessage.Text(R.string.iface_stats_load_failed, listOf("Database error")),

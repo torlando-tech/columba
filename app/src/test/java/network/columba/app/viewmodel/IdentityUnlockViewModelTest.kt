@@ -200,10 +200,10 @@ class IdentityUnlockViewModelTest {
         val viewModel = createViewModel()
 
         viewModel.importIdentityFile(uri)
-        viewModel.continuePortableImport(blob, "wrong".toCharArray())
-
-        val state = viewModel.awaitTerminalState()
-        assertTrue(state is IdentityUnlockUiState.Error)
+        val state = viewModel.awaitTerminalStateAfter {
+            viewModel.continuePortableImport(blob, "wrong".toCharArray())
+        }
+        assertTrue("state=$state", state is IdentityUnlockUiState.Error)
         assertEquals(
             UiMessage.Text(R.string.identity_password_wrong),
             (state as IdentityUnlockUiState.Error).message,
@@ -227,9 +227,10 @@ class IdentityUnlockViewModelTest {
         val viewModel = createViewModel()
 
         viewModel.importIdentityFile(uri)
-        viewModel.continuePortableImport(blob, "right".toCharArray())
-
-        assertEquals(IdentityUnlockUiState.Restored, viewModel.awaitTerminalState())
+        val state = viewModel.awaitTerminalStateAfter {
+            viewModel.continuePortableImport(blob, "right".toCharArray())
+        }
+        assertEquals(IdentityUnlockUiState.Restored, state)
         coVerify(exactly = 1) { identityRepository.rewrapKeyWithDeviceKey(activeHash, keyData) }
         coVerify(exactly = 1) { identityKeyProvider.enablePasswordProtection(activeHash, "right".toCharArray()) }
         coVerify(exactly = 1) { settingsRepository.setNeedsIdentityUnlock(false) }
@@ -251,9 +252,9 @@ class IdentityUnlockViewModelTest {
         val viewModel = createViewModel()
 
         viewModel.importIdentityFile(uri)
-        viewModel.continuePortableImport(blob, "right".toCharArray())
-
-        val state = viewModel.awaitTerminalState()
+        val state = viewModel.awaitTerminalStateAfter {
+            viewModel.continuePortableImport(blob, "right".toCharArray())
+        }
         assertTrue(state is IdentityUnlockUiState.Error)
         coVerify(exactly = 0) { settingsRepository.setNeedsIdentityUnlock(false) }
         coVerify(exactly = 1) { identityKeyProvider.enablePasswordProtection(activeHash, "right".toCharArray()) }
@@ -338,6 +339,32 @@ class IdentityUnlockViewModelTest {
                         state !is IdentityUnlockUiState.Loading
                 }.first()
         }
+
+    /**
+     * Terminal state reached after [action] runs. `awaitTerminalState` alone
+     * returns the current terminal state, which for the portable-import flow
+     * is the `ImportPasswordRequired` prompt the action replaces: two eager
+     * coroutines race their Dispatchers.IO hops (file parse vs password
+     * decrypt), and under load the parse can land after the decrypt, in
+     * either order relative to the pre-action snapshot. Waiting for a state
+     * that is neither the snapshot nor the prompt observes the action's
+     * actual outcome (`Error` / `Restored`).
+     */
+    private suspend fun IdentityUnlockViewModel.awaitTerminalStateAfter(
+        action: () -> Unit,
+    ): IdentityUnlockUiState {
+        val before = uiState.value
+        action()
+        return withTimeout(3_000) {
+            uiState
+                .filter { state ->
+                    state != before &&
+                        state !is IdentityUnlockUiState.Idle &&
+                        state !is IdentityUnlockUiState.Loading &&
+                        state !is IdentityUnlockUiState.ImportPasswordRequired
+                }.first()
+        }
+    }
 
     private fun verifyNoPersistenceCalls() {
         coVerify(exactly = 0) { identityRepository.rewrapKeyWithDeviceKey(any(), any()) }

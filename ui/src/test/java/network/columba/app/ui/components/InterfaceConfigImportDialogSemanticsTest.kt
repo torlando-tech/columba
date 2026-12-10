@@ -293,7 +293,7 @@ class InterfaceConfigImportDialogSemanticsTest {
         }
         assertTrue(
             "Semantics snapshot '$name' is missing - record it with " +
-                "./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests " +
+                "./gradlew :ui:testDebugUnitTest --tests " +
                 "'${javaClass.name}' -PrecordTexts, review the recorded tree, and re-run.",
             file.exists(),
         )

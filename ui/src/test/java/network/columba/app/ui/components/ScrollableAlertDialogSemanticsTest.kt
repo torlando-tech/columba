@@ -86,14 +86,11 @@ class ScrollableAlertDialogSemanticsTest {
     }
 
     private fun snapshotFile(): File {
-        val cwd = File("").absoluteFile
-        if (File(cwd, "settings.gradle.kts").exists()) return File(cwd, "app/$SNAPSHOT_PATH")
-        if (File(cwd, "src/test/resources").isDirectory) return File(cwd, SNAPSHOT_PATH)
-        var dir: File = cwd
+        var dir = File("").absoluteFile
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/$SNAPSHOT_PATH")
+        return File(dir, "ui/$SNAPSHOT_PATH")
     }
 
     private companion object {

@@ -218,20 +218,14 @@ class ReactionComponentsSemanticsTest {
         """.trimIndent() + "\n"
 
     private fun snapshotFile(composable: String): File {
-        val path = "$SNAPSHOT_DIR/ReactionComponents.$composable.txt"
-        val cwd = File("").absoluteFile
-        if (File(cwd, "settings.gradle.kts").exists()) return File(cwd, "app/$path")
-        if (File(cwd, "src/test/resources").isDirectory) return File(cwd, path)
-        var dir: File = cwd
+        var dir = File("").absoluteFile
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/$path")
+        return File(dir, "ui/src/test/resources/semantics/ReactionComponents.$composable.txt")
     }
 
     private companion object {
-        const val SNAPSHOT_DIR = "src/test/resources/semantics"
-
         const val SNAPSHOT_COMMENT_PREFIX = "#"
 
         /** How long to advance the clock so entrance animations settle. */

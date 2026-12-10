@@ -187,7 +187,6 @@
     <string name="pyxis_update_confirm_title">Install this Pyxis update?</string>
     <string name="pyxis_update_confirm_body">The package format, image hashes, target hardware, and flash layout were verified. Columba cannot verify who created the package, so continue only if you trust its contents. The updater writes only OTA metadata and the application slot; NVS and LittleFS are preserved.</string>
     <string name="pyxis_update_install">Install</string>
-    <string name="pyxis_update_cancel">Cancel</string>
     <string name="pyxis_update_failed_title">Pyxis update failed</string>
     <string name="pyxis_update_ok">OK</string>
     <string name="pyxis_update_copy_error">Copy error</string>
@@ -200,8 +199,6 @@
     <string name="pyxis_update_package_invalid">Invalid Pyxis update package</string>
     <string name="pyxis_update_package_validation_failed">Package could not be verified: %1$s</string>
     <string name="pyxis_update_failed">Pyxis update failed</string>
-    <string name="pyxis_update_attachment_action">Update Pyxis</string>
-    <string name="pyxis_update_attachment_action_description">Verify and flash this package over USB</string>
     <string name="pyxis_update_attachment_load_failed">Failed to load Pyxis package</string>
     <string name="firmware_flashers_title">Firmware Flashers</string>
     <string name="firmware_flashers_description">Flash RNode firmware or install Pyxis updates over USB.</string>
@@ -226,7 +223,6 @@
     <string name="reply_comp_image">Image</string>
     <string name="reply_comp_message">Message</string>
     <string name="reply_comp_photo">Photo</string>
-    <string name="reply_comp_cancel_reply">Cancel reply</string>
     <string name="reply_comp_replying_to">Replying to %1$s</string>
     <string name="star_toggle_remove">Remove from contacts</string>
     <string name="star_toggle_save">Save to contacts</string>
@@ -286,137 +282,23 @@
     </plurals>
     <string name="prop_reorder_reorder_node">Reorder %1$s</string>
     <string name="prop_reorder_restriction_any">Any</string>
-    <string name="prop_reorder_reorder_node">Reorder %1$s</string>
-    <string name="prop_reorder_current_relay">Current relay</string>
-    <string name="prop_reorder_set_active_now">Set active now</string>
-    <string name="prop_reorder_remove">Remove</string>
 
     <!-- ReplyComponents.kt -->
-    <string name="reply_comp_reply">Reply</string>
-    <string name="reply_comp_image">Image</string>
-    <string name="reply_comp_message">Message</string>
-    <string name="reply_comp_photo">Photo</string>
-    <string name="reply_comp_cancel_reply">Cancel reply</string>
-    <string name="reply_comp_replying_to">Replying to %1$s</string>
 
     <!-- StarToggleButton.kt -->
-    <string name="star_toggle_remove">Remove from contacts</string>
-    <string name="star_toggle_save">Save to contacts</string>
     <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
-    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
-    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
-    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
-    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
-    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
-    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
-    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
-    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
-    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
-    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
-    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
-    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
-    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
-    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
-    <string name="signal_quality_rssi_sub_good">Strong signal</string>
-    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
-    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
-    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
     <!-- SignalQualityInfo (SNR) -->
-    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
-    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
-    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
-    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
-    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
-    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
-    <string name="signal_quality_snr_sub_good">Low noise level</string>
-    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
-    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
-    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
     <!-- AnnounceFilterChips -->
-    <string name="announce_filter_aspect_peers">Peers</string>
-    <string name="announce_filter_aspect_sites">Sites</string>
-    <string name="announce_filter_aspect_relays">Relays</string>
-    <string name="announce_filter_aspect_audio">Audio</string>
-    <string name="announce_filter_iface_local">Local</string>
-    <string name="announce_filter_iface_tcp_server">TCP Server</string>
-    <string name="announce_filter_iface_rnode">RNode</string>
-    <string name="announce_filter_all">All</string>
-    <string name="announce_filter_label">"Filtering: "</string>
-    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
     <!-- CodecSelectionDialog -->
-    <string name="codec_selection_title">Select Call Quality</string>
-    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
-    <string name="codec_selection_confirm">Call</string>
     <!-- QualitySelectionDialog -->
-    <string name="quality_dialog_confirm">Confirm</string>
-    <string name="quality_path_probing">Probing link...</string>
-    <string name="quality_path_connecting">Connecting...</string>
-    <string name="quality_path_mtu">%1$dB MTU</string>
-    <string name="quality_path_failed">Connection failed</string>
-    <string name="quality_path_no_link">No active link</string>
-    <string name="quality_recommended">Recommended</string>
-    <string name="quality_experimental">Experimental</string>
     <!-- PeerCard -->
-    <string name="peer_card_path_current">Current path %1$s</string>
-    <plurals name="peer_card_path_history">
-        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
-        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
-    </plurals>
-    <string name="prop_reorder_set_active_now">Set active now</string>
-    <string name="prop_reorder_remove">Remove</string>
 
     <!-- ReplyComponents.kt -->
-    <string name="reply_comp_reply">Reply</string>
-    <string name="reply_comp_image">Image</string>
-    <string name="reply_comp_message">Message</string>
-    <string name="reply_comp_photo">Photo</string>
-    <string name="reply_comp_cancel_reply">Cancel reply</string>
-    <string name="reply_comp_replying_to">Replying to %1$s</string>
 
     <!-- StarToggleButton.kt -->
-    <string name="star_toggle_remove">Remove from contacts</string>
-    <string name="star_toggle_save">Save to contacts</string>
     <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
-    <string name="codec_profile_bandwidth_ultra_low_desc">Codec2 700C - Best for very slow connections</string>
-    <string name="codec_profile_bandwidth_very_low_desc">Codec2 1600 - Good for slow connections</string>
-    <string name="codec_profile_bandwidth_low_desc">Codec2 3200 - Balanced for limited bandwidth</string>
-    <string name="codec_profile_quality_medium_desc">Opus - Good balance of quality and bandwidth</string>
-    <string name="codec_profile_quality_high_desc">Opus - Higher fidelity audio</string>
-    <string name="codec_profile_quality_max_desc">Opus - Best audio, requires more bandwidth</string>
-    <string name="codec_profile_latency_low_desc">Opus - Reduced delay, 20ms frames</string>
-    <string name="codec_profile_latency_ultra_low_desc">Opus - Minimized delay, 10ms frames</string>
-    <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
-    <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
-    <string name="signal_quality_rssi_fair">Fair (%1$d dBm)</string>
-    <string name="signal_quality_rssi_weak">Weak (%1$d dBm)</string>
-    <string name="signal_quality_rssi_very_weak">Very Weak (%1$d dBm)</string>
-    <string name="signal_quality_rssi_sub_excellent">Very strong signal</string>
-    <string name="signal_quality_rssi_sub_good">Strong signal</string>
-    <string name="signal_quality_rssi_sub_fair">Moderate signal strength</string>
-    <string name="signal_quality_rssi_sub_weak">Low signal, may be unreliable</string>
-    <string name="signal_quality_rssi_sub_very_weak">Marginal signal at edge of range</string>
     <!-- SignalQualityInfo (SNR) -->
-    <string name="signal_quality_snr_excellent">Excellent (%1$s dB)</string>
-    <string name="signal_quality_snr_good">Good (%1$s dB)</string>
-    <string name="signal_quality_snr_fair">Fair (%1$s dB)</string>
-    <string name="signal_quality_snr_poor">Poor (%1$s dB)</string>
-    <string name="signal_quality_snr_very_poor">Very Poor (%1$s dB)</string>
-    <string name="signal_quality_snr_sub_excellent">Clear signal, very low noise</string>
-    <string name="signal_quality_snr_sub_good">Low noise level</string>
-    <string name="signal_quality_snr_sub_fair">Moderate noise level</string>
-    <string name="signal_quality_snr_sub_poor">High noise, may be unreliable</string>
-    <string name="signal_quality_snr_sub_very_poor">Very noisy, at decodability limit</string>
     <!-- AnnounceFilterChips -->
-    <string name="announce_filter_aspect_peers">Peers</string>
-    <string name="announce_filter_aspect_sites">Sites</string>
-    <string name="announce_filter_aspect_relays">Relays</string>
-    <string name="announce_filter_aspect_audio">Audio</string>
-    <string name="announce_filter_iface_local">Local</string>
-    <string name="announce_filter_iface_tcp_server">TCP Server</string>
-    <string name="announce_filter_iface_rnode">RNode</string>
-    <string name="announce_filter_all">All</string>
-    <string name="announce_filter_label">"Filtering: "</string>
-    <string name="announce_filter_active_desc">Active filters: %1$s. Tap to edit.</string>
     <string name="contacts_add_contact_title">Add Contact</string>
     <string name="identity_cancel_action">CANCEL</string>
     <string name="settings_announce_cancel">Cancel</string>
@@ -439,24 +321,8 @@
     <string name="call_audio_hearing_aid">Hearing aid</string>
     <string name="thread_action_cancel">Cancel</string>
     <!-- CodecSelectionDialog -->
-    <string name="codec_selection_title">Select Call Quality</string>
-    <string name="codec_selection_subtitle">Choose a codec profile based on your connection speed</string>
-    <string name="codec_selection_confirm">Call</string>
     <!-- QualitySelectionDialog -->
-    <string name="quality_dialog_confirm">Confirm</string>
-    <string name="quality_path_probing">Probing link...</string>
-    <string name="quality_path_connecting">Connecting...</string>
-    <string name="quality_path_mtu">%1$dB MTU</string>
-    <string name="quality_path_failed">Connection failed</string>
-    <string name="quality_path_no_link">No active link</string>
-    <string name="quality_recommended">Recommended</string>
-    <string name="quality_experimental">Experimental</string>
     <!-- PeerCard -->
-    <string name="peer_card_path_current">Current path %1$s</string>
-    <plurals name="peer_card_path_history">
-        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
-        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
-    </plurals>
     <!-- 032: QrCodeComposables -->
     <string name="qr_composables_copy">Copy</string>
     <string name="identity_qr_title">Your Identity</string>
@@ -654,7 +520,6 @@
     <string name="call_outcome_declined">Declined</string>
     <string name="call_outcome_rejected">Declined by peer</string>
     <string name="call_outcome_busy">Busy</string>
-    <string name="call_outcome_cancelled">Cancelled</string>
     <string name="call_outcome_not_connected">Not connected</string>
     <string name="call_outcome_failed">Failed</string>
     <string name="call_outcome_interrupted">Interrupted</string>
@@ -680,7 +545,6 @@
     <string name="call_details_delete">Delete call record</string>
     <string name="call_details_delete_title">Delete call record?</string>
     <string name="call_details_delete_message">Permanently delete the call with %1$s from %2$s?</string>
-    <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
     <string name="navigate_up">Navigate up</string>
     <string name="call_error_invalid_identity">This call record does not contain a valid remote identity.</string>
@@ -739,34 +603,9 @@
     <string name="call_decline_content_description">Decline call</string>
     <string name="error_no_file_manager">No file manager app found on this device</string>
     <string name="error_no_app_for_link">No app found to open link</string>
-    <string name="attachment_gallery">Gallery</string>
-    <string name="attachment_file">File</string>
-    <string name="attachment_voice">Voice</string>
-    <string name="attachment_voice_description">Record a voice message</string>
     <string name="voice_message_quality_dialog_title">Select Voice Message Quality</string>
     <string name="voice_message_quality_dialog_subtitle">Choose the recording format and bandwidth</string>
     <string name="voice_message_quality_dialog_record">Record</string>
-    <string name="attachment_voice_panel_title">Voice message</string>
-    <string name="attachment_voice_panel_start">Start recording</string>
-    <string name="attachment_voice_panel_stop">Stop recording</string>
-    <string name="attachment_voice_panel_cancel">Cancel recording</string>
-    <string name="attachment_voice_panel_remove">Remove recording</string>
-    <string name="attachment_voice_panel_permission_needed">Microphone permission is required to record a voice message.</string>
-    <string name="attachment_voice_panel_unsupported">Voice messages are not supported on this device.</string>
-    <string name="attachment_voice_panel_recording">Recording</string>
-    <string name="attachment_voice_panel_finalizing">Finalizing</string>
-    <string name="attachment_voice_panel_selected">Selected voice message</string>
-    <string name="attachment_voice_panel_error">Recording error: %1$s</string>
-    <string name="attachment_voice_panel_elapsed">Recorded %1$s</string>
-    <string name="attachment_voice_panel_duration">Duration %1$s</string>
-    <string name="attachment_voice_panel_ready">Ready to record a voice message</string>
-    <string name="attachment_voice_panel_instructions">Tap start to begin, stop to save, or cancel to discard.</string>
-    <string name="attachment_voice_panel_request_permission">Grant microphone access</string>
-    <string name="attachment_voice_panel_permission_settings">Microphone access is disabled. Enable it in app settings.</string>
-    <string name="attachment_voice_panel_open_settings">Open settings</string>
-    <string name="attachment_voice_panel_call_active">Voice recording is unavailable during a call.</string>
-    <string name="attachment_voice_panel_status_label">Voice recording status</string>
-    <string name="attachment_voice_panel_action_label">Voice recording actions</string>
     <string name="message_voice_play">Play voice message</string>
     <string name="message_voice_pause">Pause voice message</string>
     <string name="message_voice_replay">Replay voice message</string>
@@ -812,7 +651,6 @@
     <string name="interface_mode_desc_internal">Announces are not re-broadcast out this interface unless explicitly targeted to internal.</string>
     <string name="interface_mode_desc_unknown">Imported mode not recognized by this version. It will be saved unchanged; select a mode above to switch.</string>
     <string name="nomadnet_identify_done_button">Done</string>
-    <string name="nomadnet_identify_cancel_button">Cancel</string>
     <string name="nomadnet_identify_cd">Identify to node</string>
     <string name="nomadnet_identify_manage_cd">Manage identification</string>
     <string name="nomadnet_node_detail_auto_identify_title">Auto-Identify</string>
@@ -899,7 +737,6 @@
     <string name="thread_action_archive">Archive</string>
     <string name="thread_action_unarchive">Un-archive</string>
     <string name="thread_action_delete">Delete</string>
-    <string name="thread_action_cancel">Cancel</string>
     <string name="thread_delete_title">Delete thread?</string>
     <string name="thread_delete_message">This removes the thread and its messages from this device. Messages already delivered to your peer are not affected.</string>
     <string name="thread_expand_threads">Show threads</string>
@@ -928,29 +765,9 @@
     <string name="search_no_results_clear">Clear search</string>
     <string name="sort_mode_quality">Quality</string>
     <string name="sort_mode_proximity">Proximity</string>
-    <string name="attach_panel_choose_photos">Choose photos</string>
     <string name="file_attach_card_file_type">File type: %1$s</string>
-    <string name="file_attach_opts_open_with">Open with...</string>
-    <string name="file_attach_opts_open_with_description">Open in another app</string>
-    <string name="file_attach_opts_save_to_device">Save to device</string>
-    <string name="file_attach_opts_save_description">Save to a folder on your device</string>
     <string name="file_attach_preview_remove">Remove %1$s</string>
     <string name="file_attach_preview_total">Total: %1$s</string>
-    <string name="image_opts_title">Image</string>
-    <string name="image_opts_save_to_device">Save to device</string>
-    <string name="image_opts_save_description">Save to a folder on your device</string>
-    <string name="image_opts_share">Share</string>
-    <string name="image_opts_share_description">Share via another app</string>
-    <string name="add_contact_action">Add Contact</string>
-    <string name="add_contact_title">Add Contact?</string>
-    <string name="add_contact_destination_hash">Destination Hash</string>
-    <string name="add_contact_show_less">Show less</string>
-    <string name="add_contact_show_full">Show full</string>
-    <string name="add_contact_nickname_label">Nickname (optional)</string>
-    <string name="add_contact_nickname_placeholder">Enter a friendly name</string>
-    <string name="add_contact_nickname_helper">You can add a nickname to easily identify this contact.</string>
-    <string name="collapsible_card_collapse">Collapse</string>
-    <string name="collapsible_card_expand">Expand</string>
     <string name="markdown_unable_to_open_link">Unable to open link</string>
     <string name="micron_partial_load_failed">Failed to load partial</string>
     <string name="micron_unable_to_open_link">Unable to open link</string>

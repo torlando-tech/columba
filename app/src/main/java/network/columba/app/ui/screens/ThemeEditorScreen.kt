@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.ColorPickerDialog
-import network.columba.app.util.ThemeColorGenerator
+import network.columba.app.ui.util.ThemeColorGenerator
 import network.columba.app.viewmodel.ColorRole
 import network.columba.app.viewmodel.ThemeEditorViewModel
 

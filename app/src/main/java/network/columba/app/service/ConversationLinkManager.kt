@@ -3,7 +3,7 @@ package network.columba.app.service
 import android.util.Log
 import network.columba.app.data.db.entity.PeerActivityEntity
 import network.columba.app.data.db.entity.PeerActivityType
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.data.repository.PeerActivityRepository
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.util.HexUtils

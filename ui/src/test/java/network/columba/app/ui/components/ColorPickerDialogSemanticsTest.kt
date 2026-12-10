@@ -17,7 +17,7 @@ import java.io.File
 
 /**
  * Layer A (harness plan §1) for [ColorPickerDialog]: the accessibility tree of
- * one dialog state, committed as text under `app/src/test/resources/semantics/`.
+ * one dialog state, committed as text under `ui/src/test/resources/semantics/`.
  *
  * The golden is the characterization contract for the extraction to `:ui`:
  * every label, every slider value readout, the hex field's value and the
@@ -52,7 +52,7 @@ class ColorPickerDialogSemanticsTest {
     }
 
     /**
-     * Compares [actual] with `app/src/test/resources/semantics/ColorPickerDialog.txt`.
+     * Compares [actual] with `ui/src/test/resources/semantics/ColorPickerDialog.txt`.
      * A missing golden is recorded and the test fails, so a first run can never
      * pass vacuously: the recorded tree has to be reviewed and committed. Header
      * lines — any line starting with `#` at column 0 — document the captured
@@ -79,13 +79,13 @@ class ColorPickerDialogSemanticsTest {
 
     private fun snapshotFile(): File {
         val cwd = File("").absoluteFile
-        if (File(cwd, "settings.gradle.kts").exists()) return File(cwd, "app/$SNAPSHOT_PATH")
+        if (File(cwd, "settings.gradle.kts").exists()) return File(cwd, "ui/$SNAPSHOT_PATH")
         if (File(cwd, "src/test/resources").isDirectory) return File(cwd, SNAPSHOT_PATH)
         var dir: File = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/$SNAPSHOT_PATH")
+        return File(dir, "ui/$SNAPSHOT_PATH")
     }
 
     private companion object {

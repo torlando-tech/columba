@@ -118,7 +118,7 @@ import network.columba.app.ui.theme.MeshConnected
 import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import network.columba.app.util.formatTimeSince
 import network.columba.app.util.validation.InputValidator
-import network.columba.app.util.validation.ValidationConstants
+import network.columba.app.ui.util.validation.ValidationConstants
 import network.columba.app.util.validation.ValidationResult
 import network.columba.app.viewmodel.AddContactResult
 import network.columba.app.viewmodel.AnnounceStreamViewModel

@@ -19,10 +19,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.model.FileAttachmentUi
+import network.columba.app.ui.util.fileIconForMimeType
+import network.columba.app.ui.util.formatFileSize
 import network.columba.app.ui.theme.ColumbaTheme
-import network.columba.app.util.FileUtils
 
 /**
  * Card component for displaying file attachments in messages.
@@ -67,7 +68,7 @@ fun FileAttachmentCard(
         ) {
             // File type icon
             Icon(
-                imageVector = FileUtils.getFileIconForMimeType(attachment.mimeType),
+                imageVector = fileIconForMimeType(attachment.mimeType),
                 contentDescription = stringResource(R.string.file_attach_card_file_type, attachment.mimeType),
                 modifier = Modifier.size(24.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -86,7 +87,7 @@ fun FileAttachmentCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = FileUtils.formatFileSize(attachment.sizeBytes),
+                    text = formatFileSize(attachment.sizeBytes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

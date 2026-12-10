@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.ui.components.CollapsibleSettingsCard
 
 /**

@@ -4,7 +4,7 @@ import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.InterfaceMode
 import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.util.validation.InputValidator
-import network.columba.app.util.validation.ValidationConstants
+import network.columba.app.ui.util.validation.ValidationConstants
 import network.columba.app.util.validation.ValidationResult
 import java.io.File
 

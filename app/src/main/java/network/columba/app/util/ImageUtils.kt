@@ -9,7 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import network.columba.app.R
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.viewmodel.UiMessage
 import java.io.ByteArrayOutputStream
 import kotlin.math.max

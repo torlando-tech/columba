@@ -18,10 +18,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.ContactMarker
-import network.columba.app.viewmodel.MarkerState
+import network.columba.app.ui.model.ContactMarker
+import network.columba.app.ui.model.MarkerState
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

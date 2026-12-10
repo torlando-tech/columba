@@ -7,8 +7,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.ContactMarker
-import network.columba.app.viewmodel.MarkerState
+import network.columba.app.ui.model.ContactMarker
+import network.columba.app.ui.model.MarkerState
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -250,7 +250,7 @@ class ContactLocationBottomSheetSemanticsTest {
         while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private companion object {

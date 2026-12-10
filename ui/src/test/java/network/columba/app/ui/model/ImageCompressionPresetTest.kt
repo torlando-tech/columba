@@ -1,4 +1,4 @@
-package network.columba.app.data.model
+package network.columba.app.ui.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

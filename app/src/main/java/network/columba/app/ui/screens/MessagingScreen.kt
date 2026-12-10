@@ -254,14 +254,14 @@ import network.columba.app.ui.theme.MeshConnected
 import network.columba.app.ui.theme.MeshOffline
 import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import network.columba.app.util.AnimatedImageLoader
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import network.columba.app.util.FileUtils
 import network.columba.app.util.ImageUtils
 import network.columba.app.util.LocationPermissionManager
 import network.columba.app.util.formatTimeSince
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
-import network.columba.app.util.validation.ValidationConstants
+import network.columba.app.ui.util.validation.ValidationConstants
 import network.columba.app.viewmodel.ContactToggleResult
 import network.columba.app.viewmodel.InterfaceImportViewModel
 import network.columba.app.viewmodel.MessagingViewModel

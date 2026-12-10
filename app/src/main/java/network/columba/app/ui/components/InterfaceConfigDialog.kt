@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.rns.api.model.InterfaceMode
 import network.columba.app.rns.host.ble.model.BlePowerPreset
-import network.columba.app.util.validation.ValidationConstants
+import network.columba.app.ui.util.validation.ValidationConstants
 import network.columba.app.viewmodel.InterfaceConfigState
 
 /**

@@ -24,10 +24,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.ColumbaTheme
-import network.columba.app.util.FileAttachment
-import network.columba.app.util.FileUtils
+import network.columba.app.ui.util.FileAttachment
+import network.columba.app.ui.util.fileIconForMimeType
+import network.columba.app.ui.util.formatFileSize
 
 /**
  * Displays a horizontal scrolling row of pending file attachments before sending.
@@ -111,7 +112,7 @@ private fun FileAttachmentChip(
         ) {
             // File type icon
             Icon(
-                imageVector = FileUtils.getFileIconForMimeType(attachment.mimeType),
+                imageVector = fileIconForMimeType(attachment.mimeType),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
@@ -131,7 +132,7 @@ private fun FileAttachmentChip(
                     modifier = Modifier.padding(end = 4.dp),
                 )
                 Text(
-                    text = FileUtils.formatFileSize(attachment.sizeBytes),
+                    text = formatFileSize(attachment.sizeBytes),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -168,7 +169,7 @@ private fun TotalSizeIndicator(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Text(
-            text = stringResource(R.string.file_attach_preview_total, FileUtils.formatFileSize(totalSizeBytes)),
+            text = stringResource(R.string.file_attach_preview_total, formatFileSize(totalSizeBytes)),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

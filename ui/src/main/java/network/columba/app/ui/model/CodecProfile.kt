@@ -1,7 +1,7 @@
 package network.columba.app.ui.model
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.LinkSpeedProbeResult
 
 /**

@@ -38,8 +38,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
-import network.columba.app.R
-import network.columba.app.util.ThemeColorGenerator
+import network.columba.app.ui.R
+import network.columba.app.ui.util.ThemeColorGenerator
 
 /**
  * ROYGBIV preset colors for quick selection.

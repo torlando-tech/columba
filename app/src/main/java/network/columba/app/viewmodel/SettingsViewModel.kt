@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 import network.columba.app.BuildConfig
 import network.columba.app.R
 import network.columba.app.data.model.EnrichedContact
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.IdentityRepository

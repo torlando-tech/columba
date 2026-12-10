@@ -1,5 +1,6 @@
 package network.columba.app.util.validation
 
+import network.columba.app.ui.util.validation.ValidationConstants
 import network.columba.app.util.validation.InputValidator.safeHexToBytes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

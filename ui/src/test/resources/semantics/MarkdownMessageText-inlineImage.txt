@@ -1,9 +1,0 @@
-Printing with useUnmergedTree = 'false'
-Node, Tag: 'markdown-message-content'
- |-Node
-   IsTraversalGroup = 'true'
-   Text = '[Inline https://example.invalid/photo.png here]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-    |-Node
-      Text = '[Remote image not loaded]'
-      Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

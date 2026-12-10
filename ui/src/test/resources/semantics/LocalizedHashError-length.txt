@@ -1,5 +1,0 @@
-# LENGTH reason with args [16, 8] rendered through a Text host: both numbers substituted into the length-mismatch message
-Printing with useUnmergedTree = 'false'
-Node, Tag: 'localized-hash-error-host'
-Text = '[Hash must be 16 characters (got 8)]'
-Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

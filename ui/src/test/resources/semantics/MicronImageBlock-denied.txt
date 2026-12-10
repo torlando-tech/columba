@@ -1,6 +1,0 @@
-Printing with useUnmergedTree = 'false'
-Node, Tag: 'micron-image-denied'
-Text = '[Node map, Access denied by node]'
-[Disabled]
-Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
-MergeDescendants = 'true'

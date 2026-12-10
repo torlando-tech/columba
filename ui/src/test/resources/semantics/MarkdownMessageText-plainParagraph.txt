@@ -1,6 +1,0 @@
-Printing with useUnmergedTree = 'false'
-Node, Tag: 'markdown-message-content'
- |-Node
-   IsTraversalGroup = 'true'
-   Text = '[A plain message with no markdown syntax at all.]'
-   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

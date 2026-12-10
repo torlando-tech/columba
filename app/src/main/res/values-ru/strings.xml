@@ -279,13 +279,13 @@
     <string name="message_status_stored_on_relay">Сохранено в сети ретрансляции</string>
     <string name="transfer_receiving_via_relay">Получение сообщений через ретранслятор</string>
     <plurals name="transfer_receiving_directly">
-        <item quantity="one">Получение сообщения напрямую</item>
+        <item quantity="one">Получение %1$d сообщения напрямую</item>
         <item quantity="few">Получение %1$d сообщения напрямую</item>
         <item quantity="many">Получение %1$d сообщений напрямую</item>
         <item quantity="other">Получение %1$d сообщений напрямую</item>
     </plurals>
     <plurals name="transfer_direct_also_active">
-        <item quantity="one">Еще активна 1 прямая передача</item>
+        <item quantity="one">Еще активна %1$d прямая передача</item>
         <item quantity="few">Еще активны %1$d прямые передачи</item>
         <item quantity="many">Еще активны %1$d прямых передач</item>
         <item quantity="other">Еще активны %1$d прямых передач</item>
@@ -376,7 +376,7 @@
     <string name="notif_announce_from">Анонс от %1$s</string>
     <string name="notif_via_hops">через %1$s · %2$s</string>
     <plurals name="notif_hops">
-        <item quantity="one">1 хоп</item>
+        <item quantity="one">%d хоп</item>
         <item quantity="few">%d хопа</item>
         <item quantity="many">%d хопов</item>
         <item quantity="other">%d хопов</item>
@@ -1230,13 +1230,13 @@
     <string name="iface_type_udp">Интерфейс UDP</string>
     <string name="iface_shared_instance_host">Хост общего экземпляра</string>
     <plurals name="iface_peer_count">
-        <item quantity="one">1 собеседник</item>
+        <item quantity="one">%d собеседник</item>
         <item quantity="few">%d собеседника</item>
         <item quantity="many">%d собеседников</item>
         <item quantity="other">%d собеседника</item>
     </plurals>
     <plurals name="iface_apps_connected">
-        <item quantity="one">1 приложение подключено</item>
+        <item quantity="one">%d приложение подключено</item>
         <item quantity="few">%d приложения подключены</item>
         <item quantity="many">%d приложений подключено</item>
         <item quantity="other">%d приложения подключено</item>
@@ -1379,7 +1379,7 @@
     <string name="iface_disc_ifac_prefix">"IFAC: "</string>
     <string name="iface_disc_last_heard">Последний раз услышан: %1$s</string>
     <plurals name="iface_disc_hops">
-        <item quantity="one">1 хоп</item>
+        <item quantity="one">%d хоп</item>
         <item quantity="few">%d хопа</item>
         <item quantity="many">%d хопов</item>
         <item quantity="other">%d хопа</item>
@@ -1434,7 +1434,7 @@
     <string name="iface_clip_modulation">Модуляция: %1$s</string>
     <string name="icon_picker_title">Выберите значок профиля</string>
     <string name="icon_picker_search_label">Поиск значков</string>
-    <string name="icon_picker_search_placeholder">например, звезда, сердце, wifi</string>
+    <string name="icon_picker_search_placeholder">Ищите по английским названиям: star, heart, wifi</string>
     <string name="icon_picker_search_desc">Поиск</string>
     <string name="icon_picker_clear_search_desc">Очистить поиск</string>
     <string name="icon_picker_save">Сохранить</string>

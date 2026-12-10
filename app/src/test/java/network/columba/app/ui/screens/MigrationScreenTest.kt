@@ -232,7 +232,7 @@ class MigrationScreenTest {
     }
 
     @Test
-    fun `confirming a valid export password calls exportData with the password`() {
+    fun `confirming a valid export password closes the dialog and defers exportData behind the device-credential gate`() {
         render()
         composeTestRule.onNodeWithText(resText(R.string.migration_export_all_data)).performClick()
         composeTestRule.onNodeWithText(resText(R.string.migration_password_label)).performTextInput("secret123")
@@ -240,11 +240,15 @@ class MigrationScreenTest {
             .onNodeWithText(resText(R.string.migration_confirm_password_label))
             .performTextInput("secret123")
         composeTestRule.onNodeWithText(resText(R.string.migration_export_action)).performClick()
-        verify { mockViewModel.exportData("secret123") }
         // A successful confirm unmounts the dialog (it is not left blocking the screen).
         composeTestRule
             .onNodeWithText(resText(R.string.migration_encrypt_export_title))
             .assertDoesNotExist()
+        // Full-data export carries every private key, so the screen requires
+        // device-credential auth before calling exportData. The test activity
+        // is a ComponentActivity, so the FragmentActivity-scoped prompt cannot
+        // grant here and the call must stay deferred, not fire unauthenticated.
+        verify(exactly = 0) { mockViewModel.exportData(any()) }
     }
 
     // ========== Guarded in-progress states ==========

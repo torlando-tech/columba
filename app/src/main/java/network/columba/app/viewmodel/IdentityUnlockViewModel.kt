@@ -111,7 +111,7 @@ class IdentityUnlockViewModel
                         _uiState.value =
                             IdentityUnlockUiState.ImportPasswordRequired(parsed.portableBlob)
                     }
-                    is IdentityFileReader.Parsed.NativeKey -> registerAndRewrap(parsed.keyData, active)
+                    is IdentityFileReader.Parsed.NativeKey -> registerAndRewrap(parsed.keyData, active, null)
                 }
             }
         }
@@ -128,9 +128,12 @@ class IdentityUnlockViewModel
             viewModelScope.launch {
                 _uiState.value = IdentityUnlockUiState.Loading(UiMessage.Text(R.string.identity_unlock_reading))
 
+                // 600k PBKDF2 rounds: keep off the main thread.
                 val keyData =
                     try {
-                        identityKeyProvider.decryptPortableBlob(portableBlob, password)
+                        withContext(Dispatchers.IO) {
+                            identityKeyProvider.decryptPortableBlob(portableBlob, password)
+                        }
                     } catch (_: WrongPasswordException) {
                         _uiState.value =
                             IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_password_wrong))
@@ -142,7 +145,10 @@ class IdentityUnlockViewModel
                     _uiState.value = IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_active))
                     return@launch
                 }
-                registerAndRewrap(keyData, active)
+                // The backup was password-protected on the exporting
+                // device: recovery must not downgrade it to device-only
+                // storage, or the identity opens without authentication.
+                registerAndRewrap(keyData, active, password)
             }
         }
 
@@ -154,6 +160,7 @@ class IdentityUnlockViewModel
         private suspend fun registerAndRewrap(
             fileData: ByteArray,
             active: LocalIdentityEntity,
+            reprotectPassword: CharArray?,
         ) {
             val parse = rnsCore.importIdentityFile(fileData, active.displayName)
             if (parse["success"] != true) {
@@ -194,7 +201,7 @@ class IdentityUnlockViewModel
                 return
             }
 
-            completeRewrap(active.identityHash, keyData)
+            completeRewrap(active.identityHash, keyData, reprotectPassword)
         }
 
         fun cancelHashMismatch() {
@@ -339,13 +346,36 @@ class IdentityUnlockViewModel
         private suspend fun completeRewrap(
             identityHash: String,
             keyData: ByteArray,
+            reprotectPassword: CharArray? = null,
         ) {
             _uiState.value = IdentityUnlockUiState.Loading(UiMessage.Text(R.string.identity_unlock_unlocking))
             identityRepository
                 .rewrapKeyWithDeviceKey(identityHash, keyData)
                 .onSuccess {
-                    settingsRepository.setNeedsIdentityUnlock(false)
-                    _uiState.value = IdentityUnlockUiState.Restored
+                    if (reprotectPassword == null) {
+                        settingsRepository.setNeedsIdentityUnlock(false)
+                        _uiState.value = IdentityUnlockUiState.Restored
+                        return@onSuccess
+                    }
+                    // The backup was password-protected: restore that layer
+                    // before declaring recovery done, so the identity never
+                    // becomes usable without its password. On failure the
+                    // recovery flag stays set and the user can retry.
+                    identityKeyProvider
+                        .enablePasswordProtection(identityHash, reprotectPassword)
+                        .onSuccess {
+                            settingsRepository.setNeedsIdentityUnlock(false)
+                            _uiState.value = IdentityUnlockUiState.Restored
+                        }.onFailure { e ->
+                            Log.e(TAG, "Failed to re-protect recovered identity", e)
+                            _uiState.value =
+                                IdentityUnlockUiState.Error(
+                                    UiMessage.Text(
+                                        R.string.identity_unlock_save_key_failed,
+                                        listOf(e.message ?: "null"),
+                                    ),
+                                )
+                        }
                 }.onFailure { e ->
                     _uiState.value =
                         IdentityUnlockUiState.Error(

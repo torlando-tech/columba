@@ -221,6 +221,9 @@ class IdentityUnlockViewModelTest {
         every { identityKeyProvider.decryptPortableBlob(blob, "right".toCharArray()) } returns keyData
         coEvery { rnsCore.importIdentityFile(keyData, active.displayName) } returns successResult(activeHash)
         coEvery { identityRepository.rewrapKeyWithDeviceKey(activeHash, keyData) } returns Result.success(Unit)
+        coEvery {
+            identityKeyProvider.enablePasswordProtection(activeHash, "right".toCharArray())
+        } returns Result.success(Unit)
         val viewModel = createViewModel()
 
         viewModel.importIdentityFile(uri)
@@ -228,8 +231,32 @@ class IdentityUnlockViewModelTest {
 
         assertEquals(IdentityUnlockUiState.Restored, viewModel.awaitTerminalState())
         coVerify(exactly = 1) { identityRepository.rewrapKeyWithDeviceKey(activeHash, keyData) }
+        coVerify(exactly = 1) { identityKeyProvider.enablePasswordProtection(activeHash, "right".toCharArray()) }
         coVerify(exactly = 1) { settingsRepository.setNeedsIdentityUnlock(false) }
         verifyNoDestructiveIdentityCalls()
+    }
+
+    @Test
+    fun `portable backup recovery keeps the recovery flag when re-protection fails`() = runBlocking {
+        val active = activeIdentity()
+        stubActive(active)
+        stubFile(ByteArray(124))
+        val blob = ByteArray(124)
+        every { identityKeyProvider.decryptPortableBlob(blob, "right".toCharArray()) } returns keyData
+        coEvery { rnsCore.importIdentityFile(keyData, active.displayName) } returns successResult(activeHash)
+        coEvery { identityRepository.rewrapKeyWithDeviceKey(activeHash, keyData) } returns Result.success(Unit)
+        coEvery {
+            identityKeyProvider.enablePasswordProtection(activeHash, "right".toCharArray())
+        } returns Result.failure(IllegalStateException("db write failed"))
+        val viewModel = createViewModel()
+
+        viewModel.importIdentityFile(uri)
+        viewModel.continuePortableImport(blob, "right".toCharArray())
+
+        val state = viewModel.awaitTerminalState()
+        assertTrue(state is IdentityUnlockUiState.Error)
+        coVerify(exactly = 0) { settingsRepository.setNeedsIdentityUnlock(false) }
+        coVerify(exactly = 1) { identityKeyProvider.enablePasswordProtection(activeHash, "right".toCharArray()) }
     }
 
     @Test

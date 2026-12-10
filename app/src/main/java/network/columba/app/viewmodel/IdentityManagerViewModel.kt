@@ -616,7 +616,10 @@ class IdentityManagerViewModel
 
                     val keyData =
                         try {
-                            identityKeyProvider.decryptPortableBlob(portableBlob, password)
+                            // 600k PBKDF2 rounds: keep off the main thread.
+                            withContext(Dispatchers.IO) {
+                                identityKeyProvider.decryptPortableBlob(portableBlob, password)
+                            }
                         } catch (_: WrongPasswordException) {
                             _uiState.value =
                                 IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_password_wrong))

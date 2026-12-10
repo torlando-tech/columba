@@ -3,10 +3,9 @@ package network.columba.app.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.domain.model.LinkState
 import network.columba.app.ui.model.ImageCompressionPreset
-import network.columba.app.service.ConversationLinkManager
 
 /**
  * Dialog for selecting image quality/compression level before sending.

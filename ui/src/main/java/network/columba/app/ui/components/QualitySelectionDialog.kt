@@ -46,8 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
-import network.columba.app.service.ConversationLinkManager
+import network.columba.app.ui.R
 import java.util.Locale
 import network.columba.app.domain.model.LinkState
 

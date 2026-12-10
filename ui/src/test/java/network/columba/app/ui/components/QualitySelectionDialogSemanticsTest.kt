@@ -2,7 +2,6 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import network.columba.app.service.ConversationLinkManager
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
@@ -22,7 +21,7 @@ import network.columba.app.domain.model.LinkState
  * trees of the three shapes of the dialog's scrollable option list — plain
  * options with a recommended + experimental chip row, the probing path-info card,
  * and an active link's metrics line — recorded under
- * `app/src/test/resources/semantics/`.
+ * `ui/src/test/resources/semantics/`.
  *
  * `AlertDialog` composes into its own window, so every dump walks all roots
  * (`onRoot()` resolves exactly one) and joins them sorted; the golden does not
@@ -30,7 +29,7 @@ import network.columba.app.domain.model.LinkState
  *
  * Record mode follows the text-goldens convention ([TextGoldens]): run the
  * unit-test task with `-PrecordTexts` to rewrite the files under
- * `app/src/test/resources/semantics/` instead of asserting against them.
+ * `ui/src/test/resources/semantics/` instead of asserting against them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -208,7 +207,7 @@ class QualitySelectionDialogSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     /** Number of non-overlapping occurrences of [needle] in [tree]. */

@@ -2,6 +2,7 @@ package network.columba.app.ui.components
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
@@ -15,26 +16,26 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Layer A for the codec-selection dialog
+ * Layer A for the image-quality dialog
  * (`.scratch/ui-extraction-harness/plan-harness.md` §1): the merged accessibility
- * tree of [CodecSelectionDialog] recorded as text, so a later extraction of
+ * tree of [ImageQualitySelectionDialog] recorded as text, so a later extraction of
  * `ui/components` into `:ui` can be shown to expose the same nodes — the title, the
- * subtitle, the codec rows, and the Cancel / Call buttons — unchanged.
+ * preset rows, and the Cancel / Send buttons — unchanged.
  *
  * The dialog is rendered by the generic `QualitySelectionDialog` inside an
- * [androidx.compose.material3.AlertDialog], which composes into its own
- * window; the golden is taken through the shared `snapshotAllWindows()`
- * helper, which dumps every window deterministically.
- * [assertSnapshotHasContent] still fails the test loudly if the captured tree
- * is an empty scaffold rather than the dialog.
+ * [androidx.compose.material3.AlertDialog], which composes into its own window;
+ * the golden is taken through the shared `snapshotAllWindows()` helper, which
+ * dumps every window deterministically. [assertSnapshotHasContent] still fails
+ * the test loudly if the captured tree is an empty scaffold rather than the
+ * dialog.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the file under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the file under `ui/src/test/resources/semantics/`
  * instead of asserting against it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class CodecSelectionDialogSemanticsTest {
+class ImageQualitySelectionDialogSemanticsTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -46,25 +47,27 @@ class CodecSelectionDialogSemanticsTest {
         renderDialog()
         val tree = composeRule.snapshotAllWindows()
         assertSnapshot(
-            name = "CodecSelectionDialog-default",
-            state = "Default: no link state; title 'Select Call Quality', subtitle, codec rows, Cancel and Call buttons",
+            name = "ImageQualitySelectionDialog-default",
+            state = "Default: single image, MEDIUM recommended, no link state; title 'Choose Image Quality', preset rows, Cancel and Send buttons",
             tree = tree,
         )
         assertSnapshotHasContent(
             tree,
             TITLE,
-            "Choose a codec profile based on your connection speed",
-            "Ultra Low Bandwidth",
-            CONFIRM_LABEL,
+            "Low",
+            SEND_LABEL,
             CANCEL_LABEL,
         )
     }
 
     private fun renderDialog() {
         composeRule.setContent {
-            CodecSelectionDialog(
+            ImageQualitySelectionDialog(
+                recommendedPreset = ImageCompressionPreset.MEDIUM,
+                linkState = null,
+                transferTimeEstimates = emptyMap(),
+                onSelect = {},
                 onDismiss = {},
-                onProfileSelected = {},
             )
         }
         composeRule.waitForIdle()
@@ -122,12 +125,12 @@ class CodecSelectionDialogSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     private companion object {
-        const val TITLE = "Select Call Quality"
-        const val CONFIRM_LABEL = "Call"
+        const val TITLE = "Choose Image Quality"
+        const val SEND_LABEL = "Send"
         const val CANCEL_LABEL = "Cancel"
     }
 }

@@ -1318,16 +1318,19 @@ class SettingsViewModel
                                         appliedShareInstanceHosting = applied,
                                     )
                                 }
-                                // The daemon rebuilt from the snapshot
-                                // InterfaceConfigManager just wrote — read
-                                // "applied" from that snapshot, NOT from
-                                // current prefs (an edit saved after the
-                                // config builder read DataStore is not what
-                                // the daemon got).
-                                refreshAppliedAnnounceFilter()
                             },
                         ).onSuccess {
                             Log.i(TAG, "Service restart completed successfully")
+                            // The daemon rebuilt from the snapshot
+                            // InterfaceConfigManager just wrote — read
+                            // "applied" from that snapshot, NOT from
+                            // current prefs (an edit saved after the
+                            // config builder read DataStore is not what
+                            // the daemon got). Read after the full apply:
+                            // onServiceReady now fires before the snapshot
+                            // write, so a read there races the writer and
+                            // can pin the old filter as "applied".
+                            refreshAppliedAnnounceFilter()
                         }.onFailure { error ->
                             Log.e(TAG, "Service restart failed: ${error.message}", error)
                         }.getOrThrow() // Convert failure to exception for catch block

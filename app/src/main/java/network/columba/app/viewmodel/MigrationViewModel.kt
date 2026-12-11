@@ -374,8 +374,17 @@ class MigrationViewModel
                                 _uiState.value = MigrationUiState.ImportComplete(result)
                             }.onFailure { e ->
                                 Log.e(TAG, "Service restart failed", e)
-                                // Still mark as complete since import succeeded.
-                                _uiState.value = MigrationUiState.ImportComplete(result)
+                                // The import succeeded but the restart did
+                                // not: e.g. the exported active identity is
+                                // password-protected and its key is not
+                                // decryptable yet. Marking complete would
+                                // leave the database pointing at an identity
+                                // the service never loaded — surface the
+                                // failure so the user can unlock instead.
+                                _uiState.value = MigrationUiState.Error(
+                                    (e as? UiMessageException)?.uiMessage
+                                        ?: UiMessage.Text(R.string.iface_apply_failed),
+                                )
                             }
                         }
                         is ImportResult.Error -> {

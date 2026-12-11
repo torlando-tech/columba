@@ -452,8 +452,19 @@ class MigrationImporter
             }
 
             if (activeIdentityFromExport != null) {
-                Log.d(TAG, "Switching to active identity from export: $activeIdentityFromExport")
-                database.localIdentityDao().setActive(activeIdentityFromExport)
+                // Only switch if the row actually saved: a failed import
+                // (e.g. Keystore wrap failure) skips the row, and setActive
+                // clears every active flag first — activating a missing row
+                // would leave the user with no active identity at all.
+                if (database.localIdentityDao().identityExists(activeIdentityFromExport)) {
+                    Log.d(TAG, "Switching to active identity from export: $activeIdentityFromExport")
+                    database.localIdentityDao().setActive(activeIdentityFromExport)
+                } else {
+                    Log.w(
+                        TAG,
+                        "Active identity from export was not imported; keeping current active identity",
+                    )
+                }
             }
             Log.d(TAG, "Imported $imported identities")
             return imported

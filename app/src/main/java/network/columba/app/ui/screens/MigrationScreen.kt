@@ -906,7 +906,9 @@ internal fun PasswordDialog(
     fun validate(): Boolean {
         val failure =
             when {
-                password.isBlank() -> "Password required"
+                // Only new passwords must be nonblank: existing backups may
+                // legitimately open with whitespace-only passwords.
+                isConfirmMode && password.isBlank() -> "Password required"
                 minLength > 0 && password.length < minLength -> "Password must be at least $minLength characters"
                 isConfirmMode && password != confirmPassword -> "Passwords do not match"
                 else -> null

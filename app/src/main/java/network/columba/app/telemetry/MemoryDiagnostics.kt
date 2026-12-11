@@ -63,6 +63,7 @@ object MemoryDiagnostics {
     }
 
     fun stop() {
+        var platformToRelease: MemoryDiagnosticsPlatform? = null
         synchronized(lock) {
             val previous = session
             session = null
@@ -71,14 +72,19 @@ object MemoryDiagnostics {
                 previous.platform.cancel(previous)
                 previous.platform.unregisterTrimCallback()
                 // The production platform owns a sampler thread; releasing it keeps consent
-                // off/on cycles from accumulating threads. Test fakes own nothing.
-                if (testPlatform == null) previous.platform.release()
+                // off/on cycles from accumulating threads. Test fakes own nothing and are
+                // reused across cycles.
+                if (testPlatform == null) platformToRelease = previous.platform
             }
             ring.fill(0)
             operations.fill(0)
             nextSample = 0
             sampleCount = 0
         }
+        // Release outside the lock: quitSafely can wait on an in-flight poll to finish, and
+        // stop() runs on the caller's thread (main, for consent-off) — other diagnostics
+        // callers must never queue behind that.
+        platformToRelease?.release()
     }
 
     /**
@@ -367,10 +373,6 @@ internal interface MemoryDiagnosticsPlatform {
 private class AndroidMemoryDiagnosticsPlatform(
     private val application: Context,
 ) : MemoryDiagnosticsPlatform {
-    private companion object {
-        const val JOIN_TIMEOUT_MILLIS = 500L
-    }
-
     // Sampling runs ActivityManager.getMyMemoryState — synchronous binder IPC to system_server
     // with no timeout. On the main looper (the old wiring) a slow system_server stalled the UI
     // thread and produced real ANRs (COLUMBA-F9); run it on a dedicated low-priority thread.
@@ -453,10 +455,11 @@ private class AndroidMemoryDiagnosticsPlatform(
     }
 
     override fun release() {
+        // quitSafely discards future messages and lets the thread exit itself after any
+        // in-flight poll; the late poll's result is dropped by the session recheck in
+        // applyReading. Deliberately no join: it could not bound the poll's duration anyway,
+        // and consent-off (main thread) must never wait on it — an asynchronously exiting
+        // thread is preferable to a blocked caller.
         samplerThread.quitSafely()
-        // Bounded join: consent-off must not block the caller on a mid-flight poll; quitSafely
-        // lets the in-flight message finish, and a timed-out join just leaks that one thread
-        // instead of stalling the caller.
-        samplerThread.join(JOIN_TIMEOUT_MILLIS)
     }
 }

@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.SystemClock
 
 /** Only aggregate cardinalities; callers must never pass identifiers or collection contents. */
@@ -55,10 +55,15 @@ object MemoryDiagnostics {
                     platform.registerTrimCallback(it.trimCallback)
                 }
             }
-        sample(started)
+        // First poll on the sampler thread: readMemory is a binder IPC, and start() can be
+        // called from the main thread (SentryCrashReporter.init). The Session reschedules
+        // itself, so the delay-0 post makes the initial sample indistinguishable from the
+        // steady-state cadence.
+        started.platform.schedule(started, 0L)
     }
 
     fun stop() {
+        var platformToRelease: MemoryDiagnosticsPlatform? = null
         synchronized(lock) {
             val previous = session
             session = null
@@ -66,12 +71,20 @@ object MemoryDiagnostics {
                 previous.onHighMemory = null
                 previous.platform.cancel(previous)
                 previous.platform.unregisterTrimCallback()
+                // The production platform owns a sampler thread; releasing it keeps consent
+                // off/on cycles from accumulating threads. Test fakes own nothing and are
+                // reused across cycles.
+                if (testPlatform == null) platformToRelease = previous.platform
             }
             ring.fill(0)
             operations.fill(0)
             nextSample = 0
             sampleCount = 0
         }
+        // Release outside the lock: quitSafely can wait on an in-flight poll to finish, and
+        // stop() runs on the caller's thread (main, for consent-off) — other diagnostics
+        // callers must never queue behind that.
+        platformToRelease?.release()
     }
 
     /**
@@ -157,70 +170,88 @@ object MemoryDiagnostics {
     }
 
     private fun sample(active: Session) {
+        // Lock-free fast path first: a stopped (or replaced) session must not touch the
+        // platform at all — a callback already in flight at stop must not revive collection.
+        if (session !== active) return
+        // Poll the platform outside the lock: readMemory is a synchronous binder IPC, and the
+        // trim callback enters this same lock from the main thread (ComponentCallbacks), which
+        // must never queue behind a slow poll. active.reading is only touched by the sampler
+        // thread; the poll result is applied under a short critical section that rechecks the
+        // session, so a stop()/start() racing the poll drops the sample.
+        val now = active.platform.elapsedRealtime()
+        try {
+            active.platform.readMemory(active.reading)
+        } catch (_: RuntimeException) {
+            // Best effort: omit a failed poll rather than inventing a zero-memory sample.
+            active.platform.schedule(active, SAMPLE_INTERVAL_MILLIS)
+            return
+        }
         val warning =
             synchronized(lock) {
                 if (session !== active) return
-                val platform = active.platform
-                val now = platform.elapsedRealtime()
-                try {
-                    platform.readMemory(active.reading)
-                } catch (_: RuntimeException) {
-                    // Best effort: omit a failed poll rather than inventing a zero-memory sample.
-                    platform.schedule(active, SAMPLE_INTERVAL_MILLIS)
-                    return
-                }
-                val reading = active.reading
-                val used = reading.usedBytes.coerceAtLeast(0)
-                val maximum = reading.maxBytes.coerceAtLeast(0)
-                val percent =
-                    if (maximum > 0) {
-                        (used.toDouble() / maximum.toDouble() * 100).toInt().coerceIn(0, 100)
-                    } else {
-                        0
-                    }
-                val offset = nextSample * FIELDS
-                ring[offset] = bucket(((now - active.startedAt).coerceAtLeast(0) / 60_000L), 262_144)
-                ring[offset + 1] = bucket(mibCeiling(used), 65_536)
-                ring[offset + 2] = bucket(mibCeiling(maximum), 65_536)
-                ring[offset + 3] = percent / 10
-                var knownCounters = 0
-                for (index in counterProviders.indices) {
-                    ring[offset + 4 + index] = 0
-                    val provider = counterProviders[index] ?: continue
-                    try {
-                        ring[offset + 4 + index] = bucket(provider().coerceAtLeast(0).toLong(), COUNTER_CAP)
-                        knownCounters = knownCounters or (1 shl index)
-                    } catch (_: Exception) {
-                        // A failed size read is unknown, not zero; other counters remain useful.
-                    }
-                }
-                ring[offset + 7] = bucket(operations[0].toLong(), COUNTER_CAP)
-                ring[offset + 8] = bucket(operations[1].toLong(), COUNTER_CAP)
-                ring[offset + 9] = reading.foreground.ordinal
-                ring[offset + 10] = active.trim.ordinal
-                ring[offset + 11] = knownCounters
-                ring[offset + 12] = bucket(mibCeiling(reading.committedBytes.coerceAtLeast(0)), 65_536)
-                nextSample = (nextSample + 1) % CAPACITY
-                sampleCount = (sampleCount + 1).coerceAtMost(CAPACITY)
-
-                // Hysteresis: a high period ends only below 70%; sustained pressure never floods.
-                if (maximum > 0 && percent < 70) active.high = false
-                val crossing = maximum > 0 && percent >= 80 && !active.high
-                if (crossing) active.high = true
-                val mayWarn = !active.hasWarned || now - active.lastWarningAt >= WARNING_INTERVAL_MILLIS
-                val callback =
-                    if (crossing && mayWarn) {
-                        active.hasWarned = true
-                        active.lastWarningAt = now
-                        active.onHighMemory
-                    } else {
-                        null
-                    }
-                platform.schedule(active, SAMPLE_INTERVAL_MILLIS)
-                callback
+                applyReading(active, now)
             }
         // Reporter rechecks its consent token. Never hold our lock while entering the SDK/reporter.
         if (session === active) warning?.invoke()
+    }
+
+    /**
+     * Applies a polled [MemoryDiagnosticReading] to the ring and computes the high-memory warning,
+     * or null when none is due. Caller holds [lock] and has verified the session is still active.
+     */
+    private fun applyReading(
+        active: Session,
+        now: Long,
+    ): (() -> Unit)? {
+        val reading = active.reading
+        val used = reading.usedBytes.coerceAtLeast(0)
+        val maximum = reading.maxBytes.coerceAtLeast(0)
+        val percent =
+            if (maximum > 0) {
+                (used.toDouble() / maximum.toDouble() * 100).toInt().coerceIn(0, 100)
+            } else {
+                0
+            }
+        val offset = nextSample * FIELDS
+        ring[offset] = bucket(((now - active.startedAt).coerceAtLeast(0) / 60_000L), 262_144)
+        ring[offset + 1] = bucket(mibCeiling(used), 65_536)
+        ring[offset + 2] = bucket(mibCeiling(maximum), 65_536)
+        ring[offset + 3] = percent / 10
+        var knownCounters = 0
+        for (index in counterProviders.indices) {
+            ring[offset + 4 + index] = 0
+            val provider = counterProviders[index] ?: continue
+            try {
+                ring[offset + 4 + index] = bucket(provider().coerceAtLeast(0).toLong(), COUNTER_CAP)
+                knownCounters = knownCounters or (1 shl index)
+            } catch (_: Exception) {
+                // A failed size read is unknown, not zero; other counters remain useful.
+            }
+        }
+        ring[offset + 7] = bucket(operations[0].toLong(), COUNTER_CAP)
+        ring[offset + 8] = bucket(operations[1].toLong(), COUNTER_CAP)
+        ring[offset + 9] = reading.foreground.ordinal
+        ring[offset + 10] = active.trim.ordinal
+        ring[offset + 11] = knownCounters
+        ring[offset + 12] = bucket(mibCeiling(reading.committedBytes.coerceAtLeast(0)), 65_536)
+        nextSample = (nextSample + 1) % CAPACITY
+        sampleCount = (sampleCount + 1).coerceAtMost(CAPACITY)
+
+        // Hysteresis: a high period ends only below 70%; sustained pressure never floods.
+        if (maximum > 0 && percent < 70) active.high = false
+        val crossing = maximum > 0 && percent >= 80 && !active.high
+        if (crossing) active.high = true
+        val mayWarn = !active.hasWarned || now - active.lastWarningAt >= WARNING_INTERVAL_MILLIS
+        val callback =
+            if (crossing && mayWarn) {
+                active.hasWarned = true
+                active.lastWarningAt = now
+                active.onHighMemory
+            } else {
+                null
+            }
+        active.platform.schedule(active, SAMPLE_INTERVAL_MILLIS)
+        return callback
     }
 
     private fun mibCeiling(bytes: Long): Long = bytes / MIB + if (bytes % MIB == 0L) 0 else 1
@@ -334,12 +365,23 @@ internal interface MemoryDiagnosticsPlatform {
     )
 
     fun cancel(sample: Runnable)
+
+    /** Frees sampler resources; called once per session at stop, never reused afterwards. */
+    fun release()
 }
 
 private class AndroidMemoryDiagnosticsPlatform(
     private val application: Context,
 ) : MemoryDiagnosticsPlatform {
-    private val handler = Handler(Looper.getMainLooper())
+    // Sampling runs ActivityManager.getMyMemoryState — synchronous binder IPC to system_server
+    // with no timeout. On the main looper (the old wiring) a slow system_server stalled the UI
+    // thread and produced real ANRs (COLUMBA-F9); run it on a dedicated low-priority thread.
+    private val samplerThread =
+        HandlerThread("columba-memory-diagnostics").apply {
+            priority = Thread.MIN_PRIORITY
+            start()
+        }
+    private val handler = Handler(samplerThread.looper)
     private val runtime = Runtime.getRuntime()
     private val processInfo = ActivityManager.RunningAppProcessInfo()
     private var trimCallback: ((Int) -> Unit)? = null
@@ -410,5 +452,14 @@ private class AndroidMemoryDiagnosticsPlatform(
 
     override fun cancel(sample: Runnable) {
         handler.removeCallbacks(sample)
+    }
+
+    override fun release() {
+        // quitSafely discards future messages and lets the thread exit itself after any
+        // in-flight poll; the late poll's result is dropped by the session recheck in
+        // applyReading. Deliberately no join: it could not bound the poll's duration anyway,
+        // and consent-off (main thread) must never wait on it — an asynchronously exiting
+        // thread is preferable to a blocked caller.
+        samplerThread.quitSafely()
     }
 }

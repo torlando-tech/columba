@@ -21,6 +21,13 @@ internal class ApplicationNotResponding(
 /**
  * Pure stall decision, kept free of Android types so thresholds are unit-testable. A tick is any
  * work the main looper completed; no tick movement while visible means the main thread is blocked.
+ *
+ * Caller contract: [cycle]'s `nowMillis` must come from the same clock domain the tick is
+ * scheduled on — `uptimeMillis`, which pauses while the CPU is suspended. The production incident
+ * behind COLUMBA-2V/F3/F4/F8/FA/FB was measuring stall time with `elapsedRealtime` (which keeps
+ * counting through deep sleep and process freeze) while the tick's `Handler.postDelayed` used
+ * uptime: every wake-from-sleep with the app visible looked like a 5-second main-thread stall,
+ * with a wake-instant stack of whatever the main thread happened to be running.
  */
 internal class AnrStallTracker(
     private val thresholdMillis: Long,
@@ -67,7 +74,7 @@ internal class AnrWatchdog(
     thresholdMillis: Long = STALL_THRESHOLD_MILLIS,
     rateLimitMillis: Long = CAPTURE_RATE_LIMIT_MILLIS,
     private val watchIntervalMillis: Long = WATCH_INTERVAL_MILLIS,
-    private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
+    private val nowMillis: () -> Long = DEFAULT_NOW_MILLIS,
     private val visible: () -> Boolean = DEFAULT_VISIBLE,
 ) {
     private val mainThread = Looper.getMainLooper().thread
@@ -155,6 +162,15 @@ internal class AnrWatchdog(
         private const val WATCH_INTERVAL_MILLIS = 500L
         private const val STALL_THRESHOLD_MILLIS = 5_000L
         private const val CAPTURE_RATE_LIMIT_MILLIS = 60_000L
+
+        /**
+         * Same clock domain the tick is scheduled on ([android.os.Handler.postDelayed] uses
+         * uptime), so time spent in deep sleep or a frozen process is never counted as
+         * main-thread blocking. Using `elapsedRealtime` here produced one false
+         * [ApplicationNotResponding] per wake-from-sleep while the app was visible (COLUMBA-2V,
+         * ~1,500 events).
+         */
+        internal val DEFAULT_NOW_MILLIS: () -> Long = SystemClock::uptimeMillis
 
         private val DEFAULT_VISIBLE: () -> Boolean = {
             val processInfo = ActivityManager.RunningAppProcessInfo()

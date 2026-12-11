@@ -226,6 +226,14 @@ class ColumbaApplication : Application() {
             }
         }
 
+        // Build the MDI name→codepoint table off the main thread, before any screen first
+        // touches it. First access compiles ~7,188 hand-written entries; reached from the icon
+        // picker's composition instead, that work freezes the main thread (COLUMBA-FC).
+        // MaterialDesignIcons.prewarm only reads process-local memory — Default is enough.
+        applicationScope.launch {
+            network.columba.app.ui.theme.MaterialDesignIcons.prewarm()
+        }
+
         // Clean up old temp files from previous sessions (attachments, share_images)
         // Run on IO dispatcher to avoid blocking main thread with file operations
         applicationScope.launch(Dispatchers.IO) {

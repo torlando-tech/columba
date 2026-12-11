@@ -7325,6 +7325,14 @@ object MaterialDesignIcons {
     fun contains(name: String): Boolean = codepoints.containsKey(name)
 
     /**
+     * Forces the name→codepoint map to build ahead of the first UI access. First touch of the
+     * lazy map merges 15 hand-written tables (~7,188 entries) on the calling thread; reached
+     * from the icon picker's composition it froze the main thread for seconds (COLUMBA-FC).
+     * Call from background startup work, never from the main thread.
+     */
+    fun prewarm(): Int = codepoints.size
+
+    /**
      * Get all available icon names for the icon picker UI.
      *
      * @return A sorted list of all supported icon names.

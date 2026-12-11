@@ -17,6 +17,11 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = "2048m"
+                // Restart the test JVM after at most ten classes, mirroring :app:
+                // Robolectric/coroutine state accumulates across classes in a single
+                // fork and starves Paging differ work under memory contention
+                // (issue #1005 teardown debt).
+                it.setForkEvery(10)
                 // Same record mode plumbing as :app (issue #24): the moved
                 // semantics-snapshot tests read the `recordTexts` system property, and
                 // the Robolectric fork drops Test.systemProperty, so the flag must ride

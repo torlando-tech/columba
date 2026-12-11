@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.SystemClock
 
 /** Only aggregate cardinalities; callers must never pass identifiers or collection contents. */
@@ -339,7 +339,15 @@ internal interface MemoryDiagnosticsPlatform {
 private class AndroidMemoryDiagnosticsPlatform(
     private val application: Context,
 ) : MemoryDiagnosticsPlatform {
-    private val handler = Handler(Looper.getMainLooper())
+    // Sampling runs ActivityManager.getMyMemoryState — synchronous binder IPC to system_server
+    // with no timeout. On the main looper (the old wiring) a slow system_server stalled the UI
+    // thread and produced real ANRs (COLUMBA-F9); run it on a dedicated low-priority thread.
+    private val samplerThread =
+        HandlerThread("columba-memory-diagnostics").apply {
+            priority = Thread.MIN_PRIORITY
+            start()
+        }
+    private val handler = Handler(samplerThread.looper)
     private val runtime = Runtime.getRuntime()
     private val processInfo = ActivityManager.RunningAppProcessInfo()
     private var trimCallback: ((Int) -> Unit)? = null

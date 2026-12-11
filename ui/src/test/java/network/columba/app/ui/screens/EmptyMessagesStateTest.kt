@@ -2,13 +2,14 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import androidx.test.core.app.ApplicationProvider
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -32,6 +33,8 @@ class EmptyMessagesStateTest {
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
+
+    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     private val headline get() = resText(R.string.messaging_no_messages_yet)
 

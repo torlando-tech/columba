@@ -202,7 +202,7 @@ import network.columba.app.viewmodel.ReactionModeState
 import network.columba.app.viewmodel.UiMessage
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.service.SyncProgress
 import network.columba.app.service.SyncResult
 import network.columba.app.rns.api.BackendCapabilities.Support
@@ -256,7 +256,6 @@ import network.columba.app.audio.VoiceMessageMetadata
 import network.columba.app.ui.model.AudioAttachmentUi
 import network.columba.app.ui.model.AudioAttachmentMode
 import network.columba.app.navigation.NEW_THREAD_ARG
-import network.columba.app.navigation.ConversationNavigation
 import network.columba.app.ui.model.ThreadHeaderUi
 import network.columba.app.ui.model.ThreadHookUi
 import network.columba.app.ui.theme.MeshConnected

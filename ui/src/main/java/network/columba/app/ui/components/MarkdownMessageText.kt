@@ -38,7 +38,7 @@ import com.mikepenz.markdown.model.markdownAnimations
 import dev.snipme.highlights.Highlights
 import dev.snipme.highlights.model.SyntaxLanguage
 import dev.snipme.highlights.model.SyntaxThemes
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.screens.toSafeBrowsableUri
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode

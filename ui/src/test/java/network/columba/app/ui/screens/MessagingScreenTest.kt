@@ -43,7 +43,7 @@ import androidx.paging.PagingState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.audio.VoiceMessageRecordingState
 import network.columba.app.audio.VoiceMessageFormat
 import network.columba.app.service.SyncProgress

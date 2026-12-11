@@ -1551,6 +1551,123 @@ class ChatsScreenTest {
         assertEquals("Trip", tappedTitle)
     }
 
+
+    // ========== Active Search Filter Visibility Tests ==========
+
+    @Test
+    fun chatsScreen_dismissedSearch_withNonBlankQuery_keepsFilterVisible() {
+        // Given - a live query that filters the list
+        val fixture = ChatsScreenFixture(searchQuery = "bob", isLoading = false)
+
+        composeTestRule.setContent {
+            fixture.Render()
+        }
+
+        // While the search bar is open the chip stays out of the way
+        composeTestRule.onNodeWithContentDescription("Search").performClick()
+        composeTestRule.onNodeWithText("Filtering: \"bob\"").assertDoesNotExist()
+
+        // When - dismissing the search bar
+        composeTestRule.onNodeWithContentDescription("Close search").performClick()
+
+        // Then - the still-active filter stays visible outside the bar
+        composeTestRule.onNodeWithText("Filtering: \"bob\"").assertIsDisplayed()
+    }
+
+    @Test
+    fun chatsScreen_backWhileSearchOpen_collapsesSearchInsteadOfPoppingTheTab() {
+        // Given - search surface open over a live query, plus a host handler that
+        // stands in for the tab's navigation handler
+        var hostBackInvoked = false
+        var clearedQuery = false
+        val fixture = ChatsScreenFixture(searchQuery = "bob", isLoading = false)
+
+        composeTestRule.setContent {
+            BackHandler { hostBackInvoked = true }
+            fixture.Render(
+                onSearchQueryChange = { if (it.isEmpty()) clearedQuery = true },
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Search").performClick()
+        // The screen's BackHandler only becomes enabled once the toggle recomposes
+        composeTestRule.waitForIdle()
+
+        // When - system back
+        composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
+
+        // Then - the bar collapsed instead of the tab popping, query retained and visible.
+        // Seam note: the old test asserted the view-model flow still held "bob"; the seam
+        // exposes only callbacks, so retention is asserted as "no clear was issued" plus
+        // the chip still rendering the query.
+        assertEquals(false, hostBackInvoked)
+        assertEquals("collapse must not clear the filter", false, clearedQuery)
+        composeTestRule.onNodeWithText("Filtering: \"bob\"").assertIsDisplayed()
+    }
+
+    @Test
+    fun chatsScreen_backWhileSearchClosed_fallsThroughToTheHost() {
+        // Given - search bar collapsed (its BackHandler is disabled)
+        var hostBackInvoked = false
+        val fixture = ChatsScreenFixture(searchQuery = "bob", isLoading = false)
+
+        composeTestRule.setContent {
+            BackHandler { hostBackInvoked = true }
+            fixture.Render()
+        }
+
+        // When - system back
+        composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
+
+        // Then - the host sees back normally, as before this change
+        assertEquals(true, hostBackInvoked)
+    }
+
+    @Test
+    fun chatsScreen_chipClearButton_clearsQuery() {
+        var lastQueryChange: String? = null
+        val fixture = ChatsScreenFixture(searchQuery = "bob", isLoading = false)
+
+        composeTestRule.setContent {
+            fixture.Render(
+                onSearchQueryChange = { lastQueryChange = it },
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Clear search").performClick()
+
+        assertEquals("", lastQueryChange)
+    }
+
+    @Test
+    fun chatsScreen_noResultsClearButton_clearsQuery() {
+        var lastQueryChange: String? = null
+        val fixture = ChatsScreenFixture(conversations = emptyList(), searchQuery = "bob", isLoading = false)
+
+        composeTestRule.setContent {
+            fixture.Render(
+                onSearchQueryChange = { lastQueryChange = it },
+            )
+        }
+
+        composeTestRule.onNodeWithText("Clear search").performClick()
+
+        assertEquals("", lastQueryChange)
+    }
+
+    @Test
+    fun chatsScreen_filteredEmpty_showsQueryAwareEmptyState() {
+        // Given - filter active, nothing matches
+        val fixture = ChatsScreenFixture(conversations = emptyList(), searchQuery = "bob", isLoading = false)
+
+        composeTestRule.setContent {
+            fixture.Render()
+        }
+
+        composeTestRule.onNodeWithText("No conversations match \"bob\"").assertIsDisplayed()
+        composeTestRule.onNodeWithText("No conversations yet").assertDoesNotExist()
+    }
+
     // ========== Test Helpers ==========
 
 }

@@ -5,14 +5,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import io.mockk.every
-import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.test.MessagingScreenFixture
 import network.columba.app.test.MessagingScreenHarnessFixtures
 import network.columba.app.test.MessagingTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.waitForCondition
-import network.columba.app.viewmodel.MessagingViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,15 +57,15 @@ class MessagingScreenSemanticsTest {
 
     @Test
     fun messagingScreen_withSentAndReceivedMessages_recordsBubbleAndComposerTree() {
-        val viewModel =
-            MessagingScreenHarnessFixtures.messagingViewModel(
+        val fixture =
+            MessagingScreenHarnessFixtures.messagingScreen(
                 messages =
                     listOf(
                         MessagingTestFixtures.createReceivedMessage(),
                         MessagingTestFixtures.createDeliveredMessage(),
                     ),
             )
-        render(viewModel)
+        render(fixture)
         awaitMessagesLoaded()
 
         val tree = screenTree()
@@ -89,8 +87,8 @@ class MessagingScreenSemanticsTest {
 
     @Test
     fun messagingScreen_emptyConversation_recordsEmptyStateTree() {
-        val viewModel = MessagingScreenHarnessFixtures.messagingViewModel(messages = emptyList())
-        render(viewModel)
+        val fixture = MessagingScreenHarnessFixtures.messagingScreen(messages = emptyList())
+        render(fixture)
 
         val tree = screenTree()
         assertSemanticsSnapshot(
@@ -107,8 +105,8 @@ class MessagingScreenSemanticsTest {
 
     @Test
     fun messagingScreen_attachmentPanelOpen_recordsPanelOptions() {
-        val viewModel = MessagingScreenHarnessFixtures.messagingViewModel(messages = emptyList())
-        render(viewModel)
+        val fixture = MessagingScreenHarnessFixtures.messagingScreen(messages = emptyList())
+        render(fixture)
 
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
         composeTestRule.waitForIdle()
@@ -127,10 +125,9 @@ class MessagingScreenSemanticsTest {
 
     @Test
     fun messagingScreen_pendingImage_recordsComposerPreviewRow() {
-        val viewModel = MessagingScreenHarnessFixtures.messagingViewModel(messages = emptyList())
-        every { viewModel.selectedImageData } returns
-            MutableStateFlow(MessagingTestFixtures.createTestImageData())
-        render(viewModel)
+        val fixture = MessagingScreenHarnessFixtures.messagingScreen(messages = emptyList())
+        fixture.selectedImageData.value = MessagingTestFixtures.createTestImageData()
+        render(fixture)
 
         val tree = screenTree()
         assertSemanticsSnapshot(
@@ -147,13 +144,12 @@ class MessagingScreenSemanticsTest {
 
     // ========== Helpers ==========
 
-    private fun render(viewModel: MessagingViewModel) {
+    private fun render(fixture: MessagingScreenFixture) {
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = viewModel,
             )
         }
         composeTestRule.waitForIdle()

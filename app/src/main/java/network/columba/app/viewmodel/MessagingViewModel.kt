@@ -120,14 +120,6 @@ import network.columba.app.data.repository.Message as DataMessage
 import network.columba.app.domain.model.LinkState
 import network.columba.app.rns.api.model.Message as ReticulumMessage
 
-data class ComposerSendResult(
-    val destinationHash: String,
-    val submittedText: String,
-    val clearComposer: Boolean,
-    /** Hex id of the thread the send targeted (null = Main / threads off). */
-    val threadId: String? = null,
-)
-
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 @Suppress("TooManyFunctions", "LargeClass", "LongParameterList") // ViewModel handles multiple UI operations
@@ -1129,22 +1121,6 @@ class MessagingViewModel
         val myIdentityHash: StateFlow<String?> = _myIdentityHash.asStateFlow()
 
         // Reaction mode state - for overlay display with scroll positioning
-        data class ReactionModeState(
-            val messageId: String,
-            val targetScrollIndex: Int,
-            val isFromMe: Boolean,
-            val isFailed: Boolean = false,
-            val messageBitmap: androidx.compose.ui.graphics.ImageBitmap? = null,
-            val messageX: Float = 0f,
-            val messageY: Float = 0f,
-            val messageWidth: Int = 0,
-            val messageHeight: Int = 0,
-            // Unique ID for each overlay instance
-            val instanceId: Long = System.currentTimeMillis(),
-            // Controls message visibility during overlay animation
-            val isMessageHidden: Boolean = true,
-        )
-
         private val _reactionModeState = MutableStateFlow<ReactionModeState?>(null)
         val reactionModeState: StateFlow<ReactionModeState?> = _reactionModeState.asStateFlow()
 
@@ -4614,17 +4590,3 @@ internal fun mergeReactionIntoJson(
     return json.toString()
 }
 
-/**
- * State for the image quality selection dialog.
- *
- * @property imageUri The URI of the image to be compressed
- * @property context The Android context for image processing
- * @property recommendedPreset The preset recommended based on link speed probe
- * @property transferTimeEstimates Map of preset to estimated transfer time string
- */
-data class QualitySelectionState(
-    val imageUri: Uri,
-    val context: Context,
-    val recommendedPreset: ImageCompressionPreset,
-    val transferTimeEstimates: Map<ImageCompressionPreset, String?>,
-)

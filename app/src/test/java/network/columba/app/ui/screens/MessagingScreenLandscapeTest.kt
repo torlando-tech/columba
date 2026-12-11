@@ -55,17 +55,16 @@ class MessagingScreenLandscapeTest {
 
     @Test
     fun primaryActionsReachable_inShortLandscape() {
-        val viewModel =
-            MessagingScreenHarnessFixtures.messagingViewModel(
+        val fixture =
+            MessagingScreenHarnessFixtures.messagingScreen(
                 // Newest first, the order the view model pages them in
                 messages = MessagingTestFixtures.createMultipleMessages(MESSAGE_COUNT).reversed(),
             )
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = viewModel,
             )
         }
         composeTestRule.waitForIdle()

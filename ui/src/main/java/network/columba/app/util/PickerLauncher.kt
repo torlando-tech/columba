@@ -4,7 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Launches a document/file picker with [input], never throwing when no

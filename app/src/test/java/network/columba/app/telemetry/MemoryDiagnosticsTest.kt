@@ -43,6 +43,7 @@ class MemoryDiagnosticsTest {
         assertEquals(0, providerReads)
 
         MemoryDiagnostics.start(context) {}
+        platform.runInitial()
         assertEquals(128, latest()["peer_names_bucket"])
         assertEquals(0, latest()["exports_bucket"])
         assertEquals(1, providerReads)
@@ -68,6 +69,7 @@ class MemoryDiagnosticsTest {
 
         // Registration survives stop; even a cache unchanged after reenable is measured immediately.
         MemoryDiagnostics.start(context) {}
+        platform.runInitial()
         assertEquals(16, latest()["peer_names_bucket"])
         assertEquals(3, providerReads)
         assertEquals(0, latest()["exports_bucket"])
@@ -87,6 +89,7 @@ class MemoryDiagnosticsTest {
         MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PEER_NAMES) { peerNames }
         MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PENDING_RELAY_RETRIES) { pendingRetries }
         MemoryDiagnostics.start(context) {}
+        platform.runInitial()
         val firstSnapshot = samples()
         repeat(20) { index ->
             platform.used = (index % 10) * 10L * 1024 * 1024
@@ -218,6 +221,7 @@ class MemoryDiagnosticsTest {
         var warnings = 0
         platform.used = 80L * 1024 * 1024
         MemoryDiagnostics.start(context) { warnings++ }
+        platform.runInitial()
         assertEquals(1, warnings)
         repeat(16) { platform.advance() }
         assertEquals(1, warnings)
@@ -238,12 +242,14 @@ class MemoryDiagnosticsTest {
         assertEquals(2, warnings)
         MemoryDiagnostics.stop()
         MemoryDiagnostics.start(context) { warnings++ }
+        platform.runInitial()
         assertEquals(3, warnings)
     }
 
     @Test
     fun `trim notifications and foreground expose only constant classifications`() {
         MemoryDiagnostics.start(context) {}
+        platform.runInitial()
         val cases =
             listOf(
                 ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE to "running_moderate",
@@ -273,6 +279,7 @@ class MemoryDiagnosticsTest {
         var warnings = 0
         MemoryDiagnostics.start(context) { warnings++ }
         MemoryDiagnostics.start(context) { error("duplicate start replaced callback") }
+        platform.runInitial()
         assertEquals(1, platform.reads)
         assertEquals(1, platform.registrations)
         platform.used = 90L * 1024 * 1024
@@ -288,6 +295,7 @@ class MemoryDiagnosticsTest {
         var processedIds = 0
         var fail = false
         MemoryDiagnostics.start(context) {}
+        platform.runInitial()
         assertFalse(latest().containsKey("processed_message_ids_bucket"))
         MemoryDiagnostics.registerCounter(MemoryDiagnosticCounter.PROCESSED_MESSAGE_IDS) {
             check(!fail) { "sensitive callback detail must not escape" }
@@ -348,6 +356,7 @@ class MemoryDiagnosticsTest {
             assertEquals(1, samples().size)
             MemoryDiagnostics.stop()
         }
+        platform.runInitial() // initial poll crosses the 80% line and stops inside the warning
         assertEquals(null, platform.pending)
         assertEquals(1, platform.unregisters)
         assertEquals(emptyMap<String, Any>(), MemoryDiagnostics.snapshot())
@@ -399,8 +408,9 @@ class MemoryDiagnosticsTest {
             sample: Runnable,
             delayMillis: Long,
         ) {
-            assertEquals(60_000L, delayMillis)
-            check(pending == null)
+            // 0 = the initial poll start() posts to the sampler thread; 60s = steady state.
+            check(delayMillis == 0L || delayMillis == 60_000L) { "unexpected delay: $delayMillis" }
+            check(pending == null) { "scheduler double-booked" }
             pending = sample
         }
 
@@ -413,6 +423,11 @@ class MemoryDiagnosticsTest {
             val sample = checkNotNull(pending)
             pending = null
             sample.run()
+        }
+
+        /** Runs the delay-0 initial poll start() posted to the sampler thread. */
+        fun runInitial() {
+            advance(0)
         }
     }
 }

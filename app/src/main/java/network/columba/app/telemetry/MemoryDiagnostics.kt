@@ -55,7 +55,11 @@ object MemoryDiagnostics {
                     platform.registerTrimCallback(it.trimCallback)
                 }
             }
-        sample(started)
+        // First poll on the sampler thread: readMemory is a binder IPC, and start() can be
+        // called from the main thread (SentryCrashReporter.init). The Session reschedules
+        // itself, so the delay-0 post makes the initial sample indistinguishable from the
+        // steady-state cadence.
+        started.platform.schedule(started, 0L)
     }
 
     fun stop() {

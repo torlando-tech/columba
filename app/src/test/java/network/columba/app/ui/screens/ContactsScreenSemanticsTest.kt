@@ -9,18 +9,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import network.columba.app.service.RelayInfo
+import network.columba.app.test.ContactsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.ContactGroups
 import network.columba.app.viewmodel.ContactsState
-import network.columba.app.viewmodel.ContactsViewModel
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -186,43 +180,15 @@ class ContactsScreenSemanticsTest {
         contactCount: Int = 0,
         isLoading: Boolean = false,
     ) {
-        composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = createMockContactsViewModel(groupedContacts, contactCount, isLoading),
-                announceViewModel = createMockAnnounceStreamViewModel(),
+        val fixture =
+            ContactsScreenFixture(
+                contactsState = ContactsState(groupedContacts = groupedContacts, isLoading = isLoading),
+                contactCount = contactCount,
             )
+        composeTestRule.setContent {
+            fixture.Render()
         }
         composeTestRule.waitForIdle()
-    }
-
-    @Suppress("NoRelaxedMocks") // same fixture as ContactsScreenTest: the VM surface here is far wider than what the goldens touch
-    private fun createMockContactsViewModel(
-        groupedContacts: ContactGroups,
-        contactCount: Int,
-        isLoading: Boolean,
-    ): ContactsViewModel {
-        val viewModel = mockk<ContactsViewModel>(relaxed = true)
-        every { viewModel.contactsState } returns
-            MutableStateFlow(ContactsState(groupedContacts = groupedContacts, isLoading = isLoading))
-        every { viewModel.contactCount } returns MutableStateFlow(contactCount)
-        every { viewModel.searchQuery } returns MutableStateFlow("")
-        every { viewModel.selectedContactTypes } returns MutableStateFlow(emptySet())
-        every { viewModel.currentRelayInfo } returns MutableStateFlow<RelayInfo?>(null)
-        coEvery { viewModel.decodeQrCode(any()) } returns null
-        return viewModel
-    }
-
-    @Suppress("NoRelaxedMocks") // same boundary the existing ContactsScreenTest fakes; only the flows the screen collects are stubbed
-    private fun createMockAnnounceStreamViewModel(): AnnounceStreamViewModel {
-        val mock = mockk<AnnounceStreamViewModel>(relaxed = true)
-        every { mock.isAnnouncing } returns MutableStateFlow(false)
-        every { mock.announceSuccess } returns MutableStateFlow(false)
-        every { mock.announceError } returns MutableStateFlow(null)
-        every { mock.announceCount } returns MutableStateFlow(0)
-        every { mock.selectedNodeTypes } returns MutableStateFlow(emptySet())
-        every { mock.showAudioAnnounces } returns MutableStateFlow(true)
-        every { mock.searchQuery } returns MutableStateFlow("")
-        return mock
     }
 
     /** The merged tree, including the sheet window - what a screen reader actually walks. */

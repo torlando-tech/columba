@@ -951,6 +951,11 @@
     <string name="iface_cfg_listen_port_support">TCP port to listen on for incoming connections.</string>
     <string name="iface_cfg_tcp_server_ifac_description">Leave blank unless inbound clients must authenticate with an IFAC network name and passphrase. Only clients with matching credentials will be able to connect.</string>
 
+    <!-- Hoisted Contacts/AnnounceStream dependency types (messageResource; :app copies retained, dedupe in Wave D) -->
+    <string name="error_unknown">Unknown error</string>
+    <string name="contacts_unexpected_error">Unexpected error</string>
+    <string name="announce_error_trigger_failed">Error triggering announce</string>
+
     <!-- Contact toggle errors (messageResource; :app copies retained, dedupe in Wave D) -->
     <string name="contact_toggle_identity_not_available">Identity not available - peer hasn\'t announced</string>
     <string name="contact_toggle_update_failed">Failed to update contact</string>

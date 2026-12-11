@@ -17,19 +17,14 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import network.columba.app.service.RelayInfo
+import network.columba.app.test.ContactsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.components.LocalWindowSize
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.ContactGroups
 import network.columba.app.viewmodel.ContactsState
-import network.columba.app.viewmodel.ContactsViewModel
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -109,37 +104,23 @@ class ContactsScreenLandscapeTest {
                 CompositionLocalProvider(
                     LocalWindowSize provides WindowSizeClass.calculateFromSize(DpSize(640.dp, WINDOW_HEIGHT_DP.dp)),
                 ) {
-                    ContactsScreen(
-                        viewModel = createMockContactsViewModel(grouped, contactCount = 5),
-                        announceViewModel = createMockAnnounceStreamViewModel(),
-                    )
+                        createMockContactsViewModel(grouped, contactCount = 5).Render()
                 }
             }
         }
         composeTestRule.waitForIdle()
     }
 
-    @Suppress("NoRelaxedMocks") // same boundary the existing ContactsScreenTest fakes
-    private fun createMockContactsViewModel(grouped: ContactGroups, contactCount: Int): ContactsViewModel {
-        val viewModel = mockk<ContactsViewModel>(relaxed = true)
-        every { viewModel.contactsState } returns MutableStateFlow(ContactsState(groupedContacts = grouped))
-        every { viewModel.contactCount } returns MutableStateFlow(contactCount)
-        every { viewModel.searchQuery } returns MutableStateFlow("")
-        every { viewModel.selectedContactTypes } returns MutableStateFlow(emptySet())
-        every { viewModel.currentRelayInfo } returns MutableStateFlow<RelayInfo?>(null)
-        coEvery { viewModel.decodeQrCode(any()) } returns null
-        return viewModel
-    }
+    private fun createMockContactsViewModel(
+        grouped: ContactGroups,
+        contactCount: Int,
+        isLoading: Boolean = false,
+    ): ContactsScreenFixture =
+        ContactsScreenFixture(
+            contactsState = ContactsState(groupedContacts = grouped, isLoading = isLoading),
+            contactCount = contactCount,
+        )
 
-    @Suppress("NoRelaxedMocks") // only the flows the screen collects are stubbed
-    private fun createMockAnnounceStreamViewModel(): AnnounceStreamViewModel {
-        val mock = mockk<AnnounceStreamViewModel>(relaxed = true)
-        every { mock.isAnnouncing } returns MutableStateFlow(false)
-        every { mock.announceSuccess } returns MutableStateFlow(false)
-        every { mock.announceError } returns MutableStateFlow(null)
-        every { mock.announceCount } returns MutableStateFlow(0)
-        return mock
-    }
 
     private companion object {
         const val WINDOW_HEIGHT_DP = 320

@@ -80,7 +80,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,11 +98,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.data.db.entity.ContactStatus
+import network.columba.app.rns.api.model.NodeType
+import network.columba.app.service.RelayInfo
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.ui.components.AddContactConfirmationDialog
 import network.columba.app.ui.components.ContactFilterChips
@@ -121,10 +120,8 @@ import network.columba.app.util.validation.InputValidator
 import network.columba.app.ui.util.validation.ValidationConstants
 import network.columba.app.util.validation.ValidationResult
 import network.columba.app.viewmodel.AddContactResult
-import network.columba.app.viewmodel.AnnounceStreamViewModel
-import network.columba.app.viewmodel.ContactsViewModel
-import network.columba.app.viewmodel.SharedImageViewModel
-import network.columba.app.viewmodel.SharedTextViewModel
+import network.columba.app.viewmodel.AnnounceError
+import network.columba.app.viewmodel.ContactsState
 import network.columba.app.viewmodel.messageResource
 import network.columba.app.util.validation.messageResource
 import network.columba.app.viewmodel.UiMessage
@@ -141,23 +138,51 @@ fun ContactsScreen(
     pendingDeepLinkContact: String? = null,
     onDeepLinkContactProcessed: () -> Unit = {},
     onNavigateToConversation: (destinationHash: String) -> Unit = {},
-    viewModel: ContactsViewModel = hiltViewModel(),
-    announceViewModel: AnnounceStreamViewModel = hiltViewModel(),
     onStartChat: (destinationHash: String, peerName: String) -> Unit = { _, _ -> },
+    // Precomputed state: the ViewModels stay :app-resident and are collected at
+    // the navigation call site (plan §2 commit 1 — state+callbacks seam).
+    contactsState: ContactsState,
+    contactCount: Int,
+    searchQuery: String,
+    selectedContactTypes: Set<NodeType>,
+    currentRelayInfo: RelayInfo?,
+    announceSearchQuery: String,
+    announceCount: Int,
+    isAnnouncing: Boolean,
+    announceSuccess: Boolean,
+    announceError: AnnounceError?,
+    hasPendingSharedText: Boolean,
+    hasPendingSharedImages: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onUpdateSelectedContactTypes: (Set<NodeType>) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onDeleteContact: (String) -> Unit,
+    onUpdateNickname: (String, String?) -> Unit,
+    onRetryIdentityResolution: (String) -> Unit,
+    onUnsetRelayAndDelete: (destinationHash: String, autoSelectNew: Boolean) -> Unit,
+    onGetContactLocation: suspend (String) -> Pair<Double, Double>?,
+    onDecodeQrCode: (String) -> Pair<String, ByteArray>?,
+    onCheckContactExists: suspend (String) -> EnrichedContact?,
+    onAddContactFromInput: suspend (identityString: String, nickname: String?) -> AddContactResult,
+    onAddContactFromQrCode: (lxmaUrl: String, nickname: String?) -> Unit,
+    onAnnounceSearchQueryChange: (String) -> Unit,
+    onTriggerAnnounce: () -> Unit,
+    onDeleteAllAnnounces: () -> Unit,
+    onAssignSharedText: (String) -> Unit,
+    onAssignSharedImages: (String) -> Unit,
+    // The Network tab's announce stream stays :app-resident (its ViewModel and
+    // paging source live there); the host supplies the rendered content, the
+    // same slot pattern ChatsScreen uses for its :app-resident QR dialog.
+    networkTab: @Composable (
+        filtersExpanded: Boolean,
+        onExpandFiltersRequest: () -> Unit,
+        showSearchFilter: Boolean,
+        onPeerClick: (destinationHash: String, peerName: String) -> Unit,
+        onStartChat: (destinationHash: String, peerName: String) -> Unit,
+        modifier: Modifier,
+    ) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     val context = LocalContext.current
-    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as androidx.activity.ComponentActivity)
-    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as androidx.activity.ComponentActivity)
-    val sharedTextFromViewModel by sharedTextViewModel.sharedText.collectAsState()
-    val sharedImagesFromViewModel by sharedImageViewModel.sharedImages.collectAsState()
-    val effectivePendingSharedText = sharedTextFromViewModel?.text
-    val hasPendingSharedImages = sharedImagesFromViewModel != null
-
-    val contactsState by viewModel.contactsState.collectAsState()
-    val contactCount by viewModel.contactCount.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val selectedContactTypes by viewModel.selectedContactTypes.collectAsState()
-    val currentRelayInfo by viewModel.currentRelayInfo.collectAsState()
     var isSearching by remember { mutableStateOf(false) }
 
     // M3: back collapses the search surface before it can pop the tab; the query
@@ -172,11 +197,6 @@ fun ContactsScreen(
         .rememberSaveable { mutableStateOf(ContactsTab.MY_CONTACTS) }
 
     // Network tab state
-    val announceSearchQuery by announceViewModel.searchQuery.collectAsState()
-    val announceCount by announceViewModel.announceCount.collectAsState()
-    val isAnnouncing by announceViewModel.isAnnouncing.collectAsState()
-    val announceSuccess by announceViewModel.announceSuccess.collectAsState()
-    val announceError by announceViewModel.announceError.collectAsState()
     var showNetworkOverflowMenu by remember { mutableStateOf(false) }
     var showClearAllAnnouncesDialog by remember { mutableStateOf(false) }
 
@@ -237,11 +257,11 @@ fun ContactsScreen(
         pendingDeepLinkContact?.let { lxmaUrl ->
             Log.d(TAG, "Processing pending deep link contact: $lxmaUrl")
             // Decode the QR code
-            val decodedData = viewModel.decodeQrCode(lxmaUrl)
+            val decodedData = onDecodeQrCode(lxmaUrl)
             if (decodedData != null) {
                 val (hashHex, publicKey) = decodedData
                 // Check if contact already exists
-                val existingContact = viewModel.checkContactExists(hashHex)
+                val existingContact = onCheckContactExists(hashHex)
                 if (existingContact != null) {
                     // Contact exists - show info dialog
                     Log.d(TAG, "Deep link contact already exists: $hashHex")
@@ -289,8 +309,8 @@ fun ContactsScreen(
                                 ValidationConstants.MAX_SEARCH_QUERY_LENGTH,
                             )
                         when (selectedTab) {
-                            ContactsTab.MY_CONTACTS -> viewModel.onSearchQueryChanged(sanitized)
-                            ContactsTab.NETWORK -> announceViewModel.searchQuery.value = sanitized
+                            ContactsTab.MY_CONTACTS -> onSearchQueryChange(sanitized)
+                            ContactsTab.NETWORK -> onAnnounceSearchQueryChange(sanitized)
                         }
                     },
                     onSearchToggle = { isSearching = !isSearching },
@@ -321,7 +341,7 @@ fun ContactsScreen(
                         // announce without switching to the Network tab
                         // (GH issue #863).
                         IconButton(
-                            onClick = { announceViewModel.triggerAnnounce() },
+                            onClick = { onTriggerAnnounce() },
                             enabled = !isAnnouncing,
                         ) {
                             if (isAnnouncing) {
@@ -415,7 +435,7 @@ fun ContactsScreen(
                 if (selectedTab == ContactsTab.MY_CONTACTS) {
                     ContactFilterChips(
                         selectedTypes = selectedContactTypes,
-                        onTypesChange = viewModel::updateSelectedContactTypes,
+                        onTypesChange = onUpdateSelectedContactTypes,
                         expanded = filtersExpanded,
                         onExpandRequest = { filtersExpanded = true },
                     )
@@ -434,7 +454,7 @@ fun ContactsScreen(
                             (if (contactsState.groupedContacts.relay != null) 1 else 0) +
                                 contactsState.groupedContacts.pinned.size +
                                 contactsState.groupedContacts.all.size,
-                        onClearSearch = { viewModel.onSearchQueryChanged("") },
+                        onClearSearch = { onSearchQueryChange("") },
                     )
                 }
             }
@@ -481,7 +501,7 @@ fun ContactsScreen(
                         SearchNoResultsState(
                             query = activeSearchQuery.trim(),
                             titleRes = R.string.search_no_results_title_contacts,
-                            onClearSearch = { viewModel.onSearchQueryChanged("") },
+                            onClearSearch = { onSearchQueryChange("") },
                             modifier =
                                 Modifier
                                     .fillMaxSize()
@@ -494,8 +514,8 @@ fun ContactsScreen(
                             // every contact, which would strand the user on a
                             // still-empty list.
                             onClearFilters = {
-                                viewModel.onSearchQueryChanged("")
-                                viewModel.updateSelectedContactTypes(emptySet())
+                                onSearchQueryChange("")
+                                onUpdateSelectedContactTypes(emptySet())
                             },
                             modifier =
                                 Modifier
@@ -567,7 +587,7 @@ fun ContactsScreen(
                                                 onContactClick(relay.destinationHash, relay.displayName)
                                             }
                                         },
-                                        onPinToggle = { viewModel.togglePin(relay.destinationHash) },
+                                        onPinToggle = { onTogglePin(relay.destinationHash) },
                                         onEditNickname = {
                                             editNicknameContactHash = relay.destinationHash
                                             editNicknameCurrentValue = relay.customNickname
@@ -579,7 +599,7 @@ fun ContactsScreen(
                                             showUnsetRelayDialog = true
                                         },
                                         onLocateOnMap = { onLocateOnMap(relay.destinationHash) },
-                                        getContactLocation = { viewModel.getContactLocation(it) },
+                                        getContactLocation = { onGetContactLocation(it) },
                                     )
                                 }
                             }
@@ -608,12 +628,12 @@ fun ContactsScreen(
                                                 pendingContactToShow = contact
                                                 showPendingContactSheet = true
                                             } else {
-                                                if (!effectivePendingSharedText.isNullOrBlank() || hasPendingSharedImages) {
-                                                    if (!effectivePendingSharedText.isNullOrBlank()) {
-                                                        sharedTextViewModel.assignToDestination(contact.destinationHash)
+                                                if (hasPendingSharedText || hasPendingSharedImages) {
+                                                    if (hasPendingSharedText) {
+                                                        onAssignSharedText(contact.destinationHash)
                                                     }
                                                     if (hasPendingSharedImages) {
-                                                        sharedImageViewModel.assignToDestination(contact.destinationHash)
+                                                        onAssignSharedImages(contact.destinationHash)
                                                     }
                                                     onStartChat(contact.destinationHash, contact.displayName)
                                                 } else {
@@ -621,16 +641,16 @@ fun ContactsScreen(
                                                 }
                                             }
                                         },
-                                        onPinToggle = { viewModel.togglePin(contact.destinationHash) },
+                                        onPinToggle = { onTogglePin(contact.destinationHash) },
                                         onEditNickname = {
                                             editNicknameContactHash = contact.destinationHash
                                             editNicknameCurrentValue = contact.customNickname
                                             showEditNicknameDialog = true
                                         },
                                         onViewDetails = { onViewPeerDetails(contact.destinationHash) },
-                                        onRemove = { viewModel.deleteContact(contact.destinationHash) },
+                                        onRemove = { onDeleteContact(contact.destinationHash) },
                                         onLocateOnMap = { onLocateOnMap(contact.destinationHash) },
-                                        getContactLocation = { viewModel.getContactLocation(it) },
+                                        getContactLocation = { onGetContactLocation(it) },
                                     )
                                 }
                             }
@@ -661,12 +681,12 @@ fun ContactsScreen(
                                                 pendingContactToShow = contact
                                                 showPendingContactSheet = true
                                             } else {
-                                                if (!effectivePendingSharedText.isNullOrBlank() || hasPendingSharedImages) {
-                                                    if (!effectivePendingSharedText.isNullOrBlank()) {
-                                                        sharedTextViewModel.assignToDestination(contact.destinationHash)
+                                                if (hasPendingSharedText || hasPendingSharedImages) {
+                                                    if (hasPendingSharedText) {
+                                                        onAssignSharedText(contact.destinationHash)
                                                     }
                                                     if (hasPendingSharedImages) {
-                                                        sharedImageViewModel.assignToDestination(contact.destinationHash)
+                                                        onAssignSharedImages(contact.destinationHash)
                                                     }
                                                     onStartChat(contact.destinationHash, contact.displayName)
                                                 } else {
@@ -674,16 +694,16 @@ fun ContactsScreen(
                                                 }
                                             }
                                         },
-                                        onPinToggle = { viewModel.togglePin(contact.destinationHash) },
+                                        onPinToggle = { onTogglePin(contact.destinationHash) },
                                         onEditNickname = {
                                             editNicknameContactHash = contact.destinationHash
                                             editNicknameCurrentValue = contact.customNickname
                                             showEditNicknameDialog = true
                                         },
                                         onViewDetails = { onViewPeerDetails(contact.destinationHash) },
-                                        onRemove = { viewModel.deleteContact(contact.destinationHash) },
+                                        onRemove = { onDeleteContact(contact.destinationHash) },
                                         onLocateOnMap = { onLocateOnMap(contact.destinationHash) },
-                                        getContactLocation = { viewModel.getContactLocation(it) },
+                                        getContactLocation = { onGetContactLocation(it) },
                                     )
                                 }
                             }
@@ -694,25 +714,24 @@ fun ContactsScreen(
 
             ContactsTab.NETWORK -> {
                 // Network tab - show announces/discovered nodes
-                AnnounceStreamContent(
-                    filtersExpanded = filtersExpanded,
-                    onExpandFiltersRequest = { filtersExpanded = true },
-                    showSearchFilter = !isSearching,
-                    onPeerClick = { destinationHash, _ -> onViewPeerDetails(destinationHash) },
-                    onStartChat = { destinationHash, displayName ->
-                        if (!effectivePendingSharedText.isNullOrBlank()) {
-                            sharedTextViewModel.assignToDestination(destinationHash)
+                networkTab(
+                    filtersExpanded,
+                    { filtersExpanded = true },
+                    !isSearching,
+                    { destinationHash, _ -> onViewPeerDetails(destinationHash) },
+                    { destinationHash, displayName ->
+                        if (hasPendingSharedText) {
+                            onAssignSharedText(destinationHash)
                         }
                         if (hasPendingSharedImages) {
-                            sharedImageViewModel.assignToDestination(destinationHash)
+                            onAssignSharedImages(destinationHash)
                         }
                         onStartChat(destinationHash, displayName)
                     },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(paddingValues)
-                            .consumeWindowInsets(paddingValues),
+                    Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .consumeWindowInsets(paddingValues),
                 )
             }
         }
@@ -742,7 +761,7 @@ fun ContactsScreen(
             onDismiss = { showManualEntryDialog = false },
             onConfirm = { identityString, nickname ->
                 scope.launch {
-                    when (val result = viewModel.addContactFromInput(identityString, nickname)) {
+                    when (val result = onAddContactFromInput(identityString, nickname)) {
                         is AddContactResult.Success -> {
                             Log.d(TAG, "Contact added successfully")
                             showManualEntryDialog = false
@@ -782,7 +801,7 @@ fun ContactsScreen(
             onConfirm = { nickname ->
                 // Add the contact
                 val lxmaUrl = "lxma://$deepLinkHash:${deepLinkKey?.joinToString("") { "%02x".format(it) }}"
-                viewModel.addContactFromQrCode(lxmaUrl, nickname)
+                onAddContactFromQrCode(lxmaUrl, nickname)
                 showDeepLinkConfirmation = false
                 deepLinkDestinationHash = null
                 deepLinkPublicKey = null
@@ -872,10 +891,7 @@ fun ContactsScreen(
                 ) {
                     TextButton(
                         onClick = {
-                            viewModel.unsetRelayAndDelete(
-                                currentRelayToUnset.destinationHash,
-                                autoSelectNew = true,
-                            )
+                            onUnsetRelayAndDelete(currentRelayToUnset.destinationHash, true)
                             showUnsetRelayDialog = false
                             relayToUnset = null
                         },
@@ -884,10 +900,7 @@ fun ContactsScreen(
                     }
                     TextButton(
                         onClick = {
-                            viewModel.unsetRelayAndDelete(
-                                currentRelayToUnset.destinationHash,
-                                autoSelectNew = false,
-                            )
+                            onUnsetRelayAndDelete(currentRelayToUnset.destinationHash, false)
                             showUnsetRelayDialog = false
                             relayToUnset = null
                         },
@@ -919,7 +932,7 @@ fun ContactsScreen(
                 editNicknameCurrentValue = null
             },
             onConfirm = { newNickname ->
-                viewModel.updateNickname(nicknameContactHash, newNickname)
+                onUpdateNickname(nicknameContactHash, newNickname)
                 showEditNicknameDialog = false
                 editNicknameContactHash = null
                 editNicknameCurrentValue = null
@@ -937,10 +950,10 @@ fun ContactsScreen(
                 pendingContactToShow = null
             },
             onRetrySearch = {
-                viewModel.retryIdentityResolution(pendingContact.destinationHash)
+                onRetryIdentityResolution(pendingContact.destinationHash)
             },
             onRemoveContact = {
-                viewModel.deleteContact(pendingContact.destinationHash)
+                onDeleteContact(pendingContact.destinationHash)
             },
         )
     }
@@ -949,7 +962,7 @@ fun ContactsScreen(
     if (showClearAllAnnouncesDialog) {
         ClearAllAnnouncesDialog(
             onConfirm = {
-                announceViewModel.deleteAllAnnounces()
+                onDeleteAllAnnounces()
                 showClearAllAnnouncesDialog = false
             },
             onDismiss = {

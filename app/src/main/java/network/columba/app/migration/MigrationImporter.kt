@@ -942,6 +942,21 @@ class MigrationImporter
                 return false
             }
 
+            return importNewIdentityKey(identityExport, keyData, bundleVersion)
+        }
+
+        /**
+         * Encrypt and persist the key material for a freshly imported
+         * identity. Returns false when the key cannot be decrypted or the
+         * Keystore wrap fails: a keyless row can never be repaired by a
+         * retry (the hash already exists, so the retry skips it), so the
+         * identity is not saved at all.
+         */
+        private suspend fun importNewIdentityKey(
+            identityExport: IdentityExport,
+            keyData: ByteArray,
+            bundleVersion: Int,
+        ): Boolean {
             val portableKey = bundleVersion >= MigrationBundle.PORTABLE_KEY_VERSION && identityExport.isKeyEncrypted
 
             // No disk-side write here anymore: delivery keys live Keystore-
@@ -949,7 +964,10 @@ class MigrationImporter
             // via ReticulumConfig.deliveryIdentityKey at init time.
             val filePath = ""
 
-            // Encrypt the key data with device key for secure storage
+            // Encrypt the key data with device key for secure storage. A
+            // wrap failure yields null: a keyless row can never be repaired
+            // by a retry (the hash already exists, so the retry skips it),
+            // so the identity is not saved at all.
             val (encryptedKeyData, keyVersion) =
                 if (portableKey) {
                     try {
@@ -968,6 +986,7 @@ class MigrationImporter
                         null to 0
                     }
                 }
+            if (encryptedKeyData == null) return false
 
             // Insert into database with encrypted key and profile icon data
             @Suppress("DEPRECATION")

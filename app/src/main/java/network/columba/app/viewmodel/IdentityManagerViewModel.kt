@@ -709,7 +709,12 @@ class IdentityManagerViewModel
 
                     if (identities.value.any { it.identityHash == identityHash }) {
                         _uiState.value =
-                            IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_already_exists))
+                            IdentityManagerUiState.Error(
+                                UiMessage.Text(
+                                    R.string.identity_already_exists,
+                                    listOf(identities.value.first { it.identityHash == identityHash }.displayName),
+                                ),
+                            )
                         return@launch
                     }
 

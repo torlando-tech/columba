@@ -1,12 +1,11 @@
 package network.columba.app.test
 
 // MIGRATED-COPY of app/src/test/java/network/columba/app/test/TestFactories.kt; dedupe in cleanup wave.
-// Trimmed for :ui: createRelayInfo() and the service.RelayInfo import removed (RelayInfo stays in :app);
-// no migrated :ui test uses it.
 
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.ContactStatus
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.service.RelayInfo
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.repository.Announce
@@ -146,6 +145,21 @@ object TestFactories {
     )
 
     @Suppress("LongParameterList")
+    fun createRelayInfo(
+        destinationHash: String = TEST_DEST_HASH,
+        displayName: String = "Test Relay",
+        hops: Int = 1,
+        isAutoSelected: Boolean = true,
+        lastSeenTimestamp: Long = System.currentTimeMillis(),
+    ) = RelayInfo(
+        destinationHash = destinationHash,
+        displayName = displayName,
+        hops = hops,
+        isAutoSelected = isAutoSelected,
+        lastSeenTimestamp = lastSeenTimestamp,
+    )
+
+    @Suppress("LongParameterList") // pre-existing 10-arg factory; flagged only in the wave-B tree
     fun createAnnounce(
         destinationHash: String = TEST_DEST_HASH,
         peerName: String = "Test Peer",

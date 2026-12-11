@@ -19,19 +19,12 @@ import androidx.compose.ui.test.performTouchInput
 import network.columba.app.data.db.entity.ContactStatus
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.service.RelayInfo
+import network.columba.app.test.ContactsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
 import network.columba.app.viewmodel.AddContactResult
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.ContactGroups
 import network.columba.app.viewmodel.ContactsState
-import network.columba.app.viewmodel.ContactsViewModel
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -92,13 +85,13 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_emptyList_displaysEmptyState() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), emptyList()),
             )
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("No contacts yet").assertIsDisplayed()
@@ -108,10 +101,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_displaysTitle() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Contacts").assertIsDisplayed()
@@ -123,14 +116,14 @@ class ContactsScreenTest {
             listOf(
                 TestFactories.createEnrichedContact(destinationHash = "hash1"),
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), contacts),
                 contactCount = 1,
             )
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Contact count is now displayed in the tab label
@@ -145,14 +138,14 @@ class ContactsScreenTest {
                 TestFactories.createEnrichedContact(destinationHash = "hash2"),
                 TestFactories.createEnrichedContact(destinationHash = "hash3"),
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), contacts),
                 contactCount = 3,
             )
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Contact count is now displayed in the tab label
@@ -161,10 +154,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_displaysSearchButton() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Search").assertIsDisplayed()
@@ -173,10 +166,10 @@ class ContactsScreenTest {
     // Note: Disabled due to FAB visibility timing issues in Robolectric
     // @Test
     // fun contactsScreen_displaysAddButton() {
-    //     val mockViewModel = createMockContactsViewModel()
+    //     val fixture = contactsFixture()
     //
     //     composeTestRule.setContent {
-    //         ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+    //         fixture.Render()
     //     }
     //
     //     composeTestRule.onNodeWithContentDescription("Add contact").assertIsDisplayed()
@@ -186,10 +179,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_searchButtonClick_togglesSearchBar() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Initially search bar is hidden
@@ -204,10 +197,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_searchBar_closeButton_hidesSearchBar() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Open search bar
@@ -223,10 +216,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_dismissedSearch_withNonBlankQuery_keepsFilterVisible() {
-        val mockViewModel = createMockContactsViewModel(searchQuery = "Alice")
+        val fixture = contactsFixture(searchQuery = "Alice")
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Search").performClick()
@@ -239,11 +232,11 @@ class ContactsScreenTest {
     @Test
     fun contactsScreen_backWhileSearchOpen_collapsesSearchInsteadOfPoppingTheTab() {
         var hostBackInvoked = false
-        val mockViewModel = createMockContactsViewModel(searchQuery = "Alice")
+        val fixture = contactsFixture(searchQuery = "Alice")
 
         composeTestRule.setContent {
             BackHandler { hostBackInvoked = true }
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Search").performClick()
@@ -252,7 +245,7 @@ class ContactsScreenTest {
         composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
 
         assertEquals(false, hostBackInvoked)
-        assertEquals("Alice", mockViewModel.searchQuery.value)
+        assertEquals("Alice", fixture.searchQuery)
         composeTestRule.onNodeWithText("Filtering: \"Alice\"").assertIsDisplayed()
     }
 
@@ -265,15 +258,15 @@ class ContactsScreenTest {
             listOf(
                 TestFactories.createEnrichedContact(destinationHash = "hash1"),
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), contacts),
                 contactCount = 1,
             )
-        bindFilters(mockViewModel, initialQuery = longQuery)
+        bindFilters(fixture, initialQuery = longQuery)
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Filtering: \"$longQuery\"").assertIsDisplayed()
@@ -282,10 +275,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_searchBar_textInput_updatesViewModel() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Open search bar
@@ -298,15 +291,15 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").performTextInput("Alice")
 
         // Verify viewModel method was called
-        verify { mockViewModel.onSearchQueryChanged("Alice") }
+        assertEquals("Alice", fixture.onSearchQueryChangedCalls.last())
     }
 
     @Test
     fun contactsScreen_searchBar_preservesSpacesInQuery() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Open search bar
@@ -324,20 +317,20 @@ class ContactsScreenTest {
         // User presses the space key: the field content becomes "Alice "
         field.performTextInput("Alice ")
         composeTestRule.waitForIdle()
-        verify { mockViewModel.onSearchQueryChanged("Alice ") }
+        assertEquals("Alice ", fixture.onSearchQueryChangedCalls.last())
 
         // User continues typing: the internal space must survive into the query
         field.performTextInput("Alice Smith")
         composeTestRule.waitForIdle()
-        verify { mockViewModel.onSearchQueryChanged("Alice Smith") }
+        assertEquals("Alice Smith", fixture.onSearchQueryChangedCalls.last())
     }
 
     @Test
     fun contactsScreen_searchBar_clearButton_clearsText() {
-        val mockViewModel = createMockContactsViewModel(searchQuery = "Test")
+        val fixture = contactsFixture(searchQuery = "Test")
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Open search bar
@@ -350,7 +343,7 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithContentDescription("Clear search").performClick()
 
         // Verify clear was called
-        verify { mockViewModel.onSearchQueryChanged("") }
+        assertEquals("", fixture.onSearchQueryChangedCalls.last())
     }
 
     // ========== Contact List Display Tests ==========
@@ -363,13 +356,13 @@ class ContactsScreenTest {
                 displayName = "My Relay",
                 isMyRelay = true,
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(relay = relayContact, pinned = emptyList(), all = emptyList()),
             )
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("MY RELAY").assertIsDisplayed()
@@ -385,14 +378,14 @@ class ContactsScreenTest {
                 isMyRelay = true,
             )
         val relayInfo = TestFactories.createRelayInfo(isAutoSelected = true)
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(relay = relayContact, pinned = emptyList(), all = emptyList()),
                 currentRelayInfo = relayInfo,
             )
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("(auto)").assertIsDisplayed()
@@ -408,13 +401,13 @@ class ContactsScreenTest {
                     isPinned = true,
                 ),
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, pinnedContacts, emptyList()),
             )
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("PINNED").assertIsDisplayed()
@@ -441,13 +434,13 @@ class ContactsScreenTest {
     //                 isPinned = true,
     //             ),
     //         )
-    //     val mockViewModel =
-    //         createMockContactsViewModel(
+    //     val fixture =
+    //         contactsFixture(
     //             groupedContacts = ContactGroups(null, pinnedContacts, allContacts),
     //         )
     //
     //     composeTestRule.setContent {
-    //         ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+    //         fixture.Render()
     //     }
     //
     //     // When there are pinned contacts, "ALL CONTACTS" header is shown
@@ -469,12 +462,12 @@ class ContactsScreenTest {
     //     val all = listOf(
     //         TestFactories.createEnrichedContact(destinationHash = "a1", displayName = "Contact1"),
     //     )
-    //     val mockViewModel = createMockContactsViewModel(
+    //     val fixture = contactsFixture(
     //         groupedContacts = ContactGroups(relay, pinned, all),
     //     )
     //
     //     composeTestRule.setContent {
-    //         ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+    //         fixture.Render()
     //     }
     //
     //     composeTestRule.onNodeWithText("MY RELAY").assertIsDisplayed()
@@ -1249,10 +1242,10 @@ class ContactsScreenTest {
     // Note: Disabled due to FAB visibility timing issues in Robolectric
     // @Test
     // fun contactsScreen_addContactButton_opensBottomSheet() {
-    //     val mockViewModel = createMockContactsViewModel()
+    //     val fixture = contactsFixture()
     //
     //     composeTestRule.setContent {
-    //         ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+    //         fixture.Render()
     //     }
     //
     //     // Click add button
@@ -1274,15 +1267,13 @@ class ContactsScreenTest {
                     displayName = "Test Contact",
                 ),
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), contacts),
             )
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
+            fixture.Render(
                 onContactClick = { hash, name ->
                     clickedHash = hash
                     clickedName = name
@@ -1303,14 +1294,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_displaysBothTabButtons() {
-        val mockViewModel = createMockContactsViewModel(contactCount = 5)
-        val mockAnnounceViewModel = createMockAnnounceStreamViewModel(announceCount = 3)
+        val fixture = contactsFixture(contactCount = 5, announceCount = 3)
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = mockAnnounceViewModel,
-            )
+            fixture.Render()
         }
 
         // Both tab buttons should be visible
@@ -1320,14 +1307,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_myContactsTabSelected_showsEmptyStateOrContacts() {
-        val mockViewModel = createMockContactsViewModel()
-        val mockAnnounceViewModel = createMockAnnounceStreamViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = mockAnnounceViewModel,
-            )
+            fixture.Render()
         }
 
         // My Contacts is selected by default - shows empty state when no contacts
@@ -1338,10 +1321,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_myContactsTab_displaysFilterToggle() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // Default is expanded on non-compact heights (Robolectric's default
@@ -1351,10 +1334,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_myContactsTab_displaysAnnounceButton() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Announce now").assertIsDisplayed()
@@ -1362,14 +1345,11 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_myContactsTab_announceButton_triggersAnnounce() {
-        val mockViewModel = createMockContactsViewModel()
-        val mockAnnounceViewModel = createMockAnnounceStreamViewModel()
-        val announceSuccessFlow = MutableStateFlow(false)
-        every { mockAnnounceViewModel.announceSuccess } returns announceSuccessFlow
-        every { mockAnnounceViewModel.triggerAnnounce() } answers { announceSuccessFlow.value = true }
+        val fixture = contactsFixture()
+        fixture.announceSuccessOnTrigger = true
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = mockAnnounceViewModel)
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Announce now").performClick()
@@ -1381,10 +1361,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_myContactsTab_displaysContactTypeChips() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Peers").assertIsDisplayed()
@@ -1395,10 +1375,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_myContactsTab_toolbarOrder_searchFilterAnnounceAdd() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         val searchLeft = toolbarLeft("Search")
@@ -1429,11 +1409,11 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_contactTypeChip_selectsSingleType() {
-        val mockViewModel = createMockContactsViewModel()
-        bindFilters(mockViewModel)
+        val fixture = contactsFixture()
+        bindFilters(fixture)
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Relays").performClick()
@@ -1445,11 +1425,11 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_activeContactTypeChip_tapAgain_clearsFilter() {
-        val mockViewModel = createMockContactsViewModel()
-        bindFilters(mockViewModel, initialTypes = setOf(NodeType.PEER))
+        val fixture = contactsFixture()
+        bindFilters(fixture, initialTypes = setOf(NodeType.PEER))
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Peers").assertIsSelected()
@@ -1462,10 +1442,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_filterIcon_collapsesContactTypeChips() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Hide filters").performClick()
@@ -1478,10 +1458,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_collapsedFilterWithActiveType_showsFilteringPill() {
-        val mockViewModel = createMockContactsViewModel(selectedContactTypes = setOf(NodeType.PEER))
+        val fixture = contactsFixture(selectedContactTypes = setOf(NodeType.PEER))
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Hide filters").performClick()
@@ -1494,14 +1474,14 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_typeFilterHidesAllContacts_showsFilterEmptyState() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), emptyList()),
             )
-        bindFilters(mockViewModel, initialTypes = setOf(NodeType.NODE))
+        bindFilters(fixture, initialTypes = setOf(NodeType.NODE))
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("No contacts match your filters").assertIsDisplayed()
@@ -1512,14 +1492,14 @@ class ContactsScreenTest {
     fun contactsScreen_searchQueryHidesAllContacts_showsSearchEmptyState() {
         // Search alone can empty the list; that must not read as an empty
         // address book, and the recovery action must clear the query too.
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), emptyList()),
             )
-        bindFilters(mockViewModel, initialQuery = "zzz")
+        bindFilters(fixture, initialQuery = "zzz")
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("No contacts match \"zzz\"").assertIsDisplayed()
@@ -1529,15 +1509,15 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_filterEmptyState_clearFilters_restoresEmptyAddressBookState() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), emptyList()),
             )
         // Both filters active: clearing only one would keep the list empty.
-        bindFilters(mockViewModel, initialTypes = setOf(NodeType.NODE), initialQuery = "zzz")
+        bindFilters(fixture, initialTypes = setOf(NodeType.NODE), initialQuery = "zzz")
 
         composeTestRule.setContent {
-            ContactsScreen(viewModel = mockViewModel, announceViewModel = createMockAnnounceStreamViewModel())
+            fixture.Render()
         }
 
         // The query outranks the type filter: its state names what failed to match.
@@ -1568,13 +1548,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_addEntryPoints_openAddContactSheet() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         // My Contacts offers two entry points: the top-bar icon and the FAB.
@@ -1588,13 +1565,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_fabAddEntry_opensAddContactSheet() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         // The FAB carries its own onClick, independent of the top-bar action: it must
@@ -1609,13 +1583,11 @@ class ContactsScreenTest {
     @Test
     fun contactsScreen_sheetScanQr_navigatesToScannerAndClosesSheet() {
         var scanned = false
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(
+            fixture.Render(
                 onNavigateToQrScanner = { scanned = true },
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
             )
         }
         composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
@@ -1630,13 +1602,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_sheetManualEntry_opensManualEntryDialog() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
         composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
         composeTestRule.waitForIdle()
@@ -1656,13 +1625,10 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_manualEntrySuccess_addsContactAndClosesDialog() {
-        val mockViewModel = createMockContactsViewModel()
+        val fixture = contactsFixture()
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
         openManualEntryDialog()
 
@@ -1670,22 +1636,18 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Add").performClick()
         composeTestRule.waitForIdle()
 
-        coVerify(exactly = 1) { mockViewModel.addContactFromInput("0123456789abcdef0123456789abcdef", null) }
+        assertEquals(listOf("0123456789abcdef0123456789abcdef" to null), fixture.addContactFromInputCalls)
         composeTestRule.onNodeWithText("Identity or Address").assertDoesNotExist()
     }
 
     @Test
     fun contactsScreen_manualEntryAlreadyExists_showsNamedConflictDialog() {
         val existing = TestFactories.createEnrichedContact(displayName = "Alice")
-        val mockViewModel = createMockContactsViewModel()
-        coEvery { mockViewModel.addContactFromInput(any(), any()) } returns
-            AddContactResult.AlreadyExists(existing)
+        val fixture = contactsFixture()
+        fixture.addContactFromInputResult = AddContactResult.AlreadyExists(existing)
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
         openManualEntryDialog()
 
@@ -1704,14 +1666,11 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_manualEntryPendingIdentity_closesDialog() {
-        val mockViewModel = createMockContactsViewModel()
-        coEvery { mockViewModel.addContactFromInput(any(), any()) } returns AddContactResult.PendingIdentity
+        val fixture = contactsFixture()
+        fixture.addContactFromInputResult = AddContactResult.PendingIdentity
 
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
         openManualEntryDialog()
 
@@ -1719,24 +1678,20 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Add").performClick()
         composeTestRule.waitForIdle()
 
-        coVerify(exactly = 1) { mockViewModel.addContactFromInput(any(), any()) }
+        assertEquals(1, fixture.addContactFromInputCalls.size)
         composeTestRule.onNodeWithText("Identity or Address").assertDoesNotExist()
     }
 
     @Test
     fun contactsScreen_deepLinkNewContact_confirmsAndAddsViaQrCodePath() {
         var processed = false
-        val mockViewModel = createMockContactsViewModel()
-        coEvery { mockViewModel.decodeQrCode("lxma://abcd1234:0011") } returns
-            Pair("abcd1234", byteArrayOf(0x00, 0x11))
-        coEvery { mockViewModel.checkContactExists("abcd1234") } returns null
+        val fixture = contactsFixture()
+        fixture.decodeQrCodeResults = mapOf("lxma://abcd1234:0011" to ("abcd1234" to byteArrayOf(0x00, 0x11)))
 
         composeTestRule.setContent {
-            ContactsScreen(
+            fixture.Render(
                 pendingDeepLinkContact = "lxma://abcd1234:0011",
                 onDeepLinkContactProcessed = { processed = true },
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
             )
         }
         composeTestRule.waitForIdle()
@@ -1745,7 +1700,7 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Add Contact").performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { mockViewModel.addContactFromQrCode("lxma://abcd1234:0011", null) }
+        assertEquals(listOf("lxma://abcd1234:0011" to null), fixture.addContactFromQrCodeCalls)
         assertTrue("a handled deep link must be reported processed", processed)
         composeTestRule.onNodeWithText("Add Contact?").assertDoesNotExist()
     }
@@ -1754,17 +1709,14 @@ class ContactsScreenTest {
     fun contactsScreen_deepLinkExistingContact_showsConflictAndProcesses() {
         var processed = false
         val existing = TestFactories.createEnrichedContact(displayName = "Bob")
-        val mockViewModel = createMockContactsViewModel()
-        coEvery { mockViewModel.decodeQrCode("lxma://abcd1234:0011") } returns
-            Pair("abcd1234", byteArrayOf(0x00, 0x11))
-        coEvery { mockViewModel.checkContactExists("abcd1234") } returns existing
+        val fixture = contactsFixture()
+        fixture.decodeQrCodeResults = mapOf("lxma://abcd1234:0011" to ("abcd1234" to byteArrayOf(0x00, 0x11)))
+        fixture.existingContacts = mapOf("abcd1234" to existing)
 
         composeTestRule.setContent {
-            ContactsScreen(
+            fixture.Render(
                 pendingDeepLinkContact = "lxma://abcd1234:0011",
                 onDeepLinkContactProcessed = { processed = true },
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
             )
         }
         composeTestRule.waitForIdle()
@@ -1776,14 +1728,12 @@ class ContactsScreenTest {
     @Test
     fun contactsScreen_deepLinkUndecodable_processesWithoutAnyDialog() {
         var processed = false
-        val mockViewModel = createMockContactsViewModel() // decodeQrCode defaults to null
+        val fixture = contactsFixture() // decodeQrCode defaults to null
 
         composeTestRule.setContent {
-            ContactsScreen(
+            fixture.Render(
                 pendingDeepLinkContact = "lxma://garbage",
                 onDeepLinkContactProcessed = { processed = true },
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
             )
         }
         composeTestRule.waitForIdle()
@@ -1795,8 +1745,8 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_pendingContactClick_opensSheetAndRetryReRunsSearch() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts =
                     ContactGroups(
                         null,
@@ -1811,10 +1761,7 @@ class ContactsScreenTest {
                     ),
             )
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         // A pending contact must not open a conversation - it has no identity yet.
@@ -1824,13 +1771,13 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Searching for Identity").assertIsDisplayed()
         composeTestRule.onNodeWithText("Search Again Now").performClick()
 
-        verify(exactly = 1) { mockViewModel.retryIdentityResolution("pend1") }
+        assertEquals(listOf("pend1"), fixture.retryIdentityResolutionCalls)
     }
 
     @Test
     fun contactsScreen_pendingSheetRemove_deletesThatContact() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts =
                     ContactGroups(
                         null,
@@ -1845,10 +1792,7 @@ class ContactsScreenTest {
                     ),
             )
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Pending Person").performClick()
@@ -1856,7 +1800,7 @@ class ContactsScreenTest {
 
         composeTestRule.onNodeWithText("Remove Contact").performClick()
 
-        verify(exactly = 1) { mockViewModel.deleteContact("pend1") }
+        assertEquals(listOf("pend1"), fixture.deleteContactCalls)
 
         composeTestRule.waitForIdle()
         // The sheet is the screen's own reaction to the destructive action: it must close.
@@ -1871,15 +1815,12 @@ class ContactsScreenTest {
                 displayName = "Pending Person",
                 status = ContactStatus.UNRESOLVED,
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(null, emptyList(), listOf(unresolved)),
             )
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Pending Person").performClick()
@@ -1888,7 +1829,7 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Identity Not Found").assertIsDisplayed()
     }
 
-    private fun renderWithRelayAndActive(): ContactsViewModel {
+    private fun renderWithRelayAndActive(): ContactsScreenFixture {
         val relay =
             TestFactories.createEnrichedContact(
                 destinationHash = "relay1",
@@ -1900,22 +1841,19 @@ class ContactsScreenTest {
                 destinationHash = "test_hash",
                 displayName = "Test Contact",
             )
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts = ContactGroups(relay, emptyList(), listOf(active)),
             )
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
-        return mockViewModel
+        return fixture
     }
 
     @Test
     fun contactsScreen_relayUnsetRemoveWithAutoselect_callsUnsetAndAutoSelects() {
-        val mockViewModel = renderWithRelayAndActive()
+        val fixture = renderWithRelayAndActive()
 
         composeTestRule.onNodeWithText("My Relay").performTouchInput { longClick() }
         composeTestRule.waitForIdle()
@@ -1925,12 +1863,12 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Unset as Your Relay?").assertIsDisplayed()
         composeTestRule.onNodeWithText("Remove & Auto-Select New").performClick()
 
-        verify(exactly = 1) { mockViewModel.unsetRelayAndDelete("relay1", autoSelectNew = true) }
+        assertEquals(listOf("relay1" to true), fixture.unsetRelayAndDeleteCalls)
     }
 
     @Test
     fun contactsScreen_relayUnsetRemoveOnly_keepsAutoSelectOff() {
-        val mockViewModel = renderWithRelayAndActive()
+        val fixture = renderWithRelayAndActive()
 
         composeTestRule.onNodeWithText("My Relay").performTouchInput { longClick() }
         composeTestRule.waitForIdle()
@@ -1939,7 +1877,7 @@ class ContactsScreenTest {
 
         composeTestRule.onNodeWithText("Remove Only").performClick()
 
-        verify(exactly = 1) { mockViewModel.unsetRelayAndDelete("relay1", autoSelectNew = false) }
+        assertEquals(listOf("relay1" to false), fixture.unsetRelayAndDeleteCalls)
 
         composeTestRule.waitForIdle()
         // Both dialog paths must close it - the choice is not just recorded.
@@ -1948,8 +1886,8 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_removeFromMenu_deletesContactViaVm() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts =
                     ContactGroups(
                         null,
@@ -1963,17 +1901,14 @@ class ContactsScreenTest {
                     ),
             )
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Remove from Contacts").performClick()
 
-        verify(exactly = 1) { mockViewModel.deleteContact("test_hash") }
+        assertEquals(listOf("test_hash"), fixture.deleteContactCalls)
 
         composeTestRule.waitForIdle()
         // The context menu closes behind the destructive action.
@@ -1983,8 +1918,8 @@ class ContactsScreenTest {
     @Test
     fun contactsScreen_viewPeerDetails_navigatesWithThatContactHash() {
         var openedHash: String? = null
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts =
                     ContactGroups(
                         null,
@@ -1998,10 +1933,8 @@ class ContactsScreenTest {
                     ),
             )
         composeTestRule.setContent {
-            ContactsScreen(
+            fixture.Render(
                 onViewPeerDetails = { openedHash = it },
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
             )
         }
 
@@ -2014,8 +1947,8 @@ class ContactsScreenTest {
 
     @Test
     fun contactsScreen_editNicknameFlow_savesThroughViewModel() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts =
                     ContactGroups(
                         null,
@@ -2029,10 +1962,7 @@ class ContactsScreenTest {
                     ),
             )
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
@@ -2044,13 +1974,13 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Nickname").performTextInput("Alice")
         composeTestRule.onNodeWithText("Save").performClick()
 
-        verify(exactly = 1) { mockViewModel.updateNickname("test_hash", "Alice") }
+        assertEquals(listOf("test_hash" to "Alice"), fixture.updateNicknameCalls)
     }
 
     @Test
     fun contactsScreen_pinIcon_togglesPinOnThatContact() {
-        val mockViewModel =
-            createMockContactsViewModel(
+        val fixture =
+            contactsFixture(
                 groupedContacts =
                     ContactGroups(
                         null,
@@ -2063,115 +1993,70 @@ class ContactsScreenTest {
                         ),
                     ),
             )
-        // Bind the mock's state to a live flow so the row's section can actually move:
+        // Bind the fixture's pin behavior so the row's section can actually move:
         // clicking the star must route through togglePin AND the UI must follow the state.
-        val stateFlow =
-            MutableStateFlow(
-                ContactsState(
-                    groupedContacts =
-                        ContactGroups(
-                            null,
-                            emptyList(),
-                            listOf(
-                                TestFactories.createEnrichedContact(
-                                    destinationHash = "test_hash",
-                                    displayName = "Test Contact",
-                                ),
-                            ),
-                        ),
-                ),
-            )
-        every { mockViewModel.contactsState } returns stateFlow
-        every { mockViewModel.togglePin("test_hash") } answers {
-            val groups = stateFlow.value.groupedContacts
-            val target = groups.all.first { it.destinationHash == "test_hash" }
-            stateFlow.value =
+        fixture.togglePinBehavior = { hash ->
+            val groups = fixture.contactsState.groupedContacts
+            val target = groups.all.first { it.destinationHash == hash }
+            fixture.contactsState =
                 ContactsState(
                     groups.copy(
                         pinned = listOf(target.copy(isPinned = true)) + groups.pinned,
-                        all = groups.all.filterNot { it.destinationHash == "test_hash" },
+                        all = groups.all.filterNot { it.destinationHash == hash },
                     ),
                 )
         }
         composeTestRule.setContent {
-            ContactsScreen(
-                viewModel = mockViewModel,
-                announceViewModel = createMockAnnounceStreamViewModel(),
-            )
+            fixture.Render()
         }
 
         composeTestRule.onNodeWithContentDescription("Pin").performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { mockViewModel.togglePin("test_hash") }
+        assertEquals(listOf("test_hash"), fixture.togglePinCalls)
         composeTestRule.onNodeWithText("PINNED").assertIsDisplayed()
     }
 
     // ========== Test Helpers ==========
 
     /**
-     * Wires the mock's filter state (contact type + search query) to real flows
-     * so chip taps, typing and clearing land on observable UI state instead of
-     * only being recorded by the mock.
+     * Seeds the fixture's filter state (contact type + search query) so chip
+     * taps, typing and clearing land on observable UI state instead of only
+     * being recorded by the fixture.
      */
     private fun bindFilters(
-        mockViewModel: ContactsViewModel,
+        fixture: ContactsScreenFixture,
         initialTypes: Set<NodeType> = emptySet(),
         initialQuery: String = "",
     ) {
-        val typesFlow = MutableStateFlow(initialTypes)
-        val queryFlow = MutableStateFlow(initialQuery)
-        every { mockViewModel.selectedContactTypes } returns typesFlow
-        every { mockViewModel.updateSelectedContactTypes(any()) } answers { typesFlow.value = firstArg() }
-        every { mockViewModel.searchQuery } returns queryFlow
-        every { mockViewModel.onSearchQueryChanged(any()) } answers { queryFlow.value = firstArg() }
+        if (initialTypes.isNotEmpty()) {
+            fixture.selectedContactTypes = initialTypes
+        }
+        if (initialQuery.isNotEmpty()) {
+            fixture.searchQuery = initialQuery
+        }
+        fixture.updateSearchQueryOnType = true
     }
 
-    @Suppress("NoRelaxedMocks") // ContactsViewModel is a complex ViewModel with many properties; explicit stubbing for all would be excessive
-    private fun createMockContactsViewModel(
+    private fun contactsFixture(
         groupedContacts: ContactGroups = ContactGroups(null, emptyList(), emptyList()),
         contactCount: Int = 0,
         searchQuery: String = "",
         selectedContactTypes: Set<NodeType> = emptySet(),
         currentRelayInfo: RelayInfo? = null,
         isLoading: Boolean = false,
-    ): ContactsViewModel {
-        val mockViewModel = mockk<ContactsViewModel>(relaxed = true)
-
-        every { mockViewModel.contactsState } returns
-            MutableStateFlow(
-                network.columba.app.viewmodel.ContactsState(
+        announceCount: Int = 0,
+    ): ContactsScreenFixture =
+        ContactsScreenFixture(
+            contactsState =
+                ContactsState(
                     groupedContacts = groupedContacts,
                     isLoading = isLoading,
                 ),
-            )
-        every { mockViewModel.contactCount } returns MutableStateFlow(contactCount)
-        every { mockViewModel.searchQuery } returns MutableStateFlow(searchQuery)
-        every { mockViewModel.selectedContactTypes } returns MutableStateFlow(selectedContactTypes)
-        every { mockViewModel.currentRelayInfo } returns MutableStateFlow(currentRelayInfo)
-
-        // Mock decodeQrCode to return null by default
-        coEvery { mockViewModel.decodeQrCode(any()) } returns null
-
-        // Mock checkContactExists to return null by default
-        coEvery { mockViewModel.checkContactExists(any()) } returns null
-
-        // Mock addContactFromInput to return success by default
-        coEvery { mockViewModel.addContactFromInput(any(), any()) } returns AddContactResult.Success
-
-        return mockViewModel
-    }
-
-    @Suppress("NoRelaxedMocks") // AnnounceStreamViewModel is a complex ViewModel with many properties; explicit stubbing for all would be excessive
-    private fun createMockAnnounceStreamViewModel(announceCount: Int = 0): AnnounceStreamViewModel {
-        val mock = mockk<AnnounceStreamViewModel>(relaxed = true)
-        every { mock.isAnnouncing } returns MutableStateFlow(false)
-        every { mock.announceSuccess } returns MutableStateFlow(false)
-        every { mock.announceError } returns MutableStateFlow(null)
-        every { mock.announceCount } returns MutableStateFlow(announceCount)
-        every { mock.selectedNodeTypes } returns MutableStateFlow(emptySet())
-        every { mock.showAudioAnnounces } returns MutableStateFlow(true)
-        every { mock.searchQuery } returns MutableStateFlow("")
-        return mock
-    }
+            contactCount = contactCount,
+            searchQuery = searchQuery,
+            selectedContactTypes = selectedContactTypes,
+            currentRelayInfo = currentRelayInfo,
+            announceCount = announceCount,
+        )
 }

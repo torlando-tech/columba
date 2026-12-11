@@ -50,16 +50,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Information about the current relay (propagation node).
- */
-data class RelayInfo(
-    val destinationHash: String,
-    val displayName: String,
-    val hops: Int,
-    val isAutoSelected: Boolean,
-    val lastSeenTimestamp: Long,
-)
 
 /**
  * Represents the loading state of the relay configuration.

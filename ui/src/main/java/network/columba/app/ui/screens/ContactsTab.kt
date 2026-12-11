@@ -1,7 +1,7 @@
 package network.columba.app.ui.screens
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Tabs for the Contacts screen.

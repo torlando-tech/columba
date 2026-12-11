@@ -7,5 +7,10 @@
     <ID>SwallowedException:QrCodeComposables.kt$e: Exception</ID>
     <ID>SwallowedException:ThemeColorGenerator.kt$ThemeColorGenerator$e: Exception</ID>
     <ID>BottomBarInsetTrap:ChatsScreen.kt$padding(end = 16.dp, bottom = 96.dp)</ID>
-  </CurrentIssues>
+      <ID>ReturnCount:InputValidator.kt$InputValidator$fun String.safeHexToBytes(): Result&lt;ByteArray&gt;</ID>
+    <ID>ReturnCount:InputValidator.kt$InputValidator$fun validateIdentityString(identityString: String): ValidationResult&lt;Pair&lt;ByteArray, ByteArray&gt;&gt;</ID>
+    <ID>TooManyFunctions:InputValidator.kt$InputValidator</ID>
+    <ID>UnusedParameter:ContactsScreen.kt$contactName: String</ID>
+    <ID>UnusedParameter:ContactsScreen.kt$onNavigateToConversation: (destinationHash: String) -&gt; Unit = {}</ID>
+</CurrentIssues>
 </SmellBaseline>

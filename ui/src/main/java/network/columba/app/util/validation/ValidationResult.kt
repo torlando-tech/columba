@@ -1,7 +1,7 @@
 package network.columba.app.util.validation
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Classification of every user-facing [InputValidator] failure. The render

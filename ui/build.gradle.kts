@@ -61,6 +61,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.compose.material3.windowsizeclass) // copied from app/build.gradle.kts (LocalWindowSize)
     implementation("androidx.compose.material:material-icons-extended") // copied from app/build.gradle.kts
     implementation(project(":rns-api")) // NetworkStatus for OfflineModeBanner; module dep copied from app/build.gradle.kts
     implementation(project(":data"))

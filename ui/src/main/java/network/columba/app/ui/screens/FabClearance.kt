@@ -24,4 +24,4 @@ import androidx.compose.ui.unit.dp
  * column has no contentPadding, so a trailing `Spacer(Modifier.height(fabClearance()))` is the
  * equivalent. A FAB stacked over the app bottom bar needs bottomBarClearance() on top of this.
  */
-internal fun fabClearance(): Dp = 88.dp
+fun fabClearance(): Dp = 88.dp

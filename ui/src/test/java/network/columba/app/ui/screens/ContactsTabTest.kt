@@ -1,6 +1,6 @@
 package network.columba.app.ui.screens
 
-import network.columba.app.R
+import network.columba.app.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test

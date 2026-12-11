@@ -1,13 +1,11 @@
 package network.columba.app.viewmodel
 
 import android.util.Log
-import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.filter
-import network.columba.app.R
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.db.dao.AnnounceArrivalMarker
 import network.columba.app.data.repository.Announce
@@ -42,29 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
-
-/**
- * Why a manual announce failed; the UI resolves the reason to a string
- * resource. [AnnounceError.detail] (raw exception text) takes precedence
- * when present.
- */
-enum class AnnounceErrorReason {
-    UNKNOWN,
-    TRIGGER_FAILED,
-}
-
-@StringRes
-fun AnnounceErrorReason.messageResource(): Int =
-    when (this) {
-        AnnounceErrorReason.UNKNOWN -> R.string.error_unknown
-        AnnounceErrorReason.TRIGGER_FAILED -> R.string.announce_error_trigger_failed
-    }
-
-/** Manual announce failure surfaced to the UI (AnnounceStream + Settings). */
-data class AnnounceError(
-    val reason: AnnounceErrorReason,
-    val detail: String? = null,
-)
 
 /**
  * Optimistic edit applied to a loaded announce row. The frozen stream does not reload on

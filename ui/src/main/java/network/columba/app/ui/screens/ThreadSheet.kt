@@ -61,7 +61,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.ThreadRenameDialog
 import network.columba.app.ui.model.ThreadRowUi
 import network.columba.app.ui.model.ThreadSheetUiState

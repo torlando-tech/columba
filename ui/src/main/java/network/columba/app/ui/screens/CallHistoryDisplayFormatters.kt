@@ -2,11 +2,11 @@ package network.columba.app.ui.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.model.CodecProfile
 
 @Composable
-internal fun localizedCodecProfileLabel(profileCode: Int?): String {
+fun localizedCodecProfileLabel(profileCode: Int?): String {
     val profile = profileCode?.let(CodecProfile::fromCode)
         ?: return stringResource(R.string.call_outcome_unknown)
     return stringResource(
@@ -23,7 +23,7 @@ internal fun localizedCodecProfileLabel(profileCode: Int?): String {
     )
 }
 
-internal fun String.callHistoryIdenticonBytes(): ByteArray =
+fun String.callHistoryIdenticonBytes(): ByteArray =
     if (matches(Regex("^[0-9a-fA-F]{32}$"))) {
         chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     } else {

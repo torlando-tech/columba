@@ -316,7 +316,7 @@ class InterfaceConfigImportDialogSemanticsTest {
         val candidates =
             listOf(
                 File(workingDir, "src/test/resources/semantics/$name.txt"),
-                File(workingDir, "app/src/test/resources/semantics/$name.txt"),
+                File(workingDir, "ui/src/test/resources/semantics/$name.txt"),
             )
         return candidates.firstOrNull { it.exists() } ?: candidates.first()
     }

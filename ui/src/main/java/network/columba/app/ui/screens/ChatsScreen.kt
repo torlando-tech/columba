@@ -82,7 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.Conversation
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.service.SyncProgress
@@ -95,7 +95,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.ChatCardThreadsUi
-import network.columba.app.navigation.ConversationNavigation.NEW_THREAD_ARG
+import network.columba.app.navigation.NEW_THREAD_ARG
 import androidx.compose.ui.res.pluralStringResource
 import network.columba.app.rns.api.util.toHex
 import network.columba.app.service.SyncResult

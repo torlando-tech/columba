@@ -247,6 +247,7 @@ import network.columba.app.audio.VoiceMessagePlayerState
 import network.columba.app.audio.VoiceMessageFormat
 import network.columba.app.ui.model.AudioAttachmentUi
 import network.columba.app.ui.model.AudioAttachmentMode
+import network.columba.app.navigation.NEW_THREAD_ARG
 import network.columba.app.navigation.ConversationNavigation
 import network.columba.app.ui.model.ThreadHeaderUi
 import network.columba.app.ui.model.ThreadHookUi
@@ -509,7 +510,7 @@ fun MessagingScreen(
     }
     val routeThreadHex: String? =
         when {
-            initialThreadId == ConversationNavigation.NEW_THREAD_ARG -> startedThreadHex
+            initialThreadId == NEW_THREAD_ARG -> startedThreadHex
             else -> initialThreadId
         }
     // The route may carry the title of the thread it asked to open (see
@@ -518,7 +519,7 @@ fun MessagingScreen(
     // thread-rooted chat never flashes "Main" or "New thread".
     val routeRequestedTitledThread =
         initialThreadId != null &&
-            initialThreadId != ConversationNavigation.NEW_THREAD_ARG &&
+            initialThreadId != NEW_THREAD_ARG &&
             initialThreadTitle != null
     // Yield once the projection already has a title, or when the routed thread
     // is no longer the open target (e.g. the user moved to Main).
@@ -1131,7 +1132,7 @@ fun MessagingScreen(
         if (!threadsEnabled) return@LaunchedEffect
         when (initialThreadId) {
             null -> Unit
-            ConversationNavigation.NEW_THREAD_ARG -> {
+            NEW_THREAD_ARG -> {
                 val existing = startedThreadHex
                 // selectThread is idempotent, so re-applying after a reload is
                 // what restores the thread the user was reading.

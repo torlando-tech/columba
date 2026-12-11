@@ -3,7 +3,7 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.model.ThreadRowUi
 
 // Shared fixtures for the `ThreadSheetRows.kt` harness (issue 098): the row projection the

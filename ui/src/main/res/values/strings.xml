@@ -956,5 +956,36 @@
     <string name="contact_toggle_update_failed">Failed to update contact</string>
     <string name="contact_toggle_save_failed">Failed to save contact</string>
     <string name="contact_toggle_remove_failed">Failed to remove contact</string>
+
+    <!-- Wave B screen 1 (ChatsScreen + ThreadSheet/VoiceHistoryContent); :app copies retained, dedupe in Wave D -->
+    <plurals name="thread_archive_snackbar_batch">
+        <item quantity="one">%1$d thread moved to Archived</item>
+        <item quantity="other">%1$d threads moved to Archived</item>
+    </plurals>
+    <plurals name="thread_card_archived_count">
+        <item quantity="one">%1$d archived</item>
+        <item quantity="other">%1$d archived</item>
+    </plurals>
+    <plurals name="thread_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="thread_unarchive_snackbar_batch">
+        <item quantity="one">%1$d thread restored</item>
+        <item quantity="other">%1$d threads restored</item>
+    </plurals>
+    <string name="thread_action_mark_read">Mark read</string>
+    <string name="thread_action_undo">Undo</string>
+    <string name="thread_archive_snackbar_single">%1$s \u00b7 moved to Archived</string>
+    <string name="thread_current_indicator">Current thread</string>
+    <string name="thread_more_actions">Thread actions</string>
+    <string name="thread_open_archived">Open archived threads</string>
+    <string name="thread_search_clear">Clear search</string>
+    <string name="thread_search_hint">Search threads</string>
+    <string name="thread_search_no_results">No threads match &#8220;%1$s&#8221;</string>
+    <string name="thread_selection_exit">Exit selection</string>
+    <string name="thread_sheet_active_empty">No active threads \u2014 dormant and archived threads are below.</string>
+    <string name="thread_sheet_close">Close threads</string>
+    <string name="thread_unarchive_snackbar_single">%1$s \u00b7 restored</string>
 </resources>
 

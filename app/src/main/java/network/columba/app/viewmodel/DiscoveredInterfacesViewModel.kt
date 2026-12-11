@@ -23,17 +23,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Sort mode for discovered interfaces list.
- */
-enum class DiscoveredInterfacesSortMode {
-    /** Sort by availability status and stamp quality (default from RNS) */
-    AVAILABILITY_AND_QUALITY,
-
-    /** Sort by proximity to user (nearest first). Requires user location. */
-    PROXIMITY,
-}
-
-/**
  * Coarse-grained bucket for filtering discovered interfaces by type. Maps from
  * the fine-grained type strings RNS reports (e.g. "TCPServerInterface",
  * "BackboneInterface", "RNodeInterface") to UI-friendly buckets.

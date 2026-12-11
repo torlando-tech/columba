@@ -115,7 +115,7 @@ class SettingsViewModelTest {
     private val autoStartOnBootFlow = MutableStateFlow(true)
     private val defaultDeliveryMethodFlow = MutableStateFlow("direct")
     private val imageCompressionPresetFlow =
-        MutableStateFlow(network.columba.app.data.model.ImageCompressionPreset.AUTO)
+        MutableStateFlow(network.columba.app.ui.model.ImageCompressionPreset.AUTO)
 
     @Before
     @Suppress("LongMethod") // Setup configures many mock stubs for ViewModel's 10+ dependencies
@@ -3199,7 +3199,7 @@ class SettingsViewModelTest {
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(
-                    network.columba.app.data.model.ImageCompressionPreset.AUTO,
+                    network.columba.app.ui.model.ImageCompressionPreset.AUTO,
                     state.imageCompressionPreset,
                 )
             }
@@ -3212,13 +3212,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.LOW)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.LOW)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.LOW,
+                    network.columba.app.ui.model.ImageCompressionPreset.LOW,
                 )
             }
         }
@@ -3230,13 +3230,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.HIGH)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.HIGH)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.HIGH,
+                    network.columba.app.ui.model.ImageCompressionPreset.HIGH,
                 )
             }
         }
@@ -3248,13 +3248,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.MEDIUM)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.MEDIUM)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.MEDIUM,
+                    network.columba.app.ui.model.ImageCompressionPreset.MEDIUM,
                 )
             }
         }
@@ -3266,13 +3266,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.ORIGINAL)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.ORIGINAL)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.ORIGINAL,
+                    network.columba.app.ui.model.ImageCompressionPreset.ORIGINAL,
                 )
             }
         }
@@ -3286,17 +3286,17 @@ class SettingsViewModelTest {
                 // Initial state
                 val initial = awaitItem()
                 assertEquals(
-                    network.columba.app.data.model.ImageCompressionPreset.AUTO,
+                    network.columba.app.ui.model.ImageCompressionPreset.AUTO,
                     initial.imageCompressionPreset,
                 )
 
                 // Change preset via flow
-                imageCompressionPresetFlow.value = network.columba.app.data.model.ImageCompressionPreset.MEDIUM
+                imageCompressionPresetFlow.value = network.columba.app.ui.model.ImageCompressionPreset.MEDIUM
 
                 // State should update
                 val updated = awaitItem()
                 assertEquals(
-                    network.columba.app.data.model.ImageCompressionPreset.MEDIUM,
+                    network.columba.app.ui.model.ImageCompressionPreset.MEDIUM,
                     updated.imageCompressionPreset,
                 )
             }

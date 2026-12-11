@@ -12,7 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
-import network.columba.app.util.validation.ValidationConstants
+import network.columba.app.ui.util.validation.ValidationConstants
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

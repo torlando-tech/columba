@@ -607,7 +607,7 @@ fun SettingsScreen(
                     detectedPreset = state.detectedCompressionPreset,
                     hasSlowInterface =
                         state.detectedCompressionPreset ==
-                            network.columba.app.data.model.ImageCompressionPreset.LOW,
+                            network.columba.app.ui.model.ImageCompressionPreset.LOW,
                     onPresetChange = { viewModel.setImageCompressionPreset(it) },
                 )
 

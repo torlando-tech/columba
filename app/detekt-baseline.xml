@@ -24,8 +24,6 @@
     <ID>FunctionOnlyReturningConstant:BleTestFixtures.kt$BleTestFixtures$fun createIncompleteJson(): String</ID>
     <ID>FunctionOnlyReturningConstant:BleTestFixtures.kt$BleTestFixtures$fun createMalformedJson(): String</ID>
     <ID>ImplicitDefaultLocale:BleTestFixtures.kt$BleTestFixtures$String.format("%02X", i)</ID>
-    <ID>ImplicitDefaultLocale:ThemeColorGenerator.kt$ThemeColorGenerator$String.format("#%06X", argb and 0xFFFFFF)</ID>
-    <ID>ImplicitDefaultLocale:ThemeColorGenerator.kt$ThemeColorGenerator$String.format("#%08X", argb)</ID>
     <ID>LongMethod:ColumbaApplication.kt$ColumbaApplication$fun runDeferredRnsInit()</ID>
     <ID>LongMethod:ColumbaApplication.kt$ColumbaApplication$override fun onCreate()</ID>
     <ID>LongMethod:InterfaceRepository.kt$InterfaceRepository$fun entityToConfig(entity: InterfaceEntity): InterfaceConfig</ID>
@@ -47,10 +45,8 @@
     <ID>SwallowedException:LocationSharingCard.kt$e: IllegalArgumentException</ID>
     <ID>SwallowedException:MessageMapper.kt$e: Exception</ID>
     <ID>SwallowedException:NotificationHelper.kt$NotificationHelper$e: SecurityException</ID>
-    <ID>SwallowedException:QrCodeComposables.kt$e: Exception</ID>
     <ID>SwallowedException:QrScannerScreen.kt$QrCodeAnalyzer$e: Exception</ID>
     <ID>SwallowedException:SettingsRepository.kt$SettingsRepository$e: IllegalArgumentException</ID>
-    <ID>SwallowedException:ThemeColorGenerator.kt$ThemeColorGenerator$e: Exception</ID>
     <ID>ThrowsCount:IdentityManagerViewModel.kt$IdentityManagerViewModel$fun createNewIdentity(displayName: String)</ID>
     <ID>ThrowsCount:IdentityManagerViewModel.kt$IdentityManagerViewModel$fun importIdentity( fileUri: Uri, displayName: String, )</ID>
     <ID>TooGenericExceptionThrown:AnnounceStreamViewModel.kt$AnnounceStreamViewModel$throw RuntimeException("Service error: ${status.message}")</ID>

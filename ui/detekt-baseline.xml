@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ImplicitDefaultLocale:ThemeColorGenerator.kt$ThemeColorGenerator$String.format("#%06X", argb and 0xFFFFFF)</ID>
+    <ID>ImplicitDefaultLocale:ThemeColorGenerator.kt$ThemeColorGenerator$String.format("#%08X", argb)</ID>
+    <ID>SwallowedException:QrCodeComposables.kt$e: Exception</ID>
+    <ID>SwallowedException:ThemeColorGenerator.kt$ThemeColorGenerator$e: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

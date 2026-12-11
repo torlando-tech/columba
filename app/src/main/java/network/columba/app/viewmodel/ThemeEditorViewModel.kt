@@ -9,7 +9,7 @@ import androidx.lifecycle.viewModelScope
 import network.columba.app.data.repository.CustomThemeRepository
 import network.columba.app.data.repository.ThemeColorSet
 import network.columba.app.repository.SettingsRepository
-import network.columba.app.util.ThemeColorGenerator
+import network.columba.app.ui.util.ThemeColorGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

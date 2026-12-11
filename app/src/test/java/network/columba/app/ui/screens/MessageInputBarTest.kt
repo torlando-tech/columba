@@ -15,7 +15,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import network.columba.app.audio.VoiceMessagePlayerState
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

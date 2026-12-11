@@ -9,8 +9,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.test.TestFactories
-import network.columba.app.viewmodel.ContactMarker
-import network.columba.app.viewmodel.MarkerState
+import network.columba.app.ui.model.ContactMarker
+import network.columba.app.ui.model.MarkerState
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Before
 import org.junit.Rule

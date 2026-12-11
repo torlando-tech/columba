@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
+import network.columba.app.domain.model.LinkState
 import network.columba.app.service.ConversationLinkManager
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
@@ -53,7 +54,7 @@ class PathInfoSectionTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     /** Live argument for the recomposition test; the other tests render constants. */
-    private val liveLinkState = mutableStateOf<ConversationLinkManager.LinkState?>(null)
+    private val liveLinkState = mutableStateOf<LinkState?>(null)
 
     private val probingText: String get() = context.getString(R.string.quality_path_probing)
 
@@ -80,7 +81,7 @@ class PathInfoSectionTest {
     @Test
     fun anActiveLinkWithNoKnownMetricsRendersNothingAtAll() {
         renderSection(
-            linkState = ConversationLinkManager.LinkState(isActive = true),
+            linkState = LinkState(isActive = true),
             isProbing = false,
         )
 
@@ -117,7 +118,7 @@ class PathInfoSectionTest {
     @Test
     fun anEstablishingLinkSaysConnectingAndAddsNoSpinner() {
         renderSection(
-            linkState = ConversationLinkManager.LinkState(isActive = false, isEstablishing = true),
+            linkState = LinkState(isActive = false, isEstablishing = true),
             isProbing = false,
         )
 
@@ -144,7 +145,7 @@ class PathInfoSectionTest {
     @Test
     fun aSingleHopIsAnnouncedInSingularAndWithoutAnySeparator() {
         renderSection(
-            linkState = ConversationLinkManager.LinkState(isActive = true, hops = 1),
+            linkState = LinkState(isActive = true, hops = 1),
             isProbing = false,
         )
 
@@ -174,7 +175,7 @@ class PathInfoSectionTest {
     fun aFailedInactiveLinkSaysConnectionFailedRatherThanNoActiveLink() {
         renderSection(
             linkState =
-                ConversationLinkManager.LinkState(
+                LinkState(
                     isActive = false,
                     error = "Link establishment timed out",
                 ),
@@ -189,7 +190,7 @@ class PathInfoSectionTest {
     @Test
     fun anIdleInactiveLinkSaysThereIsNoActiveLink() {
         renderSection(
-            linkState = ConversationLinkManager.LinkState(isActive = false),
+            linkState = LinkState(isActive = false),
             isProbing = false,
         )
 
@@ -205,7 +206,7 @@ class PathInfoSectionTest {
      */
     @Test
     fun aLinkStateChangeMovesTheLineInsideOneComposition() {
-        liveLinkState.value = ConversationLinkManager.LinkState(isActive = false, isEstablishing = true)
+        liveLinkState.value = LinkState(isActive = false, isEstablishing = true)
         composeRule.setContent {
             MaterialTheme {
                 PathInfoSection(linkState = liveLinkState.value)
@@ -224,7 +225,7 @@ class PathInfoSectionTest {
     // ========== Rig ==========
 
     private fun renderSection(
-        linkState: ConversationLinkManager.LinkState?,
+        linkState: LinkState?,
         isProbing: Boolean,
     ) {
         composeRule.setContent {
@@ -255,7 +256,7 @@ class PathInfoSectionTest {
 
     companion object {
         private val MEASURED_LINK =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 expectedRateBps = 12_500,
                 hops = 3,

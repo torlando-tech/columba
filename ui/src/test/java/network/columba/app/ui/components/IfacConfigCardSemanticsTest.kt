@@ -33,7 +33,7 @@ import java.io.File
  *    text and error state;
  *  - [wizardCopy]: a wizard-specific `description` replaces the shared one.
  *
- * Re-record a golden with `./gradlew :app:testNoSentryKotlinBackendDebugUnitTest
+ * Re-record a golden with `./gradlew :ui:testDebugUnitTest
  * --tests '<this class>' -PrecordTexts`, review the diff, then run without the flag
  * again. See `.scratch/ui-extraction-harness/plan-harness.md` §2.3.
  */
@@ -176,7 +176,7 @@ class IfacConfigCardSemanticsTest {
         }
         assertTrue(
             "Semantics snapshot '$name' is missing - record it with " +
-                "./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests " +
+                "./gradlew :ui:testDebugUnitTest --tests " +
                 "'${javaClass.name}' -PrecordTexts, review the recorded tree, and re-run.",
             file.exists(),
         )
@@ -193,7 +193,7 @@ class IfacConfigCardSemanticsTest {
         val candidates =
             listOf(
                 File(workingDir, "src/test/resources/semantics/$name.txt"),
-                File(workingDir, "app/src/test/resources/semantics/$name.txt"),
+                File(workingDir, "ui/src/test/resources/semantics/$name.txt"),
             )
         return candidates.firstOrNull { it.exists() } ?: candidates.first()
     }

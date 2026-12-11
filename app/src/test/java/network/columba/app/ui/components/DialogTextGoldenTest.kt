@@ -5,7 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.domain.model.LinkState
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.service.ConversationLinkManager
 import network.columba.app.ui.model.CodecProfile
 import org.junit.Before
@@ -198,7 +199,7 @@ class DialogTextGoldenTest {
     fun `path info section establishing`() {
         composeRule.setContent {
             MaterialTheme {
-                PathInfoSection(linkState = ConversationLinkManager.LinkState(isActive = false, isEstablishing = true))
+                PathInfoSection(linkState = LinkState(isActive = false, isEstablishing = true))
             }
         }
         TextGoldens.assertGolden("path_info_section_establishing", composeRule)
@@ -208,7 +209,7 @@ class DialogTextGoldenTest {
     fun `path info section error`() {
         composeRule.setContent {
             MaterialTheme {
-                PathInfoSection(linkState = ConversationLinkManager.LinkState(isActive = false, error = "Link establishment timed out"))
+                PathInfoSection(linkState = LinkState(isActive = false, error = "Link establishment timed out"))
             }
         }
         TextGoldens.assertGolden("path_info_section_error", composeRule)
@@ -218,7 +219,7 @@ class DialogTextGoldenTest {
     fun `path info section inactive`() {
         composeRule.setContent {
             MaterialTheme {
-                PathInfoSection(linkState = ConversationLinkManager.LinkState(isActive = false))
+                PathInfoSection(linkState = LinkState(isActive = false))
             }
         }
         TextGoldens.assertGolden("path_info_section_inactive", composeRule)
@@ -321,7 +322,7 @@ class DialogTextGoldenTest {
         val INITIAL_PICKER_COLOR = Color(0xFF2196F3)
 
         /** Active link with hops, throughput and MTU so all path metrics render. */
-        val ACTIVE_LINK_STATE = ConversationLinkManager.LinkState(
+        val ACTIVE_LINK_STATE = LinkState(
             isActive = true,
             expectedRateBps = 128_000L,
             hops = 3,

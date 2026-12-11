@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -61,6 +63,7 @@ import network.columba.app.viewmodel.IdentityUnlockViewModel
 @Composable
 fun IdentityUnlockScreen(
     onResolved: () -> Unit,
+    onCancel: (() -> Unit)? = null,
     viewModel: IdentityUnlockViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -155,6 +158,14 @@ fun IdentityUnlockScreen(
                         onDismiss = { viewModel.cancelHashMismatch() },
                     )
                 }
+                is IdentityUnlockUiState.ImportPasswordRequired -> {
+                    PortableImportPasswordDialog(
+                        onDismiss = { viewModel.dismissError() },
+                        onConfirm = { password ->
+                            viewModel.continuePortableImport(state.portableBlob, password)
+                        },
+                    )
+                }
                 else -> Unit
             }
 
@@ -196,6 +207,21 @@ fun IdentityUnlockScreen(
                 )
             }
 
+            // Shown only when the screen is hosted on the lock surface: there
+            // is no system back to the password form, so offer an explicit way
+            // out of recovery back into the lock screen.
+            if (onCancel != null) {
+                Spacer(Modifier.height(12.dp))
+
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = uiState !is IdentityUnlockUiState.Loading,
+                ) {
+                    Text(stringResource(R.string.app_lock_back_to_unlock))
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
 
             TextButton(onClick = { showExplainer = true }) {
@@ -213,18 +239,47 @@ fun IdentityUnlockScreen(
     }
 
     if (showStartFreshConfirm) {
+        // The recovery surface is reachable without unlocking, so erasing a
+        // password-protected identity (and its messages and contacts) must be
+        // paid for with the identity password. The verification hash is
+        // DB-stored, so the legitimate post-restore user — who set the
+        // password — can still confirm.
+        val startFreshNeedsPassword by viewModel.startFreshRequiresPassword.collectAsState()
+        var startFreshPassword by remember { mutableStateOf("") }
+
         ScrollableAlertDialog(
-            onDismissRequest = { showStartFreshConfirm = false },
+            onDismissRequest = {
+                showStartFreshConfirm = false
+                startFreshPassword = ""
+            },
             title = { Text(stringResource(R.string.unlock_start_fresh_title)) },
             text = {
-                Text(
-                    stringResource(R.string.unlock_start_fresh_body),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.unlock_start_fresh_body))
+                    if (startFreshNeedsPassword) {
+                        OutlinedTextField(
+                            value = startFreshPassword,
+                            onValueChange = { startFreshPassword = it },
+                            label = { Text(stringResource(R.string.identity_password_old)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     showStartFreshConfirm = false
-                    viewModel.startFresh()
+                    val chars = startFreshPassword.toCharArray()
+                    startFreshPassword = ""
+                    if (startFreshNeedsPassword) {
+                        viewModel.confirmStartFresh(chars)
+                    } else {
+                        viewModel.startFresh()
+                    }
+                    // The ViewModel wipes the caller's array synchronously inside
+                    // confirmStartFresh; wiping it here too would race nothing but
+                    // duplicating secret hygiene invites exactly the lazy-read bug.
                 }) { Text(stringResource(R.string.unlock_start_fresh)) }
             },
             dismissButton = {
@@ -312,5 +367,48 @@ private fun HashMismatchDialog(
             )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.unlock_choose_another)) } },
+    )
+}
+
+/**
+ * Password prompt for a portable (v3) backup: the blob is password-wrapped,
+ * so the identity password unwraps it before the Keystore re-wrap.
+ */
+@Composable
+private fun PortableImportPasswordDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+
+    ScrollableAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.export_auth_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.export_auth_password_body))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.identity_password_old)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password.toCharArray()) },
+                enabled = password.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.unlock_import_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.identity_cancel_action))
+            }
+        },
     )
 }

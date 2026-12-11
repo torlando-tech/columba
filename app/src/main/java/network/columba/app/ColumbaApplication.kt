@@ -20,6 +20,7 @@ import network.columba.app.rns.api.model.ReticulumConfig
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTransportAdmin
+import network.columba.app.security.AppLockController
 import network.columba.app.service.IdentityResolutionManager
 import network.columba.app.service.MessageCollector
 import network.columba.app.service.PropagationNodeManager
@@ -121,6 +122,9 @@ class ColumbaApplication : Application() {
 
     @Inject
     lateinit var telemetryCollectorManager: TelemetryCollectorManager
+
+    @Inject
+    lateinit var appLockController: AppLockController
 
     @Inject
     lateinit var interfaceTransportObserver: network.columba.app.service.manager.InterfaceTransportObserver
@@ -352,6 +356,54 @@ class ColumbaApplication : Application() {
             }
         }
 
+        // App lock: evaluate on cold start (process-lifecycle callbacks handle
+        // subsequent foreground/background transitions).
+        applicationScope.launch { appLockController.recomputeLock() }
+
+        // Observe Android transport changes (Wi-Fi/Ethernet ↔ cellular ↔ none) so per-interface
+        // network restrictions are re-applied on carrier transitions. Independent of the Reticulum
+        // init pipeline above — fires whenever the OS reports a transport change, and reloads
+        // the filtered enabled set into the native stack. Safe to start before Reticulum is ready
+        // (early `reloadInterfaces` calls just log a failure and the next transport change wins).
+        interfaceTransportObserver.start(applicationScope)
+
+        // Auto-recovery for #1127: on restart-gated (python) backends, re-apply the
+        // interface set if the stack comes up READY but missing enabled interfaces
+        // after a transport transition (profile-swap / network-gap restart). No-op
+        // on hot-reload (kotlin) backends and while the stack is healthy.
+        rnsTransportRecoveryManager.start()
+
+        runDeferredRnsInit()
+    }
+
+    /** Set when auto-init bailed on the password gate and still needs resuming. */
+    @Volatile
+    private var rnsInitDeferred = false
+
+    /**
+     * Resume auto-init that the startup password gate deferred. A no-op when
+     * Reticulum already initialized normally (and may still be running):
+     * initialize()'s success path commits pending discovery settings as the
+     * startup snapshot, so replaying it after a warm unlock would silently
+     * apply edits the user never pressed Apply on.
+     */
+    fun resumeDeferredRnsInit() {
+        if (rnsInitDeferred) {
+            rnsInitDeferred = false
+            runDeferredRnsInit()
+        }
+    }
+
+    /**
+     * Auto-initialize Reticulum from the database config.
+     *
+     * Extracted from onCreate so the lock screen can resume init after a
+     * password-protected identity is unlocked: the password gate inside defers
+     * auto-init until the key can be decrypted, and the unlock flow is the only
+     * way back. [resumeDeferredRnsInit] is invoked by AppUnlockViewModel on a
+     * successful unlock.
+     */
+    fun runDeferredRnsInit() {
         applicationScope.launch {
             try {
                 // Check if we're in the middle of applying config changes
@@ -488,13 +540,17 @@ class ColumbaApplication : Application() {
                 if (activeIdentity != null &&
                     runCatching {
                         identityRepository.requiresPassword(activeIdentity.identityHash)
-                    }.getOrDefault(true)
+                    }.getOrDefault(true) &&
+                    // A password-verified unlock (LockScreen password field) leaves
+                    // the verified key cached; init may proceed without re-prompting.
+                    !identityRepository.hasCachedKey(activeIdentity.identityHash)
                 ) {
                     android.util.Log.w(
                         "ColumbaApplication",
                         "Active identity ${activeIdentity.identityHash.take(8)}... is password-protected " +
                             "(or password status unreadable) - skipping auto-init until unlock",
                     )
+                    rnsInitDeferred = true
                     return@launch
                 }
 
@@ -718,19 +774,6 @@ class ColumbaApplication : Application() {
                 android.util.Log.e("ColumbaApplication", "Failed to bind to ReticulumService", e)
             }
         }
-
-        // Observe Android transport changes (Wi-Fi/Ethernet ↔ cellular ↔ none) so per-interface
-        // network restrictions are re-applied on carrier transitions. Independent of the Reticulum
-        // init pipeline above — fires whenever the OS reports a transport change, and reloads
-        // the filtered enabled set into the native stack. Safe to start before Reticulum is ready
-        // (early `reloadInterfaces` calls just log a failure and the next transport change wins).
-        interfaceTransportObserver.start(applicationScope)
-
-        // Auto-recovery for #1127: on restart-gated (python) backends, re-apply the
-        // interface set if the stack comes up READY but missing enabled interfaces
-        // after a transport transition (profile-swap / network-gap restart). No-op
-        // on hot-reload (kotlin) backends and while the stack is healthy.
-        rnsTransportRecoveryManager.start()
     }
 
     override fun onTerminate() {

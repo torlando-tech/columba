@@ -1,6 +1,7 @@
 package network.columba.app.viewmodel
 
 import network.columba.app.R
+import network.columba.app.data.crypto.IdentityKeyEncryptor
 import java.io.InputStream
 
 /**
@@ -15,9 +16,21 @@ class IdentityFileInvalidException(
 
 internal object IdentityFileReader {
     const val IDENTITY_BYTES = 64
-    private const val PROBE_BYTES = IDENTITY_BYTES + 1
 
-    fun read(input: InputStream): Result<ByteArray> =
+    /** 124-byte portable password blob (v3), exported by this app. */
+    const val PORTABLE_BLOB_SIZE = IdentityKeyEncryptor.PORTABLE_BLOB_SIZE
+    private const val PROBE_BYTES = PORTABLE_BLOB_SIZE + 1
+
+    /** A successfully parsed identity file: native key material or a portable blob. */
+    internal sealed interface Parsed {
+        /** Plaintext 64-byte keypair (X25519_prv ‖ Ed25519_prv). */
+        data class NativeKey(val keyData: ByteArray) : Parsed
+
+        /** Password-wrapped portable blob; needs the identity password to unwrap. */
+        data class Portable(val portableBlob: ByteArray) : Parsed
+    }
+
+    fun read(input: InputStream): Result<Parsed> =
         runCatching {
             val probe = ByteArray(PROBE_BYTES)
             var count = 0
@@ -26,14 +39,17 @@ internal object IdentityFileReader {
                 if (read <= 0) break
                 count += read
             }
-            if (count > IDENTITY_BYTES) {
-                throw IdentityFileInvalidException(UiMessage.Text(R.string.identity_file_error_too_large))
+            when (count) {
+                IDENTITY_BYTES -> Parsed.NativeKey(probe.copyOf(IDENTITY_BYTES))
+                PORTABLE_BLOB_SIZE -> Parsed.Portable(probe.copyOf(PORTABLE_BLOB_SIZE))
+                in PORTABLE_BLOB_SIZE + 1..Int.MAX_VALUE -> {
+                    throw IdentityFileInvalidException(UiMessage.Text(R.string.identity_file_error_too_large))
+                }
+                else -> {
+                    throw IdentityFileInvalidException(
+                        UiMessage.Text(R.string.identity_file_error_wrong_size, listOf(count)),
+                    )
+                }
             }
-            if (count != IDENTITY_BYTES) {
-                throw IdentityFileInvalidException(
-                    UiMessage.Text(R.string.identity_file_error_wrong_size, listOf(count)),
-                )
-            }
-            probe.copyOf(IDENTITY_BYTES)
         }
 }

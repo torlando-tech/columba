@@ -32,7 +32,10 @@ data class MigrationBundle(
     val keysEncrypted: Boolean = false,
 ) {
     companion object {
-        const val CURRENT_VERSION = 10
+        const val CURRENT_VERSION = 11
+
+        /** First bundle version whose protected identities carry portable (v3) blobs. */
+        const val PORTABLE_KEY_VERSION = 11
 
         /** First bundle version whose `ConversationExport` carries the preview's thread. */
         const val PREVIEW_THREAD_FIELD_VERSION = 10
@@ -71,6 +74,14 @@ data class IdentityExport(
     val iconName: String? = null,
     val iconForegroundColor: String? = null,
     val iconBackgroundColor: String? = null,
+    /**
+     * Base64 password-verification material for portable (v3) identities.
+     * Carried so the importer can store them and hash-based password
+     * verification (which needs no Keystore key) keeps working after an
+     * Auto Backup restore. Absent in bundles older than this field.
+     */
+    val passwordSalt: String? = null,
+    val passwordVerificationHash: String? = null,
 )
 
 /**

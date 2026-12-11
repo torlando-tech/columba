@@ -7,15 +7,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.columba.app.R
+import network.columba.app.data.crypto.IdentityKeyEncryptor
+import network.columba.app.data.crypto.WrongPasswordException
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.rns.api.RnsCore
@@ -30,6 +34,80 @@ private const val TAG = "IdentityManagerVM"
  * ViewModel for the Identity Manager screen.
  * Handles creation, deletion, switching, importing, and exporting of identities.
  */
+/**
+ * Decode a Base32-shared key and validate its size. Portable (v3)
+ * blobs are returned for the password flow; raw 64-byte keys decode
+ * straight to key material.
+ */
+private fun decodeImportedKey(base32Text: String): DecodedImportedKey {
+    val fileData =
+        try {
+            Base32.decode(base32Text.trim())
+        } catch (e: IllegalArgumentException) {
+            throw IdentityFileInvalidException(
+                UiMessage.Text(R.string.identity_invalid_base32_key, listOf(e.message ?: "null")),
+                e,
+            )
+        }
+    return if (fileData.size == IdentityKeyEncryptor.PORTABLE_BLOB_SIZE) {
+        DecodedImportedKey.Portable(fileData)
+    } else {
+        if (fileData.size != IDENTITY_KEY_SIZE) {
+            throw IdentityFileInvalidException(
+                UiMessage.Text(R.string.identity_invalid_key_size, listOf(fileData.size)),
+            )
+        }
+        DecodedImportedKey.Raw(fileData)
+    }
+}
+
+private fun validateImportResult(result: Map<String, Any?>): ImportValidation {
+    if (result.containsKey("error")) {
+        return ImportValidation.Invalid(
+            (result["error"] as? String)?.let { UiMessage.Raw(it) }
+                ?: UiMessage.Text(R.string.error_unknown),
+        )
+    }
+
+    // Extract identity info
+    val identityHash = result["identity_hash"] as? String
+    val destinationHash = result["destination_hash"] as? String
+    val filePath = result["file_path"] as? String
+    if (identityHash == null || destinationHash == null || filePath == null) {
+        return ImportValidation.Invalid(UiMessage.Text(R.string.error_unknown))
+    }
+    return ImportValidation.Valid(
+        ImportedIdentity(
+            identityHash = identityHash,
+            destinationHash = destinationHash,
+            filePath = filePath,
+            keyData = result["key_data"] as? ByteArray,
+        ),
+    )
+}
+
+private data class ImportedIdentity(
+        val identityHash: String,
+        val destinationHash: String,
+        val filePath: String,
+        val keyData: ByteArray?,
+    )
+
+
+private sealed interface ImportValidation {
+    data class Valid(val import: ImportedIdentity) : ImportValidation
+
+    data class Invalid(val message: UiMessage) : ImportValidation
+}
+
+private sealed interface DecodedImportedKey {
+    data class Portable(val keyFileData: ByteArray) : DecodedImportedKey
+
+    data class Raw(val keyFileData: ByteArray) : DecodedImportedKey
+}
+
+private const val IDENTITY_KEY_SIZE = 64
+
 @HiltViewModel
 class IdentityManagerViewModel
     @Inject
@@ -146,73 +224,51 @@ class IdentityManagerViewModel
         }
 
         /**
-         * Switch to a different identity.
-         * This restarts the service process with the new identity - no app restart needed.
-         * The service runs in a separate process, so we reuse InterfaceConfigManager
-         * which handles the full service restart lifecycle.
+         * Switch the active identity and restart the service with it - no app
+         * restart needed. The service runs in a separate process, so we reuse
+         * InterfaceConfigManager which handles the full service restart
+         * lifecycle. If the identity file is missing but keyData is available
+         * in the database, it will be recovered automatically.
          *
-         * If the identity file is missing but keyData is available in the database,
-         * it will be recovered automatically.
+         * A password-protected identity whose key is not cached needs its
+         * password first: with [password] null the flow stops at
+         * [IdentityManagerUiState.SwitchPasswordRequired] so the screen can
+         * prompt, then re-enters with the password. Decrypting with the
+         * password both verifies it and caches the key for the restart.
          */
-        fun switchToIdentity(identityHash: String) {
+        fun switchToIdentity(
+            identityHash: String,
+            password: CharArray? = null,
+        ) {
             viewModelScope.launch {
                 try {
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_switching))
 
-                    // The identity's private key lives Keystore-wrapped in Room
-                    // (LocalIdentityEntity.keyData / encryptedKeyData).
-                    // InterfaceConfigManager.applyInterfaceChanges decrypts it
-                    // on-demand and passes it to the native stack via
-                    // ReticulumConfig.deliveryIdentityKey — no plaintext file
-                    // has to exist on disk, so no recovery step here.
-
-                    identityRepository
-                        .switchActiveIdentity(identityHash)
-                        .onSuccess {
-                            // Restart service with new identity (no app restart needed)
-                            Log.d(TAG, "Identity switched in database, restarting service...")
-                            _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_restarting_service))
-
-                            interfaceConfigManager
-                                .applyInterfaceChanges(
-                                    onServiceReady = {
-                                        // Flip the spinner to Success once RNS is
-                                        // up with the new identity (Step 9), not
-                                        // when the full apply (Steps 10-12) finishes.
-                                        // Step 10 batch-restores peer identities,
-                                        // which can take minutes on devices with
-                                        // thousands of stored peers — blocking the
-                                        // identity-switch UI on that bookkeeping
-                                        // makes the spinner look hung even though
-                                        // the user can already act on the new
-                                        // identity. Same fix pattern as the Manage
-                                        // Interfaces Apply button (32e6549f /
-                                        // 8b39a66b).
-                                        Log.d(TAG, "Service restarted with new identity (Step 9 complete)")
-                                        _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_switched))
-                                    },
-                                ).onSuccess {
-                                    // Defense-in-depth: re-set Success in case
-                                    // onServiceReady didn't fire (shouldn't happen
-                                    // on the success path but harmless to idempotently
-                                    // re-assert).
-                                    Log.d(TAG, "Service restart fully complete")
-                                }.onFailure { e ->
-                                    Log.e(TAG, "Failed to restart service", e)
-                                    _uiState.value =
-                                        IdentityManagerUiState.Error(
-                                            UiMessage.Text(
-                                                R.string.identity_switch_restart_failed,
-                                                listOf(e.toUiMessage(R.string.identity_switch_failed)),
-                                            ),
-                                        )
-                                }
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_switch_failed),
-                                )
+                    // Probe before flipping the active row, so a refused
+                    // restart can't leave the database pointing at an
+                    // identity the service never loaded.
+                    val keyProbe = identityKeyProvider.getDecryptedKeyData(identityHash)
+                    if (keyProbe.isFailure && identityKeyProvider.requiresPassword(identityHash)) {
+                        if (password == null) {
+                            _uiState.value = IdentityManagerUiState.SwitchPasswordRequired(identityHash)
+                            return@launch
                         }
+                        identityKeyProvider
+                            .getDecryptedKeyData(identityHash, password)
+                            .onFailure { e ->
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        if (e is WrongPasswordException) {
+                                            UiMessage.Text(R.string.identity_password_wrong)
+                                        } else {
+                                            e.toUiMessage(R.string.identity_switch_failed)
+                                        },
+                                    )
+                                return@launch
+                            }
+                    }
+
+                    performSwitch(identityHash)
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(
@@ -220,6 +276,96 @@ class IdentityManagerViewModel
                         )
                 }
             }
+        }
+
+        /**
+         * Flip the active row and restart the service. On restart failure the
+         * active row rolls back to the previous identity, keeping the
+         * database consistent with the still-running service.
+         */
+        private suspend fun performSwitch(identityHash: String) {
+            // Read the repository flow directly (not the screen-facing
+            // stateIn copy): WhileSubscribed leaves the stateIn value null
+            // until the screen subscribes, and a null previousHash would skip
+            // the rollback below.
+            val previousHash = identityRepository.activeIdentity.first()?.identityHash
+
+            identityRepository
+                .switchActiveIdentity(identityHash)
+                .onSuccess {
+                    // Restart service with new identity (no app restart needed)
+                    Log.d(TAG, "Identity switched in database, restarting service...")
+                    _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_restarting_service))
+
+                    // Whether Reticulum actually came up with the new
+                    // identity: once onServiceReady fired, the database row
+                    // and the running service agree, so a later apply
+                    // failure must NOT roll the row back (the inverse of the
+                    // locked-identity desync this rollback exists to fix).
+                    var newIdentityLoaded = false
+
+                    interfaceConfigManager
+                        .applyInterfaceChanges(
+                            onServiceReady = {
+                                // Flip the spinner to Success once RNS is
+                                // up with the new identity (Step 9), not
+                                // when the full apply (Steps 10-12) finishes.
+                                // Step 10 batch-restores peer identities,
+                                // which can take minutes on devices with
+                                // thousands of stored peers — blocking the
+                                // identity-switch UI on that bookkeeping
+                                // makes the spinner look hung even though
+                                // the user can already act on the new
+                                // identity. Same fix pattern as the Manage
+                                // Interfaces Apply button (32e6549f /
+                                // 8b39a66b).
+                                newIdentityLoaded = true
+                                Log.d(TAG, "Service restarted with new identity (Step 9 complete)")
+                                _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_switched))
+                            },
+                        ).onSuccess {
+                            // Defense-in-depth: re-set Success in case
+                            // onServiceReady didn't fire (shouldn't happen
+                            // on the success path but harmless to idempotently
+                            // re-assert).
+                            Log.d(TAG, "Service restart fully complete")
+                        }.onFailure { e ->
+                            Log.e(TAG, "Failed to restart service", e)
+                            if (newIdentityLoaded) {
+                                // Reticulum is running the new identity;
+                                // the failure was post-load bookkeeping
+                                // (Steps 10-12). Keep the flipped row and
+                                // the Success state onServiceReady set —
+                                // rolling back would desync the database
+                                // from the running service.
+                                Log.w(
+                                    TAG,
+                                    "Post-load apply step failed; keeping new identity active",
+                                    e,
+                                )
+                            } else {
+                                // The service never loaded the new
+                                // identity: roll the active row back so the
+                                // database keeps matching the still-running
+                                // previous identity.
+                                if (previousHash != null && previousHash != identityHash) {
+                                    identityRepository.switchActiveIdentity(previousHash)
+                                }
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        UiMessage.Text(
+                                            R.string.identity_switch_restart_failed,
+                                            listOf(e.toUiMessage(R.string.identity_switch_failed)),
+                                        ),
+                                    )
+                            }
+                        }
+                }.onFailure { e ->
+                    _uiState.value =
+                        IdentityManagerUiState.Error(
+                            e.toUiMessage(R.string.identity_switch_failed),
+                        )
+                }
         }
 
         /**
@@ -321,61 +467,20 @@ class IdentityManagerViewModel
                             return@launch
                         }
 
+                    // A 124-byte file is a portable encrypted (v3) key exported
+                    // by this app: its password verifies the blob and derives
+                    // the identity hash before registration.
+                    if (fileData.size == IdentityKeyEncryptor.PORTABLE_BLOB_SIZE) {
+                        _uiState.value =
+                            IdentityManagerUiState.ImportPasswordRequired(fileData, displayName)
+                        return@launch
+                    }
+
                     // Import via Python service
                     val result = rnsCore.importIdentityFile(fileData, displayName)
-
-                    if (result.containsKey("error")) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                (result["error"] as? String)?.let { UiMessage.Raw(it) }
-                                    ?: UiMessage.Text(R.string.error_unknown),
-                            )
-                        return@launch
-                    }
-
-                    // Extract identity info
-                    val identityHash =
-                        result["identity_hash"] as? String
-                            ?: throw Exception("No identity_hash in result")
-                    val destinationHash =
-                        result["destination_hash"] as? String
-                            ?: throw Exception("No destination_hash in result")
-                    val filePath =
-                        result["file_path"] as? String
-                            ?: throw Exception("No file_path in result")
-                    val keyData =
-                        result["key_data"] as? ByteArray
-
-                    // Check if identity already exists
-                    val existingIdentities = identities.value
-                    val existingIdentity = existingIdentities.find { it.identityHash == identityHash }
-                    if (existingIdentity != null) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                UiMessage.Text(
-                                    R.string.identity_already_exists,
-                                    listOf(existingIdentity.displayName),
-                                ),
-                            )
-                        return@launch
-                    }
-
-                    // Save to database
-                    identityRepository
-                        .importIdentity(
-                            identityHash = identityHash,
-                            displayName = displayName,
-                            destinationHash = destinationHash,
-                            filePath = filePath,
-                            keyData = keyData,
-                        ).onSuccess {
-                            _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_save_imported_failed),
-                                )
-                        }
+                    if (!registerImportedIdentity(result, displayName)) return@launch
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(
@@ -386,51 +491,266 @@ class IdentityManagerViewModel
         }
 
         /**
-         * Export an identity to a shareable file.
+         * Validate a native import result and register the identity. Shared by
+         * the file-import and base32-import paths: both receive the same
+         * `importIdentityFile` result map.
          */
-        fun exportIdentity(
+        private suspend fun registerImportedIdentity(
+            result: Map<String, Any?>,
+            displayName: String,
+        ): Boolean {
+            val validated = validateImportResult(result)
+            val import =
+                when (validated) {
+                    is ImportValidation.Invalid -> {
+                        _uiState.value = IdentityManagerUiState.Error(validated.message)
+                        return false
+                    }
+                    is ImportValidation.Valid -> validated.import
+                }
+
+            // Check if identity already exists
+            val existingIdentity = identities.value.find { it.identityHash == import.identityHash }
+            if (existingIdentity != null) {
+                _uiState.value =
+                    IdentityManagerUiState.Error(
+                        UiMessage.Text(
+                            R.string.identity_already_exists,
+                            listOf(existingIdentity.displayName),
+                        ),
+                    )
+                return false
+            }
+
+            // Save to database
+            identityRepository
+                .importIdentity(
+                    identityHash = import.identityHash,
+                    displayName = displayName,
+                    destinationHash = import.destinationHash,
+                    filePath = import.filePath,
+                    keyData = import.keyData,
+                ).onSuccess {
+                    _uiState.value = IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
+                }.onFailure { e ->
+                    _uiState.value =
+                        IdentityManagerUiState.Error(
+                            e.toUiMessage(R.string.identity_save_imported_failed),
+                        )
+                }
+            return true
+        }
+
+        /**
+         * Entry point for identity export ("Export as File" / "Copy key as text").
+         *
+         * Emits [IdentityManagerUiState.ExportAuthRequired] carrying `needsPassword`:
+         * the screen shows the password dialog for password-protected identities,
+         * or runs the device-credential BiometricPrompt for everything else, then
+         * calls [continueExport]. Exports are never allowed to run without one of
+         * the two auth paths.
+         */
+        fun requestExport(
             identityHash: String,
             filePath: String,
+            asText: Boolean,
+        ) {
+            viewModelScope.launch {
+                try {
+                    // v3 (portable password) identities export in their
+                    // encrypted state: the device layer peels via the Keystore,
+                    // so no identity password is needed — only the
+                    // device-credential gate, like unprotected identities.
+                    // Legacy v2 identities keep their password dialog: their
+                    // password layer is outermost and cannot be peeled.
+                    val needsPassword =
+                        identityRepository.requiresPassword(identityHash) &&
+                            identities.value.find { it.identityHash == identityHash }?.keyEncryptionVersion !=
+                            IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
+                    _uiState.value =
+                        IdentityManagerUiState.ExportAuthRequired(
+                            identityHash = identityHash,
+                            filePath = filePath,
+                            asText = asText,
+                            needsPassword = needsPassword,
+                        )
+                } catch (e: Exception) {
+                    _uiState.value =
+                        IdentityManagerUiState.Error(
+                            e.toUiMessage(R.string.error_unknown),
+                        )
+                }
+            }
+        }
+
+        /**
+         * Continue an export after the auth gate: the password came from the
+         * password dialog, or [password] is null for the device-credential path.
+         *
+         * For v3 (portable password) identities the stored key is exported in
+         * its encrypted state — the portable password blob — with no password
+         * prompt: the device layer peels via the Keystore, and the password is
+         * only needed to USE or RESTORE the key. The exported artifact is a
+         * Columba encrypted key file, not a plaintext RNS identity file.
+         *
+         * For everything else the cached decrypted key is cleared first so the
+         * supplied password is actually verified against the encrypted blob
+         * instead of hitting the in-memory cache, then the plaintext key is
+         * written through the native protocol as before.
+         */
+        fun continueExport(
+            identityHash: String,
+            filePath: String,
+            asText: Boolean,
+            password: CharArray?,
         ) {
             viewModelScope.launch {
                 try {
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_exporting))
 
-                    // Decrypt the Keystore-wrapped key, hand it to the native
-                    // protocol which just writes it to the user-chosen scratch
-                    // path. No plaintext file touches reticulum/identities/.
-                    val keyData =
-                        identityKeyProvider.getDecryptedKeyData(identityHash).getOrElse { error ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    UiMessage.Text(R.string.identity_decrypt_key_failed, listOf(error.message ?: "null")),
-                                )
-                            return@launch
+                    val portable = identityKeyProvider.getPortableEncryptedKeyData(identityHash)
+                    val fileData =
+                        if (portable.isSuccess) {
+                            portable.getOrThrow()
+                        } else {
+                            identityRepository.clearCachedKey(identityHash)
+
+                            // Decrypt the Keystore-wrapped key, hand it to the native
+                            // protocol which just writes it to the user-chosen scratch
+                            // path. No plaintext file touches reticulum/identities/.
+                            val keyData =
+                                identityKeyProvider.getDecryptedKeyData(identityHash, password).getOrElse { error ->
+                                    _uiState.value =
+                                        IdentityManagerUiState.Error(
+                                            if (error is WrongPasswordException) {
+                                                UiMessage.Text(R.string.identity_password_wrong)
+                                            } else {
+                                                UiMessage.Text(
+                                                    R.string.identity_decrypt_key_failed,
+                                                    listOf(error.message ?: "null"),
+                                                )
+                                            },
+                                        )
+                                    return@launch
+                                }
+                            rnsCore.exportIdentityFile(keyData, filePath)
                         }
-                    val fileData = rnsCore.exportIdentityFile(keyData, filePath)
 
                     if (fileData.isEmpty()) {
                         _uiState.value = IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_export_failed))
                         return@launch
                     }
 
-                    // Create shareable URI
-                    identityRepository
-                        .exportIdentity(identityHash, fileData)
-                        .onSuccess { uri ->
-                            _exportedIdentityUri = uri
-                            _uiState.value = IdentityManagerUiState.ExportReady(uri)
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_create_shareable_failed),
-                                )
-                        }
+                    if (asText) {
+                        _uiState.value = IdentityManagerUiState.ExportTextReady(Base32.encode(fileData))
+                    } else {
+                        // Create shareable URI
+                        identityRepository
+                            .exportIdentity(identityHash, fileData)
+                            .onSuccess { uri ->
+                                _exportedIdentityUri = uri
+                                _uiState.value = IdentityManagerUiState.ExportReady(uri)
+                            }.onFailure { e ->
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        e.toUiMessage(R.string.identity_create_shareable_failed),
+                                    )
+                            }
+                    }
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(
-                            e.toUiMessage(R.string.identity_export_failed),
+                            e.toUiMessage(
+                                if (asText) R.string.identity_export_text_failed else R.string.identity_export_failed,
+                            ),
                         )
+                }
+            }
+        }
+
+        /**
+         * Continue an encrypted (v3) key-file import after the password
+         * dialog: verify the portable blob by unwrapping it, register the
+         * identity through the normal import path, then re-protect it with
+         * the same password so the imported identity stays password-protected.
+         */
+        fun continueEncryptedImport(
+            portableBlob: ByteArray,
+            displayName: String,
+            password: CharArray,
+        ) {
+            viewModelScope.launch {
+                try {
+                    _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_importing))
+
+                    val keyData =
+                        try {
+                            // 600k PBKDF2 rounds: keep off the main thread.
+                            withContext(Dispatchers.IO) {
+                                identityKeyProvider.decryptPortableBlob(portableBlob, password)
+                            }
+                        } catch (_: WrongPasswordException) {
+                            _uiState.value =
+                                IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_password_wrong))
+                            return@launch
+                        }
+
+                    val result = rnsCore.importIdentityFile(keyData, displayName)
+                    if (result.containsKey("error")) {
+                        _uiState.value =
+                            IdentityManagerUiState.Error(
+                                (result["error"] as? String)?.let { UiMessage.Raw(it) }
+                                    ?: UiMessage.Text(R.string.error_unknown),
+                            )
+                        return@launch
+                    }
+
+                    val identityHash = checkNotNull(result["identity_hash"] as? String) { "No identity_hash in result" }
+
+                    if (identities.value.any { it.identityHash == identityHash }) {
+                        _uiState.value =
+                            IdentityManagerUiState.Error(
+                                UiMessage.Text(
+                                    R.string.identity_already_exists,
+                                    listOf(identities.value.first { it.identityHash == identityHash }.displayName),
+                                ),
+                            )
+                        return@launch
+                    }
+
+                    // Re-register the imported plaintext through the repository
+                    // (device-layer storage), then re-apply the password layer
+                    // so the identity arrives protected, exactly as it was.
+                    identityRepository.importIdentity(
+                        identityHash = identityHash,
+                        displayName = displayName,
+                        destinationHash = checkNotNull(result["destination_hash"] as? String),
+                        filePath = checkNotNull(result["file_path"] as? String),
+                        keyData = keyData,
+                    ).onSuccess {
+                        // The identity is only as protected as it was on the
+                        // exporting device when the password layer is restored;
+                        // anything else leaves a private key usable without its
+                        // password, so a failed re-protect must not report a
+                        // successful import.
+                        identityKeyProvider
+                            .enablePasswordProtection(identityHash, password)
+                            .onSuccess {
+                                _uiState.value =
+                                    IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
+                            }.onFailure { protectError ->
+                                identityRepository.deleteIdentity(identityHash)
+                                _uiState.value =
+                                    IdentityManagerUiState.Error(
+                                        protectError.toUiMessage(R.string.identity_save_imported_failed),
+                                    )
+                            }
+                    }.onFailure { e ->
+                        _uiState.value = IdentityManagerUiState.Error(e.toUiMessage(R.string.identity_save_imported_failed))
+                    }
+                } catch (e: Exception) {
+                    _uiState.value =
+                        IdentityManagerUiState.Error(e.toUiMessage(R.string.identity_import_failed))
                 }
             }
         }
@@ -449,72 +769,25 @@ class IdentityManagerViewModel
                 try {
                     _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_importing))
 
-                    // Decode Base32 to raw bytes
+                    // Decode Base32 to raw bytes; a 124-byte file is a
+                    // portable encrypted (v3) key exported by this app: its
+                    // password is required to verify the blob and derive the
+                    // identity hash.
                     val fileData =
-                        try {
-                            Base32.decode(base32Text.trim())
-                        } catch (e: IllegalArgumentException) {
-                            throw IdentityFileInvalidException(
-                                UiMessage.Text(R.string.identity_invalid_base32_key, listOf(e.message ?: "null")),
-                                e,
-                            )
+                        when (val decoded = decodeImportedKey(base32Text)) {
+                            is DecodedImportedKey.Portable -> {
+                                _uiState.value =
+                                    IdentityManagerUiState.ImportPasswordRequired(decoded.keyFileData, displayName)
+                                return@launch
+                            }
+                            is DecodedImportedKey.Raw -> decoded.keyFileData
                         }
-
-                    if (fileData.size != 64) {
-                        throw IdentityFileInvalidException(
-                            UiMessage.Text(R.string.identity_invalid_key_size, listOf(fileData.size)),
-                        )
-                    }
 
                     // Import via Python service (same path as file import)
                     val result = rnsCore.importIdentityFile(fileData, displayName)
-
-                    if (result.containsKey("error")) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                (result["error"] as? String)?.let { UiMessage.Raw(it) }
-                                    ?: UiMessage.Text(R.string.error_unknown),
-                            )
-                        return@launch
-                    }
-
-                    // Extract identity info
-                    val identityHash = checkNotNull(result["identity_hash"] as? String) { "No identity_hash in result" }
-                    val destinationHash = checkNotNull(result["destination_hash"] as? String) { "No destination_hash in result" }
-                    val filePath = checkNotNull(result["file_path"] as? String) { "No file_path in result" }
-                    val keyData =
-                        result["key_data"] as? ByteArray
-
-                    // Check if identity already exists
-                    val existingIdentity = identities.value.find { it.identityHash == identityHash }
-                    if (existingIdentity != null) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(
-                                UiMessage.Text(
-                                    R.string.identity_already_exists,
-                                    listOf(existingIdentity.displayName),
-                                ),
-                            )
-                        return@launch
-                    }
-
-                    // Save to database
-                    identityRepository
-                        .importIdentity(
-                            identityHash = identityHash,
-                            displayName = displayName,
-                            destinationHash = destinationHash,
-                            filePath = filePath,
-                            keyData = keyData,
-                        ).onSuccess {
-                            _uiState.value =
-                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_imported))
-                        }.onFailure { e ->
-                            _uiState.value =
-                                IdentityManagerUiState.Error(
-                                    e.toUiMessage(R.string.identity_save_imported_failed),
-                                )
-                        }
+                    if (!registerImportedIdentity(result, displayName)) return@launch
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     _uiState.value =
                         IdentityManagerUiState.Error(
@@ -526,42 +799,100 @@ class IdentityManagerViewModel
         }
 
         /**
-         * Export an identity as a Base32 text string for sharing with Sideband.
+         * Whether the identity is password-protected. Used by the password
+         * protection dialog to pick between the set form and the change/remove form.
          */
-        fun exportIdentityAsText(
+        suspend fun isIdentityPasswordProtected(identityHash: String): Boolean =
+            identityRepository.requiresPassword(identityHash)
+
+        /**
+         * Enable password protection on an identity.
+         */
+        fun setPasswordProtection(
             identityHash: String,
-            filePath: String,
+            password: CharArray,
         ) {
             viewModelScope.launch {
                 try {
-                    _uiState.value = IdentityManagerUiState.Loading(UiMessage.Text(R.string.identity_exporting))
-
-                    val keyData =
-                        identityKeyProvider.getDecryptedKeyData(identityHash).getOrElse { error ->
+                    identityRepository
+                        .enablePasswordProtection(identityHash, password)
+                        .onSuccess {
+                            _uiState.value =
+                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_password_set_done))
+                        }.onFailure { e ->
                             _uiState.value =
                                 IdentityManagerUiState.Error(
-                                    UiMessage.Text(R.string.identity_decrypt_key_failed, listOf(error.message ?: "null")),
+                                    if (e is WrongPasswordException) {
+                                        UiMessage.Text(R.string.identity_password_wrong)
+                                    } else {
+                                        e.toUiMessage(R.string.error_unknown)
+                                    },
                                 )
-                            return@launch
                         }
-                    val fileData =
-                        withContext(Dispatchers.IO) {
-                            rnsCore.exportIdentityFile(keyData, filePath)
+                } finally {
+                    password.fill(' ')
+                }
+            }
+        }
+
+        /**
+         * Change the password on a password-protected identity.
+         */
+        fun changeProtectionPassword(
+            identityHash: String,
+            oldPassword: CharArray,
+            newPassword: CharArray,
+        ) {
+            viewModelScope.launch {
+                try {
+                    identityRepository
+                        .changeIdentityPassword(identityHash, oldPassword, newPassword)
+                        .onSuccess {
+                            _uiState.value =
+                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_password_changed_done))
+                        }.onFailure { e ->
+                            _uiState.value =
+                                IdentityManagerUiState.Error(
+                                    if (e is WrongPasswordException) {
+                                        UiMessage.Text(R.string.identity_password_wrong)
+                                    } else {
+                                        e.toUiMessage(R.string.error_unknown)
+                                    },
+                                )
                         }
+                } finally {
+                    oldPassword.fill(' ')
+                    newPassword.fill(' ')
+                }
+            }
+        }
 
-                    if (fileData.isEmpty()) {
-                        _uiState.value =
-                            IdentityManagerUiState.Error(UiMessage.Text(R.string.identity_export_failed))
-                        return@launch
-                    }
-
-                    val base32String = Base32.encode(fileData)
-                    _uiState.value = IdentityManagerUiState.ExportTextReady(base32String)
-                } catch (e: Exception) {
-                    _uiState.value =
-                        IdentityManagerUiState.Error(
-                            e.toUiMessage(R.string.identity_export_text_failed),
-                        )
+        /**
+         * Remove password protection from an identity.
+         */
+        fun removePasswordProtection(
+            identityHash: String,
+            oldPassword: CharArray,
+        ) {
+            viewModelScope.launch {
+                try {
+                    identityRepository
+                        .disablePasswordProtection(identityHash, oldPassword)
+                        .onSuccess {
+                            _uiState.value =
+                                IdentityManagerUiState.Success(UiMessage.Text(R.string.identity_password_removed_done))
+                        }.onFailure { e ->
+                            _uiState.value =
+                                IdentityManagerUiState.Error(
+                                    if (e is WrongPasswordException) {
+                                        UiMessage.Text(R.string.identity_password_wrong)
+                                    } else {
+                                        e.toUiMessage(R.string.error_unknown)
+                                    },
+                                )
+                        }
+                } finally {
+                    oldPassword.fill(' ')
                 }
             }
         }
@@ -754,6 +1085,39 @@ sealed class IdentityManagerUiState {
 
     data class ExportTextReady(
         val base32String: String,
+    ) : IdentityManagerUiState()
+
+    /**
+     * Export requested but not yet authorized. The screen either shows the
+     * password dialog ([needsPassword] = true) or runs the device-credential
+     * BiometricPrompt, then calls back into `continueExport`.
+     */
+    data class ExportAuthRequired(
+        val identityHash: String,
+        val filePath: String,
+        val asText: Boolean,
+        val needsPassword: Boolean,
+    ) : IdentityManagerUiState()
+
+    /**
+     * An imported key file is a portable encrypted (v3) blob: its password is
+     * needed to verify the blob and derive the identity hash before it can be
+     * registered. The screen shows a password dialog, then calls back into
+     * `continueEncryptedImport`.
+     */
+    data class ImportPasswordRequired(
+        val portableBlob: ByteArray,
+        val displayName: String,
+    ) : IdentityManagerUiState()
+
+    /**
+     * The target identity is password-protected and its key is not cached:
+     * the password is needed before the active row can be flipped and the
+     * service restarted. The screen shows a password dialog, then calls back
+     * back into `switchToIdentity` with the password.
+     */
+    data class SwitchPasswordRequired(
+        val identityHash: String,
     ) : IdentityManagerUiState()
 }
 

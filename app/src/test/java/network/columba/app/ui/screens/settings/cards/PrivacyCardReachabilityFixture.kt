@@ -236,9 +236,10 @@ abstract class PrivacyCardReachabilityFixture {
             clickable = false,
         )
         val switches = composeRule.onAllNodes(isToggleable())
-        switches.assertCountEquals(2)
+        switches.assertCountEquals(3)
         assertReachableWhole(switches[0], "messages switch", clickable = true)
         assertReachableWhole(switches[1], "calls switch", clickable = true)
+        assertReachableWhole(switches[2], "app-lock switch", clickable = true)
     }
 
     /**

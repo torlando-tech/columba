@@ -188,7 +188,7 @@ class PrivacyCardTest {
         // Calls is left on so the two switches report different states and the pick below is forced.
         setUpCard(blockUnknownSenders = false, allowCallsFromContactsOnly = true, recorder = recorder)
 
-        assertToggleStates(listOf("off", "on"))
+        assertToggleStates(listOf("off", "on", "off"))
         messagesSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(true), recorder.messageSettingChanges)
@@ -210,7 +210,7 @@ class PrivacyCardTest {
         val recorder = Recorder()
         setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = true, recorder = recorder)
 
-        assertToggleStates(listOf("on", "on"))
+        assertToggleStates(listOf("on", "on", "off"))
         messagesSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(false), recorder.messageSettingChanges)
@@ -228,7 +228,7 @@ class PrivacyCardTest {
         val recorder = Recorder()
         setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = false, recorder = recorder)
 
-        assertToggleStates(listOf("on", "off"))
+        assertToggleStates(listOf("on", "off", "off"))
         callsSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(true), recorder.callSettingChanges)
@@ -245,7 +245,7 @@ class PrivacyCardTest {
         val recorder = Recorder()
         setUpCard(blockUnknownSenders = true, allowCallsFromContactsOnly = true, recorder = recorder)
 
-        assertToggleStates(listOf("on", "on"))
+        assertToggleStates(listOf("on", "on", "off"))
         callsSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(false), recorder.callSettingChanges)
@@ -257,11 +257,11 @@ class PrivacyCardTest {
     }
 
     /**
-     * The switches are the card's only `toggleable` nodes: the privacy-level rows are `selectable` with
-     * `Role.RadioButton` and their inner `RadioButton` is passed `onClick = null`
-     * (`NotificationPrivacyChooser.kt:56-63`), so neither publishes a toggle action. Asserting the two
-     * states before every tap is what turns "index 0 is the messages switch" from an assumption into a
-     * premise the test checks against the render it asked for.
+     * The card's `toggleable` nodes are the messages, calls, and app-lock switches: the privacy-level
+     * rows are `selectable` with `Role.RadioButton` and their inner `RadioButton` is passed
+     * `onClick = null` (`NotificationPrivacyChooser.kt:56-63`), so neither publishes a toggle action.
+     * Asserting the three states before every tap is what turns "index 0 is the messages switch" from
+     * an assumption into a premise the test checks against the render it asked for.
      */
     private fun assertToggleStates(expected: List<String>) {
         val switches = composeRule.onAllNodes(isToggleable())

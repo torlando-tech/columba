@@ -13,11 +13,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,6 +51,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +66,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
@@ -113,6 +115,7 @@ import network.columba.app.ui.screens.ChatsScreen
 import network.columba.app.ui.screens.ContactsScreen
 import network.columba.app.ui.screens.DiscoveredInterfacesScreen
 import network.columba.app.ui.screens.IdentityManagerScreen
+import network.columba.app.ui.screens.IdentityUnlockScreen
 import network.columba.app.ui.screens.IdentityScreen
 import network.columba.app.ui.screens.IncomingCallScreen
 import network.columba.app.ui.screens.InterfaceManagementScreen
@@ -145,6 +148,7 @@ import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
+import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
@@ -152,13 +156,15 @@ import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
 import network.columba.app.rns.api.model.CallState
+import network.columba.app.security.AppLockController
+import network.columba.app.ui.screens.LockScreen
 import javax.inject.Inject
 
 /**
  * Main activity for the Columba LXMF Messenger application.
  */
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     companion object {
         private const val TAG = "MainActivity"
 
@@ -185,6 +191,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var mainActivityVisibility: MainActivityVisibility
+
+    @Inject
+    lateinit var appLockController: AppLockController
 
     // State to hold pending navigation from intent
     private val pendingNavigation = mutableStateOf<PendingNavigation?>(null)
@@ -355,13 +364,69 @@ class MainActivity : ComponentActivity() {
                 LocalCapabilities provides capabilities,
                 LocalWindowSize provides windowSizeClass,
             ) {
-                ColumbaNavigation(
-                    pendingNavigation = pendingNavigation,
-                    interfaceRepository = interfaceRepository,
-                    crashReportManager = crashReportManager,
-                    detachedUsbDeviceEvents = detachedUsbDeviceEvents,
-                )
+                // Lock replaces (not overlays) the nav content: screens must not
+                // compose while locked, or their dialogs/sheets (separate popup
+                // windows) would render above the lock screen. The NavController
+                // is hoisted OUTSIDE the swap so unlocking does not rebuild the
+                // graph and drop the user back at the start screen; while the
+                // lock decision is still loading, render nothing — an unlocked
+                // default would flash private content before the first
+                // recompute finishes.
+                val isLocked by appLockController.isLocked.collectAsState()
+                val lockDecided by appLockController.decided.collectAsState()
+                val navController = rememberNavController()
+                // Identity recovery hosted on the lock surface: a restored
+                // password-protected identity can never open with its password
+                // (the Keystore key that wrapped it stayed on the old device),
+                // and the lock swap hides the in-nav recovery screen. Rendered
+                // instead of — never beside — the lock screen so nothing
+                // private composes while locked; the app stays locked when
+                // recovery resolves.
+                var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
+                // Lock branches render outside ColumbaNavigation (which applies the
+                // app theme itself): unwrapped, the lock surface falls back to
+                // Material 3's default light scheme.
+                ColumbaTheme(
+                    darkTheme = settingsState.themeMode.resolveDark(isSystemInDarkTheme()),
+                    selectedTheme = settingsState.selectedTheme,
+                ) {
+                    when {
+                        !lockDecided -> Box(modifier = Modifier.fillMaxSize())
+                        isLocked -> LockSurface()
+                        else ->
+                            ColumbaNavigation(
+                                pendingNavigation = pendingNavigation,
+                                interfaceRepository = interfaceRepository,
+                                crashReportManager = crashReportManager,
+                                detachedUsbDeviceEvents = detachedUsbDeviceEvents,
+                                navController = navController,
+                            )
+                    }
+                }
             }
+        }
+    }
+
+    /**
+     * The locked surface: App Lock, or the identity-recovery flow hosted on
+     * the lock surface. Identity recovery is rendered instead of — never
+     * beside — the lock screen so nothing private composes while locked; the
+     * app stays locked when recovery resolves.
+     */
+    @Composable
+    private fun LockSurface() {
+        var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
+        if (showingLockRecovery) {
+            val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
+            IdentityUnlockScreen(
+                onResolved = {
+                    showingLockRecovery = false
+                    appUnlockViewModel.onRecoveryResolved()
+                },
+                onCancel = { showingLockRecovery = false },
+            )
+        } else {
+            LockScreen(onRecover = { showingLockRecovery = true })
         }
     }
 
@@ -693,10 +758,10 @@ fun ColumbaNavigation(
     interfaceRepository: InterfaceRepository,
     crashReportManager: CrashReportManager,
     detachedUsbDeviceEvents: Flow<Int>,
+    navController: NavHostController,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val navController = rememberNavController()
 
     LaunchedEffect(detachedUsbDeviceEvents, navController) {
         detachedUsbDeviceEvents.collect { deviceId ->
@@ -712,8 +777,8 @@ fun ColumbaNavigation(
         }
     }
 
-    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
+    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as FragmentActivity)
+    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as FragmentActivity)
 
     // Clear pending shared text/images deterministically if the user leaves Chats/Contacts
     // without selecting a destination.
@@ -1278,7 +1343,7 @@ fun ColumbaNavigation(
     fun DoubleBackToExitHandler(route: String) {
         BackHandler(enabled = currentRoute == route) {
             if (backPressedOnce) {
-                (context as? ComponentActivity)?.finish()
+                (context as? FragmentActivity)?.finish()
             } else {
                 backPressedOnce = true
                 Toast.makeText(context, context.getString(R.string.toast_press_back_to_exit), Toast.LENGTH_SHORT).show()

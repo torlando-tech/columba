@@ -54,6 +54,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.biometric.BiometricManager
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -70,6 +72,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
+import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.migration.ExportResult
 import network.columba.app.migration.MigrationPreview
 import network.columba.app.viewmodel.MigrationUiState
@@ -107,6 +110,7 @@ fun MigrationScreen(
 
     // Surfaces the "no file manager" snackbar from picker callbacks
     val snackbarScope = rememberCoroutineScope()
+    val exportAuthScope = rememberCoroutineScope()
 
     // Notification permission launcher for Android 13+
     val notificationPermissionLauncher =
@@ -176,6 +180,9 @@ fun MigrationScreen(
             }
             is MigrationUiState.PasswordRequired, is MigrationUiState.WrongPassword -> {
                 // Handled by dialogs below
+            }
+            is MigrationUiState.IdentityPasswordRequired -> {
+                // Handled by the identity-password dialog below
             }
             is MigrationUiState.ImportComplete -> {
                 snackbarHostState.showSnackbar(
@@ -266,7 +273,20 @@ fun MigrationScreen(
             isWrongPassword = false,
             onConfirm = { password ->
                 showExportPasswordDialog = false
-                viewModel.exportData(password)
+                exportAuthScope.launch {
+                    // Full export contains every private identity key: require
+                    // the same device-credential gate as individual key export.
+                    val activity = context as? FragmentActivity
+                    val granted =
+                        activity != null &&
+                            runExportCredentialPrompt(
+                                activity,
+                                R.string.export_auth_biometric_subtitle_migration,
+                            )
+                    if (granted) {
+                        viewModel.exportData(password)
+                    }
+                }
             },
             onDismiss = {
                 showExportPasswordDialog = false
@@ -296,6 +316,25 @@ fun MigrationScreen(
                 },
             )
         }
+    }
+
+    // Imported-identity Password Dialog (backup's active identity locked)
+    if (currentState is MigrationUiState.IdentityPasswordRequired) {
+        PasswordDialog(
+            title = stringResource(R.string.migration_identity_unlock_title),
+            description = stringResource(R.string.migration_identity_unlock_description),
+            isConfirmMode = false,
+            isWrongPassword = currentState.isWrongPassword,
+            onConfirm = { password ->
+                viewModel.submitIdentityPassword(password.toCharArray())
+            },
+            onDismiss = {
+                viewModel.onIdentityPasswordDismissed()
+            },
+            // The identity's own password may be any nonblank string.
+            minPasswordLength = 0,
+            wrongPasswordAttempt = currentState.wrongPasswordAttempt,
+        )
     }
 
     // Import Confirmation Dialog
@@ -843,25 +882,39 @@ internal fun PasswordDialog(
     isWrongPassword: Boolean,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+    // The backup-password minimum applies to new backup passwords; unlock
+    // prompts (minPasswordLength = 0) accept any nonblank password the
+    // identity was protected with, however short.
+    minPasswordLength: Int = network.columba.app.migration.MigrationCrypto.MIN_PASSWORD_LENGTH,
+    // Bumped by the view model on each rejected attempt so a repeated wrong
+    // password re-shows the error even while isWrongPassword stays true.
+    wrongPasswordAttempt: Int = 0,
 ) {
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(if (isWrongPassword) "Incorrect password" else null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val minLength = network.columba.app.migration.MigrationCrypto.MIN_PASSWORD_LENGTH
+    // Surface verification failures arriving via state after the dialog is
+    // already on screen (remember's initial value would be stale).
+    LaunchedEffect(isWrongPassword, wrongPasswordAttempt) {
+        if (isWrongPassword) errorMessage = "Incorrect password"
+    }
+
+    val minLength = minPasswordLength
 
     fun validate(): Boolean {
-        if (password.length < minLength) {
-            errorMessage = "Password must be at least $minLength characters"
-            return false
-        }
-        if (isConfirmMode && password != confirmPassword) {
-            errorMessage = "Passwords do not match"
-            return false
-        }
-        errorMessage = null
-        return true
+        val failure =
+            when {
+                // Only new passwords must be nonblank: existing backups may
+                // legitimately open with whitespace-only passwords.
+                isConfirmMode && password.isBlank() -> "Password required"
+                minLength > 0 && password.length < minLength -> "Password must be at least $minLength characters"
+                isConfirmMode && password != confirmPassword -> "Passwords do not match"
+                else -> null
+            }
+        errorMessage = failure
+        return failure == null
     }
 
     ScrollableAlertDialog(

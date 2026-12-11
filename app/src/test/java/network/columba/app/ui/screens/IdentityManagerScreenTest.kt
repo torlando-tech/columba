@@ -317,24 +317,24 @@ class IdentityManagerScreenTest {
 
     @Test
     fun `export as file is asked for the tapped identity`() {
-        every { viewModel.exportIdentity(any(), any()) } just Runs
+        every { viewModel.requestExport(any(), any(), any()) } just Runs
         render()
         openMenu(2)
         composeRule.onNodeWithText("Export as File").performClick()
-        verify(exactly = 1) { viewModel.exportIdentity(ANON.identityHash, ANON.filePath) }
-        verify(exactly = 0) { viewModel.exportIdentity(WORK.identityHash, WORK.filePath) }
+        verify(exactly = 1) { viewModel.requestExport(ANON.identityHash, ANON.filePath, asText = false) }
+        verify(exactly = 0) { viewModel.requestExport(WORK.identityHash, WORK.filePath, asText = false) }
         // the tapped card's menu is gone, so the request came from ANON's row
         composeRule.onNodeWithText("Export as File").assertDoesNotExist()
     }
 
     @Test
     fun `copy key as text is asked for the tapped identity`() {
-        every { viewModel.exportIdentityAsText(any(), any()) } just Runs
+        every { viewModel.requestExport(any(), any(), any()) } just Runs
         render()
         openMenu(2)
         composeRule.onNodeWithText("Copy Key as Text").performClick()
-        verify(exactly = 1) { viewModel.exportIdentityAsText(ANON.identityHash, ANON.filePath) }
-        verify(exactly = 0) { viewModel.exportIdentityAsText(WORK.identityHash, WORK.filePath) }
+        verify(exactly = 1) { viewModel.requestExport(ANON.identityHash, ANON.filePath, asText = true) }
+        verify(exactly = 0) { viewModel.requestExport(WORK.identityHash, WORK.filePath, asText = true) }
         // the tapped card's menu is gone, so the request came from ANON's row
         composeRule.onNodeWithText("Copy Key as Text").assertDoesNotExist()
     }

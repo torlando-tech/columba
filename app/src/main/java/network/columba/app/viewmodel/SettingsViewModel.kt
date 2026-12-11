@@ -37,6 +37,7 @@ import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.map.MapTileSourceManager
 import network.columba.app.navigation.NavTab
 import network.columba.app.notifications.NotificationHelper
+import network.columba.app.repository.AppLockSettings
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.BatteryProfile
@@ -1317,16 +1318,19 @@ class SettingsViewModel
                                         appliedShareInstanceHosting = applied,
                                     )
                                 }
-                                // The daemon rebuilt from the snapshot
-                                // InterfaceConfigManager just wrote — read
-                                // "applied" from that snapshot, NOT from
-                                // current prefs (an edit saved after the
-                                // config builder read DataStore is not what
-                                // the daemon got).
-                                refreshAppliedAnnounceFilter()
                             },
                         ).onSuccess {
                             Log.i(TAG, "Service restart completed successfully")
+                            // The daemon rebuilt from the snapshot
+                            // InterfaceConfigManager just wrote — read
+                            // "applied" from that snapshot, NOT from
+                            // current prefs (an edit saved after the
+                            // config builder read DataStore is not what
+                            // the daemon got). Read after the full apply:
+                            // onServiceReady now fires before the snapshot
+                            // write, so a read there races the writer and
+                            // can pin the old filter as "applied".
+                            refreshAppliedAnnounceFilter()
                         }.onFailure { error ->
                             Log.e(TAG, "Service restart failed: ${error.message}", error)
                         }.getOrThrow() // Convert failure to exception for catch block
@@ -2195,6 +2199,36 @@ class SettingsViewModel
             viewModelScope.launch {
                 settingsRepository.saveThreadsEnabled(enabled)
                 Log.d(TAG, "Threads ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * App lock settings. Exposed as a separate flow rather than through the
+         * big combined UiState (same rationale as threadsEnabled): toggling it
+         * must not recompose the whole settings screen.
+         */
+        val appLockSettings: StateFlow<AppLockSettings> =
+            settingsRepository
+                .appLockSettings()
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000L),
+                    initialValue = AppLockSettings(enabled = false, relockIntervalMinutes = 0),
+                )
+
+        /** Persist the App lock toggle. */
+        fun setAppLockEnabled(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.setAppLockEnabled(enabled)
+                Log.d(TAG, "App lock ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /** Persist the App lock re-lock interval (`0` = immediately, `-1` = never). */
+        fun setAppLockRelockInterval(minutes: Int) {
+            viewModelScope.launch {
+                settingsRepository.setAppLockRelockInterval(minutes)
+                Log.d(TAG, "App lock re-lock interval: $minutes min")
             }
         }
 

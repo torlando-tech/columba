@@ -647,6 +647,30 @@ class IdentityRepository
         suspend fun requiresPassword(identityHash: String): Boolean = keyProvider.requiresPassword(identityHash)
 
         /**
+         * Verify an identity password against the DB-stored verification hash.
+         * Unlike full decryption this needs no Keystore key, so it also works
+         * for a restored identity whose key blob is unreadable — the gate for
+         * destructive actions on the lock-surface recovery screen.
+         */
+        suspend fun verifyPassword(
+            identityHash: String,
+            password: CharArray,
+        ): Boolean = keyProvider.verifyPassword(identityHash, password)
+
+        /**
+         * Clear a cached decrypted key. Callers about to re-decrypt with a
+         * password (e.g., export auth) use this so a cached copy can never
+         * bypass password verification.
+         */
+        suspend fun clearCachedKey(identityHash: String) = keyProvider.clearCachedKey(identityHash)
+
+        /**
+         * Whether a decrypted key for this identity is currently in the in-memory
+         * cache (i.e., a password-verified unlock has happened and init may run).
+         */
+        suspend fun hasCachedKey(identityHash: String) = keyProvider.hasCachedKey(identityHash)
+
+        /**
          * Enable password protection on an identity.
          */
         suspend fun enablePasswordProtection(

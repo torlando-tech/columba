@@ -6,6 +6,10 @@ import android.net.Uri
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import app.cash.turbine.test
 import network.columba.app.R
+import network.columba.app.data.crypto.IdentityKeyProvider
+import network.columba.app.data.crypto.WrongPasswordException as KeyWrongPasswordException
+import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.migration.ExportResult
 import network.columba.app.migration.ImportResult
 import network.columba.app.migration.MigrationExporter
@@ -51,6 +55,8 @@ class MigrationViewModelTest {
     private lateinit var migrationExporter: MigrationExporter
     private lateinit var migrationImporter: MigrationImporter
     private lateinit var interfaceConfigManager: InterfaceConfigManager
+    private lateinit var identityKeyProvider: IdentityKeyProvider
+    private lateinit var identityRepository: IdentityRepository
     private lateinit var viewModel: MigrationViewModel
 
     private val testExportPreview =
@@ -97,6 +103,8 @@ class MigrationViewModelTest {
         migrationExporter = mockk()
         migrationImporter = mockk()
         interfaceConfigManager = mockk()
+        identityKeyProvider = mockk()
+        identityRepository = mockk()
 
         // Mock getExportPreview called in init
         coEvery { migrationExporter.getExportPreview() } returns testExportPreview
@@ -107,6 +115,10 @@ class MigrationViewModelTest {
         // Stub cleanupExportFiles - called during cleanup operations
         every { migrationExporter.cleanupExportFiles() } just Runs
 
+        // Default: no active identity, so the unlock probe is skipped and
+        // imports restart straight away (legacy behavior).
+        coEvery { identityRepository.getActiveIdentitySync() } returns null
+
         // Mock service restart to succeed. The new signature takes an
         // `onServiceReady` callback that flips RestartingService -> ImportComplete.
         coEvery { interfaceConfigManager.applyInterfaceChanges(any(), any()) } answers {
@@ -114,7 +126,7 @@ class MigrationViewModelTest {
             Result.success(Unit)
         }
 
-        viewModel = MigrationViewModel(migrationExporter, migrationImporter, interfaceConfigManager)
+        viewModel = MigrationViewModel(migrationExporter, migrationImporter, interfaceConfigManager, identityKeyProvider, identityRepository)
     }
 
     @After
@@ -579,6 +591,140 @@ class MigrationViewModelTest {
             viewModel.uiState.test {
                 assertEquals(MigrationUiState.Idle, awaitItem())
             }
+        }
+
+    // endregion
+
+    // region Identity Unlock After Import Tests
+
+    private fun stubLockedActiveIdentity(hash: String = "activehash1") {
+        val entity = mockk<LocalIdentityEntity>()
+        every { entity.identityHash } returns hash
+        coEvery { identityRepository.getActiveIdentitySync() } returns entity
+        // Without a password the locked key cannot be decrypted.
+        coEvery { identityKeyProvider.getDecryptedKeyData(hash, null) } returns
+            Result.failure(KeyWrongPasswordException("locked"))
+        coEvery { identityKeyProvider.requiresPassword(hash) } returns true
+    }
+
+    @Test
+    fun `import with locked active identity prompts for identity password`() =
+        runTest {
+            val mockUri = mockk<Uri>()
+            stubLockedActiveIdentity()
+            coEvery { migrationImporter.importData(mockUri, any(), any(), any()) } returns testImportResult
+
+            viewModel.importData(mockUri)
+            advanceUntilIdle()
+
+            assertTrue(
+                "Expected IdentityPasswordRequired but was ${viewModel.uiState.value}",
+                viewModel.uiState.value is MigrationUiState.IdentityPasswordRequired,
+            )
+            // Restart must not happen while the identity is still locked.
+            coVerify(exactly = 0) { interfaceConfigManager.applyInterfaceChanges(any(), any()) }
+        }
+
+    @Test
+    fun `wrong identity password re-prompts with error`() =
+        runTest {
+            val mockUri = mockk<Uri>()
+            stubLockedActiveIdentity()
+            coEvery { migrationImporter.importData(mockUri, any(), any(), any()) } returns testImportResult
+            viewModel.importData(mockUri)
+            advanceUntilIdle()
+
+            coEvery { identityKeyProvider.getDecryptedKeyData("activehash1", any<CharArray>()) } returns
+                Result.failure(KeyWrongPasswordException("wrong"))
+
+            viewModel.submitIdentityPassword("nope".toCharArray())
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertTrue("Expected IdentityPasswordRequired but was $state", state is MigrationUiState.IdentityPasswordRequired)
+            assertTrue((state as MigrationUiState.IdentityPasswordRequired).isWrongPassword)
+            assertEquals(1, state.wrongPasswordAttempt)
+        }
+
+    @Test
+    fun `second submit while unlock check runs does not queue a second restart`() =
+        runTest {
+            val mockUri = mockk<Uri>()
+            stubLockedActiveIdentity()
+            coEvery { migrationImporter.importData(mockUri, any(), any(), any()) } returns testImportResult
+            viewModel.importData(mockUri)
+            advanceUntilIdle()
+
+            val gate = kotlinx.coroutines.CompletableDeferred<Result<ByteArray>>()
+            coEvery { identityKeyProvider.getDecryptedKeyData("activehash1", any<CharArray>()) } coAnswers {
+                gate.await()
+            }
+
+            viewModel.submitIdentityPassword("first".toCharArray())
+            advanceUntilIdle()
+            // Still in-flight: the second tap must be a no-op.
+            viewModel.submitIdentityPassword("second".toCharArray())
+            advanceUntilIdle()
+
+            gate.complete(Result.success(ByteArray(1)))
+            advanceUntilIdle()
+
+            // restartAfterImport calls the manager inside withContext(
+            // Dispatchers.IO) — a real dispatcher in JVM tests that
+            // advanceUntilIdle does not drain. Poll in real time instead.
+            coVerify(timeout = 5000, exactly = 1) {
+                interfaceConfigManager.applyInterfaceChanges(any(), any())
+            }
+            advanceUntilIdle()
+            assertTrue(
+                "Expected ImportComplete but was ${viewModel.uiState.value}",
+                viewModel.uiState.value is MigrationUiState.ImportComplete,
+            )
+        }
+
+    @Test
+    fun `correct identity password restarts service and completes import`() =
+        runTest {
+            val mockUri = mockk<Uri>()
+            stubLockedActiveIdentity()
+            coEvery { migrationImporter.importData(mockUri, any(), any(), any()) } returns testImportResult
+            viewModel.importData(mockUri)
+            advanceUntilIdle()
+
+            coEvery { identityKeyProvider.getDecryptedKeyData("activehash1", any<CharArray>()) } returns
+                Result.success(ByteArray(1))
+
+            viewModel.submitIdentityPassword("right".toCharArray())
+            advanceUntilIdle()
+
+            // Same real-IO-dispatch race as the double-submit test above.
+            coVerify(timeout = 5000, exactly = 1) {
+                interfaceConfigManager.applyInterfaceChanges(any(), any())
+            }
+            advanceUntilIdle()
+            assertTrue(
+                "Expected ImportComplete but was ${viewModel.uiState.value}",
+                viewModel.uiState.value is MigrationUiState.ImportComplete,
+            )
+        }
+
+    @Test
+    fun `dismissing identity password dialog surfaces unlock error`() =
+        runTest {
+            val mockUri = mockk<Uri>()
+            stubLockedActiveIdentity()
+            coEvery { migrationImporter.importData(mockUri, any(), any(), any()) } returns testImportResult
+            viewModel.importData(mockUri)
+            advanceUntilIdle()
+
+            viewModel.onIdentityPasswordDismissed()
+            advanceUntilIdle()
+
+            assertTrue(
+                "Expected Error but was ${viewModel.uiState.value}",
+                viewModel.uiState.value is MigrationUiState.Error,
+            )
+            coVerify(exactly = 0) { interfaceConfigManager.applyInterfaceChanges(any(), any()) }
         }
 
     // endregion

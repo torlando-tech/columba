@@ -12,7 +12,7 @@
 # plan §8 STOP 2026-12-05). Encoded here 2026-12-06 (capstone closeout).
 ui/src/main/java/network/columba/app/ui/screens/BottomBarClearance.kt	C	scope-row: internal fun bottomBarClearance(): Dp — no node tree to reflow; A+B shipped via #1401. Evidence: issues/070 audit triage (issues/183), findings/capstone-gap-triage.md
 ui/src/main/java/network/columba/app/ui/screens/CallHistoryDisplayFormatters.kt	C	scope-row: internal fun localizedCodecProfileLabel — no node tree; A+B shipped via #1402; layer C belongs to the screens rendering the label. Evidence: issues/073 audit triage (issues/183), findings/capstone-gap-triage.md
-app/src/main/java/network/columba/app/ui/screens/MessagingScreenLifecycle.kt	A,C	scope-row: internal fun ConversationVisibilityEffect — side-effect-only, emits no UI; B shipped via #1413. Evidence: issues/084 audit triage (issues/183), findings/capstone-gap-triage.md
+ui/src/main/java/network/columba/app/ui/screens/MessagingScreenLifecycle.kt	A,C	scope-row: internal fun ConversationVisibilityEffect — side-effect-only, emits no UI; B shipped via #1413. Evidence: issues/084 audit triage (issues/183), findings/capstone-gap-triage.md
 app/src/main/java/network/columba/app/ui/screens/flasher/FlashTextRender.kt	C	scope-row: FlashText.asString() returns a String — no layout, nothing to reflow; A+B merged via #1415, duplicate #1417 closed unmerged by Main's ruling. Evidence: issues/104 disposition (2026-12-06), capstone/PRE-STATE.md §4, findings/capstone-gap-triage.md
 # The MapScreen A,C row (waived instrumented-only) was pruned 2026-12-08: its gaps
 # closed on main (MapScreenSemanticsTest.kt / FontScale / Landscape / Test all present).

@@ -669,7 +669,13 @@ class MigrationViewModelTest {
             gate.complete(Result.success(ByteArray(1)))
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { interfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            // restartAfterImport calls the manager inside withContext(
+            // Dispatchers.IO) — a real dispatcher in JVM tests that
+            // advanceUntilIdle does not drain. Poll in real time instead.
+            coVerify(timeout = 5000, exactly = 1) {
+                interfaceConfigManager.applyInterfaceChanges(any(), any())
+            }
+            advanceUntilIdle()
             assertTrue(
                 "Expected ImportComplete but was ${viewModel.uiState.value}",
                 viewModel.uiState.value is MigrationUiState.ImportComplete,
@@ -691,7 +697,11 @@ class MigrationViewModelTest {
             viewModel.submitIdentityPassword("right".toCharArray())
             advanceUntilIdle()
 
-            coVerify { interfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            // Same real-IO-dispatch race as the double-submit test above.
+            coVerify(timeout = 5000, exactly = 1) {
+                interfaceConfigManager.applyInterfaceChanges(any(), any())
+            }
+            advanceUntilIdle()
             assertTrue(
                 "Expected ImportComplete but was ${viewModel.uiState.value}",
                 viewModel.uiState.value is MigrationUiState.ImportComplete,

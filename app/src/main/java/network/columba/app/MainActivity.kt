@@ -1618,12 +1618,8 @@ fun ColumbaNavigation(
                     showSearchFilter = showSearchFilter,
                     onPeerClick = onPeerClick,
                     onStartChat = { destinationHash, displayName ->
-                        if (pendingSharedText != null) {
-                            sharedTextViewModel.assignToDestination(destinationHash)
-                        }
-                        if (pendingSharedImages != null) {
-                            sharedImageViewModel.assignToDestination(destinationHash)
-                        }
+                        // Assignment of pending shared content is owned by ContactsScreen's
+                        // onStartChatSlot handler (single owner; was previously duplicated here).
                         onStartChatSlot(destinationHash, displayName)
                     },
                     modifier = modifier,

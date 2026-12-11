@@ -3226,6 +3226,8 @@
     <string name="migration_encrypt_export_description">Choose a password to protect your export file. You will need this password to import the data on another device.</string>
     <string name="migration_encrypted_backup_title">Encrypted Backup</string>
     <string name="migration_encrypted_backup_description">This backup file is encrypted. Enter the password that was used during export.</string>
+    <string name="migration_identity_unlock_title">Unlock imported identity</string>
+    <string name="migration_identity_unlock_description">The active identity in this backup is password-protected. Enter its password to bring it online after the import.</string>
     <string name="migration_password_label">Password</string>
     <string name="migration_confirm_password_label">Confirm password</string>
     <plurals name="migration_count_identities">

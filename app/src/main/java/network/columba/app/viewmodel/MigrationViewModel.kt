@@ -6,6 +6,9 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import network.columba.app.R
+import network.columba.app.data.crypto.IdentityKeyProvider
+import network.columba.app.data.crypto.WrongPasswordException as KeyWrongPasswordException
+import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.migration.ExportResult
 import network.columba.app.migration.ImportResult
 import network.columba.app.migration.MigrationExporter
@@ -19,6 +22,7 @@ import network.columba.app.service.InterfaceConfigManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +44,8 @@ class MigrationViewModel
         private val migrationExporter: MigrationExporter,
         private val migrationImporter: MigrationImporter,
         private val interfaceConfigManager: InterfaceConfigManager,
+        private val identityKeyProvider: IdentityKeyProvider,
+        private val identityRepository: IdentityRepository,
     ) : ViewModel() {
         /**
          * UI state for the Migration screen.
@@ -347,44 +353,40 @@ class MigrationViewModel
                                 "Import completed: ${result.identitiesImported} identities, " +
                                     "${result.messagesImported} messages",
                             )
-                            // Show restarting dialog while service restarts
-                            _uiState.value = MigrationUiState.RestartingService(result)
 
-                            // Restart the service to load imported data. Dismiss the
-                            // RestartingService modal at Step 9 (RNS ready) instead
-                            // of waiting for Step 12 — Step 10's batch peer-identity
-                            // restoration runs for MINUTES on a fresh import (just
-                            // ingested N identities + their peer graphs), and Torlando
-                            // hit the spinner-forever bug while testing data import.
-                            // Same fix pattern as Manage Interfaces Apply (32e6549f)
-                            // and identity-switch (7dab6d68).
-                            Log.i(TAG, "Restarting service after import...")
-                            withContext(Dispatchers.IO) {
-                                interfaceConfigManager.applyInterfaceChanges(
-                                    onServiceReady = {
-                                        Log.i(TAG, "Service ready (Step 9) - dismissing migration restart modal")
-                                        _uiState.value = MigrationUiState.ImportComplete(result)
-                                    },
+                            // The import flipped the active row to the
+                            // exported active identity. If that identity is
+                            // password-protected and its key is not
+                            // decryptable yet, the service restart below
+                            // would refuse: ask for the identity's password
+                            // first so the import finishes with the service
+                            // actually running the imported identity.
+                            val activeHash = identityRepository.getActiveIdentitySync()?.identityHash
+                            val needsUnlock =
+                                activeHash != null &&
+                                    identityKeyProvider.getDecryptedKeyData(activeHash).isFailure &&
+                                    try {
+                                        identityKeyProvider.requiresPassword(activeHash)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        // Fail closed: an unreadable protection
+                                        // flag counts as protected, so the
+                                        // wizard asks for the password.
+                                        Log.e(TAG, "Reading identity protection failed", e)
+                                        true
+                                    }
+
+                            if (activeHash != null && needsUnlock) {
+                                Log.i(
+                                    TAG,
+                                    "Imported active identity requires password unlock before restart",
                                 )
-                            }.onSuccess {
-                                Log.i(TAG, "Service restart fully complete (Step 12)")
-                                // Defense-in-depth: re-assert ImportComplete in case
-                                // onServiceReady didn't fire (shouldn't happen on the
-                                // success path).
-                                _uiState.value = MigrationUiState.ImportComplete(result)
-                            }.onFailure { e ->
-                                Log.e(TAG, "Service restart failed", e)
-                                // The import succeeded but the restart did
-                                // not: e.g. the exported active identity is
-                                // password-protected and its key is not
-                                // decryptable yet. Marking complete would
-                                // leave the database pointing at an identity
-                                // the service never loaded — surface the
-                                // failure so the user can unlock instead.
-                                _uiState.value = MigrationUiState.Error(
-                                    (e as? UiMessageException)?.uiMessage
-                                        ?: UiMessage.Text(R.string.iface_apply_failed),
-                                )
+                                _uiState.value = MigrationUiState.IdentityPasswordRequired(result, activeHash)
+                            } else {
+                                // Show restarting dialog while service restarts
+                                _uiState.value = MigrationUiState.RestartingService(result)
+                                restartAfterImport(result)
                             }
                         }
                         is ImportResult.Error -> {
@@ -440,6 +442,82 @@ class MigrationViewModel
                 }
                 _uiState.value = MigrationUiState.ExportSaved
                 cleanupExportFiles()
+            }
+        }
+
+        /**
+         * Submit the imported identity's password: verify it by decrypting
+         * the stored key (which caches the key for the service), then
+         * restart so the wizard finishes with the imported identity online.
+         */
+        fun submitIdentityPassword(password: CharArray) {
+            val state = _uiState.value as? MigrationUiState.IdentityPasswordRequired ?: return
+            viewModelScope.launch {
+                identityKeyProvider
+                    .getDecryptedKeyData(state.identityHash, password)
+                    .onFailure { e ->
+                        Log.w(TAG, "Identity password rejected after import", e)
+                        _uiState.value =
+                            if (e is KeyWrongPasswordException) {
+                                state.copy(isWrongPassword = true)
+                            } else {
+                                MigrationUiState.Error(UiMessage.Text(R.string.iface_apply_failed))
+                            }
+                    }
+                    .onSuccess {
+                        _uiState.value = MigrationUiState.RestartingService(state.result)
+                        restartAfterImport(state.result)
+                    }
+            }
+        }
+
+        /**
+         * Password dialog dismissed without answering: the imported
+         * identity stays locked, so the restart cannot load it. Surface the
+         * unlock requirement instead of a fake completion.
+         */
+        fun onIdentityPasswordDismissed() {
+            val state = _uiState.value as? MigrationUiState.IdentityPasswordRequired ?: return
+            _uiState.value =
+                MigrationUiState.Error(UiMessage.Text(R.string.iface_apply_requires_unlock))
+            Log.w(TAG, "Identity password dismissed; imported identity ${state.identityHash} stays locked")
+        }
+
+        /**
+         * Restart the service to load imported data. Dismiss the
+         * RestartingService modal at Step 9 (RNS ready) instead of waiting
+         * for Step 12 — Step 10's batch peer-identity restoration runs for
+         * MINUTES on a fresh import (just ingested N identities + their peer
+         * graphs), and Torlando hit the spinner-forever bug while testing
+         * data import. Same fix pattern as Manage Interfaces Apply
+         * (32e6549f) and identity-switch (7dab6d68).
+         */
+        private suspend fun restartAfterImport(result: ImportResult.Success) {
+            Log.i(TAG, "Restarting service after import...")
+            withContext(Dispatchers.IO) {
+                interfaceConfigManager.applyInterfaceChanges(
+                    onServiceReady = {
+                        Log.i(TAG, "Service ready (Step 9) - dismissing migration restart modal")
+                        _uiState.value = MigrationUiState.ImportComplete(result)
+                    },
+                )
+            }.onSuccess {
+                Log.i(TAG, "Service restart fully complete (Step 12)")
+                // Defense-in-depth: re-assert ImportComplete in case
+                // onServiceReady didn't fire (shouldn't happen on the
+                // success path).
+                _uiState.value = MigrationUiState.ImportComplete(result)
+            }.onFailure { e ->
+                Log.e(TAG, "Service restart failed", e)
+                // The import succeeded but the restart did not: the active
+                // identity's key is not decryptable. Marking complete would
+                // leave the database pointing at an identity the service
+                // never loaded — surface the failure so the user can unlock
+                // instead.
+                _uiState.value = MigrationUiState.Error(
+                    (e as? UiMessageException)?.uiMessage
+                        ?: UiMessage.Text(R.string.iface_apply_failed),
+                )
             }
         }
 
@@ -513,6 +591,17 @@ sealed class MigrationUiState {
 
     data class RestartingService(
         val result: ImportResult.Success,
+    ) : MigrationUiState()
+
+    /**
+     * The imported backup's active identity is password-protected and its
+     * key is not decryptable yet: collect the identity password before the
+     * service restart so the wizard finishes with the identity online.
+     */
+    data class IdentityPasswordRequired(
+        val result: ImportResult.Success,
+        val identityHash: String,
+        val isWrongPassword: Boolean = false,
     ) : MigrationUiState()
 
     data class ImportComplete(

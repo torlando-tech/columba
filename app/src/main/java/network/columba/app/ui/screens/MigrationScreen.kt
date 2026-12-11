@@ -181,6 +181,9 @@ fun MigrationScreen(
             is MigrationUiState.PasswordRequired, is MigrationUiState.WrongPassword -> {
                 // Handled by dialogs below
             }
+            is MigrationUiState.IdentityPasswordRequired -> {
+                // Handled by the identity-password dialog below
+            }
             is MigrationUiState.ImportComplete -> {
                 snackbarHostState.showSnackbar(
                     context.getString(
@@ -313,6 +316,22 @@ fun MigrationScreen(
                 },
             )
         }
+    }
+
+    // Imported-identity Password Dialog (backup's active identity locked)
+    if (currentState is MigrationUiState.IdentityPasswordRequired) {
+        PasswordDialog(
+            title = stringResource(R.string.migration_identity_unlock_title),
+            description = stringResource(R.string.migration_identity_unlock_description),
+            isConfirmMode = false,
+            isWrongPassword = currentState.isWrongPassword,
+            onConfirm = { password ->
+                viewModel.submitIdentityPassword(password.toCharArray())
+            },
+            onDismiss = {
+                viewModel.onIdentityPasswordDismissed()
+            },
+        )
     }
 
     // Import Confirmation Dialog

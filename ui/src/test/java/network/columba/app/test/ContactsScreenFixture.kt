@@ -1,6 +1,9 @@
 package network.columba.app.test
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.service.RelayInfo
@@ -22,30 +25,52 @@ import network.columba.app.viewmodel.ContactsState
  * announce flips [announceSuccess] only when [announceSuccessOnTrigger] is set
  * (the explicit wiring the old mock test performed).
  */
+@Suppress("LongParameterList") // mirrors the VM surface the state+callbacks seam hoisted
 class ContactsScreenFixture(
-    var contactsState: ContactsState = ContactsState(),
-    var contactCount: Int = 0,
-    var searchQuery: String = "",
-    var selectedContactTypes: Set<NodeType> = emptySet(),
-    var currentRelayInfo: RelayInfo? = null,
-    var announceSearchQuery: String = "",
-    var announceCount: Int = 0,
-    var isAnnouncing: Boolean = false,
-    var announceSuccess: Boolean = false,
-    var announceError: AnnounceError? = null,
-    var hasPendingSharedText: Boolean = false,
-    var hasPendingSharedImages: Boolean = false,
-    /** Decoded deep link, keyed by the raw lxma:// input; null decodes to nothing. */
-    var decodeQrCodeResults: Map<String, Pair<String, ByteArray>> = emptyMap(),
-    /** Known existing contacts, keyed by destination hash. */
-    var existingContacts: Map<String, EnrichedContact> = emptyMap(),
-    /** Result the manual-entry dialog's confirm resolves to. */
-    var addContactFromInputResult: AddContactResult = AddContactResult.Success,
-    /** When true, triggering an announce flips [announceSuccess] (toast path). */
-    var announceSuccessOnTrigger: Boolean = false,
-    /** Optional extra behavior for pin toggles; recorded first, then invoked. */
-    var togglePinBehavior: ((String) -> Unit)? = null,
+    contactsState: ContactsState = ContactsState(),
+    contactCount: Int = 0,
+    searchQuery: String = "",
+    selectedContactTypes: Set<NodeType> = emptySet(),
+    currentRelayInfo: RelayInfo? = null,
+    announceSearchQuery: String = "",
+    announceCount: Int = 0,
+    isAnnouncing: Boolean = false,
+    announceSuccess: Boolean = false,
+    announceError: AnnounceError? = null,
+    hasPendingSharedText: Boolean = false,
+    hasPendingSharedImages: Boolean = false,
 ) {
+    // Compose-observable so a callback that mutates the fixture recomposes the
+    // rendered screen (the flow-backed mock VMs the tests replaced).
+    var contactsState: ContactsState by mutableStateOf(contactsState)
+    var contactCount: Int by mutableStateOf(contactCount)
+    var searchQuery: String by mutableStateOf(searchQuery)
+    var selectedContactTypes: Set<NodeType> by mutableStateOf(selectedContactTypes)
+    var currentRelayInfo: RelayInfo? by mutableStateOf(currentRelayInfo)
+    var announceSearchQuery: String by mutableStateOf(announceSearchQuery)
+    var announceCount: Int by mutableStateOf(announceCount)
+    var isAnnouncing: Boolean by mutableStateOf(isAnnouncing)
+    var announceSuccess: Boolean by mutableStateOf(announceSuccess)
+    var announceError: AnnounceError? by mutableStateOf(announceError)
+    var hasPendingSharedText: Boolean by mutableStateOf(hasPendingSharedText)
+    var hasPendingSharedImages: Boolean by mutableStateOf(hasPendingSharedImages)
+    /** Decoded deep link, keyed by the raw lxma:// input; null decodes to nothing. */
+    var decodeQrCodeResults: Map<String, Pair<String, ByteArray>> = emptyMap()
+    /** Known existing contacts, keyed by destination hash. */
+    var existingContacts: Map<String, EnrichedContact> = emptyMap()
+    /** Result the manual-entry dialog's confirm resolves to. */
+    var addContactFromInputResult: AddContactResult = AddContactResult.Success
+    /** When true, triggering an announce flips [announceSuccess] (toast path). */
+    var announceSuccessOnTrigger: Boolean = false
+    /** Optional extra behavior for pin toggles; recorded first, then invoked. */
+    var togglePinBehavior: ((String) -> Unit)? = null
+    /**
+     * When true, a search-query callback also updates [searchQuery] so the UI
+     * follows it (the flow-bound mock the chip/filter tests replaced); the
+     * unbound mock left the query untouched so the field's internal state
+     * survived across keystrokes.
+     */
+    var updateSearchQueryOnType: Boolean = false
     val onSearchQueryChangedCalls = mutableListOf<String>()
     val updateSelectedContactTypesCalls = mutableListOf<Set<NodeType>>()
     val togglePinCalls = mutableListOf<String>()
@@ -96,7 +121,9 @@ class ContactsScreenFixture(
             hasPendingSharedImages = hasPendingSharedImages,
             onSearchQueryChange = { raw ->
                 onSearchQueryChangedCalls += raw
-                searchQuery = raw
+                if (updateSearchQueryOnType) {
+                    searchQuery = raw
+                }
             },
             onUpdateSelectedContactTypes = { types ->
                 updateSelectedContactTypesCalls += types

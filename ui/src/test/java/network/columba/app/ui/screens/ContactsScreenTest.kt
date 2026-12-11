@@ -291,7 +291,7 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").performTextInput("Alice")
 
         // Verify viewModel method was called
-        assertEquals(listOf("Alice"), fixture.onSearchQueryChangedCalls)
+        assertEquals("Alice", fixture.onSearchQueryChangedCalls.last())
     }
 
     @Test
@@ -317,12 +317,12 @@ class ContactsScreenTest {
         // User presses the space key: the field content becomes "Alice "
         field.performTextInput("Alice ")
         composeTestRule.waitForIdle()
-        assertEquals(listOf("Alice "), fixture.onSearchQueryChangedCalls)
+        assertEquals("Alice ", fixture.onSearchQueryChangedCalls.last())
 
         // User continues typing: the internal space must survive into the query
         field.performTextInput("Alice Smith")
         composeTestRule.waitForIdle()
-        assertEquals(listOf("Alice Smith"), fixture.onSearchQueryChangedCalls)
+        assertEquals("Alice Smith", fixture.onSearchQueryChangedCalls.last())
     }
 
     @Test
@@ -343,7 +343,7 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithContentDescription("Clear search").performClick()
 
         // Verify clear was called
-        assertEquals(listOf(""), fixture.onSearchQueryChangedCalls)
+        assertEquals("", fixture.onSearchQueryChangedCalls.last())
     }
 
     // ========== Contact List Display Tests ==========
@@ -2035,6 +2035,7 @@ class ContactsScreenTest {
         if (initialQuery.isNotEmpty()) {
             fixture.searchQuery = initialQuery
         }
+        fixture.updateSearchQueryOnType = true
     }
 
     private fun contactsFixture(

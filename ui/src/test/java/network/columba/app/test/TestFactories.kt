@@ -159,6 +159,7 @@ object TestFactories {
         lastSeenTimestamp = lastSeenTimestamp,
     )
 
+    @Suppress("LongParameterList") // pre-existing 10-arg factory; flagged only in the wave-B tree
     fun createAnnounce(
         destinationHash: String = TEST_DEST_HASH,
         peerName: String = "Test Peer",

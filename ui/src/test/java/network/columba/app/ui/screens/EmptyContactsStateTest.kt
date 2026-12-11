@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -96,4 +97,6 @@ class EmptyContactsStateTest {
     private fun mount() {
         composeRule.mountInPane { EmptyContactsState(modifier = Modifier.fillMaxSize()) }
     }
+
+    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 }

@@ -288,6 +288,9 @@ class MemoryDiagnosticsTest {
         MemoryDiagnostics.stop()
         MemoryDiagnostics.stop()
         assertEquals(1, platform.unregisters)
+        // The test platform is injected: stop must not release it (release is for the
+        // production sampler thread; an off/on cycle then reuses the fake unchanged).
+        assertEquals(0, platform.releases)
     }
 
     @Test
@@ -416,6 +419,12 @@ class MemoryDiagnosticsTest {
 
         override fun cancel(sample: Runnable) {
             if (pending === sample) pending = null
+        }
+
+        var releases = 0
+
+        override fun release() {
+            releases++
         }
 
         fun advance(milliseconds: Long = 60_000L) {

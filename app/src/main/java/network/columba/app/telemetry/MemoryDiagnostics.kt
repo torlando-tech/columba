@@ -70,6 +70,9 @@ object MemoryDiagnostics {
                 previous.onHighMemory = null
                 previous.platform.cancel(previous)
                 previous.platform.unregisterTrimCallback()
+                // The production platform owns a sampler thread; releasing it keeps consent
+                // off/on cycles from accumulating threads. Test fakes own nothing.
+                if (testPlatform == null) previous.platform.release()
             }
             ring.fill(0)
             operations.fill(0)
@@ -356,11 +359,18 @@ internal interface MemoryDiagnosticsPlatform {
     )
 
     fun cancel(sample: Runnable)
+
+    /** Frees sampler resources; called once per session at stop, never reused afterwards. */
+    fun release()
 }
 
 private class AndroidMemoryDiagnosticsPlatform(
     private val application: Context,
 ) : MemoryDiagnosticsPlatform {
+    private companion object {
+        const val JOIN_TIMEOUT_MILLIS = 500L
+    }
+
     // Sampling runs ActivityManager.getMyMemoryState — synchronous binder IPC to system_server
     // with no timeout. On the main looper (the old wiring) a slow system_server stalled the UI
     // thread and produced real ANRs (COLUMBA-F9); run it on a dedicated low-priority thread.
@@ -440,5 +450,13 @@ private class AndroidMemoryDiagnosticsPlatform(
 
     override fun cancel(sample: Runnable) {
         handler.removeCallbacks(sample)
+    }
+
+    override fun release() {
+        samplerThread.quitSafely()
+        // Bounded join: consent-off must not block the caller on a mid-flight poll; quitSafely
+        // lets the in-flight message finish, and a timed-out join just leaks that one thread
+        // instead of stalling the caller.
+        samplerThread.join(JOIN_TIMEOUT_MILLIS)
     }
 }

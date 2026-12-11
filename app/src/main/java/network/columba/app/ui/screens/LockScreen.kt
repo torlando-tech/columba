@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -65,6 +68,10 @@ fun LockScreen(
     var wrongPassword by remember { mutableStateOf(false) }
     var unlockAttempt by remember { mutableIntStateOf(0) }
     var biometricAttempt by remember { mutableIntStateOf(0) }
+    // Key decryption takes a second or three: show progress on the Unlock
+    // button between tap and verdict (success swaps the lock for the app,
+    // failure re-enables the button and shows the wrong-password error).
+    var isVerifying by remember { mutableStateOf(false) }
 
     // Re-read protection on every lock-screen composition: it is cached from the
     // previous lock engagement and may have changed while the app was unlocked
@@ -106,11 +113,13 @@ fun LockScreen(
     LaunchedEffect(unlockAttempt) {
         if (unlockAttempt == 0) return@LaunchedEffect
         val chars = password.toCharArray()
+        isVerifying = true
         try {
             val ok = viewModel.unlockWithPassword(chars)
             if (!ok) wrongPassword = true
         } finally {
             chars.fill(' ')
+            isVerifying = false
         }
     }
 
@@ -157,7 +166,16 @@ fun LockScreen(
                 Button(
                     onClick = { unlockAttempt++ },
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = !isVerifying,
                 ) {
+                    if (isVerifying) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(stringResource(R.string.app_lock_unlock_button))
                 }
 

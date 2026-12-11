@@ -5,15 +5,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.db.entity.BlockedPeerEntity
+import network.columba.app.test.BlockedUsersScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.BlockedUsersViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,7 +22,7 @@ import java.io.File
 /**
  * Layer A for [BlockedUsersScreen]
  * (`.scratch/ui-extraction-harness/plan-harness.md` §2): the merged accessibility tree of
- * the real screen over a ViewModel seam pinned to one blocked-peer list per key state —
+ * the real screen over a fixture seam pinned to one blocked-peer list per key state —
  * a populated list (one named peer with blackhole on, one unnamed peer with it off, so
  * both the display-name and the truncated-hash label branches are in the golden), the
  * empty state, and the unblock-confirmation dialog opened from the first row.
@@ -37,7 +32,7 @@ import java.io.File
  * is the part of this screen most likely to regress silently.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the files under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the files under `ui/src/test/resources/semantics/`
  * instead of asserting against them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -110,16 +105,10 @@ class BlockedUsersScreenSemanticsTest {
     }
 
     private fun render(peers: List<BlockedPeerEntity>) {
-        val viewModel = mockk<BlockedUsersViewModel>()
-        every { viewModel.blockedPeers } returns MutableStateFlow(peers)
-        every { viewModel.unblockUser(any()) } just Runs
-        every { viewModel.toggleBlackhole(any(), any()) } just Runs
+        val fixture = BlockedUsersScreenFixture(peers)
         composeRule.setContent {
             MaterialTheme {
-                BlockedUsersScreen(
-                    onBackClick = {},
-                    viewModel = viewModel,
-                )
+                fixture.Render()
             }
         }
         composeRule.waitForIdle()
@@ -187,7 +176,7 @@ class BlockedUsersScreenSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     companion object {

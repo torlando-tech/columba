@@ -19,18 +19,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
 import network.columba.app.data.db.entity.BlockedPeerEntity
+import network.columba.app.test.BlockedUsersScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.BlockedUsersViewModel
+import network.columba.app.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -42,8 +37,8 @@ import org.robolectric.shadows.ShadowToast
 /**
  * Layer B for [BlockedUsersScreen] (issue 069): the interaction contract, which for this
  * screen is a confirm-then-persist flow, so both halves of it are pinned — every action
- * reaches the ViewModel with the right argument, and the guarded path (open the dialog,
- * cancel it) persists nothing.
+ * is recorded with the right argument, and the guarded path (open the dialog, cancel it)
+ * persists nothing.
  *
  * Covered: the back action; one card per blocked peer with its display name or truncated
  * hash prefix and the formatted blocked-on date; the blackhole switch reflecting the
@@ -51,10 +46,10 @@ import org.robolectric.shadows.ShadowToast
  * dialog naming that peer without persisting; cancel leaving the peer blocked with no
  * toast; confirm persisting exactly that peer, closing the dialog and toasting it.
  *
- * The ViewModel is the seam and only the methods the screen reaches are stubbed — no
- * relaxed mocks. The row actions and the dialog's confirm share the label "Unblock", and
- * the dialog lives in its own compose window, so [clickDialogConfirm] selects it by
- * window rather than by text.
+ * The fixture is the seam: the screen's row actions and dialog confirm record into its
+ * call lists instead of being stubbed on a mock, so there are no relaxed mocks. The row
+ * actions and the dialog's confirm share the label "Unblock", and the dialog lives in its
+ * own compose window, so [clickDialogConfirm] selects it by window rather than by text.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -119,32 +114,30 @@ class BlockedUsersScreenTest {
 
     @Test
     fun blackholeSwitch_on_clicked_persistsDisabledForThatPeerOnly() {
-        val viewModel = render()
+        val fixture = render()
 
         composeRule.onAllNodes(isToggleable())[0].performClick()
 
-        verify(exactly = 1) { viewModel.toggleBlackhole(NAMED_PEER, false) }
-        verify(exactly = 0) { viewModel.toggleBlackhole(UNNAMED_PEER, any()) }
-        // the screen never flips the flag itself: with the flow pinned the switch keeps the
+        assertEquals(listOf(NAMED_PEER to false), fixture.toggleBlackholeCalls)
+        // the screen never flips the flag itself: with the list pinned the switch keeps the
         // persisted value until the repository republishes it
         composeRule.onAllNodes(isToggleable())[0].assertIsOn()
     }
 
     @Test
     fun blackholeSwitch_off_clicked_persistsEnabledForThatPeerOnly() {
-        val viewModel = render()
+        val fixture = render()
 
         composeRule.onAllNodes(isToggleable())[1].performScrollTo().performClick()
 
-        verify(exactly = 1) { viewModel.toggleBlackhole(UNNAMED_PEER, true) }
-        verify(exactly = 0) { viewModel.toggleBlackhole(NAMED_PEER, any()) }
+        assertEquals(listOf(UNNAMED_PEER to true), fixture.toggleBlackholeCalls)
         // the same guard on the off state: no optimistic toggle either way
         composeRule.onAllNodes(isToggleable())[1].performScrollTo().assertIsOff()
     }
 
     @Test
     fun unblockAction_click_opensDialogNamingPeerWithoutPersisting() {
-        val viewModel = render()
+        val fixture = render()
 
         composeRule.onAllNodesWithText(resText(R.string.blocked_users_unblock))[0].performClick()
 
@@ -152,7 +145,7 @@ class BlockedUsersScreenTest {
         composeRule
             .onNodeWithText(resText(R.string.blocked_users_unblock_body))
             .assertIsDisplayed()
-        verify(exactly = 0) { viewModel.unblockUser(any()) }
+        assertTrue(fixture.unblockCalls.isEmpty())
     }
 
     @Test
@@ -170,31 +163,30 @@ class BlockedUsersScreenTest {
 
     @Test
     fun unblockDialog_cancel_closesWithoutUnblockingOrToasting() {
-        val viewModel = render()
+        val fixture = render()
         openUnblockDialog(index = 0)
 
         composeRule.onNodeWithText(resText(R.string.cancel)).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Unblock Alice Nomad?").assertDoesNotExist()
-        verify(exactly = 0) { viewModel.unblockUser(any()) }
+        assertTrue(fixture.unblockCalls.isEmpty())
         assertNull(ShadowToast.getTextOfLatestToast())
         composeRule.onNodeWithText(NAMED_PEER.displayName!!).assertIsDisplayed()
     }
 
     @Test
     fun unblockDialog_confirm_unblocksThatPeerClosesDialogAndToasts() {
-        val viewModel = render()
+        val fixture = render()
         openUnblockDialog(index = 0)
 
         clickDialogConfirm()
 
-        verify(exactly = 1) { viewModel.unblockUser(NAMED_PEER) }
-        verify(exactly = 0) { viewModel.unblockUser(UNNAMED_PEER) }
+        assertEquals(listOf(NAMED_PEER), fixture.unblockCalls)
         composeRule.onNodeWithText("Unblock Alice Nomad?").assertDoesNotExist()
         assertEquals("Unblocked Alice Nomad", ShadowToast.getTextOfLatestToast())
         // the row disappears because the repository's flow changes, not because the screen
-        // removed it: with the flow pinned here the card must survive the confirm
+        // removed it: with the list pinned here the card must survive the confirm
         composeRule.onNodeWithText(NAMED_PEER.displayName!!).assertIsDisplayed()
     }
 
@@ -211,7 +203,7 @@ class BlockedUsersScreenTest {
      * action and lives in the dialog's own compose window, so no text matcher can single it
      * out. Locate it by window instead — the root that hosts the dialog title — then deliver a
      * real touch at its centre, so this stays the user's path: a confirm that stops accepting
-     * taps fails the `unblockUser` verification rather than passing on a stored callback.
+     * taps fails the recorded-call assertion rather than passing on a stored callback.
      */
     private fun clickDialogConfirm() {
         val title = resText(R.string.blocked_users_unblock_title, NAMED_PEER.displayName!!)
@@ -245,21 +237,15 @@ class BlockedUsersScreenTest {
         return nodes
     }
 
-    private fun render(onBackClick: () -> Unit = {}): BlockedUsersViewModel {
-        val viewModel = mockk<BlockedUsersViewModel>()
-        every { viewModel.blockedPeers } returns MutableStateFlow(PEERS)
-        every { viewModel.unblockUser(any()) } just Runs
-        every { viewModel.toggleBlackhole(any(), any()) } just Runs
+    private fun render(onBackClick: () -> Unit = {}): BlockedUsersScreenFixture {
+        val fixture = BlockedUsersScreenFixture(PEERS)
         composeRule.setContent {
             MaterialTheme {
-                BlockedUsersScreen(
-                    onBackClick = onBackClick,
-                    viewModel = viewModel,
-                )
+                fixture.Render(onBackClick = onBackClick)
             }
         }
         composeRule.waitForIdle()
-        return viewModel
+        return fixture
     }
 
     private fun resText(

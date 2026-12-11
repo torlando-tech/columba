@@ -24,14 +24,11 @@ import org.robolectric.annotation.Config
 class BlockedUsersScreenLandscapeTest : BlockedUsersScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsBlockedUsersScreenReachable() {
-        val viewModel = pinnedPeersViewModel()
+        val fixture = pinnedPeersFixture()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
-                    BlockedUsersScreen(
-                        onBackClick = {},
-                        viewModel = viewModel,
-                    )
+                    fixture.Render()
                 }
             }
         }

@@ -181,6 +181,8 @@ columba:
     active: true
   NoVerifyOnlyTests:
     active: true
+  PasswordKeyboardTypeRequired:
+    active: true
   ReflectivelyKeptRequired:
     active: true
   ScrollableAlertDialog:

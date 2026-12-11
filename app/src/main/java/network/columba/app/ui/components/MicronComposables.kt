@@ -292,6 +292,18 @@ private fun MicronLineComposable(
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp),
                             singleLine = false,
+                            // Masked Micron fields are password-like: pair the
+                            // glyph masking with the password IME (no
+                            // autocorrect/suggestions).
+                            keyboardOptions =
+                                androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType =
+                                        if (element.masked) {
+                                            androidx.compose.ui.text.input.KeyboardType.Password
+                                        } else {
+                                            androidx.compose.ui.text.input.KeyboardType.Text
+                                        },
+                                ),
                             visualTransformation =
                                 if (element.masked) {
                                     androidx.compose.ui.text.input

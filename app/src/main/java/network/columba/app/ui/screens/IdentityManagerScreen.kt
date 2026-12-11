@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,13 +70,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.util.launchSafely
@@ -1009,20 +1007,16 @@ private fun PasswordProtectionDialog(
                         )
                     }
                     false -> {
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = newPassword,
                             onValueChange = { newPassword = it },
                             label = { Text(stringResource(R.string.identity_password_new)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = confirmPassword,
                             onValueChange = { confirmPassword = it },
                             label = { Text(stringResource(R.string.identity_password_confirm)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -1031,40 +1025,32 @@ private fun PasswordProtectionDialog(
                             stringResource(R.string.identity_password_change),
                             style = MaterialTheme.typography.titleSmall,
                         )
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = currentPassword,
                             onValueChange = { currentPassword = it },
                             label = { Text(stringResource(R.string.identity_password_old)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = newPassword,
                             onValueChange = { newPassword = it },
                             label = { Text(stringResource(R.string.identity_password_new)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = changeConfirmPassword,
                             onValueChange = { changeConfirmPassword = it },
                             label = { Text(stringResource(R.string.identity_password_confirm)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
                             stringResource(R.string.identity_password_remove),
                             style = MaterialTheme.typography.titleSmall,
                         )
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = removePassword,
                             onValueChange = { removePassword = it },
                             label = { Text(stringResource(R.string.identity_password_old)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
@@ -1136,16 +1122,10 @@ private fun ExportPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.export_auth_password_body))
-                OutlinedTextField(
+                PasswordTextField(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.identity_password_old)) },
-                    // Match the migration password dialogs: password input
-                    // type disables suggestions and gives the IME's number
-                    // row for digits.
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1184,16 +1164,10 @@ private fun SwitchPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.identity_switch_password_body))
-                OutlinedTextField(
+                PasswordTextField(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.identity_password_old)) },
-                    // Match the migration password dialogs: password input
-                    // type disables suggestions and gives the IME's number
-                    // row for digits.
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

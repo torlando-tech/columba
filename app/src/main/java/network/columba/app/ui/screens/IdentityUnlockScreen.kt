@@ -26,7 +26,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,12 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
+import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
 import network.columba.app.viewmodel.IdentityUnlockUiState
@@ -257,12 +256,10 @@ fun IdentityUnlockScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.unlock_start_fresh_body))
                     if (startFreshNeedsPassword) {
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = startFreshPassword,
                             onValueChange = { startFreshPassword = it },
                             label = { Text(stringResource(R.string.identity_password_old)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                         )
                     }
                 }
@@ -387,12 +384,10 @@ private fun PortableImportPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.export_auth_password_body))
-                OutlinedTextField(
+                PasswordTextField(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.identity_password_old)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

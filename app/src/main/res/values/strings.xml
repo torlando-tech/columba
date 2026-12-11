@@ -2311,6 +2311,7 @@
     <!-- App lock (identity key protection) -->
     <string name="app_lock_title">App Lock</string>
     <string name="app_lock_subtitle">Enter your password or use your screen lock to continue</string>
+    <string name="app_lock_subtitle_password">Enter your password to continue</string>
     <string name="app_lock_unlock_button">Unlock</string>
     <string name="app_lock_wrong_password">Incorrect password</string>
     <string name="app_lock_no_credential">No screen lock is set on this device. Set one up to use App Lock.</string>

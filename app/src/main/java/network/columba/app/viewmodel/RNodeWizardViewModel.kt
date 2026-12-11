@@ -1009,8 +1009,14 @@ class RNodeWizardViewModel
                 // 1. BLE scan FIRST - this definitively identifies BLE devices
                 performBleScan(bleDeviceAddresses, devices)
 
-                // 2. Check bonded devices - classify based on BLE scan results and cache
-                addBondedRNodes(bleDeviceAddresses, devices)
+                // 2. Check bonded devices - classify based on BLE scan results and cache.
+                // bondedDevices and the per-device name reads are binder calls into the
+                // Bluetooth process (COLUMBA-F7); keep them off the main thread like the
+                // scanner calls inside performBleScan. Touches only the local devices map;
+                // results land in state via finalizeScan below.
+                withContext(Dispatchers.IO) {
+                    addBondedRNodes(bleDeviceAddresses, devices)
+                }
 
                 // 3. Update selectedDevice if found during scan (for edit mode)
                 val updatedSelected = updateSelectedFromScan(devices.values)

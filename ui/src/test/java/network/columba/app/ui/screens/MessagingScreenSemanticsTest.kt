@@ -197,7 +197,7 @@ class MessagingScreenSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists()) {
             dir = requireNotNull(dir.parentFile) { "no Gradle root above ${dir.path}" }
         }
-        return File(dir, "app/src/test/resources/semantics")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private companion object {

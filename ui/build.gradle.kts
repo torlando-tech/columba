@@ -78,6 +78,9 @@ dependencies {
     // Copied from :app — migrated components use material/lucide icons.
     implementation("com.composables:icons-lucide-android:2.2.1")
     implementation(libs.zxing.core)
+    // Copied from :app — MarkdownMessageText renders markdown via mikepenz renderer.
+    implementation(libs.markdown.renderer.m3)
+    implementation(libs.markdown.renderer.code)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

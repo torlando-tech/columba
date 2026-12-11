@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Manages location permissions for the Map feature.

@@ -75,18 +75,17 @@ class MessagingScreenFontScaleTest {
     // ========== Helpers ==========
 
     private fun renderLongConversation() {
-        val viewModel =
-            MessagingScreenHarnessFixtures.messagingViewModel(
+        val fixture =
+            MessagingScreenHarnessFixtures.messagingScreen(
                 // Newest first, the order the view model pages them in
                 messages = MessagingTestFixtures.createMultipleMessages(MESSAGE_COUNT).reversed(),
             )
         composeTestRule.setContent {
             WithFontScale(FONT_SCALE) {
-                MessagingScreen(
+                fixture.render(
                     destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                     peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                     onBackClick = {},
-                    viewModel = viewModel,
                 )
             }
         }

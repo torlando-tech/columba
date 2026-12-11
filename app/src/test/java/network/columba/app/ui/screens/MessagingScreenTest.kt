@@ -47,6 +47,8 @@ import network.columba.app.R
 import network.columba.app.audio.VoiceMessageRecordingState
 import network.columba.app.audio.VoiceMessageFormat
 import network.columba.app.service.SyncProgress
+import network.columba.app.test.MessagingScreenFixture
+import network.columba.app.viewmodel.ReactionModeState
 import network.columba.app.test.MessagingTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.waitForCondition
@@ -63,14 +65,8 @@ import network.columba.app.ui.model.ThreadPillUi
 import network.columba.app.ui.model.ThreadSheetUiState
 import network.columba.app.ui.model.ThreadViewUi
 import network.columba.app.viewmodel.ContactToggleResult
-import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ComposerSendResult
-import io.mockk.Runs
-import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -136,87 +132,11 @@ class MessagingScreenTest {
 
     val composeTestRule get() = composeRule
 
-    private lateinit var mockViewModel: MessagingViewModel
+    private lateinit var fixture: MessagingScreenFixture
 
-    @Suppress("NoRelaxedMocks") // MessagingViewModel is a complex Android ViewModel with many internal behaviors
     @Before
     fun setup() {
-        mockViewModel = mockk(relaxed = true)
-
-        // Stub void methods called by UI interactions
-        every { mockViewModel.syncFromPropagationNode() } just Runs
-        every { mockViewModel.toggleContact() } just Runs
-        every { mockViewModel.sendMessage(any(), any()) } just Runs
-        every { mockViewModel.clearSelectedImage() } just Runs
-        every { mockViewModel.loadMessages(any(), any(), any()) } just Runs
-        every { mockViewModel.loadImageAsync(any(), any()) } just Runs
-        every { mockViewModel.clearReplyTo() } just Runs
-        every { mockViewModel.loadReplyPreviewAsync(any(), any()) } just Runs
-
-        // Setup default mock returns
-        every { mockViewModel.messages } returns flowOf(PagingData.empty())
-        every { mockViewModel.announceInfo } returns MutableStateFlow(null)
-        every { mockViewModel.peerActivity } returns MutableStateFlow(null)
-        every { mockViewModel.currentConversationHash } returns
-            MutableStateFlow(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH)
-        every { mockViewModel.selectedImageData } returns MutableStateFlow(null)
-        every { mockViewModel.selectedImageFormat } returns MutableStateFlow(null)
-        every { mockViewModel.isProcessingImage } returns MutableStateFlow(false)
-        every { mockViewModel.isSyncing } returns MutableStateFlow(false)
-        every { mockViewModel.syncProgress } returns MutableStateFlow(SyncProgress.Idle)
-        every { mockViewModel.isContactSaved } returns MutableStateFlow(false)
-        every { mockViewModel.isSending } returns MutableStateFlow(false)
-        every { mockViewModel.manualSyncResult } returns MutableSharedFlow()
-        every { mockViewModel.loadedImageIds } returns MutableStateFlow(emptySet())
-        every { mockViewModel.contactToggleResult } returns MutableSharedFlow()
-        // File attachment mocks
-        every { mockViewModel.selectedFileAttachments } returns MutableStateFlow(emptyList())
-        every { mockViewModel.totalAttachmentSize } returns MutableStateFlow(0)
-        every { mockViewModel.fileAttachmentError } returns MutableSharedFlow()
-        every { mockViewModel.composerSendResult } returns MutableSharedFlow()
-        every { mockViewModel.isProcessingFile } returns MutableStateFlow(false)
-        // Location sharing mocks
-        every { mockViewModel.contacts } returns MutableStateFlow(emptyList())
-        every { mockViewModel.locationSharingState } returns MutableStateFlow(LocationSharingState.NONE)
-        // Reply mocks
-        every { mockViewModel.pendingReplyTo } returns MutableStateFlow(null)
-        every { mockViewModel.replyPreviewCache } returns MutableStateFlow(emptyMap())
-        // Reaction mode mocks
-        every { mockViewModel.reactionModeState } returns MutableStateFlow(null)
-        every { mockViewModel.myIdentityHash } returns MutableStateFlow("my-identity-hash")
-        // Animated image mocks
-        every { mockViewModel.selectedImageIsAnimated } returns MutableStateFlow(false)
-        every { mockViewModel.decodedImages } returns MutableStateFlow(emptyMap())
-        // Image quality selection mocks
-        every { mockViewModel.qualitySelectionState } returns MutableStateFlow(null)
-        // Link state mock (replaces linkSpeedProbeState)
-        every { mockViewModel.currentLinkState } returns MutableStateFlow(null)
-        // Conversation link state mock
-        every { mockViewModel.conversationLinkState } returns MutableStateFlow(null)
-        // Draft text mock
-        every { mockViewModel.draftText } returns MutableStateFlow(null)
-        // Shared image error mock (share pictures feature)
-        every { mockViewModel.sharedImageError } returns MutableSharedFlow()
-        // Location-sharing refusal message (master-gate OFF Toast)
-        every { mockViewModel.locationSharingMessage } returns MutableSharedFlow()
-        // Message font scale mock (text size dialog)
-        every { mockViewModel.messageFontScale } returns MutableStateFlow(1.0f)
-        // Contact location mock (locate on map feature)
-        every { mockViewModel.hasContactLocation } returns MutableStateFlow(false)
-        // Voice-message recording mocks
-        every { mockViewModel.voiceRecordingState } returns MutableStateFlow(VoiceMessageRecordingState())
-        every { mockViewModel.isVoiceMessageSupported } returns true
-        every { mockViewModel.isVoiceRecordingBlockedByCall } returns MutableStateFlow(false)
-        // Threads (P2) mocks
-        every { mockViewModel.threadsEnabled } returns MutableStateFlow(false)
-        every { mockViewModel.selectedThread } returns MutableStateFlow(null)
-        every { mockViewModel.threadPill } returns MutableStateFlow(ThreadPillUi())
-        every { mockViewModel.threadSheetState } returns MutableStateFlow(ThreadSheetUiState())
-        every { mockViewModel.threadHooks } returns MutableStateFlow(emptyMap())
-        every { mockViewModel.threadView } returns MutableStateFlow(null)
-        every { mockViewModel.threadComposerPrefill } returns MutableSharedFlow()
-        every { mockViewModel.threadsSettingsLoaded } returns MutableStateFlow(true)
-        every { mockViewModel.scrollToMessageId } returns MutableStateFlow(null)
+        fixture = MessagingScreenFixture()
     }
 
     // ========== Empty State Tests ==========
@@ -224,17 +144,16 @@ class MessagingScreenTest {
     @Test
     fun emptyState_displaysNoMessagesYet() {
         // Given - a load that finished with nothing in it
-        every { mockViewModel.messages } returns MessagingTestFixtures.completedMessagesFlow()
+        fixture.messages = MessagingTestFixtures.completedMessagesFlow()
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
                 onPeerClick = {},
                 onViewMessageDetails = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -255,8 +174,7 @@ class MessagingScreenTest {
         // its empty snapshot, so the list is empty only because the query is still
         // running - which is what made the empty screen blink on every open.
         val firstPage = CompletableDeferred<Unit>()
-        every { mockViewModel.messages } returns
-            Pager(
+        fixture.messages = Pager(
                 PagingConfig(pageSize = 20),
                 pagingSourceFactory = {
                     object : PagingSource<Int, MessageUi>() {
@@ -278,11 +196,10 @@ class MessagingScreenTest {
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -303,11 +220,10 @@ class MessagingScreenTest {
     fun topAppBar_displaysPeerName() {
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = "Alice",
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -321,11 +237,10 @@ class MessagingScreenTest {
         var backClicked = false
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = { backClicked = true },
-                viewModel = mockViewModel,
             )
         }
 
@@ -341,11 +256,10 @@ class MessagingScreenTest {
         shadowOf(RuntimeEnvironment.getApplication() as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         var backClicked = false
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = { backClicked = true },
-                viewModel = mockViewModel,
             )
         }
 
@@ -354,7 +268,7 @@ class MessagingScreenTest {
         composeTestRule.onNodeWithText("Record").performClick()
         composeTestRule.onNodeWithContentDescription("Back").performClick()
 
-        verify { mockViewModel.requestCancelVoiceRecording() }
+        assertEquals(1, fixture.requestCancelVoiceRecordingCalls.size)
         assertTrue(backClicked)
     }
 
@@ -362,11 +276,10 @@ class MessagingScreenTest {
     fun voiceMessageButton_opensQualityPicker_andStartsSelectedProfile() {
         shadowOf(RuntimeEnvironment.getApplication() as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -385,12 +298,12 @@ class MessagingScreenTest {
         composeTestRule.onNodeWithText("Ultra Low Latency").assertDoesNotExist()
         composeTestRule.onNodeWithText("Sideband", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("MeshChatX", substring = true).assertDoesNotExist()
-        verify(exactly = 0) { mockViewModel.requestStartVoiceRecording(any(), any()) }
+        assertTrue(fixture.requestStartVoiceRecordingCalls.isEmpty())
 
         composeTestRule.onNodeWithText("High Quality").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Record").performClick()
 
-        verify { mockViewModel.requestStartVoiceRecording(VoiceMessageFormat.OPUS_HIGH, any()) }
+        assertTrue(fixture.requestStartVoiceRecordingCalls.contains(VoiceMessageFormat.OPUS_HIGH))
     }
 
     @Test
@@ -399,12 +312,11 @@ class MessagingScreenTest {
         var peerClicked = false
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = "Alice",
                 onBackClick = {},
                 onPeerClick = { peerClicked = true },
-                viewModel = mockViewModel,
             )
         }
 
@@ -419,11 +331,10 @@ class MessagingScreenTest {
     fun threadsOffMessageScreen_hasNoPillAndNoRenameEntry() {
         // Default stubs: threadsEnabled = false, selectedThread = null.
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -440,17 +351,15 @@ class MessagingScreenTest {
     fun threadsOn_appBarOffersRenameForTheOpenThread() {
         // Given - a thread is open and threads are enabled
         val threadHex = "a1".repeat(16)
-        every { mockViewModel.threadsEnabled } returns MutableStateFlow(true)
-        every { mockViewModel.selectedThread } returns MutableStateFlow(threadHex)
-        every { mockViewModel.threadPill } returns
-            MutableStateFlow(ThreadPillUi(isMain = false, title = "Trip planning"))
+        fixture.threadsEnabled.value = true
+        fixture.selectedThread.value = threadHex
+        fixture.threadPill.value = ThreadPillUi(isMain = false, title = "Trip planning")
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -528,11 +437,10 @@ class MessagingScreenTest {
     fun topAppBar_syncMenuItem_callsSyncFromPropagationNode() {
         // Given
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -543,20 +451,19 @@ class MessagingScreenTest {
 
         // Then - menu dismisses and sync is triggered
         composeTestRule.onNodeWithText("Sync messages").assertDoesNotExist()
-        verify { mockViewModel.syncFromPropagationNode() }
+        assertEquals(1, fixture.syncFromPropagationNodeCalls.size)
     }
 
     @Test
     fun topAppBar_syncMenuItem_showsSyncingState() {
         // Given
-        every { mockViewModel.isSyncing } returns MutableStateFlow(true)
+        fixture.isSyncing.value = true
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -573,15 +480,14 @@ class MessagingScreenTest {
     @Test
     fun topAppBar_starButton_displaysCorrectContentDescription_whenNotSaved() {
         // Given
-        every { mockViewModel.isContactSaved } returns MutableStateFlow(false)
+        fixture.isContactSaved.value = false
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -592,15 +498,14 @@ class MessagingScreenTest {
     @Test
     fun topAppBar_starButton_displaysCorrectContentDescription_whenSaved() {
         // Given
-        every { mockViewModel.isContactSaved } returns MutableStateFlow(true)
+        fixture.isContactSaved.value = true
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -611,14 +516,13 @@ class MessagingScreenTest {
     @Test
     fun topAppBar_starButton_callsToggleContact() {
         // Given
-        every { mockViewModel.isContactSaved } returns MutableStateFlow(false)
+        fixture.isContactSaved.value = false
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -630,20 +534,19 @@ class MessagingScreenTest {
 
         // Then
         assertTrue("Star button click should succeed", result.isSuccess)
-        verify { mockViewModel.toggleContact() }
+        assertTrue(fixture.toggleContactCalls.isNotEmpty())
     }
 
     @Test
     fun topAppBar_starButton_whenSaved_callsToggleContact() {
         // Given
-        every { mockViewModel.isContactSaved } returns MutableStateFlow(true)
+        fixture.isContactSaved.value = true
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -655,7 +558,7 @@ class MessagingScreenTest {
 
         // Then
         assertTrue("Remove from contacts button click should succeed", result.isSuccess)
-        verify { mockViewModel.toggleContact() }
+        assertTrue(fixture.toggleContactCalls.isNotEmpty())
     }
 
     // ========== Online Status Tests ==========
@@ -664,22 +567,21 @@ class MessagingScreenTest {
     fun onlineStatus_displaysLastSeen_whenRecentlySeen() {
         // Given - recent verified inbound peer activity.
         // "Online" is reserved for an active link only.
-        every { mockViewModel.peerActivity } returns
-            MutableStateFlow(
+        fixture.peerActivity.value = (
                 network.columba.app.data.db.entity.PeerActivityEntity(
                     destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                     lastReceivedAt = System.currentTimeMillis() - 60_000L,
-                    activityType = network.columba.app.data.db.entity.PeerActivityType.MESSAGE,
-                ),
+                    activityType = network.columba.app.data.db.entity.PeerActivityType.MESSAGE
+                )
+
             )
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -691,22 +593,21 @@ class MessagingScreenTest {
     @Test
     fun onlineStatus_displaysOffline_whenNotRecentlySeen() {
         // Given - old verified inbound activity.
-        every { mockViewModel.peerActivity } returns
-            MutableStateFlow(
+        fixture.peerActivity.value = (
                 network.columba.app.data.db.entity.PeerActivityEntity(
                     destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                     lastReceivedAt = System.currentTimeMillis() - 60 * 60 * 1_000L,
-                    activityType = network.columba.app.data.db.entity.PeerActivityType.ANNOUNCE,
-                ),
+                    activityType = network.columba.app.data.db.entity.PeerActivityType.ANNOUNCE
+                )
+
             )
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -716,21 +617,20 @@ class MessagingScreenTest {
 
     @Test
     fun onlineStatus_ignoresActivityFromPreviousConversation() {
-        every { mockViewModel.peerActivity } returns
-            MutableStateFlow(
+        fixture.peerActivity.value = (
                 network.columba.app.data.db.entity.PeerActivityEntity(
                     destinationHash = "different-peer",
                     lastReceivedAt = System.currentTimeMillis(),
-                    activityType = network.columba.app.data.db.entity.PeerActivityType.MESSAGE,
-                ),
+                    activityType = network.columba.app.data.db.entity.PeerActivityType.MESSAGE
+                )
+
             )
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -740,18 +640,17 @@ class MessagingScreenTest {
 
     @Test
     fun onlineStatus_ignoresActiveLinkFromPreviousConversation() {
-        every { mockViewModel.currentConversationHash } returns MutableStateFlow("different-peer")
-        every { mockViewModel.conversationLinkState } returns
-            MutableStateFlow(
-                LinkState(isActive = true),
+        fixture.currentConversationHash.value = "different-peer"
+        fixture.conversationLinkState.value = (
+                LinkState(isActive = true)
             )
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
-                onBackClick = {},
-                viewModel = mockViewModel,
+                onBackClick = {}
+
             )
         }
 
@@ -764,15 +663,14 @@ class MessagingScreenTest {
     fun messageList_displaysMessages() {
         // Given - multiple messages
         val messages = MessagingTestFixtures.createMultipleMessages(3)
-        every { mockViewModel.messages } returns flowOf(PagingData.from(messages))
+        fixture.messages = flowOf(PagingData.from(messages))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -804,11 +702,10 @@ class MessagingScreenTest {
     fun inputBar_emptyText_sendButtonDisabled() {
         // Given - no text entered
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -820,11 +717,10 @@ class MessagingScreenTest {
     fun inputBar_withText_sendButtonEnabled() {
         // Given
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -838,17 +734,16 @@ class MessagingScreenTest {
     @Test
     fun inputBar_withImageOnly_sendButtonEnabled() {
         // Given - image selected but no text
-        every { mockViewModel.selectedImageData } returns
-            MutableStateFlow(
-                MessagingTestFixtures.createTestImageData(),
+        fixture.selectedImageData.value = (
+                MessagingTestFixtures.createTestImageData()
             )
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
-                onBackClick = {},
-                viewModel = mockViewModel,
+                onBackClick = {}
+
             )
         }
 
@@ -860,11 +755,10 @@ class MessagingScreenTest {
     fun inputBar_sendClick_callsSendMessage() {
         // Given
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -877,18 +771,17 @@ class MessagingScreenTest {
 
         // Then
         assertTrue("Send button click should succeed", result.isSuccess)
-        verify { mockViewModel.sendMessage(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH, "Test message") }
+        assertEquals(listOf(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH to "Test message"), fixture.sendMessageCalls)
     }
 
     @Test
     fun inputBar_sendClick_keepsComposerAboveVisibleKeyboard() {
         composeTestRule.setContent {
             CompositionLocalProvider(LocalMessagingImeBottomInsetOverride provides 900) {
-                MessagingScreen(
+                fixture.render(
                     destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                     peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                     onBackClick = {},
-                    viewModel = mockViewModel,
                 )
             }
         }
@@ -899,12 +792,10 @@ class MessagingScreenTest {
 
         composeTestRule.onNodeWithContentDescription("Send message").performClick()
 
-        verify {
-            mockViewModel.sendMessage(
-                MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
-                "Keep composer visible",
-            )
-        }
+        assertEquals(
+            listOf(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH to "Keep composer visible"),
+            fixture.sendMessageCalls,
+        )
         val spacerAfterSend = composeTestRule.onNodeWithTag("messageKeyboardSpacer").fetchSemanticsNode()
         assertTrue(spacerAfterSend.layoutInfo.coordinates.isAttached)
     }
@@ -914,18 +805,18 @@ class MessagingScreenTest {
         val lifecycleOwner = TestLifecycleOwner(initialState = Lifecycle.State.RESUMED)
         composeTestRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
-                MessagingScreen(
+                fixture.render(
                     destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                     peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                     onBackClick = {},
-                    viewModel = mockViewModel,
                 )
             }
         }
 
-        verify(exactly = 1) {
-            mockViewModel.onConversationVisible(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH)
-        }
+        assertEquals(
+            listOf(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH),
+            fixture.onConversationVisibleCalls,
+        )
 
         composeTestRule.runOnIdle {
             lifecycleOwner.currentState = Lifecycle.State.STARTED
@@ -934,22 +825,25 @@ class MessagingScreenTest {
             lifecycleOwner.currentState = Lifecycle.State.RESUMED
         }
 
-        verify(exactly = 2) {
-            mockViewModel.onConversationVisible(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH)
-        }
+        assertEquals(
+            listOf(
+                MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+            ),
+            fixture.onConversationVisibleCalls,
+        )
         assertEquals(Lifecycle.State.RESUMED, lifecycleOwner.currentState)
     }
 
     @Test
     fun inputBar_clearsSubmittedTextOnlyAfterDurableSendResult() {
         val results = MutableSharedFlow<ComposerSendResult>(extraBufferCapacity = 2)
-        every { mockViewModel.composerSendResult } returns results
+        fixture.composerSendResult = results
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.onNodeWithText("Type a message...").performTextInput("Test message")
@@ -979,20 +873,19 @@ class MessagingScreenTest {
     @Test
     fun inputBar_preservesOriginalWhitespaceThroughDurableSendResult() {
         val results = MutableSharedFlow<ComposerSendResult>(extraBufferCapacity = 1)
-        every { mockViewModel.composerSendResult } returns results
+        fixture.composerSendResult = results
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         val submitted = "  Test message  "
         composeTestRule.onNodeWithText("Type a message...").performTextInput(submitted)
         composeTestRule.onNodeWithContentDescription("Send message").performClick()
 
-        verify { mockViewModel.sendMessage(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH, submitted) }
+        assertEquals(listOf(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH to submitted), fixture.sendMessageCalls)
         results.tryEmit(
             ComposerSendResult(
                 MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
@@ -1007,14 +900,13 @@ class MessagingScreenTest {
     @Test
     fun inputBar_attachmentButton_showsLoadingIndicator_whenProcessing() {
         // Given - image processing in progress
-        every { mockViewModel.isProcessingImage } returns MutableStateFlow(true)
+        fixture.isProcessingImage.value = true
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -1026,18 +918,17 @@ class MessagingScreenTest {
     @Test
     fun inputBar_imagePreview_shown_whenImageSelected() {
         // Given - image selected
-        every { mockViewModel.selectedImageData } returns
-            MutableStateFlow(
-                MessagingTestFixtures.createTestImageData(),
+        fixture.selectedImageData.value = (
+                MessagingTestFixtures.createTestImageData()
             )
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
-                onBackClick = {},
-                viewModel = mockViewModel,
+                onBackClick = {}
+
             )
         }
 
@@ -1049,17 +940,16 @@ class MessagingScreenTest {
     @Test
     fun inputBar_clearImageButton_callsClearSelectedImage() {
         // Given - image selected
-        every { mockViewModel.selectedImageData } returns
-            MutableStateFlow(
-                MessagingTestFixtures.createTestImageData(),
+        fixture.selectedImageData.value = (
+                MessagingTestFixtures.createTestImageData()
             )
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
-                onBackClick = {},
-                viewModel = mockViewModel,
+                onBackClick = {}
+
             )
         }
 
@@ -1071,7 +961,7 @@ class MessagingScreenTest {
 
         // Then
         assertTrue("Clear image button click should succeed", result.isSuccess)
-        verify { mockViewModel.clearSelectedImage() }
+        assertTrue(fixture.clearSelectedImageCalls.isNotEmpty())
     }
 
     // ========== Enter-to-Send Keyboard Tests ==========
@@ -1086,24 +976,17 @@ class MessagingScreenTest {
     // preview-key handler actually receives them.
 
     /** Re-stub sendMessage() to record (destinationHash, text) pairs it is called with. */
-    private fun recordSentMessages(): List<Pair<String, String>> {
-        val sent = mutableListOf<Pair<String, String>>()
-        every { mockViewModel.sendMessage(any(), any()) } answers {
-            sent.add(firstArg<String>() to secondArg<String>())
-        }
-        return sent
-    }
+    private fun recordSentMessages(): List<Pair<String, String>> = fixture.sendMessageCalls
 
     @Test
     fun inputBar_bareEnter_sendsMessage() {
         // Given
         val sent = recordSentMessages()
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         val field = composeTestRule.onNode(hasSetTextAction())
@@ -1127,11 +1010,10 @@ class MessagingScreenTest {
         // Given
         val sent = recordSentMessages()
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         val field = composeTestRule.onNode(hasSetTextAction())
@@ -1152,11 +1034,10 @@ class MessagingScreenTest {
         // Given
         val sent = recordSentMessages()
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         val field = composeTestRule.onNode(hasSetTextAction())
@@ -1177,11 +1058,10 @@ class MessagingScreenTest {
         // Given
         val sent = recordSentMessages()
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         val field = composeTestRule.onNode(hasSetTextAction())
@@ -1202,11 +1082,10 @@ class MessagingScreenTest {
         // Given
         val sent = recordSentMessages()
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         val field = composeTestRule.onNode(hasSetTextAction())
@@ -1228,11 +1107,10 @@ class MessagingScreenTest {
         // Given - empty draft
         val sent = recordSentMessages()
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -1250,13 +1128,12 @@ class MessagingScreenTest {
     fun inputBar_bareEnter_whileSending_doesNotSend() {
         // Given - a send already in flight
         val sent = recordSentMessages()
-        every { mockViewModel.isSending } returns MutableStateFlow(true)
+        fixture.isSending.value = true
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         val field = composeTestRule.onNode(hasSetTextAction())
@@ -1280,18 +1157,26 @@ class MessagingScreenTest {
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
             }
 
         // Then
         assertTrue("Screen composition should succeed", result.isSuccess)
-        verify { mockViewModel.loadMessages(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH, MessagingTestFixtures.Constants.TEST_PEER_NAME) }
+        assertEquals(
+            listOf(
+                Triple(
+                    MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                    MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                    null,
+                ),
+            ),
+            fixture.loadMessagesCalls,
+        )
     }
 
     @Test
@@ -1305,25 +1190,36 @@ class MessagingScreenTest {
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         initialThreadId = threadHex,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
             }
 
         // Then
         assertTrue("Screen composition should succeed", result.isSuccess)
-        verify(timeout = 1_000) {
-            mockViewModel.loadMessages(
-                MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
-                MessagingTestFixtures.Constants.TEST_PEER_NAME,
-                threadHex,
+        composeTestRule.waitForCondition {
+            fixture.loadMessagesCalls.contains(
+                Triple(
+                    MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                    MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                    threadHex,
+                ),
             )
         }
+        assertEquals(
+            listOf(
+                Triple(
+                    MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                    MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                    threadHex,
+                ),
+            ),
+            fixture.loadMessagesCalls,
+        )
     }
 
     // ========== Message Display Tests ==========
@@ -1332,15 +1228,14 @@ class MessagingScreenTest {
     fun sentMessage_displaysContent() {
         // Given
         val message = MessagingTestFixtures.createSentMessage(content = "Hello from me")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1353,15 +1248,14 @@ class MessagingScreenTest {
     fun receivedMessage_displaysContent() {
         // Given
         val message = MessagingTestFixtures.createReceivedMessage(content = "Hello from peer")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1374,15 +1268,14 @@ class MessagingScreenTest {
     fun sentMessage_showsDeliveryStatus_pending() {
         // Given
         val message = MessagingTestFixtures.createPendingMessage(content = "Pending test")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1395,15 +1288,14 @@ class MessagingScreenTest {
     fun sentMessage_showsDeliveryStatus_sent() {
         // Given
         val message = MessagingTestFixtures.createSentMessage(content = "Sent test", status = "sent")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1416,15 +1308,14 @@ class MessagingScreenTest {
     fun sentMessage_showsDeliveryStatus_delivered() {
         // Given
         val message = MessagingTestFixtures.createDeliveredMessage(content = "Delivered test")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1437,15 +1328,14 @@ class MessagingScreenTest {
     fun sentMessage_showsDeliveryStatus_failed() {
         // Given
         val message = MessagingTestFixtures.createFailedMessage(content = "Failed test")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1458,15 +1348,14 @@ class MessagingScreenTest {
     fun receivedMessage_doesNotShowDeliveryStatus() {
         // Given - received message should not show delivery status indicators
         val message = MessagingTestFixtures.createReceivedMessage(content = "From peer")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1508,7 +1397,7 @@ class MessagingScreenTest {
 
     @Test
     fun sentVoiceDownload_cancelDoesNotSaveOrShowSaveFeedback() {
-        coEvery { mockViewModel.saveVoice(any(), any(), any()) } returns true
+        fixture.saveVoiceResult = true
         val activity = showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG)
         openSentVoiceMenu()
         composeTestRule.onNodeWithContentDescription("Download").performClick()
@@ -1519,13 +1408,13 @@ class MessagingScreenTest {
         }
         composeTestRule.waitForIdle()
 
-        coVerify(exactly = 0) { mockViewModel.saveVoice(any(), any(), any()) }
+        assertEquals(0, fixture.saveVoiceCalls.size)
         assertEquals(null, ShadowToast.getTextOfLatestToast())
     }
 
     @Test
     fun sentVoiceDownload_documentResultSavesSelectedMessageAndShowsSuccess() {
-        coEvery { mockViewModel.saveVoice(any(), any(), any()) } returns true
+        fixture.saveVoiceResult = true
         val activity = showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG)
         val destination = Uri.parse("content://documents/voice-export.ogg")
         openSentVoiceMenu()
@@ -1543,14 +1432,14 @@ class MessagingScreenTest {
             ShadowToast.getTextOfLatestToast() == "File saved"
         }
 
-        coVerify(exactly = 1) { mockViewModel.saveVoice(any(), "abcdef0123456789", destination) }
-        coVerify(exactly = 1) { mockViewModel.saveVoice(any(), any(), any()) }
+        assertEquals(1, fixture.saveVoiceCalls.count { it.second == "abcdef0123456789" && it.third == destination })
+        assertEquals(1, fixture.saveVoiceCalls.size)
         assertEquals("File saved", ShadowToast.getTextOfLatestToast())
     }
 
     @Test
     fun sentVoiceDownload_failedSaveShowsFailureFeedback() {
-        coEvery { mockViewModel.saveVoice(any(), any(), any()) } returns false
+        fixture.saveVoiceResult = false
         val activity = showSentVoiceMessage(AudioAttachmentMode.AM_CODEC2_1200)
         val destination = Uri.parse("content://documents/voice-export.wav")
         openSentVoiceMenu()
@@ -1568,8 +1457,8 @@ class MessagingScreenTest {
             ShadowToast.getTextOfLatestToast() == "Failed to save file"
         }
 
-        coVerify(exactly = 1) { mockViewModel.saveVoice(any(), "abcdef0123456789", destination) }
-        coVerify(exactly = 1) { mockViewModel.saveVoice(any(), any(), any()) }
+        assertEquals(1, fixture.saveVoiceCalls.count { it.second == "abcdef0123456789" && it.third == destination })
+        assertEquals(1, fixture.saveVoiceCalls.size)
         assertEquals("Failed to save file", ShadowToast.getTextOfLatestToast())
     }
 
@@ -1578,7 +1467,7 @@ class MessagingScreenTest {
         val application = RuntimeEnvironment.getApplication() as Application
         val shadowApplication = shadowOf(application)
         shadowApplication.checkActivities(true)
-        coEvery { mockViewModel.saveVoice(any(), any(), any()) } returns true
+        fixture.saveVoiceResult = true
         showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG)
         openSentVoiceMenu()
 
@@ -1586,18 +1475,17 @@ class MessagingScreenTest {
         composeTestRule.waitForIdle()
 
         assertEquals("No file manager app found on this device", ShadowToast.getTextOfLatestToast())
-        coVerify(exactly = 0) { mockViewModel.saveVoice(any(), any(), any()) }
+        assertEquals(0, fixture.saveVoiceCalls.size)
     }
 
     @Test
     fun sentVoiceResend_requiresConfirmationBeforeSubmitting() {
-        every { mockViewModel.resendVoiceMessage(any()) } just Runs
         showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG)
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Re-send").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        verify(exactly = 0) { mockViewModel.resendVoiceMessage(any()) }
+        assertTrue(fixture.resendVoiceMessageCalls.isEmpty())
 
         composeTestRule
             .onNodeWithText(
@@ -1609,14 +1497,13 @@ class MessagingScreenTest {
             .performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { mockViewModel.resendVoiceMessage("abcdef0123456789") }
-        verify(exactly = 1) { mockViewModel.resendVoiceMessage(any()) }
-        verify(exactly = 1) { mockViewModel.exitReactionMode() }
+        assertEquals(listOf("abcdef0123456789"), fixture.resendVoiceMessageCalls)
+        assertEquals(1, fixture.resendVoiceMessageCalls.size)
+        assertEquals(1, fixture.exitReactionModeCalls.size)
     }
 
     @Test
     fun sentVoiceResend_cancelDoesNotSubmit() {
-        every { mockViewModel.resendVoiceMessage(any()) } just Runs
         showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG)
         openSentVoiceMenu()
 
@@ -1625,48 +1512,44 @@ class MessagingScreenTest {
         composeTestRule.onNodeWithText("Cancel").performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 0) { mockViewModel.resendVoiceMessage(any()) }
-        verify(exactly = 1) { mockViewModel.exitReactionMode() }
+        assertTrue(fixture.resendVoiceMessageCalls.isEmpty())
+        assertEquals(1, fixture.exitReactionModeCalls.size)
     }
 
     @Test
     fun sentVoiceResend_hiddenWhileSendIsInProgress() {
-        every { mockViewModel.resendVoiceMessage(any()) } just Runs
-        every { mockViewModel.isSending } returns MutableStateFlow(true)
+        fixture.isSending.value = true
         showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG)
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Download").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Re-send").assertDoesNotExist()
-        verify(exactly = 0) { mockViewModel.resendVoiceMessage(any()) }
+        assertTrue(fixture.resendVoiceMessageCalls.isEmpty())
     }
 
     @Test
     fun pendingVoiceResend_hiddenUntilSettled() {
-        every { mockViewModel.resendVoiceMessage(any()) } just Runs
         showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG, status = "pending")
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Download").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Re-send").assertDoesNotExist()
-        verify(exactly = 0) { mockViewModel.resendVoiceMessage(any()) }
+        assertTrue(fixture.resendVoiceMessageCalls.isEmpty())
     }
 
     @Test
     fun sentVoiceMenu_hidesActionsWhenPayloadIsUnavailable() {
-        every { mockViewModel.resendVoiceMessage(any()) } just Runs
         showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG, payloadAvailable = false)
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Download").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("Re-send").assertDoesNotExist()
-        verify(exactly = 0) { mockViewModel.resendVoiceMessage(any()) }
+        assertTrue(fixture.resendVoiceMessageCalls.isEmpty())
     }
 
     @Test
     @Config(qualifiers = "w360dp-h640dp")
     fun sentVoiceMenu_actionsRemainReachableOnNarrowScreen() {
-        every { mockViewModel.resendVoiceMessage(any()) } just Runs
         showSentVoiceMessage(AudioAttachmentMode.AM_CODEC2_1200)
         openSentVoiceMenu()
 
@@ -1704,36 +1587,21 @@ class MessagingScreenTest {
                         isPlayable = !mode.isCodec2,
                     ),
             )
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
-        coEvery { mockViewModel.isVoicePayloadAvailable(any()) } returns payloadAvailable
-        // Long-press overlay: the mock records the request into a flow the screen observes.
-        val reactionFlow = MutableStateFlow<MessagingViewModel.ReactionModeState?>(null)
-        every { mockViewModel.reactionModeState } returns reactionFlow
-        every {
-            mockViewModel.enterReactionMode(any(), any(), any(), any(), any(), any(), any(), any(), any())
-        } answers {
-            reactionFlow.value =
-                MessagingViewModel.ReactionModeState(
-                    firstArg(),
-                    secondArg(),
-                    thirdArg(),
-                    arg(3),
-                    arg(4),
-                    arg(5),
-                    arg(6),
-                    arg(7),
-                    arg(8),
-                )
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
+        fixture.isVoicePayloadAvailableResult = payloadAvailable
+        // Long-press overlay: the action hook publishes the state the bubble reported.
+        val reactionFlow = fixture.reactionModeState
+        fixture.enterReactionModeBehavior = { id, idx, fromMe, failed, bitmap, x, y, w, h ->
+            reactionFlow.value = ReactionModeState(id, idx, fromMe, failed, bitmap, x, y, w, h)
         }
-        every { mockViewModel.exitReactionMode() } answers { reactionFlow.value = null }
+        fixture.exitReactionModeBehavior = { reactionFlow.value = null }
         lateinit var activity: ComponentActivity
         composeTestRule.setContent {
             activity = requireNotNull(LocalActivityResultRegistryOwner.current) as ComponentActivity
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -1746,11 +1614,10 @@ class MessagingScreenTest {
     fun inputBar_displaysPlaceholder() {
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -1764,17 +1631,16 @@ class MessagingScreenTest {
     fun messageWithUncachedImage_triggersAsyncLoad() {
         // Given - message with image that needs async loading
         val messageWithImage = MessagingTestFixtures.createMessageWithUncachedImage()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(messageWithImage)))
+        fixture.messages = flowOf(PagingData.from(listOf(messageWithImage)))
 
         // When
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
                 composeTestRule.awaitMessageRows()
@@ -1782,7 +1648,7 @@ class MessagingScreenTest {
 
         // Then - should trigger async image loading
         assertTrue("Message display with uncached image should succeed", result.isSuccess)
-        verify { mockViewModel.loadImageAsync(messageWithImage.id, messageWithImage.fieldsJson) }
+        assertEquals(listOf(messageWithImage.id to messageWithImage.fieldsJson), fixture.loadImageAsyncCalls)
     }
 
     @Test
@@ -1792,18 +1658,17 @@ class MessagingScreenTest {
         // a message that has hasImageAttachment but with the image in loadedImageIds
         val messageId = "cached-img-msg"
         val messageWithCachedId = MessagingTestFixtures.createMessageWithUncachedImage(id = messageId)
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(messageWithCachedId)))
-        every { mockViewModel.loadedImageIds } returns MutableStateFlow(setOf(messageId))
+        fixture.messages = flowOf(PagingData.from(listOf(messageWithCachedId)))
+        fixture.loadedImageIds.value = setOf(messageId)
 
         // When
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
                 composeTestRule.awaitMessageRows()
@@ -1811,24 +1676,23 @@ class MessagingScreenTest {
 
         // Then - should NOT trigger async image loading (already in loadedImageIds)
         assertTrue("Screen composition should succeed", result.isSuccess)
-        verify(exactly = 0) { mockViewModel.loadImageAsync(messageId, any()) }
+        assertTrue(fixture.loadImageAsyncCalls.none { it.first == messageId })
     }
 
     @Test
     fun messageWithNoImage_doesNotTriggerAsyncLoad() {
         // Given - regular text message without image
         val textMessage = MessagingTestFixtures.createReceivedMessage()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(textMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(textMessage)))
 
         // When
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
                 composeTestRule.awaitMessageRows()
@@ -1836,7 +1700,7 @@ class MessagingScreenTest {
 
         // Then - should NOT trigger async image loading
         assertTrue("Screen composition should succeed", result.isSuccess)
-        verify(exactly = 0) { mockViewModel.loadImageAsync(any(), any()) }
+        assertTrue(fixture.loadImageAsyncCalls.isEmpty())
     }
 
     @Test
@@ -1846,24 +1710,23 @@ class MessagingScreenTest {
         val message = MessagingTestFixtures.createMessageWithUncachedImage(id = messageId)
         val loadedIdsFlow = MutableStateFlow<Set<String>>(emptySet())
 
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
-        every { mockViewModel.loadedImageIds } returns loadedIdsFlow
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
+        fixture.loadedImageIds.value = loadedIdsFlow.value
 
         // When - render initially
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
                 composeTestRule.awaitMessageRows()
 
                 // Initial load should be triggered
-                verify { mockViewModel.loadImageAsync(messageId, any()) }
+                assertTrue(fixture.loadImageAsyncCalls.any { it.first == messageId })
 
                 // Then - update loadedImageIds (simulating image loaded)
                 loadedIdsFlow.value = setOf(messageId)
@@ -1872,7 +1735,7 @@ class MessagingScreenTest {
 
         // Then - second load should not be triggered (image already in loadedImageIds)
         assertTrue("Screen composition and recomposition should succeed", result.isSuccess)
-        verify(exactly = 1) { mockViewModel.loadImageAsync(messageId, any()) }
+        assertEquals(1, fixture.loadImageAsyncCalls.count { it.first == messageId })
     }
 
     @Test
@@ -1880,17 +1743,16 @@ class MessagingScreenTest {
         // Given - multiple messages with uncached images
         val message1 = MessagingTestFixtures.createMessageWithUncachedImage(id = "img-msg-1")
         val message2 = MessagingTestFixtures.createMessageWithUncachedImage(id = "img-msg-2")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message1, message2)))
+        fixture.messages = flowOf(PagingData.from(listOf(message1, message2)))
 
         // When
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
                 composeTestRule.awaitMessageRows()
@@ -1898,8 +1760,8 @@ class MessagingScreenTest {
 
         // Then - both should trigger async loads
         assertTrue("Screen composition should succeed", result.isSuccess)
-        verify { mockViewModel.loadImageAsync("img-msg-1", any()) }
-        verify { mockViewModel.loadImageAsync("img-msg-2", any()) }
+        assertTrue(fixture.loadImageAsyncCalls.any { it.first == "img-msg-1" })
+        assertTrue(fixture.loadImageAsyncCalls.any { it.first == "img-msg-2" })
     }
 
     @Test
@@ -1907,17 +1769,16 @@ class MessagingScreenTest {
         // Given - message where hasImageAttachment is true but fieldsJson is null
         // (image was already cached at mapping time)
         val message = MessagingTestFixtures.createMessageWithCachedImage(id = "cached-msg")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(message)))
+        fixture.messages = flowOf(PagingData.from(listOf(message)))
 
         // When
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
                 composeTestRule.awaitMessageRows()
@@ -1925,7 +1786,7 @@ class MessagingScreenTest {
 
         // Then - should NOT trigger async load (fieldsJson is null)
         assertTrue("Screen composition should succeed", result.isSuccess)
-        verify(exactly = 0) { mockViewModel.loadImageAsync(any(), any()) }
+        assertTrue(fixture.loadImageAsyncCalls.isEmpty())
     }
 
     // ========== Contact Toggle Result Tests ==========
@@ -1935,15 +1796,14 @@ class MessagingScreenTest {
         // Given - a flow with replay so value is available when LaunchedEffect starts collecting
         val contactToggleFlow = MutableSharedFlow<ContactToggleResult>(replay = 1)
         contactToggleFlow.tryEmit(ContactToggleResult.Added)
-        every { mockViewModel.contactToggleResult } returns contactToggleFlow
+        fixture.contactToggleResult = contactToggleFlow
 
         // When - render screen (LaunchedEffect will collect the replayed value)
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = "Alice",
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -1956,15 +1816,14 @@ class MessagingScreenTest {
         // Given - a flow with replay
         val contactToggleFlow = MutableSharedFlow<ContactToggleResult>(replay = 1)
         contactToggleFlow.tryEmit(ContactToggleResult.Removed)
-        every { mockViewModel.contactToggleResult } returns contactToggleFlow
+        fixture.contactToggleResult = contactToggleFlow
 
         // When - render screen
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = "Bob",
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -1977,15 +1836,14 @@ class MessagingScreenTest {
         contactToggleFlow.tryEmit(
             ContactToggleResult.Error(ContactToggleErrorReason.IDENTITY_NOT_AVAILABLE),
         )
-        every { mockViewModel.contactToggleResult } returns contactToggleFlow
+        fixture.contactToggleResult = contactToggleFlow
 
         // When - render screen
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = "Charlie",
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2002,15 +1860,14 @@ class MessagingScreenTest {
                 senderName = "Alice",
                 contentPreview = "Original message content",
             )
-        every { mockViewModel.pendingReplyTo } returns MutableStateFlow(replyPreview)
+        fixture.pendingReplyTo.value = replyPreview
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2023,15 +1880,14 @@ class MessagingScreenTest {
     @Test
     fun replyInputBar_notDisplayed_whenNoPendingReply() {
         // Given - no pending reply (default state from setup)
-        every { mockViewModel.pendingReplyTo } returns MutableStateFlow(null)
+        fixture.pendingReplyTo.value = null
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2049,14 +1905,13 @@ class MessagingScreenTest {
                 senderName = "Bob",
                 contentPreview = "Some content",
             )
-        every { mockViewModel.pendingReplyTo } returns MutableStateFlow(replyPreview)
+        fixture.pendingReplyTo.value = replyPreview
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2069,7 +1924,7 @@ class MessagingScreenTest {
 
         // Then - clearReplyTo should be called
         assertTrue("Cancel reply button click should succeed", result.isSuccess)
-        verify { mockViewModel.clearReplyTo() }
+        assertTrue(fixture.clearReplyToCalls.isNotEmpty())
     }
 
     @Test
@@ -2082,15 +1937,14 @@ class MessagingScreenTest {
                 contentPreview = "",
                 hasImage = true,
             )
-        every { mockViewModel.pendingReplyTo } returns MutableStateFlow(replyPreview)
+        fixture.pendingReplyTo.value = replyPreview
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2110,15 +1964,14 @@ class MessagingScreenTest {
                 hasFileAttachment = true,
                 firstFileName = "document.pdf",
             )
-        every { mockViewModel.pendingReplyTo } returns MutableStateFlow(replyPreview)
+        fixture.pendingReplyTo.value = replyPreview
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2136,14 +1989,13 @@ class MessagingScreenTest {
                 senderName = "Eve",
                 contentPreview = "Original",
             )
-        every { mockViewModel.pendingReplyTo } returns MutableStateFlow(replyPreview)
+        fixture.pendingReplyTo.value = replyPreview
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -2168,15 +2020,14 @@ class MessagingScreenTest {
                 content = "This is my reply",
                 replyPreview = replyPreview,
             )
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(messageWithReply)))
+        fixture.messages = flowOf(PagingData.from(listOf(messageWithReply)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2195,18 +2046,17 @@ class MessagingScreenTest {
                 id = "msg-with-reply",
                 replyToMessageId = "original-msg-id",
             )
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(messageWithReplyId)))
-        every { mockViewModel.replyPreviewCache } returns MutableStateFlow(emptyMap())
+        fixture.messages = flowOf(PagingData.from(listOf(messageWithReplyId)))
+        fixture.replyPreviewCache.value = emptyMap()
 
         // When
         val result =
             runCatching {
                 composeTestRule.setContent {
-                    MessagingScreen(
+                    fixture.render(
                         destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                         peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                         onBackClick = {},
-                        viewModel = mockViewModel,
                     )
                 }
                 composeTestRule.awaitMessageRows()
@@ -2214,7 +2064,7 @@ class MessagingScreenTest {
 
         // Then - should trigger async loading of reply preview
         assertTrue("Message with reply should load successfully", result.isSuccess)
-        verify { mockViewModel.loadReplyPreviewAsync("msg-with-reply", "original-msg-id") }
+        assertEquals(listOf("msg-with-reply" to "original-msg-id"), fixture.loadReplyPreviewAsyncCalls)
     }
 
     @Test
@@ -2233,22 +2083,21 @@ class MessagingScreenTest {
                 senderName = "Grace",
                 contentPreview = "Cached content",
             )
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(messageWithReplyId)))
-        every { mockViewModel.replyPreviewCache } returns MutableStateFlow(mapOf(messageId to cachedPreview))
+        fixture.messages = flowOf(PagingData.from(listOf(messageWithReplyId)))
+        fixture.replyPreviewCache.value = mapOf(messageId to cachedPreview)
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
 
         // Then - should NOT trigger async loading (already cached)
-        verify(exactly = 0) { mockViewModel.loadReplyPreviewAsync(any(), any()) }
+        assertTrue(fixture.loadReplyPreviewAsyncCalls.isEmpty())
 
         // And should display cached preview
         composeTestRule.onNodeWithText("Grace").assertIsDisplayed()
@@ -2261,15 +2110,14 @@ class MessagingScreenTest {
     fun animatedGifMessage_displaysWithoutBubble_whenMediaOnly() {
         // Given - GIF-only message (no text, no reply, no attachments)
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2284,15 +2132,14 @@ class MessagingScreenTest {
     fun animatedGifMessage_withText_displaysInBubble() {
         // Given - GIF with text (not media-only)
         val gifWithText = MessagingTestFixtures.createAnimatedGifMessageWithText()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifWithText)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifWithText)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2311,16 +2158,15 @@ class MessagingScreenTest {
                 contentPreview = "Original message",
             )
         val gifReply = MessagingTestFixtures.createAnimatedGifReplyMessage(replyPreview = replyPreview)
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifReply)))
-        every { mockViewModel.replyPreviewCache } returns MutableStateFlow(mapOf(gifReply.id to replyPreview))
+        fixture.messages = flowOf(PagingData.from(listOf(gifReply)))
+        fixture.replyPreviewCache.value = mapOf(gifReply.id to replyPreview)
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2334,15 +2180,14 @@ class MessagingScreenTest {
     fun sentGifMessage_showsDeliveryStatus() {
         // Given - sent GIF message
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage(status = "sent")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2354,16 +2199,15 @@ class MessagingScreenTest {
     @Test
     fun animatedGifPreview_displayed_whenSelectedAnimatedImage() {
         // Given - animated image selected for sending
-        every { mockViewModel.selectedImageData } returns MutableStateFlow(MessagingTestFixtures.createTestGifData())
-        every { mockViewModel.selectedImageIsAnimated } returns MutableStateFlow(true)
+        fixture.selectedImageData.value = MessagingTestFixtures.createTestGifData()
+        fixture.selectedImageIsAnimated.value = true
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2376,16 +2220,15 @@ class MessagingScreenTest {
     @Test
     fun staticImagePreview_displayed_whenSelectedNonAnimatedImage() {
         // Given - static (non-animated) image selected
-        every { mockViewModel.selectedImageData } returns MutableStateFlow(MessagingTestFixtures.createTestImageData())
-        every { mockViewModel.selectedImageIsAnimated } returns MutableStateFlow(false)
+        fixture.selectedImageData.value = MessagingTestFixtures.createTestImageData()
+        fixture.selectedImageIsAnimated.value = false
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2406,22 +2249,21 @@ class MessagingScreenTest {
             )
         val cacheFlow = MutableStateFlow<Map<String, ReplyPreviewUi>>(emptyMap())
 
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(messageWithReplyId)))
-        every { mockViewModel.replyPreviewCache } returns cacheFlow
+        fixture.messages = flowOf(PagingData.from(listOf(messageWithReplyId)))
+        fixture.replyPreviewCache = cacheFlow
 
         // When - render initially
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
 
         // Initial load should be triggered
-        verify { mockViewModel.loadReplyPreviewAsync(messageId, replyToId) }
+        assertEquals(listOf(messageId to replyToId), fixture.loadReplyPreviewAsyncCalls)
 
         // Then - update cache (simulating async load completion)
         val loadedPreview =
@@ -2443,15 +2285,14 @@ class MessagingScreenTest {
     fun receivedGifMessage_displaysWithoutBubble_whenMediaOnly() {
         // Given - received GIF-only message (from peer, not from me)
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage(isFromMe = false)
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2465,15 +2306,14 @@ class MessagingScreenTest {
     fun sentGifMessage_showsDeliveredStatus() {
         // Given - sent and delivered GIF message
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage(status = "delivered")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2486,15 +2326,14 @@ class MessagingScreenTest {
     fun sentGifMessage_showsPendingStatus() {
         // Given - pending GIF message
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage(status = "pending")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2507,15 +2346,14 @@ class MessagingScreenTest {
     fun sentGifMessage_showsFailedStatus() {
         // Given - failed GIF message
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage(status = "failed")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2527,15 +2365,14 @@ class MessagingScreenTest {
     @Test
     fun inputBar_withImageAndText_sendButtonEnabled() {
         // Given - image selected and text entered
-        every { mockViewModel.selectedImageData } returns MutableStateFlow(MessagingTestFixtures.createTestGifData())
-        every { mockViewModel.selectedImageIsAnimated } returns MutableStateFlow(true)
+        fixture.selectedImageData.value = MessagingTestFixtures.createTestGifData()
+        fixture.selectedImageIsAnimated.value = true
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -2550,16 +2387,15 @@ class MessagingScreenTest {
     fun inputBar_sendWithGif_callsSendMessageWithImageData() {
         // Given - GIF selected
         val gifData = MessagingTestFixtures.createTestGifData()
-        every { mockViewModel.selectedImageData } returns MutableStateFlow(gifData)
-        every { mockViewModel.selectedImageFormat } returns MutableStateFlow("gif")
-        every { mockViewModel.selectedImageIsAnimated } returns MutableStateFlow(true)
+        fixture.selectedImageData.value = gifData
+        fixture.selectedImageFormat.value = "gif"
+        fixture.selectedImageIsAnimated.value = true
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -2571,7 +2407,7 @@ class MessagingScreenTest {
 
         // Then - sendMessage should be called
         assertTrue("Send button click with GIF should succeed", result.isSuccess)
-        verify { mockViewModel.sendMessage(any(), any()) }
+        assertTrue(fixture.sendMessageCalls.isNotEmpty())
     }
 
     @Test
@@ -2579,15 +2415,14 @@ class MessagingScreenTest {
         // Given - multiple GIF messages
         val gif1 = MessagingTestFixtures.createAnimatedGifMessage(id = "gif-1", isFromMe = true)
         val gif2 = MessagingTestFixtures.createAnimatedGifMessageWithText(id = "gif-2", content = "Look at this!")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gif1, gif2)))
+        fixture.messages = flowOf(PagingData.from(listOf(gif1, gif2)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2599,14 +2434,13 @@ class MessagingScreenTest {
     @Test
     fun inputBar_processingFile_showsLoadingState() {
         // Given - file processing in progress
-        every { mockViewModel.isProcessingFile } returns MutableStateFlow(true)
+        fixture.isProcessingFile.value = true
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -2619,15 +2453,14 @@ class MessagingScreenTest {
     fun inputBar_gifAttached_showsCorrectSize() {
         // Given - GIF attached with known size
         val gifData = MessagingTestFixtures.createTestGifData()
-        every { mockViewModel.selectedImageData } returns MutableStateFlow(gifData)
-        every { mockViewModel.selectedImageIsAnimated } returns MutableStateFlow(true)
+        fixture.selectedImageData.value = gifData
+        fixture.selectedImageIsAnimated.value = true
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
@@ -2642,11 +2475,10 @@ class MessagingScreenTest {
         val longName = "Very Long Peer Name That Should Be Truncated"
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = longName,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -2659,15 +2491,14 @@ class MessagingScreenTest {
         // Given - mix of text and GIF messages (kept small to avoid viewport issues)
         val textMsg = MessagingTestFixtures.createSentMessage(id = "text-1", content = "Hello!")
         val gifMsg = MessagingTestFixtures.createAnimatedGifMessage(id = "gif-1")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(textMsg, gifMsg)))
+        fixture.messages = flowOf(PagingData.from(listOf(textMsg, gifMsg)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2680,15 +2511,14 @@ class MessagingScreenTest {
     fun propagatedGifMessage_showsCorrectStatus() {
         // Given - GIF message with propagated status
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage(status = "propagated")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2701,15 +2531,14 @@ class MessagingScreenTest {
     fun retryingGifMessage_showsCorrectStatus() {
         // Given - GIF message being retried
         val gifMessage = MessagingTestFixtures.createAnimatedGifMessage(status = "retrying_propagated")
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(gifMessage)))
+        fixture.messages = flowOf(PagingData.from(listOf(gifMessage)))
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2735,12 +2564,11 @@ class MessagingScreenTest {
         var composeError: Throwable? = null
         runCatching {
             composeTestRule.setContent {
-                MessagingScreen(
+                fixture.render(
                     destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                     peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                     onBackClick = {},
                     fromNotification = true,
-                    viewModel = mockViewModel,
                 )
             }
             composeTestRule.waitForIdle()
@@ -2762,12 +2590,11 @@ class MessagingScreenTest {
         var composeError: Throwable? = null
         runCatching {
             composeTestRule.setContent {
-                MessagingScreen(
+                fixture.render(
                     destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                     peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                     onBackClick = {},
                     fromNotification = false,
-                    viewModel = mockViewModel,
                 )
             }
             composeTestRule.waitForIdle()
@@ -2785,32 +2612,27 @@ class MessagingScreenTest {
     @Test
     fun threadPinnedHeader_staysOneLineAtAndBelowTheNewestMessage() {
         // Given - a thread view whose root keeps a failed signature check
-        every { mockViewModel.threadsEnabled } returns MutableStateFlow(true)
-        every { mockViewModel.selectedThread } returns MutableStateFlow("a1b2c3d4e5f60718")
-        every { mockViewModel.threadPill } returns
-            MutableStateFlow(ThreadPillUi(isMain = false, title = "Hi Thread"))
-        every { mockViewModel.threadView } returns
-            MutableStateFlow(
-                ThreadViewUi(
-                    header =
-                        ThreadHeaderUi.Root(
-                            content = "Root text",
-                            isFromMe = false,
-                            timestamp = System.currentTimeMillis() - 86_400_000L,
-                            signatureStatus = network.columba.app.domain.model.SignatureStatus.INVALID,
-                        ),
-                    replyCount = 12,
-                ),
+        fixture.threadsEnabled.value = true
+        fixture.selectedThread.value = "a1b2c3d4e5f60718"
+        fixture.threadPill.value = ThreadPillUi(isMain = false, title = "Hi Thread")
+        fixture.threadView.value =
+            ThreadViewUi(
+                header =
+                    ThreadHeaderUi.Root(
+                        content = "Root text",
+                        isFromMe = false,
+                        timestamp = System.currentTimeMillis() - 86_400_000L,
+                        signatureStatus = network.columba.app.domain.model.SignatureStatus.INVALID,
+                    ),
+                replyCount = 12,
             )
-        every { mockViewModel.messages } returns
-            flowOf(PagingData.from(MessagingTestFixtures.createMultipleMessages(30)))
+        fixture.messages = flowOf(PagingData.from(MessagingTestFixtures.createMultipleMessages(30)))
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2842,38 +2664,32 @@ class MessagingScreenTest {
     @Test
     fun threadPinnedHeader_tapOpensMainAtTheRootMessage() {
         // Given - a thread view whose root resolves to a real message
-        every { mockViewModel.threadsEnabled } returns MutableStateFlow(true)
-        every { mockViewModel.selectedThread } returns MutableStateFlow("a1b2c3d4e5f60718")
-        every { mockViewModel.threadPill } returns
-            MutableStateFlow(ThreadPillUi(isMain = false, title = "Hi Thread"))
-        every { mockViewModel.threadView } returns
-            MutableStateFlow(
-                ThreadViewUi(
-                    header =
-                        ThreadHeaderUi.Root(
-                            content = "Root text",
-                            isFromMe = false,
-                            timestamp = System.currentTimeMillis() - 86_400_000L,
-                        ),
-                    replyCount = 3,
-                    rootMessageId = "root-message-1",
-                ),
+        fixture.threadsEnabled.value = true
+        fixture.selectedThread.value = "a1b2c3d4e5f60718"
+        fixture.threadPill.value = ThreadPillUi(isMain = false, title = "Hi Thread")
+        fixture.threadView.value =
+            ThreadViewUi(
+                header =
+                    ThreadHeaderUi.Root(
+                        content = "Root text",
+                        isFromMe = false,
+                        timestamp = System.currentTimeMillis() - 86_400_000L,
+                    ),
+                replyCount = 3,
+                rootMessageId = "root-message-1",
             )
-        every { mockViewModel.messages } returns
-            flowOf(PagingData.from(MessagingTestFixtures.createMultipleMessages(30)))
+        fixture.messages = flowOf(PagingData.from(MessagingTestFixtures.createMultipleMessages(30)))
         // The tap's observable contract at this level: the request arms a jump to
         // exactly the root message. The scroll itself belongs to the paging effect
         // over real VM state (covered in MessagingViewModelTest), which mocked VM
         // state cannot express.
-        val armedJumpId = slot<String>()
-        every { mockViewModel.openMainAtMessage(capture(armedJumpId)) } just Runs
+
 
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -2882,7 +2698,7 @@ class MessagingScreenTest {
         composeTestRule.onNodeWithText("Root text").performClick()
 
         // Then - the armed jump names the root message
-        assertEquals("root-message-1", armedJumpId.captured)
+        assertEquals(listOf("root-message-1"), fixture.openMainAtMessageCalls)
     }
 
     /**
@@ -2910,17 +2726,16 @@ class MessagingScreenTest {
 
     @Test
     fun voiceCallButton_confirmsCodecProfile_callsOnVoiceCall() {
-        coEvery { mockViewModel.getRecommendedCodecProfile() } returns CodecProfile.DEFAULT
+        fixture.getRecommendedCodecProfileResult = CodecProfile.DEFAULT
         val dialed = mutableListOf<Int>()
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
                 onVoiceCall = { code -> dialed += code },
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.onNodeWithContentDescription("Voice call").performClick()
@@ -2941,17 +2756,16 @@ class MessagingScreenTest {
     @Test
     fun locateOnMapButton_withKnownLocation_callsOnLocateOnMap() {
         // Given - the contact has a last known position
-        every { mockViewModel.hasContactLocation } returns MutableStateFlow(true)
+        fixture.hasContactLocation.value = true
         var located: String? = null
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
                 onLocateOnMap = { hash -> located = hash },
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.onNodeWithContentDescription("Locate on Map").performClick()
@@ -2964,11 +2778,10 @@ class MessagingScreenTest {
     fun locateOnMapButton_withoutKnownLocation_isAbsent() {
         // Given - no known position (the default stub)
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -2980,18 +2793,17 @@ class MessagingScreenTest {
     fun messageActions_detailsOpensThatMessage() {
         // Given - one sent message
         val sent = MessagingTestFixtures.createSentMessage()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(sent)))
+        fixture.messages = flowOf(PagingData.from(listOf(sent)))
         stubReactionModeOverlay()
         var detailsId: String? = null
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
                 onViewMessageDetails = { id -> detailsId = id },
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -3007,16 +2819,15 @@ class MessagingScreenTest {
     fun messageActions_onFailedMessage_retryRerunsThatMessage() {
         // Given - a message whose send failed
         val failed = MessagingTestFixtures.createFailedMessage()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(failed)))
+        fixture.messages = flowOf(PagingData.from(listOf(failed)))
         val overlayState = stubReactionModeOverlay()
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -3026,23 +2837,22 @@ class MessagingScreenTest {
         // retry is scoped to that same id
         assertEquals("msg_failed_001", overlayState.value?.messageId)
         composeTestRule.onNodeWithContentDescription("Retry").performClick()
-        verify(exactly = 1) { mockViewModel.retryFailedMessage("msg_failed_001") }
+        assertEquals(listOf("msg_failed_001"), fixture.retryFailedMessageCalls)
     }
 
     @Test
     fun messageActions_onDeliveredMessage_hidesRetry() {
         // Given - a message the peer has received
         val delivered = MessagingTestFixtures.createDeliveredMessage()
-        every { mockViewModel.messages } returns flowOf(PagingData.from(listOf(delivered)))
+        fixture.messages = flowOf(PagingData.from(listOf(delivered)))
         stubReactionModeOverlay()
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.awaitMessageRows()
@@ -3060,29 +2870,15 @@ class MessagingScreenTest {
     }
 
     /**
-     * The action row the long-press opens is driven by [MessagingViewModel.ReactionModeState]. A
+     * The action row the long-press opens is driven by [ReactionModeState]. A
      * relaxed mock swallows `enterReactionMode` and leaves the screen waiting on a null state, so
      * the stub does what the real view model does: publish the state the bubble reported. The row
      * then appears only because a bubble's long-press fired, with that bubble's id.
      */
-    private fun stubReactionModeOverlay(): MutableStateFlow<MessagingViewModel.ReactionModeState?> {
-        val reactionFlow = MutableStateFlow<MessagingViewModel.ReactionModeState?>(null)
-        every { mockViewModel.reactionModeState } returns reactionFlow
-        every {
-            mockViewModel.enterReactionMode(any(), any(), any(), any(), any(), any(), any(), any(), any())
-        } answers {
-            reactionFlow.value =
-                MessagingViewModel.ReactionModeState(
-                    firstArg(),
-                    secondArg(),
-                    thirdArg(),
-                    arg(3),
-                    arg(4),
-                    arg(5),
-                    arg(6),
-                    arg(7),
-                    arg(8),
-                )
+    private fun stubReactionModeOverlay(): MutableStateFlow<ReactionModeState?> {
+        val reactionFlow = fixture.reactionModeState
+        fixture.enterReactionModeBehavior = { id, idx, fromMe, failed, bitmap, x, y, w, h ->
+            reactionFlow.value = ReactionModeState(id, idx, fromMe, failed, bitmap, x, y, w, h)
         }
         return reactionFlow
     }
@@ -3091,15 +2887,14 @@ class MessagingScreenTest {
     fun voiceRecordingBlockedByActiveCall_doesNotStartRecording() {
         // Given - microphone granted, but a call is up
         shadowOf(RuntimeEnvironment.getApplication() as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        every { mockViewModel.isVoiceRecordingBlockedByCall } returns MutableStateFlow(true)
+        fixture.isVoiceRecordingBlockedByCall.value = true
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
@@ -3107,7 +2902,7 @@ class MessagingScreenTest {
         composeTestRule.onNodeWithText("Record").performClick()
 
         // Then - the panel opens to explain itself instead of recording over the call
-        verify(exactly = 0) { mockViewModel.requestStartVoiceRecording(any(), any()) }
+        assertTrue(fixture.requestStartVoiceRecordingCalls.isEmpty())
         composeTestRule.onNodeWithText("Voice recording is unavailable during a call.").assertIsDisplayed()
     }
 
@@ -3115,22 +2910,21 @@ class MessagingScreenTest {
     fun voiceRecordingOnUnsupportedDevice_doesNotStartRecording() {
         // Given - microphone granted, but the peer link cannot carry voice
         shadowOf(RuntimeEnvironment.getApplication() as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        every { mockViewModel.isVoiceMessageSupported } returns false
+        fixture.isVoiceMessageSupported = false
 
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
         composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
         composeTestRule.onNodeWithText("Record").performClick()
 
-        verify(exactly = 0) { mockViewModel.requestStartVoiceRecording(any(), any()) }
+        assertTrue(fixture.requestStartVoiceRecordingCalls.isEmpty())
         composeTestRule
             .onNodeWithText("Voice messages are not supported on this device.")
             .assertIsDisplayed()
@@ -3141,11 +2935,10 @@ class MessagingScreenTest {
         // Given - RECORD_AUDIO deliberately not granted (Robolectric's default)
         // When
         composeTestRule.setContent {
-            MessagingScreen(
+            fixture.render(
                 destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
                 peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
                 onBackClick = {},
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
@@ -3158,6 +2951,6 @@ class MessagingScreenTest {
             .onNodeWithText("Microphone permission is required to record a voice message.")
             .assertIsDisplayed()
 
-        verify(exactly = 0) { mockViewModel.requestStartVoiceRecording(any(), any()) }
+        assertTrue(fixture.requestStartVoiceRecordingCalls.isEmpty())
     }
 }

@@ -17,6 +17,7 @@ Node
        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
        |-Node
        | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+       | ContentType = 'androidx.compose.ui.autofill.AndroidContentType@<id>'
        | EditableText = ''
        | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
        | Focused = 'false'

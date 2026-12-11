@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1138,6 +1140,10 @@ private fun ExportPasswordDialog(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.identity_password_old)) },
+                    // Match the migration password dialogs: password input
+                    // type disables suggestions and gives the IME's number
+                    // row for digits.
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -1182,6 +1188,10 @@ private fun SwitchPasswordDialog(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.identity_password_old)) },
+                    // Match the migration password dialogs: password input
+                    // type disables suggestions and gives the IME's number
+                    // row for digits.
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

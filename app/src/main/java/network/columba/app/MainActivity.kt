@@ -383,29 +383,50 @@ class MainActivity : FragmentActivity() {
                 // private composes while locked; the app stays locked when
                 // recovery resolves.
                 var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
-                when {
-                    !lockDecided -> Box(modifier = Modifier.fillMaxSize())
-                    isLocked && showingLockRecovery -> {
-                        val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
-                        IdentityUnlockScreen(
-                            onResolved = {
-                                showingLockRecovery = false
-                                appUnlockViewModel.onRecoveryResolved()
-                            },
-                            onCancel = { showingLockRecovery = false },
-                        )
+                // Lock branches render outside ColumbaNavigation (which applies the
+                // app theme itself): unwrapped, the lock surface falls back to
+                // Material 3's default light scheme.
+                ColumbaTheme(
+                    darkTheme = settingsState.themeMode.resolveDark(isSystemInDarkTheme()),
+                    selectedTheme = settingsState.selectedTheme,
+                ) {
+                    when {
+                        !lockDecided -> Box(modifier = Modifier.fillMaxSize())
+                        isLocked -> LockSurface()
+                        else ->
+                            ColumbaNavigation(
+                                pendingNavigation = pendingNavigation,
+                                interfaceRepository = interfaceRepository,
+                                crashReportManager = crashReportManager,
+                                detachedUsbDeviceEvents = detachedUsbDeviceEvents,
+                                navController = navController,
+                            )
                     }
-                    isLocked -> LockScreen(onRecover = { showingLockRecovery = true })
-                    else ->
-                        ColumbaNavigation(
-                            pendingNavigation = pendingNavigation,
-                            interfaceRepository = interfaceRepository,
-                            crashReportManager = crashReportManager,
-                            detachedUsbDeviceEvents = detachedUsbDeviceEvents,
-                            navController = navController,
-                        )
                 }
             }
+        }
+    }
+
+    /**
+     * The locked surface: App Lock, or the identity-recovery flow hosted on
+     * the lock surface. Identity recovery is rendered instead of — never
+     * beside — the lock screen so nothing private composes while locked; the
+     * app stays locked when recovery resolves.
+     */
+    @Composable
+    private fun LockSurface() {
+        var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
+        if (showingLockRecovery) {
+            val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
+            IdentityUnlockScreen(
+                onResolved = {
+                    showingLockRecovery = false
+                    appUnlockViewModel.onRecoveryResolved()
+                },
+                onCancel = { showingLockRecovery = false },
+            )
+        } else {
+            LockScreen(onRecover = { showingLockRecovery = true })
         }
     }
 

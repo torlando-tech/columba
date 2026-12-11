@@ -3,7 +3,7 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import network.columba.app.test.ChatsScreenTestFixtures
+import network.columba.app.test.ChatsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
 import network.columba.app.test.snapshotAllWindows
@@ -49,8 +49,8 @@ class ChatsScreenSemanticsTest {
     @Test
     fun chatsScreen_twoConversations_recordsTreeWithBothCards() {
         val now = System.currentTimeMillis()
-        val viewModel =
-            ChatsScreenTestFixtures.chatsViewModel(
+        val fixture =
+            ChatsScreenFixture(
                 conversations =
                     listOf(
                         TestFactories.createConversation(
@@ -70,7 +70,7 @@ class ChatsScreenSemanticsTest {
                     ),
                 isContactSaved = true,
             )
-        render(viewModel)
+        render(fixture)
 
         val tree = screenTree()
         assertSemanticsSnapshot(
@@ -96,8 +96,8 @@ class ChatsScreenSemanticsTest {
 
     @Test
     fun chatsScreen_loadingWithNoConversations_recordsLoadingTree() {
-        val viewModel = ChatsScreenTestFixtures.chatsViewModel(isLoading = true)
-        render(viewModel)
+        val fixture = ChatsScreenFixture(isLoading = true)
+        render(fixture)
 
         val tree = screenTree()
         assertSemanticsSnapshot(
@@ -118,8 +118,8 @@ class ChatsScreenSemanticsTest {
 
     @Test
     fun chatsScreen_noConversations_recordsEmptyTree() {
-        val viewModel = ChatsScreenTestFixtures.chatsViewModel(isLoading = false)
-        render(viewModel)
+        val fixture = ChatsScreenFixture(isLoading = false)
+        render(fixture)
 
         val tree = screenTree()
         assertSemanticsSnapshot(
@@ -136,13 +136,13 @@ class ChatsScreenSemanticsTest {
 
     @Test
     fun chatsScreen_searchWithoutMatches_recordsNoResultsTree() {
-        val viewModel =
-            ChatsScreenTestFixtures.chatsViewModel(
+        val fixture =
+            ChatsScreenFixture(
                 conversations = emptyList(),
                 searchQuery = "carol",
                 isLoading = false,
             )
-        render(viewModel)
+        render(fixture)
 
         val tree = screenTree()
         assertSemanticsSnapshot(
@@ -163,15 +163,9 @@ class ChatsScreenSemanticsTest {
 
     // ========== Helpers ==========
 
-    private fun render(viewModel: network.columba.app.viewmodel.ChatsViewModel) {
+    private fun render(fixture: ChatsScreenFixture) {
         composeTestRule.setContent {
-            ChatsScreen(
-                onChatClick = { _, _ -> },
-                onViewPeerDetails = {},
-                viewModel = viewModel,
-                settingsViewModel = ChatsScreenTestFixtures.settingsViewModel(),
-                debugViewModel = ChatsScreenTestFixtures.debugViewModel(),
-            )
+            fixture.Render()
         }
         composeTestRule.waitForIdle()
     }

@@ -82,11 +82,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import network.columba.app.R
 import network.columba.app.data.repository.Conversation
+import network.columba.app.data.model.CallHistoryRecord
+import network.columba.app.service.SyncProgress
+import network.columba.app.viewmodel.CallHistoryNavigation
+import network.columba.app.viewmodel.ChatsState
+import network.columba.app.viewmodel.VoiceHistoryState
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.ChatCardThreadsUi
 import network.columba.app.navigation.ConversationNavigation.NEW_THREAD_ARG
@@ -100,11 +106,8 @@ import network.columba.app.ui.components.SearchableTopAppBar
 import network.columba.app.ui.components.StarToggleButton
 import network.columba.app.ui.components.SyncStatusBottomSheet
 import network.columba.app.ui.components.simpleVerticalScrollbar
-import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ChatsSegment
 import network.columba.app.viewmodel.ContactToggleResult
-import network.columba.app.viewmodel.SharedImageViewModel
-import network.columba.app.viewmodel.SharedTextViewModel
 import network.columba.app.viewmodel.messageResource
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -130,22 +133,60 @@ fun ChatsScreen(
     // Dedicated phone-tab mode: renders the Voice view directly, without the
     // Text|Voice segment selector (see NavTab.VOICE / AppDestination.VOICE_CALLS).
     voiceOnly: Boolean = false,
-    viewModel: ChatsViewModel = hiltViewModel(),
-    settingsViewModel: network.columba.app.viewmodel.SettingsViewModel = hiltViewModel(),
-    debugViewModel: network.columba.app.viewmodel.DebugViewModel = hiltViewModel(),
+    // ---- state (collected from :app ViewModels at the call site) ----
+    chatsState: ChatsState = ChatsState(),
+    searchQuery: String = "",
+    voiceSearchQuery: String = "",
+    selectedSegment: ChatsSegment = ChatsSegment.TEXT,
+    voiceHistoryState: VoiceHistoryState = VoiceHistoryState(),
+    isSyncing: Boolean = false,
+    syncProgress: SyncProgress = SyncProgress.Idle,
+    draftsMap: Map<String, String> = emptyMap(),
+    isTransportEnabled: Boolean = false,
+    threadsEnabled: Boolean = false,
+    expandedCards: Set<String> = emptySet(),
+    hasPendingSharedText: Boolean = false,
+    hasPendingSharedImages: Boolean = false,
+    // ---- event flows (side effects stay in the screen; call site forwards the VM flows) ----
+    callHistoryNavigation: Flow<CallHistoryNavigation> = emptyFlow(),
+    manualSyncResult: Flow<SyncResult> = emptyFlow(),
+    contactToggleResult: Flow<ContactToggleResult> = emptyFlow(),
+    // ---- per-card flows (call site forwards the VM's per-peer flows) ----
+    isContactSaved: (String) -> StateFlow<Boolean> = { MutableStateFlow(false) },
+    cardThreads: (String) -> StateFlow<ChatCardThreadsUi> = { MutableStateFlow(ChatCardThreadsUi()) },
+    getContactLocation: suspend (String) -> Pair<Double, Double>? = { null },
+    // ---- actions (call site forwards to the ChatsViewModel) ----
+    onSearchQueryChange: (String) -> Unit = {},
+    onVoiceSearchQueryChange: (String) -> Unit = {},
+    onSegmentSelected: (ChatsSegment) -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onRecordClick: (CallHistoryRecord) -> Unit = {},
+    onRetryVoiceHistory: () -> Unit = {},
+    onSaveToContacts: (Conversation) -> Unit = {},
+    onRemoveFromContacts: (String) -> Unit = {},
+    onMarkAsUnread: (String) -> Unit = {},
+    onDeleteConversation: (String) -> Unit = {},
+    onClearCallHistory: () -> Unit = {},
+    onBlockUser: (
+        peerHash: String,
+        peerIdentityHash: String?,
+        displayName: String?,
+        deleteConversation: Boolean,
+        blackholeEnabled: Boolean,
+    ) -> Unit = { _, _, _, _, _ -> },
+    onSetCardExpanded: (peerHash: String, expanded: Boolean) -> Unit = { _, _ -> },
+    onRenameThread: (peerHash: String, threadIdHex: String, title: String?) -> Unit = { _, _, _ -> },
+    onMarkThreadRead: (peerHash: String, threadIdHex: String) -> Unit = { _, _ -> },
+    onArchiveThreads: (peerHash: String, threadIdHexes: List<String>) -> Unit = { _, _ -> },
+    onUnarchiveThreads: (peerHash: String, threadIdHexes: List<String>) -> Unit = { _, _ -> },
+    onDeleteThread: (peerHash: String, threadIdHex: String) -> Unit = { _, _ -> },
+    onAssignSharedText: (peerHash: String) -> Unit = {},
+    onAssignSharedImages: (peerHash: String) -> Unit = {},
+    // The identity QR dialog is still :app-resident (IdentityQrCodeDialogContent);
+    // the screen owns *when* it shows, the call site supplies *what* renders.
+    identityQrDialog: @Composable (onDismiss: () -> Unit) -> Unit = { _ -> },
 ) {
-    val chatsState by viewModel.chatsState.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val voiceSearchQuery by viewModel.voiceSearchQuery.collectAsState()
-    val selectedSegment by viewModel.selectedSegment.collectAsState()
     val effectiveSegment = if (voiceOnly) ChatsSegment.VOICE else selectedSegment
-    val voiceHistoryState by viewModel.voiceHistoryState.collectAsState()
-    val isSyncing by viewModel.isSyncing.collectAsState()
-    val syncProgress by viewModel.syncProgress.collectAsState()
-    val draftsMap by viewModel.draftsMap.collectAsState()
-    val isTransportEnabled by viewModel.isTransportEnabled.collectAsState()
-    val threadsEnabled by viewModel.threadsEnabled.collectAsState()
-    val expandedCards by viewModel.expandedCards.collectAsState()
     var isSearching by remember { mutableStateOf(false) }
 
     // M3: back collapses the search surface before it can pop the tab. The
@@ -154,16 +195,9 @@ fun ChatsScreen(
     BackHandler(enabled = isSearching) { isSearching = false }
 
     val context = LocalContext.current
-    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as androidx.activity.ComponentActivity)
-    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as androidx.activity.ComponentActivity)
 
     val listState = rememberLazyListState()
     val voiceListState = rememberLazyListState()
-
-    // Hoist shared-content state above LazyColumn so it's collected once at screen level
-    // rather than per-item inside the items{} lambda (avoids redundant subscriptions).
-    val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
-    val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
     // Delete/Block dialog state (context menu state is now per-card)
     var selectedConversation by remember { mutableStateOf<Conversation?>(null) }
@@ -182,13 +216,9 @@ fun ChatsScreen(
     // QR code state
     var showQrBottomSheet by remember { mutableStateOf(false) }
     var showQrCodeDialog by remember { mutableStateOf(false) }
-    val qrCodeData by debugViewModel.qrCodeData.collectAsState()
-    val identityHash by debugViewModel.identityHash.collectAsState()
-    val destinationHash by debugViewModel.destinationHash.collectAsState()
-    val settingsState by settingsViewModel.state.collectAsState()
 
-    LaunchedEffect(viewModel) {
-        viewModel.callHistoryNavigation.collect { destination ->
+    LaunchedEffect(callHistoryNavigation) {
+        callHistoryNavigation.collect { destination ->
             when (destination) {
                 is network.columba.app.viewmodel.CallHistoryNavigation.Details ->
                     onCallHistoryClick(destination.callAttemptId)
@@ -205,7 +235,7 @@ fun ChatsScreen(
 
     // Observe manual sync results and show Toast
     LaunchedEffect(Unit) {
-        viewModel.manualSyncResult.collect { result ->
+        manualSyncResult.collect { result ->
             val message =
                 when (result) {
                     is SyncResult.Success ->
@@ -223,7 +253,7 @@ fun ChatsScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.contactToggleResult.collect { result ->
+        contactToggleResult.collect { result ->
             val message =
                 when (result) {
                     ContactToggleResult.Added -> context.getString(R.string.chats_saved_contact)
@@ -246,7 +276,7 @@ fun ChatsScreen(
                 isSearching = isSearching,
                 searchQuery = if (effectiveSegment == ChatsSegment.TEXT) searchQuery else voiceSearchQuery,
                 onSearchQueryChange = {
-                    if (effectiveSegment == ChatsSegment.TEXT) viewModel.searchQuery.value = it else viewModel.voiceSearchQuery.value = it
+                    if (effectiveSegment == ChatsSegment.TEXT) onSearchQueryChange(it) else onVoiceSearchQueryChange(it)
                 },
                 onSearchToggle = { isSearching = !isSearching },
                 searchPlaceholder =
@@ -272,7 +302,7 @@ fun ChatsScreen(
                             if (isSyncing) {
                                 showSyncStatusSheet = true
                             } else {
-                                viewModel.syncFromPropagationNode()
+                                onSyncNow()
                             }
                         },
                     ) {
@@ -321,7 +351,7 @@ fun ChatsScreen(
                     ChatsSegmentSelector(
                         selected = selectedSegment,
                         onSelected = {
-                            viewModel.selectedSegment.value = it
+                            onSegmentSelected(it)
                             isSearching = false
                         },
                     )
@@ -343,9 +373,9 @@ fun ChatsScreen(
                             },
                         onClearSearch = {
                             if (effectiveSegment == ChatsSegment.TEXT) {
-                                viewModel.searchQuery.value = ""
+                                onSearchQueryChange("")
                             } else {
-                                viewModel.voiceSearchQuery.value = ""
+                                onVoiceSearchQueryChange("")
                             }
                         },
                     )
@@ -360,10 +390,10 @@ fun ChatsScreen(
             Box(modifier = Modifier.fillMaxSize()) {
                 VoiceHistoryContent(
                     state = voiceHistoryState,
-                    onRecordClick = viewModel::openCallHistory,
-                    onRetry = viewModel::retryVoiceHistory,
+                    onRecordClick = onRecordClick,
+                    onRetry = onRetryVoiceHistory,
                     searchQuery = voiceSearchQuery.trim(),
-                    onClearSearch = { viewModel.voiceSearchQuery.value = "" },
+                    onClearSearch = { onVoiceSearchQueryChange("") },
                     listState = voiceListState,
                     modifier =
                         Modifier
@@ -400,7 +430,7 @@ fun ChatsScreen(
                 SearchNoResultsState(
                     query = searchQuery.trim(),
                     titleRes = R.string.search_no_results_title_conversations,
-                    onClearSearch = { viewModel.searchQuery.value = "" },
+                    onClearSearch = { onSearchQueryChange("") },
                     modifier =
                         Modifier
                             .fillMaxSize()
@@ -440,13 +470,13 @@ fun ChatsScreen(
                         // Per-card state for context menu
                         val hapticFeedback = LocalHapticFeedback.current
                         var showMenu by remember { mutableStateOf(false) }
-                        val isSaved by viewModel.isContactSaved(conversation.peerHash).collectAsState()
+                        val isSaved by isContactSaved(conversation.peerHash).collectAsState()
                         var contactLocation by remember { mutableStateOf<Pair<Double, Double>?>(null) }
 
                         // Fetch contact location when menu opens; clear on close
                         LaunchedEffect(showMenu) {
                             if (showMenu) {
-                                contactLocation = viewModel.getContactLocation(conversation.peerHash)
+                                contactLocation = getContactLocation(conversation.peerHash)
                             } else {
                                 contactLocation = null
                             }
@@ -457,7 +487,7 @@ fun ChatsScreen(
                         // Threads P2: per-card thread bundle (expanding card + sheet).
                         val threadsUi: ChatCardThreadsUi? =
                             if (threadsEnabled) {
-                                viewModel.cardThreads(conversation.peerHash).collectAsState().value
+                                cardThreads(conversation.peerHash).collectAsState().value
                             } else {
                                 null
                             }
@@ -483,11 +513,11 @@ fun ChatsScreen(
                             threadsUi?.sheet?.allRows?.firstOrNull { it.threadIdHex == threadIdHex }?.displayTitle
                         }
                         val openConversation: (threadIdHex: String?) -> Unit = { threadIdHex ->
-                            if (pendingSharedText != null) {
-                                sharedTextViewModel.assignToDestination(conversation.peerHash)
+                            if (hasPendingSharedText) {
+                                onAssignSharedText(conversation.peerHash)
                             }
-                            if (pendingSharedImages != null) {
-                                sharedImageViewModel.assignToDestination(conversation.peerHash)
+                            if (hasPendingSharedImages) {
+                                onAssignSharedImages(conversation.peerHash)
                             }
                             if (threadIdHex != null) {
                                 onThreadClick(
@@ -515,16 +545,16 @@ fun ChatsScreen(
                                 },
                                 onStarClick = {
                                     if (isSaved) {
-                                        viewModel.removeFromContacts(conversation.peerHash)
+                                        onRemoveFromContacts(conversation.peerHash)
                                     } else {
-                                        viewModel.saveToContacts(conversation)
+                                        onSaveToContacts(conversation)
                                     }
                                     showMenu = false
                                 },
                                 threadsUi = threadsUi,
                                 isExpanded = isCardExpanded,
                                 onToggleExpand = {
-                                    viewModel.setCardExpanded(
+                                    onSetCardExpanded(
                                         conversation.peerHash,
                                         !isCardExpanded,
                                     )
@@ -548,15 +578,15 @@ fun ChatsScreen(
                                 onDismiss = { showMenu = false },
                                 isSaved = isSaved,
                                 onSaveToContacts = {
-                                    viewModel.saveToContacts(conversation)
+                                    onSaveToContacts(conversation)
                                     showMenu = false
                                 },
                                 onRemoveFromContacts = {
-                                    viewModel.removeFromContacts(conversation.peerHash)
+                                    onRemoveFromContacts(conversation.peerHash)
                                     showMenu = false
                                 },
                                 onMarkAsUnread = {
-                                    viewModel.markAsUnread(conversation.peerHash)
+                                    onMarkAsUnread(conversation.peerHash)
                                     showMenu = false
                                     Toast.makeText(context, context.getString(R.string.chats_marked_unread), Toast.LENGTH_SHORT).show()
                                 },
@@ -600,7 +630,7 @@ fun ChatsScreen(
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            viewModel.clearCallHistory()
+                            onClearCallHistory()
                             showClearCallHistoryDialog = false
                         },
                     ) { Text(stringResource(R.string.delete)) }
@@ -620,7 +650,7 @@ fun ChatsScreen(
                 peerName = conversationToDelete.displayName,
                 onConfirm = {
                     val deletedName = conversationToDelete.displayName
-                    viewModel.deleteConversation(conversationToDelete.peerHash)
+                    onDeleteConversation(conversationToDelete.peerHash)
                     showDeleteDialog = false
                     selectedConversation = null
                     Toast.makeText(context, context.getString(R.string.chats_deleted_conversation, deletedName), Toast.LENGTH_SHORT).show()
@@ -638,16 +668,15 @@ fun ChatsScreen(
                 peerName = conversationToBlock.displayName,
                 isTransportEnabled = isTransportEnabled,
                 onConfirm = { deleteMessages, blackholeEnabled ->
-                    viewModel.blockUser(
-                        peerHash = conversationToBlock.peerHash,
-                        peerIdentityHash =
-                            conversationToBlock.peerPublicKey?.let {
-                                network.columba.app.data.util.HashUtils
-                                    .computeIdentityHash(it)
-                            },
-                        displayName = conversationToBlock.displayName,
-                        deleteConversation = deleteMessages,
-                        blackholeEnabled = blackholeEnabled,
+                    onBlockUser(
+                        conversationToBlock.peerHash,
+                        conversationToBlock.peerPublicKey?.let {
+                            network.columba.app.data.util.HashUtils
+                                .computeIdentityHash(it)
+                        },
+                        conversationToBlock.displayName,
+                        deleteMessages,
+                        blackholeEnabled,
                     )
                     showBlockDialog = false
                     selectedConversation = null
@@ -671,7 +700,7 @@ fun ChatsScreen(
         // Threads P2: thread sheet ("View all (N)" from an expanding card).
         val sheetConversation = threadSheetConversation
         if (sheetConversation != null) {
-            val sheetThreads by viewModel.cardThreads(sheetConversation.peerHash).collectAsState()
+            val sheetThreads by cardThreads(sheetConversation.peerHash).collectAsState()
             ThreadSheet(
                 state = sheetThreads.sheet,
                 onDismiss = { threadSheetConversation = null },
@@ -690,22 +719,22 @@ fun ChatsScreen(
                     onThreadClick(sheetConversation.peerHash, sheetConversation.displayName, NEW_THREAD_ARG, null)
                 },
                 onRename = { threadIdHex, newTitle ->
-                    viewModel.renameThread(sheetConversation.peerHash, threadIdHex, newTitle)
+                    onRenameThread(sheetConversation.peerHash, threadIdHex, newTitle)
                 },
                 onMarkRead = { threadIdHex ->
-                    viewModel.markThreadRead(sheetConversation.peerHash, threadIdHex)
+                    onMarkThreadRead(sheetConversation.peerHash, threadIdHex)
                 },
                 onArchive = { threadIdHexes ->
-                    viewModel.archiveThreads(sheetConversation.peerHash, threadIdHexes)
+                    onArchiveThreads(sheetConversation.peerHash, threadIdHexes)
                 },
                 onUnarchive = { threadIdHexes ->
-                    viewModel.unarchiveThreads(sheetConversation.peerHash, threadIdHexes)
+                    onUnarchiveThreads(sheetConversation.peerHash, threadIdHexes)
                 },
                 // No message screen is open here: undo restores the archive
                 // state only (there is nothing to re-open).
                 onReopenThread = {},
                 onDelete = { threadIdHex ->
-                    viewModel.deleteThread(sheetConversation.peerHash, threadIdHex)
+                    onDeleteThread(sheetConversation.peerHash, threadIdHex)
                 },
             )
         }
@@ -719,28 +748,10 @@ fun ChatsScreen(
             )
         }
 
-        // QR Code dialog - reuses IdentityQrCodeDialog from settings
-        if (showQrCodeDialog && identityHash != null) {
-            network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog(
-                displayName = settingsState.displayName,
-                identityHash = identityHash,
-                destinationHash = destinationHash,
-                qrCodeData = qrCodeData,
-                onDismiss = { showQrCodeDialog = false },
-                onShareClick = {
-                    val shareText = debugViewModel.generateShareText(settingsState.displayName)
-                    if (shareText != null) {
-                        val sendIntent =
-                            android.content.Intent().apply {
-                                action = android.content.Intent.ACTION_SEND
-                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                                type = "text/plain"
-                            }
-                        val shareIntent = android.content.Intent.createChooser(sendIntent, context.getString(R.string.chats_share_identity))
-                        context.startActivity(shareIntent)
-                    }
-                },
-            )
+        // QR Code dialog - rendered by the :app call site (the dialog content is
+        // still :app-resident); the screen only decides when it is shown.
+        if (showQrCodeDialog) {
+            identityQrDialog { showQrCodeDialog = false }
         }
     }
 }

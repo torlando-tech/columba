@@ -950,5 +950,11 @@
     <string name="iface_cfg_listen_port_label">Listen Port</string>
     <string name="iface_cfg_listen_port_support">TCP port to listen on for incoming connections.</string>
     <string name="iface_cfg_tcp_server_ifac_description">Leave blank unless inbound clients must authenticate with an IFAC network name and passphrase. Only clients with matching credentials will be able to connect.</string>
+
+    <!-- Contact toggle errors (messageResource; :app copies retained, dedupe in Wave D) -->
+    <string name="contact_toggle_identity_not_available">Identity not available - peer hasn\'t announced</string>
+    <string name="contact_toggle_update_failed">Failed to update contact</string>
+    <string name="contact_toggle_save_failed">Failed to save contact</string>
+    <string name="contact_toggle_remove_failed">Failed to remove contact</string>
 </resources>
 

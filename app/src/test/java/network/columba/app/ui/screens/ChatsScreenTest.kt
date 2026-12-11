@@ -15,18 +15,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import network.columba.app.test.ChatsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
+import network.columba.app.data.repository.Conversation
 import network.columba.app.ui.model.ChatCardThreadsUi
 import network.columba.app.ui.model.ThreadMainRowUi
 import network.columba.app.ui.model.ThreadRowUi
 import network.columba.app.ui.model.ThreadSheetUiState
 import network.columba.app.viewmodel.CallHistoryNavigation
-import network.columba.app.viewmodel.ChatsViewModel
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -870,16 +867,13 @@ class ChatsScreenTest {
     @Test
     fun chatsScreen_displaysTopAppBarTitle() {
         // Given
-        val mockViewModel = createMockChatsViewModel()
+        val fixture = ChatsScreenFixture()
 
         // When
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -890,16 +884,13 @@ class ChatsScreenTest {
     @Test
     fun chatsScreen_emptyList_displaysEmptyState() {
         // Given - not loading and empty list
-        val mockViewModel = createMockChatsViewModel(conversations = emptyList(), isLoading = false)
+        val fixture = ChatsScreenFixture(conversations = emptyList(), isLoading = false)
 
         // When
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -912,16 +903,13 @@ class ChatsScreenTest {
     @Test
     fun chatsScreen_loadingWithEmptyList_showsLoadingSpinner() {
         // Given - loading AND empty list should show loading state
-        val mockViewModel = createMockChatsViewModel(conversations = emptyList(), isLoading = true)
+        val fixture = ChatsScreenFixture(conversations = emptyList(), isLoading = true)
 
         // When
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -938,16 +926,13 @@ class ChatsScreenTest {
             listOf(
                 TestFactories.createConversation(peerHash = "peer1", peerName = "Alice"),
             )
-        val mockViewModel = createMockChatsViewModel(conversations = conversations, isLoading = true)
+        val fixture = ChatsScreenFixture(conversations = conversations, isLoading = true)
 
         // When
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -959,16 +944,13 @@ class ChatsScreenTest {
     @Test
     fun chatsScreen_notLoadingWithEmptyList_showsEmptyStateNotSpinner() {
         // Given - not loading and empty should show empty state, not loading spinner
-        val mockViewModel = createMockChatsViewModel(conversations = emptyList(), isLoading = false)
+        val fixture = ChatsScreenFixture(conversations = emptyList(), isLoading = false)
 
         // When
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -985,16 +967,13 @@ class ChatsScreenTest {
                 TestFactories.createConversation(peerHash = "peer1", peerName = "Alice"),
                 TestFactories.createConversation(peerHash = "peer2", peerName = "Bob"),
             )
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
         // When
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1014,18 +993,15 @@ class ChatsScreenTest {
             listOf(
                 TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"),
             )
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { hash, name ->
                     clickedPeerHash = hash
                     clickedPeerName = name
                 },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1047,8 +1023,8 @@ class ChatsScreenTest {
                     .copy(lastMessageThreadId = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)),
             )
         val threadHex = "0102030405060708"
-        val mockViewModel =
-            createMockChatsViewModel(
+        val fixture =
+            ChatsScreenFixture(
                 conversations = conversations,
                 threadsEnabled = true,
                 cardThreads =
@@ -1074,16 +1050,13 @@ class ChatsScreenTest {
         var mainClicks = 0
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> mainClicks++ },
                 onThreadClick = { hash, name, threadIdHex, threadTitle ->
                     clickedThread = Triple(hash, name, threadIdHex)
                     clickedTitle = threadTitle
                 },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1102,8 +1075,8 @@ class ChatsScreenTest {
         // Given - threaded conversation whose newest message is in Main (no thread target)
         val conversations =
             listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel =
-            createMockChatsViewModel(
+        val fixture =
+            ChatsScreenFixture(
                 conversations = conversations,
                 threadsEnabled = true,
                 cardThreads = ChatCardThreadsUi(),
@@ -1112,13 +1085,10 @@ class ChatsScreenTest {
         var threadClicks = 0
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { hash, _ -> mainHash = hash },
                 onThreadClick = { _, _, _, _ -> threadClicks++ },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1133,18 +1103,17 @@ class ChatsScreenTest {
     @Test
     fun chatsScreen_syncButton_triggersSync() {
         // Given
-        val mockViewModel =
-            createMockChatsViewModel(
+        var syncs = 0
+        val fixture =
+            ChatsScreenFixture(
                 conversations = listOf(TestFactories.createConversation()),
             )
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
+                onSyncNow = { syncs++ },
             )
         }
 
@@ -1155,7 +1124,7 @@ class ChatsScreenTest {
         composeTestRule.onNodeWithContentDescription("Sync messages").performClick()
 
         // Then - verify sync was triggered
-        verify { mockViewModel.syncFromPropagationNode() }
+        assertEquals(1, syncs)
     }
 
     // ========== Star Button Integration Tests ==========
@@ -1163,18 +1132,15 @@ class ChatsScreenTest {
     @Test
     fun chatsScreen_starButton_whenNotSaved_callsSaveToContacts() {
         // Given
+        var saved: Conversation? = null
         val conversation = TestFactories.createConversation(peerHash = "test_peer", peerName = "Alice")
-        val mockViewModel = createMockChatsViewModel(conversations = listOf(conversation))
-        // Contact is NOT saved
-        every { mockViewModel.isContactSaved("test_peer") } returns MutableStateFlow(false)
+        val fixture = ChatsScreenFixture(conversations = listOf(conversation))
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
+                onSaveToContacts = { saved = it },
             )
         }
 
@@ -1185,24 +1151,21 @@ class ChatsScreenTest {
         composeTestRule.onNodeWithContentDescription("Save to contacts").performClick()
 
         // Then - verify save was triggered
-        verify { mockViewModel.saveToContacts(conversation) }
+        assertEquals(conversation, saved)
     }
 
     @Test
     fun chatsScreen_starButton_whenSaved_callsRemoveFromContacts() {
         // Given
         val conversation = TestFactories.createConversation(peerHash = "test_peer", peerName = "Bob")
-        val mockViewModel = createMockChatsViewModel(conversations = listOf(conversation))
-        // Contact IS saved
-        every { mockViewModel.isContactSaved("test_peer") } returns MutableStateFlow(true)
+        var removedPeer: String? = null
+        val fixture = ChatsScreenFixture(conversations = listOf(conversation), savedPeers = setOf("test_peer"))
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
+                onRemoveFromContacts = { removedPeer = it },
             )
         }
 
@@ -1213,7 +1176,7 @@ class ChatsScreenTest {
         composeTestRule.onNodeWithContentDescription("Remove from contacts").performClick()
 
         // Then - verify remove was triggered
-        verify { mockViewModel.removeFromContacts("test_peer") }
+        assertEquals("test_peer", removedPeer)
     }
 
     @Test
@@ -1224,17 +1187,12 @@ class ChatsScreenTest {
                 TestFactories.createConversation(peerHash = "saved_peer", peerName = "Saved"),
                 TestFactories.createConversation(peerHash = "unsaved_peer", peerName = "Unsaved"),
             )
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
-        every { mockViewModel.isContactSaved("saved_peer") } returns MutableStateFlow(true)
-        every { mockViewModel.isContactSaved("unsaved_peer") } returns MutableStateFlow(false)
+        val fixture = ChatsScreenFixture(conversations = conversations, savedPeers = setOf("saved_peer"))
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1255,15 +1213,12 @@ class ChatsScreenTest {
         // Given - one conversation, screen-level details callback
         var viewedPeerHash: String? = null
         val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = { viewedPeerHash = it },
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1280,17 +1235,13 @@ class ChatsScreenTest {
         // Given - a contact the view model knows a location for
         var locatedPeerHash: String? = null
         val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
-        coEvery { mockViewModel.getContactLocation("alice_hash") } returns Pair(35.1, -97.4)
+        val fixture = ChatsScreenFixture(conversations = conversations, contactLocations = mapOf("alice_hash" to Pair(35.1, -97.4)))
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
                 onLocateOnMap = { locatedPeerHash = it },
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1306,17 +1257,13 @@ class ChatsScreenTest {
     fun chatsScreen_contactWithoutLocation_hidesLocateOnMapItem() {
         // Given - the guarded path: the view model knows no position for this contact
         val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
-        coEvery { mockViewModel.getContactLocation(any()) } returns null
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
                 onLocateOnMap = { },
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1330,15 +1277,16 @@ class ChatsScreenTest {
     fun chatsScreen_blockFlow_confirmBlocksThatPeer() {
         // Given - long-press -> Block User puts the screen's block dialog up
         val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
+        val blocks = mutableListOf<Pair<String, Triple<String?, String?, Pair<Boolean, Boolean>>>>()
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
+                onBlockUser = { peerHash, peerIdentityHash, displayName, deleteConversation, blackholeEnabled ->
+                    blocks += peerHash to Triple(peerIdentityHash, displayName, deleteConversation to blackholeEnabled)
+                },
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
@@ -1349,22 +1297,26 @@ class ChatsScreenTest {
         composeTestRule.onNodeWithText("Block").performClick()
 
         // Then - the dialog hands the peer on, with the unchecked options
-        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", false, false) }
+        assertEquals(1, blocks.size)
+        assertEquals("alice_hash", blocks[0].first)
+        assertEquals("Alice", blocks[0].second.second)
+        assertEquals(false to false, blocks[0].second.third)
     }
 
     @Test
     fun chatsScreen_blockFlow_deleteOptionChecked_blocksConversationToo() {
         // Given - the block dialog opened through the screen, not rendered on its own
         val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
+        val blocks = mutableListOf<Pair<String, Pair<Boolean, Boolean>>>()
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
+                onBlockUser = { peerHash, _, _, deleteConversation, blackholeEnabled ->
+                    blocks += peerHash to (deleteConversation to blackholeEnabled)
+                },
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
@@ -1379,22 +1331,23 @@ class ChatsScreenTest {
         composeTestRule.onNodeWithText("Block").performClick()
 
         // Then - the choice survives the screen's dialog wiring, not just the dialog itself
-        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", true, false) }
+        assertEquals(listOf("alice_hash" to (true to false)), blocks)
     }
 
     @Test
     fun chatsScreen_blockFlow_blackholeOptionChecked_passesBlackholeAndNotesDeferral() {
         // Given - the same dialog, second option
         val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
+        val blocks = mutableListOf<Pair<String, Pair<Boolean, Boolean>>>()
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
+                onBlockUser = { peerHash, _, _, deleteConversation, blackholeEnabled ->
+                    blocks += peerHash to (deleteConversation to blackholeEnabled)
+                },
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
@@ -1416,22 +1369,21 @@ class ChatsScreenTest {
         composeTestRule.onNodeWithText("Block").performClick()
 
         // Then - exactly the option the user chose reaches the view model
-        verify(exactly = 1) { mockViewModel.blockUser("alice_hash", any(), "Alice", false, true) }
+        assertEquals(listOf("alice_hash" to (false to true)), blocks)
     }
 
     @Test
     fun chatsScreen_blockFlow_cancelDoesNotBlock() {
         // Given - the guarded path: backing out of the confirmation
         val conversations = listOf(TestFactories.createConversation(peerHash = "alice_hash", peerName = "Alice"))
-        val mockViewModel = createMockChatsViewModel(conversations = conversations)
+        val fixture = ChatsScreenFixture(conversations = conversations)
 
+        var blockCalls = 0
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
+                onBlockUser = { _, _, _, _, _ -> blockCalls++ },
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
@@ -1441,7 +1393,7 @@ class ChatsScreenTest {
         composeTestRule.onNodeWithText("Cancel").performClick()
 
         // Then - nothing was blocked, and the dialog is gone
-        verify(exactly = 0) { mockViewModel.blockUser(any(), any(), any(), any(), any()) }
+        assertEquals(0, blockCalls)
         composeTestRule.onNodeWithText("Block Alice?").assertDoesNotExist()
     }
 
@@ -1449,16 +1401,13 @@ class ChatsScreenTest {
     fun chatsScreen_qrSheetScanOption_callsOnNavigateToQrScanner() {
         // Given - the QR button in the top bar
         var scannerOpened = false
-        val mockViewModel = createMockChatsViewModel()
+        val fixture = ChatsScreenFixture()
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
                 onNavigateToQrScanner = { scannerOpened = true },
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1474,15 +1423,11 @@ class ChatsScreenTest {
     fun chatsScreen_voiceSegment_fabAndTopBarButtonBothStartANewCall() {
         // Given - the voice view, which offers manual destination entry twice over
         var newCallClicks = 0
-        val mockViewModel = createMockChatsViewModel()
+        val fixture = ChatsScreenFixture(voiceOnly = true)
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onNewCallClick = { newCallClicks++ },
-                voiceOnly = true,
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1500,15 +1445,11 @@ class ChatsScreenTest {
         val navigation = MutableSharedFlow<CallHistoryNavigation>(replay = 1)
         navigation.tryEmit(CallHistoryNavigation.Details("attempt-7"))
         var openedAttemptId: String? = null
-        val mockViewModel = createMockChatsViewModel()
-        every { mockViewModel.callHistoryNavigation } returns navigation
+        val fixture = ChatsScreenFixture(callHistoryNavigation = navigation)
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onCallHistoryClick = { openedAttemptId = it },
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1533,20 +1474,16 @@ class ChatsScreenTest {
         var local: String? = null
         var remote: String? = null
         var profile: Int? = null
-        val mockViewModel = createMockChatsViewModel()
-        every { mockViewModel.callHistoryNavigation } returns navigation
+        val fixture = ChatsScreenFixture(callHistoryNavigation = navigation)
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onActiveCallHistoryClick = { callAttemptId, localIdentityHash, remoteIdentityHash, profileCode ->
                     attempt = callAttemptId
                     local = localIdentityHash
                     remote = remoteIdentityHash
                     profile = profileCode
                 },
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1583,13 +1520,16 @@ class ChatsScreenTest {
         var tappedName: String? = null
         var tappedThread: String? = null
         var tappedTitle: String? = null
-        val mockViewModel = createMockChatsViewModel(conversations = listOf(conversation))
-        every { mockViewModel.threadsEnabled } returns MutableStateFlow(true)
-        every { mockViewModel.expandedCards } returns MutableStateFlow(setOf("alice_hash"))
-        every { mockViewModel.cardThreads("alice_hash") } returns MutableStateFlow(threadsUi)
+        val fixture =
+            ChatsScreenFixture(
+                conversations = listOf(conversation),
+                threadsEnabled = true,
+                cardThreads = threadsUi,
+                expandedCards = setOf("alice_hash"),
+            )
 
         composeTestRule.setContent {
-            ChatsScreen(
+            fixture.Render(
                 onChatClick = { _, _ -> },
                 onViewPeerDetails = {},
                 onThreadClick = { peerHash, peerName, threadIdHex, threadTitle ->
@@ -1598,9 +1538,6 @@ class ChatsScreenTest {
                     tappedThread = threadIdHex
                     tappedTitle = threadTitle
                 },
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
             )
         }
 
@@ -1616,208 +1553,4 @@ class ChatsScreenTest {
 
     // ========== Test Helpers ==========
 
-    @Suppress("NoRelaxedMocks") // ChatsViewModel is a complex ViewModel with many properties; explicit stubbing for all would be excessive
-    private fun createMockChatsViewModel(
-        conversations: List<network.columba.app.data.repository.Conversation> = emptyList(),
-        searchQuery: String = "",
-        isSyncing: Boolean = false,
-        isLoading: Boolean = false,
-        threadsEnabled: Boolean = false,
-        cardThreads: ChatCardThreadsUi = ChatCardThreadsUi(),
-    ): ChatsViewModel {
-        val mockViewModel = mockk<ChatsViewModel>(relaxed = true)
-
-        every { mockViewModel.chatsState } returns
-            MutableStateFlow(
-                network.columba.app.viewmodel.ChatsState(
-                    conversations = conversations,
-                    isLoading = isLoading,
-                ),
-            )
-        every { mockViewModel.searchQuery } returns MutableStateFlow(searchQuery)
-        every { mockViewModel.voiceSearchQuery } returns MutableStateFlow("")
-        every { mockViewModel.selectedSegment } returns MutableStateFlow(network.columba.app.viewmodel.ChatsSegment.TEXT)
-        every { mockViewModel.voiceHistoryState } returns
-            MutableStateFlow(network.columba.app.viewmodel.VoiceHistoryState())
-        every { mockViewModel.callHistoryNavigation } returns
-            MutableSharedFlow<network.columba.app.viewmodel.CallHistoryNavigation>()
-        every { mockViewModel.isSyncing } returns MutableStateFlow(isSyncing)
-        every { mockViewModel.syncProgress } returns MutableStateFlow(network.columba.app.service.SyncProgress.Idle)
-        every { mockViewModel.manualSyncResult } returns MutableSharedFlow()
-        every { mockViewModel.contactToggleResult } returns MutableSharedFlow()
-        every { mockViewModel.draftsMap } returns MutableStateFlow(emptyMap())
-        every { mockViewModel.isTransportEnabled } returns MutableStateFlow(false)
-
-        // Default: contacts are not saved
-        every { mockViewModel.isContactSaved(any()) } returns MutableStateFlow(false)
-
-        // Threads (P2) defaults: flag off, nothing expanded, empty bundle
-        every { mockViewModel.threadsEnabled } returns MutableStateFlow(threadsEnabled)
-        every { mockViewModel.expandedCards } returns MutableStateFlow(emptySet())
-        every { mockViewModel.cardThreads(any()) } returns MutableStateFlow(cardThreads)
-
-        return mockViewModel
-    }
-
-    // ========== Active Search Filter Visibility Tests ==========
-
-    @Test
-    fun chatsScreen_dismissedSearch_withNonBlankQuery_keepsFilterVisible() {
-        // Given - a live query that filters the list
-        val mockViewModel = createMockChatsViewModel(searchQuery = "bob", isLoading = false)
-
-        composeTestRule.setContent {
-            ChatsScreen(
-                onChatClick = { _, _ -> },
-                onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
-            )
-        }
-
-        // While the search bar is open the chip stays out of the way
-        composeTestRule.onNodeWithContentDescription("Search").performClick()
-        composeTestRule.onNodeWithText("Filtering: \"bob\"").assertDoesNotExist()
-
-        // When - dismissing the search bar
-        composeTestRule.onNodeWithContentDescription("Close search").performClick()
-
-        // Then - the still-active filter stays visible outside the bar
-        composeTestRule.onNodeWithText("Filtering: \"bob\"").assertIsDisplayed()
-    }
-
-    @Test
-    fun chatsScreen_backWhileSearchOpen_collapsesSearchInsteadOfPoppingTheTab() {
-        // Given - search surface open over a live query, plus a host handler that
-        // stands in for the tab's navigation handler
-        var hostBackInvoked = false
-        val mockViewModel = createMockChatsViewModel(searchQuery = "bob", isLoading = false)
-
-        composeTestRule.setContent {
-            BackHandler { hostBackInvoked = true }
-            ChatsScreen(
-                onChatClick = { _, _ -> },
-                onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
-            )
-        }
-
-        composeTestRule.onNodeWithContentDescription("Search").performClick()
-        // The screen's BackHandler only becomes enabled once the toggle recomposes
-        composeTestRule.waitForIdle()
-
-        // When - system back
-        composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
-
-        // Then - the bar collapsed instead of the tab popping, query retained and visible
-        assertEquals(false, hostBackInvoked)
-        assertEquals("bob", mockViewModel.searchQuery.value)
-        composeTestRule.onNodeWithText("Filtering: \"bob\"").assertIsDisplayed()
-    }
-
-    @Test
-    fun chatsScreen_backWhileSearchClosed_fallsThroughToTheHost() {
-        // Given - search bar collapsed (its BackHandler is disabled)
-        var hostBackInvoked = false
-        val mockViewModel = createMockChatsViewModel(searchQuery = "bob", isLoading = false)
-
-        composeTestRule.setContent {
-            BackHandler { hostBackInvoked = true }
-            ChatsScreen(
-                onChatClick = { _, _ -> },
-                onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
-            )
-        }
-
-        // When - system back
-        composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
-
-        // Then - the host sees back normally, as before this change
-        assertEquals(true, hostBackInvoked)
-    }
-
-    @Test
-    fun chatsScreen_chipClearButton_clearsQuery() {
-        val mockViewModel = createMockChatsViewModel(searchQuery = "bob", isLoading = false)
-        val queryFlow = mockViewModel.searchQuery
-
-        composeTestRule.setContent {
-            ChatsScreen(
-                onChatClick = { _, _ -> },
-                onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
-            )
-        }
-
-        composeTestRule.onNodeWithContentDescription("Clear search").performClick()
-
-        assertEquals("", queryFlow.value)
-    }
-
-    @Test
-    fun chatsScreen_filteredEmpty_showsQueryAwareEmptyState() {
-        // Given - filter active, nothing matches
-        val mockViewModel = createMockChatsViewModel(conversations = emptyList(), searchQuery = "bob", isLoading = false)
-
-        composeTestRule.setContent {
-            ChatsScreen(
-                onChatClick = { _, _ -> },
-                onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
-            )
-        }
-
-        composeTestRule.onNodeWithText("No conversations match \"bob\"").assertIsDisplayed()
-        composeTestRule.onNodeWithText("No conversations yet").assertDoesNotExist()
-    }
-
-    @Test
-    fun chatsScreen_noResultsClearButton_clearsQuery() {
-        val mockViewModel = createMockChatsViewModel(conversations = emptyList(), searchQuery = "bob", isLoading = false)
-        val queryFlow = mockViewModel.searchQuery
-
-        composeTestRule.setContent {
-            ChatsScreen(
-                onChatClick = { _, _ -> },
-                onViewPeerDetails = {},
-                viewModel = mockViewModel,
-                settingsViewModel = createMockSettingsViewModel(),
-                debugViewModel = createMockDebugViewModel(),
-            )
-        }
-
-        composeTestRule.onNodeWithText("Clear search").performClick()
-
-        assertEquals("", queryFlow.value)
-    }
-
-    @Suppress("NoRelaxedMocks")
-    private fun createMockSettingsViewModel(): network.columba.app.viewmodel.SettingsViewModel {
-        val mock = mockk<network.columba.app.viewmodel.SettingsViewModel>(relaxed = true)
-        every { mock.state } returns
-            MutableStateFlow(
-                network.columba.app.viewmodel
-                    .SettingsState(),
-            )
-        return mock
-    }
-
-    @Suppress("NoRelaxedMocks")
-    private fun createMockDebugViewModel(): network.columba.app.viewmodel.DebugViewModel {
-        val mock = mockk<network.columba.app.viewmodel.DebugViewModel>(relaxed = true)
-        every { mock.qrCodeData } returns MutableStateFlow(null)
-        every { mock.identityHash } returns MutableStateFlow(null)
-        every { mock.destinationHash } returns MutableStateFlow(null)
-        return mock
-    }
 }

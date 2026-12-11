@@ -74,6 +74,9 @@ class PasswordTextFieldSemanticsTest {
         }
         composeTestRule.waitForIdle()
 
+        // The revealed state differs from the masked one in node text: the
+        // characters render as text, while the masked golden above pins the
+        // bullets. Node-text assertions live in PasswordTextFieldTest.
         val tree = composeTestRule.snapshotAllWindows()
         assertSnapshotHasContent(tree, "hunter2")
     }

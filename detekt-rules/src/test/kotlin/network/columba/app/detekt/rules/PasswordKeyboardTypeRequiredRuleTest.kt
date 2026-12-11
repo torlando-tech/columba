@@ -52,6 +52,28 @@ class PasswordKeyboardTypeRequiredRuleTest {
     }
 
     @Test
+    fun `comment mentioning password keyboard type does not satisfy the rule`() {
+        val code = """
+            import androidx.compose.material3.OutlinedTextField
+            import androidx.compose.ui.text.input.PasswordVisualTransformation
+
+            fun Field(value: String, onValueChange: (String) -> Unit) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    // KeyboardOptions(keyboardType = KeyboardType.Password) is
+                    // what this field ought to set, but it does not set it.
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+            }
+        """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(1, findings.size, "A comment must not count as setting the keyboard type")
+    }
+
+    @Test
     fun `plain text field passes`() {
         val code = """
             import androidx.compose.material3.OutlinedTextField

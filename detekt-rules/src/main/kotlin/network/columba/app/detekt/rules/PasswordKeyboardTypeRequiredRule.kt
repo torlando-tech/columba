@@ -51,9 +51,20 @@ class PasswordKeyboardTypeRequiredRule(
         if (callee != "TextField" && callee != "OutlinedTextField" && !callee.endsWith(".TextField")) {
             return
         }
-        val args = expression.valueArgumentList?.text.orEmpty()
-        if (!args.contains("PasswordVisualTransformation")) return
-        if (args.contains("KeyboardType.Password")) return
+        // Match on named arguments only: the transformation must actually be
+        // applied as `visualTransformation = ...` and the keyboard type must
+        // actually be set as `keyboardOptions = ...`, so a comment mentioning
+        // either name cannot satisfy the rule.
+        val transformation =
+            expression.valueArguments
+                .firstOrNull { it.getArgumentName()?.asName?.identifier == "visualTransformation" }
+                ?.getArgumentExpression()?.text.orEmpty()
+        if (!transformation.contains("PasswordVisualTransformation")) return
+        val keyboardOptions =
+            expression.valueArguments
+                .firstOrNull { it.getArgumentName()?.asName?.identifier == "keyboardOptions" }
+                ?.getArgumentExpression()?.text.orEmpty()
+        if (keyboardOptions.contains("KeyboardType.Password")) return
         report(
             CodeSmell(
                 issue = issue,
@@ -75,7 +86,7 @@ class PasswordKeyboardTypeRequiredRule(
                 .mapNotNull { it.defaultValue }
                 .joinToString("\n") { it.text }
         if (!defaults.contains("PasswordVisualTransformation")) return
-        val body = function.bodyExpression?.text.orEmpty() + function.bodyBlockExpression?.text.orEmpty()
+        val body = withoutComments(function.bodyExpression?.text.orEmpty() + function.bodyBlockExpression?.text.orEmpty())
         if (body.contains("KeyboardType.Password")) return
         report(
             CodeSmell(
@@ -90,4 +101,7 @@ class PasswordKeyboardTypeRequiredRule(
             ),
         )
     }
+
+    private fun withoutComments(text: String): String =
+        text.replace(Regex("//.*?$"), "").replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
 }

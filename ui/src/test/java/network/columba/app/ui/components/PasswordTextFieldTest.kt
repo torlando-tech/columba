@@ -6,6 +6,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -68,6 +69,41 @@ class PasswordTextFieldTest {
     }
 
     @Test
+    fun passwordTextField_masked_masksEditableText() {
+        composeRule.setContent {
+            PasswordTextField(
+                value = "hunter2",
+                onValueChange = {},
+                label = { Text("Password") },
+                visible = false,
+            )
+        }
+
+        // Masked: the rendered text is bullets; the typed characters are never
+        // exposed as node text (EditableText still carries them internally).
+        // Masked: the editable text carries bullets, never the raw characters
+        // (a broken mask would surface "hunter2" as the editable text).
+        composeRule.onNode(hasText("•••••••")).assertExists()
+    }
+
+    @Test
+    fun passwordTextField_visible_revealsEditableText() {
+        composeRule.setContent {
+            PasswordTextField(
+                value = "hunter2",
+                onValueChange = {},
+                label = { Text("Password") },
+                visible = true,
+            )
+        }
+
+        // Revealed: the characters render as text, unlike the masked state.
+        // Revealed: the editable text carries the raw characters and no
+        // bullets remain (a broken reveal would keep the bullets).
+        composeRule.onNode(hasText("•••••••")).assertDoesNotExist()
+        composeRule.onNode(hasText("hunter2")).assertExists()
+    }
+    @Test
     fun passwordTextField_trailingIcon_firesItsOwnClick() {
         var toggles = 0
 
@@ -88,23 +124,5 @@ class PasswordTextFieldTest {
         composeRule.onNodeWithText("Show").performClick()
         composeRule.onNodeWithTag("toggle").performClick()
         assertEquals(2, toggles)
-    }
-
-    @Test
-    fun passwordTextField_visible_false_masksInput() {
-        composeRule.setContent {
-            PasswordTextField(
-                value = "hunter2",
-                onValueChange = {},
-                label = { Text("Password") },
-                visible = false,
-            )
-        }
-
-        // Masked: the accessibility text carries the bullets, never the
-        // characters typed.
-        composeRule.onNodeWithText("•••••••")
-            .assertExists()
-            .assertTextContains("•••••••")
     }
 }

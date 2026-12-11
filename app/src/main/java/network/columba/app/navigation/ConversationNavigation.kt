@@ -14,9 +14,6 @@ package network.columba.app.navigation
 object ConversationNavigation {
     private const val MESSAGING_ROUTE_PREFIX = "messaging/{destinationHash}/{peerName}"
 
-    /** `threadId` navigation argument meaning "start a fresh thread (case 1)". */
-    const val NEW_THREAD_ARG = "new"
-
     enum class Action {
         NAVIGATE,
         REUSE_CURRENT,

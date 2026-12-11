@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
@@ -50,7 +50,7 @@ import java.util.TimeZone
  * stamped on a fixed past day, so the group never resolves to "Today"/"Yesterday".
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts`
- * to rewrite the files under `app/src/test/resources/semantics/` instead of asserting.
+ * to rewrite the files under `ui/src/test/resources/semantics/` instead of asserting.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -358,7 +358,7 @@ class VoiceHistoryContentSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     private fun occurrences(

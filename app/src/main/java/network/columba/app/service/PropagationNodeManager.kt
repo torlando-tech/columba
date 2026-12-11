@@ -51,28 +51,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Result of a manual sync operation.
- */
-sealed class SyncResult {
-    /** Sync completed successfully */
-    data class Success(
-        val messagesReceived: Int,
-    ) : SyncResult()
-
-    /** Sync failed with an error */
-    data class Error(
-        val message: UiMessage,
-        val errorCode: Int? = null,
-    ) : SyncResult()
-
-    /** No relay is configured */
-    data object NoRelay : SyncResult()
-
-    /** Sync timed out */
-    data object Timeout : SyncResult()
-}
-
-/**
  * Information about the current relay (propagation node).
  */
 data class RelayInfo(

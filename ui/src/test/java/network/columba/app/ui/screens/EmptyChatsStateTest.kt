@@ -2,9 +2,10 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -85,4 +86,7 @@ class EmptyChatsStateTest {
     private fun mount() {
         composeRule.mountInPane { EmptyChatsState(modifier = Modifier.fillMaxSize()) }
     }
+
+    private fun resText(id: Int): String =
+        ApplicationProvider.getApplicationContext<Application>().getString(id)
 }

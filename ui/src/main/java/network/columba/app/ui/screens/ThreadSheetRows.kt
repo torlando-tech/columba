@@ -59,7 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.ThreadMainRowUi
 import network.columba.app.ui.model.ThreadRowUi

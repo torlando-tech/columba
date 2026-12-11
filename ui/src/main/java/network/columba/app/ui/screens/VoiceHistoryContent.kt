@@ -45,7 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.SearchNoResultsState
@@ -377,7 +377,7 @@ private fun dayLabel(
 }
 
 @Composable
-internal fun temporalRefreshSignal(): Long {
+fun temporalRefreshSignal(): Long {
     val context = androidx.compose.ui.platform.LocalContext.current
     val signal by
         produceState(initialValue = System.currentTimeMillis(), key1 = context) {

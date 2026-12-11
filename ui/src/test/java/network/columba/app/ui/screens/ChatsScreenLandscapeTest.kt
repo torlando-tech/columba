@@ -8,11 +8,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
-import network.columba.app.test.ChatsScreenTestFixtures
+import network.columba.app.test.ChatsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
-import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
+import network.columba.app.test.withWindowHeightDp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -22,22 +22,20 @@ import org.robolectric.annotation.Config
 
 /**
  * Layer C of the UI extraction harness for [ChatsScreen]
- * (`.scratch/ui-extraction-harness/plan-harness.md` §1): reachability at font scale 2.
+ * (`.scratch/ui-extraction-harness/plan-harness.md` §1): reachability in a short landscape
+ * window.
  *
- * The tab's primary actions live at both ends of the window - the top bar's search/sync/QR
- * buttons and the conversation the user has to scroll to - and every one of them is sized in
- * `sp`-derived type. On a large-font display the top bar grows, which pushes the list down;
- * nothing in `ChatsScreenTest` renders the screen under an enlarged font, so a padding or
- * arrangement change that strands the sync button off-screen, or makes the last conversation
- * unreachable, is invisible to the suite. Font scale 2 is the condition the manual release
- * checklist names; here it is a build-failing assertion.
- *
- * `WithFontScale(2f)` reproduces the framework's non-linear font-scale curve, i.e. the ~1.7x
- * a real device applies at `fontScale = 2` (see `ComposeUiHarness`'s note on [WithFontScale]).
+ * A phone turned sideways gives this screen ~320dp of height for a top bar, a Text|Voice
+ * segment row, an optional filter chip and then the conversation list. The list is the only
+ * scrollable thing in that stack, so any change that adds a row above it (a banner, a taller
+ * app bar) or removes its bottom clearance strands content with no way to reach it. The
+ * device shape is pinned with `@Config(qualifiers)` because a JUnit rule cannot resize the
+ * activity's window (see `ComposeUiHarness`'s note on [withWindowHeightDp]); the frame the
+ * assertions measure against is the same size, established by the helper.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
-class ChatsScreenFontScaleTest {
+@Config(sdk = [34], qualifiers = "w640dp-h320dp", application = Application::class)
+class ChatsScreenLandscapeTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -47,8 +45,8 @@ class ChatsScreenFontScaleTest {
     val composeTestRule get() = composeRule
 
     @Test
-    fun chatsScreen_fontScale2_topBarActionsStayWithinWindow() {
-        renderAtLargeFont()
+    fun chatsScreen_shortLandscape_topBarActionsStayWithinWindow() {
+        renderInShortWindow()
 
         for (action in PRIMARY_TOP_BAR_ACTIONS) {
             assertWithinWindow(
@@ -58,12 +56,12 @@ class ChatsScreenFontScaleTest {
     }
 
     @Test
-    fun chatsScreen_fontScale2_lastConversationScrollsIntoWindow() {
-        renderAtLargeFont()
+    fun chatsScreen_shortLandscape_lastConversationScrollsIntoWindow() {
+        renderInShortWindow()
 
-        // A lazy list composes only its visible rows, so the request goes to the list by
-        // index: the last conversation must be reachable at all, and must land inside the
-        // window a thumb can actually hit at this font scale - not merely into the tree.
+        // Same contract as font scale, and the same reason the request goes to the list by
+        // index: only composed rows exist. The last conversation must be reachable and must
+        // land inside the 320dp a sideways phone actually has.
         composeTestRule
             .onNode(hasScrollAction())
             .performScrollToIndex(LAST_INDEX - 1)
@@ -72,10 +70,10 @@ class ChatsScreenFontScaleTest {
         assertWithinWindow(composeTestRule.onNodeWithText(LAST_PEER))
     }
 
-    private fun renderAtLargeFont() {
+    private fun renderInShortWindow() {
         val now = System.currentTimeMillis()
-        val viewModel =
-            ChatsScreenTestFixtures.chatsViewModel(
+        val fixture =
+            ChatsScreenFixture(
                 conversations =
                     (1..LAST_INDEX).map { index ->
                         TestFactories.createConversation(
@@ -87,28 +85,20 @@ class ChatsScreenFontScaleTest {
                     },
             )
         composeTestRule.setContent {
-            WithFontScale(FONT_SCALE) {
-                ChatsScreen(
-                    onChatClick = { _, _ -> },
-                    onViewPeerDetails = {},
-                    viewModel = viewModel,
-                    settingsViewModel = ChatsScreenTestFixtures.settingsViewModel(),
-                    debugViewModel = ChatsScreenTestFixtures.debugViewModel(),
-                )
+            withWindowHeightDp(WINDOW_HEIGHT_DP) {
+                fixture.Render()
             }
         }
         composeTestRule.waitForIdle()
     }
 
     private companion object {
-        const val FONT_SCALE = 2f
+        const val WINDOW_HEIGHT_DP = 320
 
-        /** Enough cards that the list genuinely overflows a large-font window. */
         const val LAST_INDEX = 6
 
         const val LAST_PEER = "Peer 6"
 
-        /** Every icon action the text segment offers in the top bar. */
         val PRIMARY_TOP_BAR_ACTIONS = listOf("QR Code", "Sync messages")
     }
 }

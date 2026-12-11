@@ -121,6 +121,7 @@ import network.columba.app.ui.screens.IncomingCallScreen
 import network.columba.app.ui.screens.InterfaceManagementScreen
 import network.columba.app.ui.screens.MapScreen
 import network.columba.app.ui.screens.MessageDetailScreen
+import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.ui.screens.MessagingScreen
 import network.columba.app.ui.screens.MigrationScreen
 import network.columba.app.ui.screens.NewCallHashEntryScreen
@@ -148,8 +149,11 @@ import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
+import androidx.activity.ComponentActivity
 import network.columba.app.viewmodel.AppUnlockViewModel
+import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
+import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.SettingsViewModel
@@ -1357,6 +1361,26 @@ fun ColumbaNavigation(
     // differs, so both entries stay in lockstep automatically.
     @Composable
     fun ChatsDestination(voiceOnly: Boolean) {
+        val context = LocalContext.current
+        val chatsViewModel: ChatsViewModel = hiltViewModel()
+        val debugViewModel: DebugViewModel = hiltViewModel()
+        val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
+        val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
+        val chatsState by chatsViewModel.chatsState.collectAsState()
+        val searchQuery by chatsViewModel.searchQuery.collectAsState()
+        val voiceSearchQuery by chatsViewModel.voiceSearchQuery.collectAsState()
+        val selectedSegment by chatsViewModel.selectedSegment.collectAsState()
+        val voiceHistoryState by chatsViewModel.voiceHistoryState.collectAsState()
+        val isSyncing by chatsViewModel.isSyncing.collectAsState()
+        val syncProgress by chatsViewModel.syncProgress.collectAsState()
+        val draftsMap by chatsViewModel.draftsMap.collectAsState()
+        val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsState()
+        val threadsEnabled by chatsViewModel.threadsEnabled.collectAsState()
+        val expandedCards by chatsViewModel.expandedCards.collectAsState()
+        val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
+        val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
+        val settingsState by settingsViewModel.state.collectAsState()
+
         ChatsScreen(
             onChatClick = { destinationHash, peerName ->
                 val encodedHash = Uri.encode(destinationHash)
@@ -1404,7 +1428,79 @@ fun ColumbaNavigation(
                 navController.navigate("new_call")
             },
             voiceOnly = voiceOnly,
-            settingsViewModel = settingsViewModel,
+            chatsState = chatsState,
+            searchQuery = searchQuery,
+            voiceSearchQuery = voiceSearchQuery,
+            selectedSegment = selectedSegment,
+            voiceHistoryState = voiceHistoryState,
+            isSyncing = isSyncing,
+            syncProgress = syncProgress,
+            draftsMap = draftsMap,
+            isTransportEnabled = isTransportEnabled,
+            threadsEnabled = threadsEnabled,
+            expandedCards = expandedCards,
+            hasPendingSharedText = pendingSharedText != null,
+            hasPendingSharedImages = pendingSharedImages != null,
+            callHistoryNavigation = chatsViewModel.callHistoryNavigation,
+            manualSyncResult = chatsViewModel.manualSyncResult,
+            contactToggleResult = chatsViewModel.contactToggleResult,
+            isContactSaved = chatsViewModel::isContactSaved,
+            cardThreads = chatsViewModel::cardThreads,
+            getContactLocation = chatsViewModel::getContactLocation,
+            onSearchQueryChange = { chatsViewModel.searchQuery.value = it },
+            onVoiceSearchQueryChange = { chatsViewModel.voiceSearchQuery.value = it },
+            onSegmentSelected = { chatsViewModel.selectedSegment.value = it },
+            onSyncNow = chatsViewModel::syncFromPropagationNode,
+            onRecordClick = chatsViewModel::openCallHistory,
+            onRetryVoiceHistory = chatsViewModel::retryVoiceHistory,
+            onSaveToContacts = chatsViewModel::saveToContacts,
+            onRemoveFromContacts = chatsViewModel::removeFromContacts,
+            onMarkAsUnread = chatsViewModel::markAsUnread,
+            onDeleteConversation = chatsViewModel::deleteConversation,
+            onClearCallHistory = chatsViewModel::clearCallHistory,
+            onBlockUser = { peerHash, peerIdentityHash, displayName, deleteConversation, blackholeEnabled ->
+                chatsViewModel.blockUser(
+                    peerHash = peerHash,
+                    peerIdentityHash = peerIdentityHash,
+                    displayName = displayName,
+                    deleteConversation = deleteConversation,
+                    blackholeEnabled = blackholeEnabled,
+                )
+            },
+            onSetCardExpanded = chatsViewModel::setCardExpanded,
+            onRenameThread = chatsViewModel::renameThread,
+            onMarkThreadRead = chatsViewModel::markThreadRead,
+            onArchiveThreads = chatsViewModel::archiveThreads,
+            onUnarchiveThreads = chatsViewModel::unarchiveThreads,
+            onDeleteThread = chatsViewModel::deleteThread,
+            onAssignSharedText = sharedTextViewModel::assignToDestination,
+            onAssignSharedImages = sharedImageViewModel::assignToDestination,
+            identityQrDialog = { onDismiss ->
+                val qrCodeData by debugViewModel.qrCodeData.collectAsState()
+                val identityHash by debugViewModel.identityHash.collectAsState()
+                val destinationHash by debugViewModel.destinationHash.collectAsState()
+                if (identityHash != null) {
+                    IdentityQrCodeDialog(
+                        displayName = settingsState.displayName,
+                        identityHash = identityHash,
+                        destinationHash = destinationHash,
+                        qrCodeData = qrCodeData,
+                        onDismiss = onDismiss,
+                        onShareClick = {
+                            val shareText = debugViewModel.generateShareText(settingsState.displayName)
+                            if (shareText != null) {
+                                val sendIntent =
+                                    Intent().apply {
+                                        action = Intent.ACTION_SEND
+                                        putExtra(Intent.EXTRA_TEXT, shareText)
+                                        type = "text/plain"
+                                    }
+                                context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.chats_share_identity)))
+                            }
+                        },
+                    )
+                }
+            },
         )
     }
 

@@ -206,8 +206,12 @@ class MemoryDiagnosticsTest {
 
     @Test
     fun `failed platform poll is omitted and subsequent sampling recovers`() {
+        // Ordering requirement: failRead must still be set when the queued initial sample
+        // executes, so the first executed poll actually fails — clearing it before running the
+        // initial poll would silently untest the recovery path.
         platform.failRead = true
         MemoryDiagnostics.start(context) {}
+        platform.runInitial()
         assertEquals(emptyList<Map<String, Any>>(), samples())
         platform.failRead = false
         platform.advance()

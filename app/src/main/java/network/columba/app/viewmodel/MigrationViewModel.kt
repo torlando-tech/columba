@@ -63,6 +63,9 @@ class MigrationViewModel
          * Import progress (0.0 to 1.0).
          */
         private val _importProgress = MutableStateFlow(0f)
+
+        /** In-flight identity-password submission; blocks competing restarts. */
+        private var unlockJob: Job? = null
         val importProgress: StateFlow<Float> = _importProgress.asStateFlow()
 
         /**
@@ -452,23 +455,30 @@ class MigrationViewModel
          */
         fun submitIdentityPassword(password: CharArray) {
             val state = _uiState.value as? MigrationUiState.IdentityPasswordRequired ?: return
-            viewModelScope.launch {
-                identityKeyProvider
-                    .getDecryptedKeyData(state.identityHash, password)
-                    .onFailure { e ->
-                        Log.w(TAG, "Identity password rejected after import", e)
-                        _uiState.value =
-                            if (e is KeyWrongPasswordException) {
-                                state.copy(isWrongPassword = true)
-                            } else {
-                                MigrationUiState.Error(UiMessage.Text(R.string.iface_apply_failed))
-                            }
-                    }
-                    .onSuccess {
-                        _uiState.value = MigrationUiState.RestartingService(state.result)
-                        restartAfterImport(state.result)
-                    }
-            }
+            // One submission at a time: a second tap while the key check runs
+            // would queue a competing service restart after this one.
+            if (unlockJob?.isActive == true) return
+            unlockJob =
+                viewModelScope.launch {
+                    identityKeyProvider
+                        .getDecryptedKeyData(state.identityHash, password)
+                        .onFailure { e ->
+                            Log.w(TAG, "Identity password rejected after import", e)
+                            _uiState.value =
+                                if (e is KeyWrongPasswordException) {
+                                    state.copy(
+                                        isWrongPassword = true,
+                                        wrongPasswordAttempt = state.wrongPasswordAttempt + 1,
+                                    )
+                                } else {
+                                    MigrationUiState.Error(UiMessage.Text(R.string.iface_apply_failed))
+                                }
+                        }
+                        .onSuccess {
+                            _uiState.value = MigrationUiState.RestartingService(state.result)
+                            restartAfterImport(state.result)
+                        }
+                }
         }
 
         /**
@@ -602,6 +612,7 @@ sealed class MigrationUiState {
         val result: ImportResult.Success,
         val identityHash: String,
         val isWrongPassword: Boolean = false,
+        val wrongPasswordAttempt: Int = 0,
     ) : MigrationUiState()
 
     data class ImportComplete(

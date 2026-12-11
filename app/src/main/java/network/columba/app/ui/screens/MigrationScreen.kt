@@ -331,6 +331,9 @@ fun MigrationScreen(
             onDismiss = {
                 viewModel.onIdentityPasswordDismissed()
             },
+            // The identity's own password may be any nonblank string.
+            minPasswordLength = 0,
+            wrongPasswordAttempt = currentState.wrongPasswordAttempt,
         )
     }
 
@@ -879,25 +882,37 @@ internal fun PasswordDialog(
     isWrongPassword: Boolean,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+    // The backup-password minimum applies to new backup passwords; unlock
+    // prompts (minPasswordLength = 0) accept any nonblank password the
+    // identity was protected with, however short.
+    minPasswordLength: Int = network.columba.app.migration.MigrationCrypto.MIN_PASSWORD_LENGTH,
+    // Bumped by the view model on each rejected attempt so a repeated wrong
+    // password re-shows the error even while isWrongPassword stays true.
+    wrongPasswordAttempt: Int = 0,
 ) {
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(if (isWrongPassword) "Incorrect password" else null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val minLength = network.columba.app.migration.MigrationCrypto.MIN_PASSWORD_LENGTH
+    // Surface verification failures arriving via state after the dialog is
+    // already on screen (remember's initial value would be stale).
+    LaunchedEffect(isWrongPassword, wrongPasswordAttempt) {
+        if (isWrongPassword) errorMessage = "Incorrect password"
+    }
+
+    val minLength = minPasswordLength
 
     fun validate(): Boolean {
-        if (password.length < minLength) {
-            errorMessage = "Password must be at least $minLength characters"
-            return false
-        }
-        if (isConfirmMode && password != confirmPassword) {
-            errorMessage = "Passwords do not match"
-            return false
-        }
-        errorMessage = null
-        return true
+        val failure =
+            when {
+                password.isBlank() -> "Password required"
+                minLength > 0 && password.length < minLength -> "Password must be at least $minLength characters"
+                isConfirmMode && password != confirmPassword -> "Passwords do not match"
+                else -> null
+            }
+        errorMessage = failure
+        return failure == null
     }
 
     ScrollableAlertDialog(

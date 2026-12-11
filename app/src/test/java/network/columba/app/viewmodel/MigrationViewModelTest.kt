@@ -643,6 +643,37 @@ class MigrationViewModelTest {
             val state = viewModel.uiState.value
             assertTrue("Expected IdentityPasswordRequired but was $state", state is MigrationUiState.IdentityPasswordRequired)
             assertTrue((state as MigrationUiState.IdentityPasswordRequired).isWrongPassword)
+            assertEquals(1, state.wrongPasswordAttempt)
+        }
+
+    @Test
+    fun `second submit while unlock check runs does not queue a second restart`() =
+        runTest {
+            val mockUri = mockk<Uri>()
+            stubLockedActiveIdentity()
+            coEvery { migrationImporter.importData(mockUri, any(), any(), any()) } returns testImportResult
+            viewModel.importData(mockUri)
+            advanceUntilIdle()
+
+            val gate = kotlinx.coroutines.CompletableDeferred<Result<ByteArray>>()
+            coEvery { identityKeyProvider.getDecryptedKeyData("activehash1", any<CharArray>()) } coAnswers {
+                gate.await()
+            }
+
+            viewModel.submitIdentityPassword("first".toCharArray())
+            advanceUntilIdle()
+            // Still in-flight: the second tap must be a no-op.
+            viewModel.submitIdentityPassword("second".toCharArray())
+            advanceUntilIdle()
+
+            gate.complete(Result.success(ByteArray(1)))
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { interfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            assertTrue(
+                "Expected ImportComplete but was ${viewModel.uiState.value}",
+                viewModel.uiState.value is MigrationUiState.ImportComplete,
+            )
         }
 
     @Test

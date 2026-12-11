@@ -8,7 +8,6 @@ import network.columba.app.data.crypto.IdentityKeyEncryptor
 import network.columba.app.data.crypto.IdentityKeyProvider
 import network.columba.app.test.DatabaseTest
 import io.mockk.clearAllMocks
-import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -493,6 +492,4 @@ class IdentityRepositoryDatabaseTest : DatabaseTest() {
             val inserted = localIdentityDao.getIdentity("some_hash")
             assertNull("No identity should be inserted with invalid key data", inserted)
         }
-
-
 }

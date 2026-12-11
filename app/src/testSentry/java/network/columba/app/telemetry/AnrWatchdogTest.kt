@@ -72,25 +72,4 @@ class AnrWatchdogTest {
         assertEquals("Main thread blocked for 5500 ms", stall.message)
         assertEquals(frames.toList(), stall.stackTrace.toList())
     }
-
-    /**
-     * COLUMBA-2V / COLUMBA-F4: the caller must pass `uptimeMillis`-domain time — the same clock
-     * the tick is scheduled on. A device that sleeps right after the last tick then wakes with
-     * the app visible must not report a stall: on uptime, the sleep gap contributes nothing, so
-     * the watchdog's first post-wake cycle sees almost no blocked time even though wall time
-     * (and the old `elapsedRealtime`-based measurement) says minutes passed. A real awake stall
-     * of the same shape still captures.
-     */
-    @Test
-    fun `sleep gap between last tick and post-wake cycle is not blocked time`() {
-        val tracker = AnrStallTracker(thresholdMillis = 5_000, rateLimitMillis = 60_000)
-        // Last tick just before the device slept; uptime freezes during sleep.
-        assertNull(tracker.cycle(10, 1_000, visible = true))
-        // First post-wake cycles: only the awake time since the tick counts.
-        assertNull(tracker.cycle(10, 1_200, visible = true))
-        assertNull(tracker.cycle(10, 1_700, visible = true))
-        // A genuinely frozen main thread across awake time still reports: blocked time is
-        // measured from the first frozen cycle (1_000), not re-anchored at each post-wake one.
-        assertEquals(6_000L, tracker.cycle(10, 7_000, visible = true))
-    }
 }

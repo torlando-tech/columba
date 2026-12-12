@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.OnboardingScreenTestFixtures
+import network.columba.app.test.RecompositionChurn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,13 @@ class OnboardingPagerScreenSemanticsTest {
      */
     private val crashReportingAvailableState = mutableStateOf(false)
     private var currentContent by mutableStateOf<@Composable () -> Unit>({})
+
+    /**
+     * Shared across both variants of the `key()` swap so a churn bump recomposes
+     * whichever variant is currently composed — the tick is counted per variant
+     * because only one variant's subtree is in the composition at a time.
+     */
+    private val churn = RecompositionChurn()
 
     private fun bothVariants(body: (crashReportingAvailable: Boolean) -> Unit) {
         crashReportingAvailableState.value = false
@@ -146,6 +154,11 @@ class OnboardingPagerScreenSemanticsTest {
             composeTestRule.onNodeWithText("Bluetooth LE").performScrollTo().performClick()
             composeTestRule.waitForIdle()
 
+            // Churn between the interaction and the assertion: opening the sheet
+            // must survive a recomposition (the transparency contract).
+            churn.bump()
+            composeTestRule.waitForIdle()
+
             // The sheet lives in its own window, so a single-root snapshot cannot reach it.
             val tree = composeTestRule.snapshotAllWindows()
             assertSemanticsSnapshot(
@@ -194,13 +207,20 @@ class OnboardingPagerScreenSemanticsTest {
         currentPage: Int,
         crashReportingAvailable: Boolean,
     ) {
-        currentContent = {
+        val fixture =
             OnboardingScreenTestFixtures(
                 crashReportingAvailable = crashReportingAvailable,
                 currentPage = currentPage,
-            ).Render()
+                churn = churn,
+            )
+        currentContent = {
+            fixture.Render()
         }
         composeTestRule.waitForIdle()
+        // Churn-by-default: the golden tree is captured after a recomposition,
+        // so a recomposition that visibly disturbs the accessibility tree fails
+        // the snapshot instead of shipping.
+        fixture.churn(composeTestRule)
     }
 
     /** The merged tree - what a screen reader actually walks. */

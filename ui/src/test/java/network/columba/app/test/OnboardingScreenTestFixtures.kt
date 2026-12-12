@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
@@ -46,7 +47,24 @@ data class OnboardingScreenTestFixtures(
     val identityHash: String? = "test_identity_hash",
     val destinationHash: String? = "test_destination_hash",
     val qrCodeData: String? = "test_qr_data",
+    /**
+     * Deterministic recomposition trigger the rendered composition reads; see
+     * [RecompositionChurn]. Call [churn] between interactions (the default) or
+     * suppress with `churn.withoutChurn { }`. A test class that renders several
+     * fixtures through one harness (the `bothVariants` key()-swap pattern) shares
+     * one instance across them so the tick is counted per composed variant.
+     */
+    val churn: RecompositionChurn = RecompositionChurn(),
 ) {
+
+    /**
+     * Forces one recomposition of the rendered screen and waits for it to
+     * settle: the churn contract — recomposition must be observationally
+     * silent except for changes the state itself requires. No-op inside
+     * `churn.withoutChurn { }`.
+     */
+    fun churn(rule: ComposeTestRule) = rule.churn(churn)
+
     /**
      * Render the screen with this fixture's state. The callbacks the tests
      * record against are parameters; everything else gets the neutral value
@@ -68,6 +86,10 @@ data class OnboardingScreenTestFixtures(
         onOnboardingComplete: (navigateToRNodeWizard: Boolean) -> Unit = {},
         onImportData: () -> Unit = {},
     ) {
+        // Read so a churn bump recomposes the whole Render body — the shape of
+        // the ordinary state change a real caller's recomposition produces.
+        @Suppress("UNUSED_EXPRESSION")
+        churn.tick
         OnboardingPagerScreen(
             onOnboardingComplete = onOnboardingComplete,
             onImportData = onImportData,

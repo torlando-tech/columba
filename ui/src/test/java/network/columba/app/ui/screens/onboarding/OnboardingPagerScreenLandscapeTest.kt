@@ -89,13 +89,17 @@ class OnboardingPagerScreenLandscapeTest {
 
     private fun renderWelcomePage(crashReportingAvailable: Boolean) {
         val pages = onboardingPages(crashReportingAvailable)
-        currentContent = {
+        val fixture =
             OnboardingScreenTestFixtures(
                 crashReportingAvailable = crashReportingAvailable,
                 currentPage = pages.indexOf(OnboardingPage.WELCOME),
-            ).Render()
+            )
+        currentContent = {
+            fixture.Render()
         }
         composeTestRule.waitForIdle()
+        // Churn-by-default: the tree is measured after a recomposition.
+        fixture.churn(composeTestRule)
     }
 
     private companion object {

@@ -75,8 +75,6 @@ class OnboardingPagerScreenTest {
      * forces a fresh subtree (and therefore a fresh pager) per variant, so each variant's
      * tree matches a from-scratch render.
      */
-    private val fixtureTag get() = FIXTURE_TAG
-
     private val crashReportingAvailableState = mutableStateOf(false)
     private var currentContent by mutableStateOf<@Composable () -> Unit>({})
 
@@ -754,6 +752,7 @@ class OnboardingPagerScreenTest {
 
     // ========== Test Helpers ==========
 
+    @Suppress("LongParameterList")
     private fun renderFixture(
         crashReportingAvailable: Boolean,
         currentPage: Int = 0,

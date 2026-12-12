@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.service.RelayInfo
@@ -40,6 +41,21 @@ class ContactsScreenFixture(
     hasPendingSharedText: Boolean = false,
     hasPendingSharedImages: Boolean = false,
 ) {
+    /**
+     * Deterministic recomposition trigger the rendered composition reads; see
+     * [RecompositionChurn]. Call [churn] between interactions (the default)
+     * or suppress with `churn.withoutChurn { }`.
+     */
+    val churn = RecompositionChurn()
+
+    /**
+     * Forces one recomposition of the rendered screen and waits for it to
+     * settle: the churn contract — recomposition must be observationally
+     * silent except for changes the state itself requires. No-op inside
+     * `churn.withoutChurn { }`.
+     */
+    fun churn(rule: ComposeTestRule) = rule.churn(churn)
+
     // Compose-observable so a callback that mutates the fixture recomposes the
     // rendered screen (the flow-backed mock VMs the tests replaced).
     var contactsState: ContactsState by mutableStateOf(contactsState)
@@ -98,6 +114,11 @@ class ContactsScreenFixture(
         onStartChat: (destinationHash: String, peerName: String) -> Unit = { _, _ -> },
         pendingDeepLinkContact: String? = null,
     ) {
+        // Read so a churn bump recomposes the whole Render body, rebuilding
+        // every parameter object the screen receives — the shape of the
+        // ordinary state change a real caller's recomposition produces.
+        @Suppress("UNUSED_EXPRESSION")
+        churn.tick
         ContactsScreen(
             onContactClick = onContactClick,
             onViewPeerDetails = onViewPeerDetails,

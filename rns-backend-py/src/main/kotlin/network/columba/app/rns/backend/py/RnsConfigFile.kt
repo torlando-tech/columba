@@ -16,7 +16,9 @@ import network.columba.app.rns.api.model.ReticulumConfig
  * grammar is a Python-RNS concept.
  *
  * Coverage: the IP-based interface types (`AutoInterface`, `TCPClient`,
- * `TCPServer`, `UDP`) render to complete, correct sections. `RNode` and
+ * `TCPServer`, `UDP`) render to complete, correct sections. A `TCPClient`
+ * with the SOCKS proxy enabled renders `TorClientInterface` plus
+ * `proxy_host` / `proxy_port` instead of `TCPClientInterface`. `RNode` and
  * `AndroidBLE` render a section pointing at the bundled custom interface
  * class — but those classes also have to be *deployed* into the RNS
  * interfaces directory for `Transport.find_interfaces()` to load them; that
@@ -206,10 +208,20 @@ internal object RnsConfigFile {
                 sb.appendLine("    mode = ${iface.mode}")
             }
             is InterfaceConfig.TCPClient -> {
-                sb.appendLine("    type = TCPClientInterface")
+                // The UI already stores socksProxy*. A plain TCPClientInterface
+                // resolves target_host locally, so a .onion never reaches the proxy.
+                if (iface.socksProxyEnabled) {
+                    sb.appendLine("    type = TorClientInterface")
+                } else {
+                    sb.appendLine("    type = TCPClientInterface")
+                }
                 sb.appendLine("    enabled = yes")
                 sb.appendLine("    target_host = ${iface.targetHost}")
                 sb.appendLine("    target_port = ${iface.targetPort}")
+                if (iface.socksProxyEnabled) {
+                    sb.appendLine("    proxy_host = ${iface.socksProxyHost}")
+                    sb.appendLine("    proxy_port = ${iface.socksProxyPort}")
+                }
                 if (iface.kissFraming) sb.appendLine("    kiss_framing = true")
                 iface.fixedMtu?.let { sb.appendLine("    fixed_mtu = $it") }
                 sb.appendLine("    mode = ${iface.mode}")

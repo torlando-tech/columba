@@ -9,7 +9,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.test.ChatsScreenTestFixtures
+import network.columba.app.test.IdentityScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.BleConnectionsUiState
@@ -131,7 +131,7 @@ class IdentityScreenSemanticsTest {
         testResult: TestAnnounceResult? = null,
         sharedReticulum: Boolean = false,
     ) {
-        val settingsViewModel = ChatsScreenTestFixtures.settingsViewModel()
+        val settingsViewModel = IdentityScreenTestFixtures.settingsViewModel()
         if (sharedReticulum) {
             every { settingsViewModel.state } returns
                 MutableStateFlow(SettingsState(isSharedInstance = true, sharedInstanceOnline = true))

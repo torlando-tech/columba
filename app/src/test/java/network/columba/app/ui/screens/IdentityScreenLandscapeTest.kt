@@ -13,7 +13,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.test.ChatsScreenTestFixtures
+import network.columba.app.test.IdentityScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
@@ -77,7 +77,7 @@ class IdentityScreenLandscapeTest {
         composeTestRule.setContent {
             withWindowHeightDp(WINDOW_HEIGHT_DP) {
                 IdentityScreen(
-                    settingsViewModel = ChatsScreenTestFixtures.settingsViewModel(),
+                    settingsViewModel = IdentityScreenTestFixtures.settingsViewModel(),
                     viewModel = createMockDebugViewModel(),
                     bleConnectionsViewModel = createMockBleViewModel(),
                 )

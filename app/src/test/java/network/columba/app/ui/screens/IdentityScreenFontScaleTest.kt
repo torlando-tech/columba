@@ -13,7 +13,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.test.ChatsScreenTestFixtures
+import network.columba.app.test.IdentityScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
@@ -75,7 +75,7 @@ class IdentityScreenFontScaleTest {
         composeTestRule.setContent {
             WithFontScale(2f) {
                 IdentityScreen(
-                    settingsViewModel = ChatsScreenTestFixtures.settingsViewModel(),
+                    settingsViewModel = IdentityScreenTestFixtures.settingsViewModel(),
                     viewModel = createMockDebugViewModel(),
                     bleConnectionsViewModel = createMockBleViewModel(),
                 )

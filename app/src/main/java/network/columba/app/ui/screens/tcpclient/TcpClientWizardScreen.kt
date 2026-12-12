@@ -6,7 +6,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -130,7 +129,9 @@ fun TcpClientWizardScreen(
                         viewModel.goToNextStep()
                     }
                 },
-                modifier = Modifier.imePadding().navigationBarsPadding(),
+                // IME padding is owned by MainActivity's NavHost inset; the
+                // strip padding still applies when the keyboard is down.
+                modifier = Modifier.navigationBarsPadding(),
             )
         },
     ) { paddingValues ->

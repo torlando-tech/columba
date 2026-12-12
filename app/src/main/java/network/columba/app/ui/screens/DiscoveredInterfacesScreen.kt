@@ -205,7 +205,9 @@ fun DiscoveredInterfacesScreen(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+                        // Bottom-bar clearance is owned by MainActivity's NavHost
+                        // inset; only content spacing remains here.
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         // Discovery settings card

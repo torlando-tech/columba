@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -367,7 +366,7 @@ fun LocationSelectionStep(
         modifier =
             modifier
                 .fillMaxSize()
-                .imePadding()
+                // IME padding is owned by MainActivity's NavHost inset.
                 .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

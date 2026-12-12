@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -156,7 +157,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -963,7 +963,19 @@ fun MessagingScreen(
 
     // Fallback panel height when keyboard was never opened (300dp ~ typical keyboard)
     val fallbackPanelHeightPx = with(density) { 300.dp.roundToPx() }
-    val panelHeightPx = if (lastKnownKeyboardHeightPx > 0) lastKnownKeyboardHeightPx else fallbackPanelHeightPx
+    // AttachmentPanel applies navigationBarsPadding outside its height, and the
+    // NavHost pads the live IME while the keyboard dismisses under the panel, so
+    // the panel must shed exactly max(strip, liveIme) to keep the composer at one
+    // keyboard height through the whole transition (no jump, no double reserve).
+    // Compose-side nav reads are valid here: the bar is hidden on this route, so
+    // the root Scaffold's inset consumption is a no-op.
+    val navStripPx = WindowInsets.navigationBars.getBottom(density)
+    val panelHeightPx =
+        if (lastKnownKeyboardHeightPx > 0) {
+            (lastKnownKeyboardHeightPx - maxOf(navStripPx, imeBottomInset)).coerceAtLeast(0)
+        } else {
+            fallbackPanelHeightPx
+        }
     val panelHeightDp = with(density) { panelHeightPx.toDp() }
 
     var showVoiceControls by remember { mutableStateOf(false) }
@@ -1989,14 +2001,10 @@ fun MessagingScreen(
                         )
                 }
                     InputPanelMode.KEYBOARD -> {
-                        // Manual IME spacer replaces .imePadding()
-                        val imeHeightDp = with(density) { imeBottomInset.toDp() }
-                        Spacer(
-                            modifier =
-                                Modifier
-                                    .height(imeHeightDp)
-                                    .testTag("messageKeyboardSpacer"),
-                        )
+                        // No spacer here: MainActivity's NavHost owns the IME
+                        // inset (max(ime, navClearance) padding), so the composer
+                        // already sits flush above the keyboard. A manual spacer
+                        // would double-pad and paint a dead band over the page.
                     }
                     InputPanelMode.NONE -> {
                         // Nav bar padding only when nothing else is showing

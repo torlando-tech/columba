@@ -7,7 +7,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,6 +20,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.longClick
@@ -23,7 +28,6 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -791,18 +795,21 @@ class MessagingScreenTest {
     fun inputBar_sendClick_keepsComposerAboveVisibleKeyboard() {
         composeTestRule.setContent {
             CompositionLocalProvider(LocalMessagingImeBottomInsetOverride provides 900) {
-                fixture.render(
-                    destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
-                    peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
-                    onBackClick = {},
-                )
+                Box(Modifier.fillMaxSize().testTag("messagingRootBottomEdge")) {
+                    fixture.render(
+                        destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                        peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                        onBackClick = {},
+                    )
+                }
             }
         }
 
         composeTestRule.onNodeWithText("Type a message...").performTextInput("Keep composer visible")
         fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
-        val spacerBeforeSend = composeTestRule.onNodeWithTag("messageKeyboardSpacer").fetchSemanticsNode()
-        assertTrue(spacerBeforeSend.layoutInfo.coordinates.isAttached)
+        val composerBeforeSend =
+            composeTestRule.onNodeWithText("Keep composer visible").fetchSemanticsNode()
+        assertTrue(composerBeforeSend.layoutInfo.coordinates.isAttached)
 
         composeTestRule.onNodeWithContentDescription("Send message").performClick()
 
@@ -810,8 +817,26 @@ class MessagingScreenTest {
             listOf(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH to "Keep composer visible"),
             fixture.sendMessageCalls,
         )
-        val spacerAfterSend = composeTestRule.onNodeWithTag("messageKeyboardSpacer").fetchSemanticsNode()
-        assertTrue(spacerAfterSend.layoutInfo.coordinates.isAttached)
+        // MainActivity's NavHost owns the IME inset now, so there is no manual
+        // keyboard spacer to assert on. The screen renders standalone here (the
+        // host is not in this composition), so assert the strongest thing in
+        // reach: in KEYBOARD mode the screen must add nothing below the composer
+        // — its bottom sits flush with the composition root's bottom. A
+        // reintroduced keyboard spacer would push the composer up by the pinned
+        // 900px override and fail this.
+        val rootBottom =
+            composeTestRule
+                .onNode(hasTestTag("messagingRootBottomEdge"))
+                .fetchSemanticsNode()
+                .boundsInRoot.bottom
+        val composerAfterSend =
+            composeTestRule.onNodeWithContentDescription("Send message").fetchSemanticsNode()
+        assertTrue(
+            "the composer's bottom (${composerAfterSend.boundsInRoot.bottom}) is not flush " +
+                "with the root's bottom ($rootBottom) in KEYBOARD mode: something is reserving " +
+                "space below the composer again",
+            composerAfterSend.boundsInRoot.bottom <= rootBottom + 2f,
+        )
     }
 
     @Test

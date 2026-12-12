@@ -242,8 +242,6 @@ fun IdentityManagerScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                // Above bottom nav bar
-                modifier = Modifier.padding(bottom = 80.dp),
             )
         },
     ) { paddingValues ->
@@ -278,14 +276,14 @@ fun IdentityManagerScreen(
                 )
             }
 
-            // Floating Action Button positioned above bottom navigation
+            // Floating Action Button above the list; the NavHost inset ends at
+            // the bottom bar's top edge, so only the gap remains.
             FloatingActionButton(
                 onClick = { showCreateDialog = true },
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 88.dp),
-                // 88dp = bottom nav height + padding
+                        .padding(end = 16.dp, bottom = 8.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
             ) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.identity_create_identity_cd), tint = MaterialTheme.colorScheme.onPrimary)
@@ -584,8 +582,9 @@ private fun IdentityList(
                 start = 16.dp,
                 end = 16.dp,
                 top = 16.dp,
-                // Extra padding for FAB, bottom nav, and dropdown menu
-                bottom = 160.dp,
+                // Extra padding for FAB and dropdown menu; bottom-bar
+                // clearance is owned by MainActivity's NavHost inset.
+                bottom = 80.dp,
             ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

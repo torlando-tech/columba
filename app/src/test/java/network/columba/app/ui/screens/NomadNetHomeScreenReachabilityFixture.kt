@@ -1,6 +1,11 @@
 package network.columba.app.ui.screens
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -13,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
@@ -40,18 +46,19 @@ import org.junit.rules.RuleChain
  *  - the last content row (the second saved page) may start below the fold but must come
  *    inside the window once scrolled to;
  *  - and it must come to rest *above the app's bottom navigation bar*, not merely inside the
- *    window: this tab has no `Scaffold` of its own, the activity draws the bar over its
- *    content, so the screen reserves its own bottom content padding. `assertWithinWindow`
- *    only requires overlap with the window, so it cannot see an occlusion by the bar — which
- *    is the recurring tab-screen bug this rig closes off.
+ *    window. Since the bottom-edge single-owner fix, that inset is applied by MainActivity's
+ *    `NavHost` (`max(ime, navClearance)`), not by the screen — so the rig wraps the screen in
+ *    [NavHostOwnerInset], the same padding the owner applies, and measures the bar band from
+ *    the window edge. `assertWithinWindow` only requires overlap with the window, so it cannot
+ *    see an occlusion by the bar — which is the recurring tab-screen bug this rig closes off.
  *
  * Known limit of the JVM window: the band is asserted as the bar's own 80dp content height.
- * The system navigation strip that [NomadNetHomeScreen] sums on top of it reads
- * `WindowInsets.systemBars`, which Compose fills from the view's insets dispatch, and
- * Robolectric's test window never sends one — `test/publishRootWindowInsets` reaches
- * `ViewCompat` readers (what `bottomBarClearance` uses) but not Compose's, so publishing it
- * here would measure an inset the screen cannot see. The inset term is characterized for the
- * shared helper in `BottomBarClearanceSemanticsTest`.
+ * The system navigation strip the owner adds on top of it reads `WindowInsets.systemBars`,
+ * which Compose fills from the view's insets dispatch, and Robolectric's test window never
+ * sends one — `test/publishRootWindowInsets` reaches `ViewCompat` readers (what
+ * `bottomBarClearance` uses) but not Compose's, so publishing it here would measure an inset
+ * the rig cannot see. The inset term is characterized for the shared helper in
+ * `BottomBarClearanceSemanticsTest`.
  *
  * Named without a `Test` suffix on purpose (plan §0.11): CI derives shard membership from the
  * `*Test.kt` filename pattern, so a shared rig living in such a file would never run there.
@@ -70,6 +77,21 @@ abstract class NomadNetHomeScreenReachabilityFixture {
         every { viewModel.nodeSummary(any()) } returns flowOf(null)
         return viewModel
     }
+
+    /**
+     * Simulates MainActivity's bottom-edge ownership: the `NavHost` pads every destination by
+     * `max(ime, navClearance)`, which for a nav-visible tab is the 80dp bar height (the system
+     * strip term reads 0 in this JVM window — see the class KDoc). Screens must not re-reserve
+     * the bar themselves; wrapping in this is what puts the bar band just below the screen.
+     */
+    @Composable
+    protected fun NavHostOwnerInset(content: @Composable () -> Unit) =
+        Box(
+            modifier =
+                Modifier
+                    .testTag("navHostOwnerInset")
+                    .padding(bottom = APP_BOTTOM_BAR_HEIGHT_DP.dp),
+        ) { content() }
 
     protected fun assertReachability() {
         assertWithinWindow(composeRule.onNodeWithContentDescription("Go"))
@@ -107,14 +129,15 @@ abstract class NomadNetHomeScreenReachabilityFixture {
             axis.value() >= axis.maxValue() - SCROLL_END_TOLERANCE_PX,
         )
 
-        val list = composeRule.onNode(hasScrollAction()).fetchSemanticsNode()
-        val barTop = list.boundsInRoot.bottom - APP_BOTTOM_BAR_HEIGHT_DP * density()
+        // The bar band starts at the owner inset's inner edge — the tagged [NavHostOwnerInset]
+        // box's bottom. It cannot be derived from the root: the harness frame may overflow the
+        // viewport (centered), so the root's height is not the window's height.
+        val barTop = composeRule.onNodeWithTag("navHostOwnerInset").fetchSemanticsNode().boundsInRoot.bottom
         val row = composeRule.onNodeWithText(SHORT_HOME).fetchSemanticsNode()
         val rowBottom = row.boundsInRoot.bottom
         assertTrue(
             "the last saved row ends at y=$rowBottom, inside the app's bottom navigation bar " +
-                "band that starts at y=$barTop (list bottom ${list.boundsInRoot.bottom}, bar " +
-                "$APP_BOTTOM_BAR_HEIGHT_DP dp): a tap there belongs to the bar, not to the page",
+                "band that starts at y=$barTop: a tap there belongs to the bar, not to the page",
             rowBottom <= barTop,
         )
 
@@ -128,7 +151,9 @@ abstract class NomadNetHomeScreenReachabilityFixture {
         )
 
         val listBottom = scroller.getUnclippedBoundsInRoot().bottom
-        val foot = listBottom - APP_BOTTOM_BAR_HEIGHT_DP.dp
+        // With the owner inset applied by [NavHostOwnerInset], the list's bottom edge IS the
+        // bar's top edge, so the tail below the last row is measured against it directly.
+        val foot = listBottom
         val lastRowBottom = composeRule.onNodeWithText(SHORT_HOME).getUnclippedBoundsInRoot().bottom
         val inBandBelow = foot - lastRowBottom
         val hiddenBelow = ((axis.maxValue() - axis.value()) / density()).dp
@@ -214,11 +239,12 @@ abstract class NomadNetHomeScreenReachabilityFixture {
         private const val MAX_SCROLL_STEPS = 120
 
         /**
-         * Measured on this rig by a probe run that printed both terms of the tail claim with the bound at
-         * `0.dp`: exactly 16.0dp below the last saved row in both runners — the screen's own
-         * `PaddingValues(bottom = 16.dp + bottomBarHeight)` (`NomadNetHomeScreen.kt:138-140`), whose bar
-         * term the band's foot already carries — with the axis clamped at `value == maxValue`. Bound: that
-         * padding plus 8dp, so a page saved below the ones this rig seeds cannot pass for content padding.
+         * Measured on this rig by a probe run that printed both terms of the tail claim with the
+         * bound at `0.dp`: exactly 16.0dp below the last saved row in both runners — the screen's
+         * own `PaddingValues(bottom = 16.dp)` (`NomadNetHomeScreen.kt`), the only bottom spacing
+         * left now that the bar term is owned by MainActivity's NavHost inset — with the axis
+         * clamped at `value == maxValue`. Bound: that padding plus 8dp, so a page saved below the
+         * ones this rig seeds cannot pass for content padding.
          */
         private val MAX_TAIL_BELOW_LAST_ROW_DP = 16.dp + 8.dp
 

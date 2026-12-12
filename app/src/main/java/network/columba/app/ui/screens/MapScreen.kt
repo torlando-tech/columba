@@ -1420,8 +1420,7 @@ fun MapScreen(
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     .padding(16.dp)
-                    // Account for bottom navigation bar
-                    .padding(bottom = 80.dp),
+                    .padding(bottom = 16.dp),
         ) {
             // Offline Maps button
             SmallFloatingActionButton(

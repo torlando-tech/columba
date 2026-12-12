@@ -31,14 +31,16 @@ class NomadNetHomeScreenFontScaleTest : NomadNetHomeScreenReachabilityFixture() 
         composeRule.setContent {
             MaterialTheme {
                 WithFontScale(2f) {
-                    NomadNetHomeScreen(
-                        lastPageNodeHash = NODE_CONTINUE,
-                        lastPagePath = "/page/forum/thread.mu",
-                        onOpenPage = { _, _, _ -> },
-                        onContinuePage = { _, _ -> },
-                        onOpenConversation = {},
-                        viewModel = stubViewModel(),
-                    )
+                    NavHostOwnerInset {
+                        NomadNetHomeScreen(
+                            lastPageNodeHash = NODE_CONTINUE,
+                            lastPagePath = "/page/forum/thread.mu",
+                            onOpenPage = { _, _, _ -> },
+                            onContinuePage = { _, _ -> },
+                            onOpenConversation = {},
+                            viewModel = stubViewModel(),
+                        )
+                    }
                 }
             }
         }

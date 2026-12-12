@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -93,7 +91,6 @@ fun NomadNetHomeScreen(
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val topInset = topInsetHeight()
-    val bottomBarHeight = bottomBarOverlayHeight()
 
     val pinToHomeScreen: (NomadNetSavedSite) -> Unit = { site ->
         val spec =
@@ -126,10 +123,7 @@ fun NomadNetHomeScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .imePadding(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding =
                 PaddingValues(
                     start = 20.dp,
@@ -138,8 +132,9 @@ fun NomadNetHomeScreen(
                     // padding, so this screen must clear the status bar itself;
                     // 16.dp on top of it keeps the title off the top edge.
                     top = 16.dp + topInset,
-                    // Clear the bottom navigation bar that overlays tab screens.
-                    bottom = 16.dp + bottomBarHeight,
+                    // Bottom-bar clearance is owned by MainActivity's NavHost
+                    // inset; only content spacing remains here.
+                    bottom = 16.dp,
                 ),
         ) {
             item(key = "header") {
@@ -196,9 +191,9 @@ fun NomadNetHomeScreen(
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
-                    // Above the app's bottom bar, which the parent Scaffold draws
-                    // over the tab content.
-                    .padding(bottom = bottomBarHeight + 8.dp)
+                    // The parent NavHost inset ends at the bottom bar's top edge;
+                    // keep the same 8dp breathing room above it.
+                    .padding(bottom = 8.dp)
                     .padding(horizontal = 12.dp),
         )
     }
@@ -488,26 +483,6 @@ private fun topInsetHeight(): Dp {
     val density = LocalDensity.current
     return with(density) { WindowInsets.statusBars.getTop(density).toDp() }
 }
-
-/**
- * Height the app's bottom navigation bar overlays this screen by.
- *
- * Activity's Scaffold draws the bar over its content (it ignores its own inner
- * padding), so this screen must clear the bar's full height plus the system
- * navigation-bar inset the bar reserves for itself. The bar is a Material 3
- * NavigationBar, whose content height is fixed at 80dp; [bottomBarClearance]
- * cannot be used here because it deliberately excludes the system inset, which
- * only screens with their own Scaffold already reserve.
- */
-@Composable
-private fun bottomBarOverlayHeight(): Dp {
-    val density = LocalDensity.current
-    val systemInset = with(density) { WindowInsets.systemBars.getBottom(density).toDp() }
-    return APP_BOTTOM_BAR_HEIGHT + systemInset
-}
-
-/** Material 3 NavigationBar's fixed content height, excluding window insets. */
-private val APP_BOTTOM_BAR_HEIGHT = 80.dp
 
 /** First 8 characters of a destination hash, the app's convention for unnamed nodes. */
 private fun shortHash(nodeHash: String): String = nodeHash.take(8)

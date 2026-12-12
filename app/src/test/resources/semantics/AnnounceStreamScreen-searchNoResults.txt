@@ -126,7 +126,7 @@ Node
     |  |-Node
     |    IsTraversalGroup = 'true'
     |    Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
-    |    VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=170.0, reverseScrolling=false)'
+    |    VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=90.0, reverseScrolling=false)'
     |    Actions = [ScrollBy, ScrollByOffset]
     |     |-Node
     |     | Text = '[No nodes match "alice"]'

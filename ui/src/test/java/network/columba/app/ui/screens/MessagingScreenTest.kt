@@ -60,6 +60,7 @@ import network.columba.app.ui.model.MessageUi
 import network.columba.app.ui.model.LocationSharingState
 import network.columba.app.ui.model.ReplyPreviewUi
 import network.columba.app.viewmodel.ContactToggleErrorReason
+import network.columba.app.ui.model.ThreadComposerPrefill
 import network.columba.app.ui.model.ThreadHeaderUi
 import network.columba.app.ui.model.ThreadPillUi
 import network.columba.app.ui.model.ThreadSheetUiState
@@ -833,6 +834,57 @@ class MessagingScreenTest {
             fixture.onConversationVisibleCalls,
         )
         assertEquals(Lifecycle.State.RESUMED, lifecycleOwner.currentState)
+    }
+
+    @Test
+    fun screen_recomposition_doesNotCancelActiveVoiceRecording() {
+        val lifecycleOwner = TestLifecycleOwner(initialState = Lifecycle.State.RESUMED)
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
+                fixture.render(
+                    destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                    peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                    onBackClick = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // An ordinary state change rebuilds MessagingScreenActions; the
+        // lifecycle effect must not re-run its cleanup, which would close
+        // playback and cancel the active recording mid-update.
+        fixture.loadedImageIds.value = setOf("recompose-trigger")
+        composeTestRule.waitForIdle()
+        assertTrue(fixture.requestCancelActiveVoiceRecordingCalls.isEmpty())
+
+        // ON_STOP still cancels through the remembered (latest) actions.
+        composeTestRule.runOnIdle { lifecycleOwner.currentState = Lifecycle.State.CREATED }
+        composeTestRule.waitForIdle()
+        assertEquals(1, fixture.requestCancelActiveVoiceRecordingCalls.size)
+    }
+
+    @Test
+    fun threadComposerPrefill_prefillsNewlySelectedThread() {
+        val threadHex = "ab".repeat(16)
+        val prefills = MutableSharedFlow<ThreadComposerPrefill>(extraBufferCapacity = 2)
+        fixture.threadComposerPrefill = prefills
+        composeTestRule.setContent {
+            fixture.render(
+                destinationHash = MessagingTestFixtures.Constants.TEST_DESTINATION_HASH,
+                peerName = MessagingTestFixtures.Constants.TEST_PEER_NAME,
+                onBackClick = {},
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        fixture.selectedThread.value = threadHex
+        composeTestRule.waitForIdle()
+        prefills.tryEmit(
+            ThreadComposerPrefill(threadIdHex = threadHex, text = "> root\n"),
+        )
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf("> root\n"), fixture.onDraftTextChangedCalls)
     }
 
     @Test
@@ -1708,10 +1760,8 @@ class MessagingScreenTest {
         // Given - message that initially needs loading
         val messageId = "loading-msg"
         val message = MessagingTestFixtures.createMessageWithUncachedImage(id = messageId)
-        val loadedIdsFlow = MutableStateFlow<Set<String>>(emptySet())
 
         fixture.messages = flowOf(PagingData.from(listOf(message)))
-        fixture.loadedImageIds.value = loadedIdsFlow.value
 
         // When - render initially
         val result =
@@ -1729,7 +1779,7 @@ class MessagingScreenTest {
                 assertTrue(fixture.loadImageAsyncCalls.any { it.first == messageId })
 
                 // Then - update loadedImageIds (simulating image loaded)
-                loadedIdsFlow.value = setOf(messageId)
+                fixture.loadedImageIds.value = setOf(messageId)
                 composeTestRule.waitForIdle()
             }
 

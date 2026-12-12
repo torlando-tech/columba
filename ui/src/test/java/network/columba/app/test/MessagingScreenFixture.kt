@@ -95,7 +95,7 @@ class MessagingScreenFixture {
     var fileAttachmentError = MutableSharedFlow<UiMessage>()
     var sharedImageError = MutableSharedFlow<UiMessage>()
     var locationSharingMessage = MutableSharedFlow<UiMessage>()
-    val threadComposerPrefill =
+    var threadComposerPrefill =
         MutableSharedFlow<network.columba.app.ui.model.ThreadComposerPrefill>()
 
     /** Paging flow the screen renders; set before rendering (matches the old VM stubs). */
@@ -124,6 +124,8 @@ class MessagingScreenFixture {
 
     // ---- recorded calls (replace verify blocks) ----
     val requestCancelVoiceRecordingCalls = mutableListOf<Unit>()
+    val requestCancelActiveVoiceRecordingCalls = mutableListOf<Unit>()
+    val onDraftTextChangedCalls = mutableListOf<String>()
     val requestStartVoiceRecordingCalls = mutableListOf<VoiceMessageFormat>()
     val syncFromPropagationNodeCalls = mutableListOf<Unit>()
     val toggleContactCalls = mutableListOf<Unit>()
@@ -245,6 +247,8 @@ class MessagingScreenFixture {
                     clearSelectedImage = { clearSelectedImageCalls += Unit },
                     requestStartVoiceRecording = { format -> requestStartVoiceRecordingCalls += format },
                     requestCancelVoiceRecording = { requestCancelVoiceRecordingCalls += Unit },
+                    requestCancelActiveVoiceRecording = { requestCancelActiveVoiceRecordingCalls += Unit },
+                    onDraftTextChanged = { onDraftTextChangedCalls += it },
                     saveVoice = { context, messageId, uri ->
                         saveVoiceCalls += Triple(context, messageId, uri)
                         saveVoiceResult

@@ -202,6 +202,7 @@ import network.columba.app.viewmodel.ReactionModeState
 import network.columba.app.viewmodel.UiMessage
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.ui.R
 import network.columba.app.service.SyncProgress
 import network.columba.app.service.SyncResult
@@ -288,6 +289,10 @@ private const val IMAGE_PREVIEW_MAX_DIMENSION_PX = 1024
 // Upper bound for a single system Photo Picker multi-select.
 private const val MAX_PICKER_PHOTOS = 10
 private const val ROOT_JUMP_MAX_PAGES = 50
+
+// How long the thread-prefill collector waits for a lagging state snapshot to
+// catch up to the VM's selection before dropping the quote as misrouted.
+private const val PREFILL_SNAPSHOT_CATCHUP_TIMEOUT_MS = 500L
 
 @Composable
 private fun LinkifiedMessageText(
@@ -501,11 +506,22 @@ fun MessagingScreen(
     }
 
     // Threads P2: "Thread from here" prefills the composer with an editable quote.
+    // LaunchedEffect(Unit) captures only the first `state` snapshot, so the live
+    // selection must be read through rememberUpdatedState.
+    val currentSelectedThread by rememberUpdatedState(state.selectedThread)
     LaunchedEffect(Unit) {
         threadComposerPrefill.collect { prefill ->
             // Bound to the target it was created for: a switch while the root
             // was persisting must not put the quote in another thread's draft.
-            if (state.selectedThread != prefill.threadIdHex) return@collect
+            // The VM announces the new selection before emitting, so the event
+            // can land one recomposition ahead of the state snapshot; wait for
+            // the live read to catch up before dropping the quote.
+            if (currentSelectedThread != prefill.threadIdHex) {
+                withTimeoutOrNull(PREFILL_SNAPSHOT_CATCHUP_TIMEOUT_MS) {
+                    snapshotFlow { currentSelectedThread }.firstOrNull { it == prefill.threadIdHex }
+                }
+                if (currentSelectedThread != prefill.threadIdHex) return@collect
+            }
             val merged =
                 if (messageText.isBlank()) {
                     prefill.text
@@ -988,7 +1004,13 @@ fun MessagingScreen(
     val voicePlayer = remember { voicePlayerFactory(scope) }
     val voicePlayerState by voicePlayer.state.collectAsStateWithLifecycle()
     val voiceMetadata by voicePlayer.metadata.collectAsStateWithLifecycle()
-    DisposableEffect(lifecycleOwner, actions) {
+    // `actions` is rebuilt on every state change (the caller constructs a new
+    // MessagingScreenActions inline), so keying the effect on it would run
+    // cleanup — closing playback and canceling the active recording — during
+    // ordinary screen updates. Keep it out of the key and read the latest
+    // callbacks through rememberUpdatedState.
+    val currentActions by rememberUpdatedState(actions)
+    DisposableEffect(lifecycleOwner) {
         val observer =
             LifecycleEventObserver { _, event ->
                 when (event) {
@@ -1000,7 +1022,7 @@ fun MessagingScreen(
                             audioPermissionPermanentlyDenied = false
                         }
                     }
-                    Lifecycle.Event.ON_STOP -> actions.requestCancelActiveVoiceRecording()
+                    Lifecycle.Event.ON_STOP -> currentActions.requestCancelActiveVoiceRecording()
                     else -> Unit
                 }
             }
@@ -1008,7 +1030,7 @@ fun MessagingScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             voicePlayer.close()
-            actions.requestCancelActiveVoiceRecording()
+            currentActions.requestCancelActiveVoiceRecording()
         }
     }
 

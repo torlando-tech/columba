@@ -7,7 +7,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
+import network.columba.app.test.RecompositionChurn
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.churn
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +35,13 @@ class MessagingScreenLifecycleTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
+    /**
+     * Deterministic recomposition trigger the composed effect host reads; see
+     * [RecompositionChurn]. Churn between lifecycle steps (the default) or
+     * suppress with `churnState.withoutChurn { }`.
+     */
+    private val churnState = RecompositionChurn()
+
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
@@ -44,11 +53,16 @@ class MessagingScreenLifecycleTest {
         val reported = mutableListOf<String>()
 
         composeRule.setContent {
+            // Read so a churn bump recomposes the effect host with the same
+            // arguments — the shape of an ordinary caller recomposition.
+            @Suppress("UNUSED_EXPRESSION")
+            churnState.tick
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ConversationVisibilityEffect(destinationHash = "hash-a") { reported += it }
             }
         }
 
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.runOnIdle { assertEquals(listOf("hash-a"), reported) }
     }
 
@@ -59,6 +73,10 @@ class MessagingScreenLifecycleTest {
         val reported = mutableListOf<String>()
 
         composeRule.setContent {
+            // Read so a churn bump recomposes the effect host with the same
+            // arguments — the shape of an ordinary caller recomposition.
+            @Suppress("UNUSED_EXPRESSION")
+            churnState.tick
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ConversationVisibilityEffect(destinationHash = hash.value) { reported += it }
             }
@@ -68,6 +86,7 @@ class MessagingScreenLifecycleTest {
             assertEquals(listOf("hash-a"), reported)
             hash.value = "hash-b"
         }
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.runOnIdle { assertEquals(listOf("hash-a", "hash-b"), reported) }
     }
 
@@ -77,6 +96,10 @@ class MessagingScreenLifecycleTest {
         val reported = mutableListOf<String>()
 
         composeRule.setContent {
+            // Read so a churn bump recomposes the effect host with the same
+            // arguments — the shape of an ordinary caller recomposition.
+            @Suppress("UNUSED_EXPRESSION")
+            churnState.tick
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 ConversationVisibilityEffect(destinationHash = "hash-a") { reported += it }
             }
@@ -86,10 +109,12 @@ class MessagingScreenLifecycleTest {
             assertEquals(listOf("hash-a"), reported)
             owner.currentState = Lifecycle.State.STARTED
         }
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.runOnIdle {
             assertEquals(listOf("hash-a"), reported)
             owner.currentState = Lifecycle.State.RESUMED
         }
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.runOnIdle { assertEquals(listOf("hash-a", "hash-a"), reported) }
     }
 
@@ -100,6 +125,10 @@ class MessagingScreenLifecycleTest {
         val reported = mutableListOf<String>()
 
         composeRule.setContent {
+            // Read so a churn bump recomposes the effect host with the same
+            // arguments — the shape of an ordinary caller recomposition.
+            @Suppress("UNUSED_EXPRESSION")
+            churnState.tick
             if (isShown.value) {
                 CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                     ConversationVisibilityEffect(destinationHash = "hash-a") { reported += it }
@@ -111,11 +140,13 @@ class MessagingScreenLifecycleTest {
             assertEquals(listOf("hash-a"), reported)
             isShown.value = false
         }
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.runOnIdle {
             assertEquals(listOf("hash-a"), reported)
             owner.currentState = Lifecycle.State.STARTED
             owner.currentState = Lifecycle.State.RESUMED
         }
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.runOnIdle { assertEquals(listOf("hash-a"), reported) }
     }
 

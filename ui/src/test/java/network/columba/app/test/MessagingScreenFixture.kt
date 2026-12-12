@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import android.net.Uri
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,6 +47,24 @@ import network.columba.app.data.db.entity.PeerActivityEntity
  * stub; recorded lists replace `verify { }` blocks.
  */
 class MessagingScreenFixture {
+    /**
+     * Deterministic recomposition trigger the rendered composition reads; see
+     * [RecompositionChurn]. Call [churn] between interactions (the default)
+     * or suppress with `churn.withoutChurn { }`.
+     */
+    val churn = RecompositionChurn()
+
+    /** Times `render` ran; a churn must increment it (tests assert this). */
+    var renderRuns: Int = 0
+
+    /**
+     * Forces one recomposition of the rendered screen and waits for it to
+     * settle: the churn contract — recomposition must be observationally
+     * silent except for changes the state itself requires. No-op inside
+     * `churn.withoutChurn { }`.
+     */
+    fun churn(rule: ComposeTestRule) = rule.churn(churn)
+
     // ---- flow-backed state (mutate `.value`, also mid-test) ----
     val peerActivity = MutableStateFlow<PeerActivityEntity?>(null)
     val currentConversationHash = MutableStateFlow<String?>(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH)
@@ -157,6 +176,12 @@ class MessagingScreenFixture {
         initialThreadId: String? = null,
         initialThreadTitle: String? = null,
     ) {
+        // Read so a churn bump recomposes the whole render body, rebuilding
+        // every parameter object the screen receives — the shape of the
+        // ordinary state change a real caller's recomposition produces.
+        @Suppress("UNUSED_EXPRESSION")
+        churn.tick
+        renderRuns++
         val state =
             MessagingScreenState(
                 currentConversationHash = currentConversationHash.collectAsState().value,

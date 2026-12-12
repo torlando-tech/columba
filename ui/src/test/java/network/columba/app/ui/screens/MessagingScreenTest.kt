@@ -265,8 +265,11 @@ class MessagingScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Record").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Back").performClick()
 
         assertEquals(1, fixture.requestCancelVoiceRecordingCalls.size)
@@ -285,6 +288,7 @@ class MessagingScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
 
         composeTestRule.onNodeWithText("Select Voice Message Quality").assertIsDisplayed()
@@ -302,6 +306,7 @@ class MessagingScreenTest {
         assertTrue(fixture.requestStartVoiceRecordingCalls.isEmpty())
 
         composeTestRule.onNodeWithText("High Quality").performScrollTo().performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Record").performClick()
 
         assertTrue(fixture.requestStartVoiceRecordingCalls.contains(VoiceMessageFormat.OPUS_HIGH))
@@ -345,6 +350,7 @@ class MessagingScreenTest {
             .assertDoesNotExist()
 
         composeTestRule.onNodeWithContentDescription("More options").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Rename").assertDoesNotExist()
     }
 
@@ -370,6 +376,7 @@ class MessagingScreenTest {
             .assertIsDisplayed()
 
         composeTestRule.onNodeWithContentDescription("More options").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Rename").assertExists()
     }
 
@@ -447,6 +454,7 @@ class MessagingScreenTest {
 
         // When - open overflow menu, then tap "Sync messages"
         composeTestRule.onNodeWithContentDescription("More options").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Sync messages").assertExists()
         composeTestRule.onNodeWithText("Sync messages").performClick()
 
@@ -531,6 +539,7 @@ class MessagingScreenTest {
         val result =
             runCatching {
                 composeTestRule.onNodeWithContentDescription("Save to contacts").performClick()
+                fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
             }
 
         // Then
@@ -555,6 +564,7 @@ class MessagingScreenTest {
         val result =
             runCatching {
                 composeTestRule.onNodeWithContentDescription("Remove from contacts").performClick()
+                fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
             }
 
         // Then
@@ -765,9 +775,11 @@ class MessagingScreenTest {
 
         // When
         composeTestRule.onNodeWithText("Type a message...").performTextInput("Test message")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         val result =
             runCatching {
                 composeTestRule.onNodeWithContentDescription("Send message").performClick()
+                fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
             }
 
         // Then
@@ -788,6 +800,7 @@ class MessagingScreenTest {
         }
 
         composeTestRule.onNodeWithText("Type a message...").performTextInput("Keep composer visible")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         val spacerBeforeSend = composeTestRule.onNodeWithTag("messageKeyboardSpacer").fetchSemanticsNode()
         assertTrue(spacerBeforeSend.layoutInfo.coordinates.isAttached)
 
@@ -899,6 +912,7 @@ class MessagingScreenTest {
             )
         }
         composeTestRule.onNodeWithText("Type a message...").performTextInput("Test message")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Send message").performClick()
 
         results.tryEmit(
@@ -935,6 +949,7 @@ class MessagingScreenTest {
         }
         val submitted = "  Test message  "
         composeTestRule.onNodeWithText("Type a message...").performTextInput(submitted)
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Send message").performClick()
 
         assertEquals(listOf(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH to submitted), fixture.sendMessageCalls)
@@ -1009,6 +1024,7 @@ class MessagingScreenTest {
         val result =
             runCatching {
                 composeTestRule.onNodeWithContentDescription("Remove image").performClick()
+                fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
             }
 
         // Then
@@ -1043,10 +1059,12 @@ class MessagingScreenTest {
         }
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performTextInput("Hello there")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // When - bare Enter
         field.requestFocus()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { pressKey(Key.Enter) }
         composeTestRule.waitForIdle()
 
@@ -1070,10 +1088,12 @@ class MessagingScreenTest {
         }
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performTextInput("Line one")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // When - Shift+Enter (intended to insert a newline, not send)
         field.requestFocus()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
         composeTestRule.waitForIdle()
 
@@ -1094,10 +1114,12 @@ class MessagingScreenTest {
         }
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performTextInput("Hello there")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // When - Ctrl+Enter is a common OS/WM shortcut; must be left un-consumed
         field.requestFocus()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
         composeTestRule.waitForIdle()
 
@@ -1118,10 +1140,12 @@ class MessagingScreenTest {
         }
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performTextInput("Hello there")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // When - Alt+Enter must be left un-consumed (covers the !isAltPressed guard)
         field.requestFocus()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.Enter) } }
         composeTestRule.waitForIdle()
 
@@ -1142,11 +1166,13 @@ class MessagingScreenTest {
         }
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performTextInput("Hello there")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // When - Meta/Command+Enter is a frequent macOS shortcut on the BT-keyboard
         // target class; must be left un-consumed (covers the !isMetaPressed guard)
         field.requestFocus()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
         composeTestRule.waitForIdle()
 
@@ -1169,6 +1195,7 @@ class MessagingScreenTest {
         // When - Enter with nothing to send
         val field = composeTestRule.onNode(hasSetTextAction())
         field.requestFocus()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { pressKey(Key.Enter) }
         composeTestRule.waitForIdle()
 
@@ -1190,10 +1217,12 @@ class MessagingScreenTest {
         }
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performTextInput("Hello there")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // When - bare Enter while isSending
         field.requestFocus()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { pressKey(Key.Enter) }
         composeTestRule.waitForIdle()
 
@@ -1453,6 +1482,7 @@ class MessagingScreenTest {
         val activity = showSentVoiceMessage(AudioAttachmentMode.AM_OPUS_OGG)
         openSentVoiceMenu()
         composeTestRule.onNodeWithContentDescription("Download").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         val started = requireNotNull(shadowOf(activity).nextStartedActivityForResult)
 
         composeTestRule.runOnIdle {
@@ -1471,6 +1501,7 @@ class MessagingScreenTest {
         val destination = Uri.parse("content://documents/voice-export.ogg")
         openSentVoiceMenu()
         composeTestRule.onNodeWithContentDescription("Download").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         val started = requireNotNull(shadowOf(activity).nextStartedActivityForResult)
 
         composeTestRule.runOnIdle {
@@ -1496,6 +1527,7 @@ class MessagingScreenTest {
         val destination = Uri.parse("content://documents/voice-export.wav")
         openSentVoiceMenu()
         composeTestRule.onNodeWithContentDescription("Download").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         val started = requireNotNull(shadowOf(activity).nextStartedActivityForResult)
 
         composeTestRule.runOnIdle {
@@ -1524,6 +1556,7 @@ class MessagingScreenTest {
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Download").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertEquals("No file manager app found on this device", ShadowToast.getTextOfLatestToast())
@@ -1536,6 +1569,7 @@ class MessagingScreenTest {
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Re-send").assertIsDisplayed().performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         assertTrue(fixture.resendVoiceMessageCalls.isEmpty())
 
@@ -1547,6 +1581,7 @@ class MessagingScreenTest {
         composeTestRule
             .onNode(hasText("Re-send") and hasClickAction())
             .performClick()
+            fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertEquals(listOf("abcdef0123456789"), fixture.resendVoiceMessageCalls)
@@ -1560,8 +1595,10 @@ class MessagingScreenTest {
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Re-send").assertIsDisplayed().performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Cancel").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertTrue(fixture.resendVoiceMessageCalls.isEmpty())
@@ -1606,11 +1643,13 @@ class MessagingScreenTest {
         openSentVoiceMenu()
 
         composeTestRule.onNodeWithContentDescription("Download").assertExists().performScrollTo()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule
             .onNodeWithContentDescription("Re-send")
             .assertExists()
             .performScrollTo()
             .performClick()
+            fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Cancel").assertIsDisplayed()
@@ -1970,6 +2009,7 @@ class MessagingScreenTest {
         val result =
             runCatching {
                 composeTestRule.onNodeWithContentDescription("Cancel reply").performClick()
+                fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
             }
 
         // Then - clearReplyTo should be called
@@ -2453,6 +2493,7 @@ class MessagingScreenTest {
         val result =
             runCatching {
                 composeTestRule.onNodeWithContentDescription("Send message").performClick()
+                fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
             }
 
         // Then - sendMessage should be called
@@ -2701,6 +2742,7 @@ class MessagingScreenTest {
             .onNode(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
             ).performScrollToIndex(10)
+            fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // Then - the header is unchanged: one line either way, no card to lose
@@ -2789,6 +2831,7 @@ class MessagingScreenTest {
             )
         }
         composeTestRule.onNodeWithContentDescription("Voice call").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Select Call Quality").assertIsDisplayed()
         // The dialog opened on the recommendation (DEFAULT); the user overrides it, so the value
         // below can only be the pick rather than whatever the screen prefilled
@@ -2796,6 +2839,7 @@ class MessagingScreenTest {
             .onNodeWithText("High Quality")
             .performScrollTo()
             .performClick()
+            fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Call").performClick()
 
         // Then - the codec the user chose is what the call UI is asked to open with
@@ -2887,6 +2931,7 @@ class MessagingScreenTest {
         // retry is scoped to that same id
         assertEquals("msg_failed_001", overlayState.value?.messageId)
         composeTestRule.onNodeWithContentDescription("Retry").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         assertEquals(listOf("msg_failed_001"), fixture.retryFailedMessageCalls)
     }
 
@@ -2948,7 +2993,9 @@ class MessagingScreenTest {
             )
         }
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Record").performClick()
 
         // Then - the panel opens to explain itself instead of recording over the call
@@ -2971,7 +3018,9 @@ class MessagingScreenTest {
             )
         }
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Record").performClick()
 
         assertTrue(fixture.requestStartVoiceRecordingCalls.isEmpty())
@@ -2992,7 +3041,9 @@ class MessagingScreenTest {
             )
         }
         composeTestRule.onNodeWithContentDescription("Attach").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Record a voice message").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Record").performClick()
 
         // Then - recording starts only once the user answers the prompt (the granted path above

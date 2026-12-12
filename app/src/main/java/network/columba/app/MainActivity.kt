@@ -156,6 +156,7 @@ import network.columba.app.ui.screens.VoicePlaybackHandle
 import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.ui.components.InterfaceConfigImportDialog
 import network.columba.app.viewmodel.AppUnlockViewModel
+import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.InterfaceImportViewModel
 import network.columba.app.viewmodel.MessagingScreenActions
 import network.columba.app.viewmodel.MessagingScreenState
@@ -1616,15 +1617,7 @@ fun ColumbaNavigation(
                     onExpandFiltersRequest = onExpandFiltersRequest,
                     showSearchFilter = showSearchFilter,
                     onPeerClick = onPeerClick,
-                    onStartChat = { destinationHash, displayName ->
-                        if (pendingSharedText != null) {
-                            sharedTextViewModel.assignToDestination(destinationHash)
-                        }
-                        if (pendingSharedImages != null) {
-                            sharedImageViewModel.assignToDestination(destinationHash)
-                        }
-                        onStartChatSlot(destinationHash, displayName)
-                    },
+                    onStartChat = onStartChatSlot,
                     modifier = modifier,
                 )
             },
@@ -2447,8 +2440,13 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.BLOCKED_USERS) {
+                                val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
+                                val blockedPeers by blockedUsersViewModel.blockedPeers.collectAsState()
                                 BlockedUsersScreen(
                                     onBackClick = { navController.popBackStack() },
+                                    onUnblock = blockedUsersViewModel::unblockUser,
+                                    onToggleBlackhole = blockedUsersViewModel::toggleBlackhole,
+                                    blockedPeers = blockedPeers,
                                 )
                             }
 

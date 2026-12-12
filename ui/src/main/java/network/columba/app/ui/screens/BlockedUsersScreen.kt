@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,11 +37,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import network.columba.app.R
 import network.columba.app.data.db.entity.BlockedPeerEntity
+import network.columba.app.ui.R
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.viewmodel.BlockedUsersViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,9 +48,10 @@ import java.util.Locale
 @Composable
 fun BlockedUsersScreen(
     onBackClick: () -> Unit,
-    viewModel: BlockedUsersViewModel = hiltViewModel(),
+    onUnblock: (BlockedPeerEntity) -> Unit,
+    onToggleBlackhole: (BlockedPeerEntity, Boolean) -> Unit,
+    blockedPeers: List<BlockedPeerEntity>,
 ) {
-    val blockedPeers by viewModel.blockedPeers.collectAsState()
     val context = LocalContext.current
 
     var peerToUnblock by remember { mutableStateOf<BlockedPeerEntity?>(null) }
@@ -110,7 +108,7 @@ fun BlockedUsersScreen(
                     BlockedPeerCard(
                         peer = peer,
                         onUnblock = { peerToUnblock = peer },
-                        onToggleBlackhole = { viewModel.toggleBlackhole(peer, !peer.isBlackholeEnabled) },
+                        onToggleBlackhole = { onToggleBlackhole(peer, !peer.isBlackholeEnabled) },
                     )
                 }
             }
@@ -127,7 +125,7 @@ fun BlockedUsersScreen(
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            viewModel.unblockUser(peer)
+                            onUnblock(peer)
                             peerToUnblock = null
                             Toast
                                 .makeText(

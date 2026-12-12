@@ -24,18 +24,16 @@ import org.robolectric.annotation.Config
 class BlockedUsersScreenLandscapeTest : BlockedUsersScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsBlockedUsersScreenReachable() {
-        val viewModel = pinnedPeersViewModel()
+        val fixture = pinnedPeersFixture()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
-                    BlockedUsersScreen(
-                        onBackClick = {},
-                        viewModel = viewModel,
-                    )
+                    fixture.Render()
                 }
             }
         }
         composeRule.waitForIdle()
+        fixture.churn(composeRule) // one churn pass so reachability holds after a forced recomposition
         assertActionsReachable()
     }
 }

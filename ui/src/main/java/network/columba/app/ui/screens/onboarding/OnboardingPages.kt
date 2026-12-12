@@ -1,7 +1,7 @@
 package network.columba.app.ui.screens.onboarding
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Interface types that can be enabled during onboarding.

@@ -91,11 +91,18 @@ class RecompositionChurnTest {
         composeRule.onNodeWithText("Alice").assertIsDisplayed()
 
         // And the opt-out really suppresses the bump for tests asserting
-        // intermediate states churn itself would disturb.
-        churn.withoutChurn {
+        // intermediate states churn itself would disturb — on the fixture's
+        // own churn object, which is what fixture.churn() consults.
+        fixture.churn.withoutChurn {
             fixture.churn(composeRule)
         }
-        assertEquals(0, churn.tick)
+        assertEquals(1, fixture.churn.tick)
+        assertEquals(2, fixture.renderRuns) // initial composition + the one churn
+
+        // And it resumes once the block exits.
+        fixture.churn(composeRule)
+        assertEquals(2, fixture.churn.tick)
+        assertEquals(3, fixture.renderRuns)
     }
 
     @Test
@@ -103,10 +110,14 @@ class RecompositionChurnTest {
         val fixture = ContactsScreenFixture()
         composeRule.setContent { fixture.Render() }
         composeRule.waitForIdle()
+        assertEquals(1, fixture.renderRuns)
 
-        // The fixture's own churn helper: one call, bump + settle.
+        // The fixture's own churn helper: one call, bump + settle — and the
+        // Render body provably re-ran (the copy()-of-unstable-state parameter
+        // guarantees the screen's body re-entered with it).
         fixture.churn(composeRule)
         assertEquals(1, fixture.churn.tick)
+        assertEquals(2, fixture.renderRuns)
     }
 }
 

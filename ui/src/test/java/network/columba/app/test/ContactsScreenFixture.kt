@@ -48,6 +48,9 @@ class ContactsScreenFixture(
      */
     val churn = RecompositionChurn()
 
+    /** Times `Render` ran; a churn must increment it (tests assert this). */
+    var renderRuns: Int = 0
+
     /**
      * Forces one recomposition of the rendered screen and waits for it to
      * settle: the churn contract — recomposition must be observationally
@@ -119,6 +122,7 @@ class ContactsScreenFixture(
         // ordinary state change a real caller's recomposition produces.
         @Suppress("UNUSED_EXPRESSION")
         churn.tick
+        renderRuns++
         ContactsScreen(
             onContactClick = onContactClick,
             onViewPeerDetails = onViewPeerDetails,
@@ -128,7 +132,11 @@ class ContactsScreenFixture(
             onDeepLinkContactProcessed = onDeepLinkContactProcessed,
             onNavigateToConversation = onNavigateToConversation,
             onStartChat = onStartChat,
-            contactsState = contactsState,
+            // Fresh instance of unstable-typed state: Compose compares unstable
+            // parameters by reference, so a copied-but-otherwise-equal state
+            // guarantees a churn re-enters the screen's own body instead of
+            // skipping the call.
+            contactsState = contactsState.copy(),
             contactCount = contactCount,
             searchQuery = searchQuery,
             selectedContactTypes = selectedContactTypes,

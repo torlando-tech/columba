@@ -48,6 +48,9 @@ data class ChatsScreenFixture(
      */
     val churn = RecompositionChurn()
 
+    /** Times `Render` ran; a churn must increment it (tests assert this). */
+    var renderRuns: Int = 0
+
     /**
      * Forces one recomposition of the rendered screen and waits for it to
      * settle: the churn contract — recomposition must be observationally
@@ -84,6 +87,7 @@ data class ChatsScreenFixture(
         // ordinary state change a real caller's recomposition produces.
         @Suppress("UNUSED_EXPRESSION")
         churn.tick
+        renderRuns++
         ChatsScreen(
             onChatClick = onChatClick,
             onCallHistoryClick = onCallHistoryClick,

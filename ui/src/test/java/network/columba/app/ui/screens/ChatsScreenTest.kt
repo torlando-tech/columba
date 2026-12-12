@@ -1007,6 +1007,7 @@ class ChatsScreenTest {
 
         // When
         composeTestRule.onNodeWithText("Alice").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then
         assertEquals("alice_hash", clickedPeerHash)
@@ -1062,6 +1063,7 @@ class ChatsScreenTest {
 
         // When
         composeTestRule.onNodeWithText("Alice").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - the destination matches the preview instead of always being Main,
         // and the thread's title rides along so the pill can name it from frame 0
@@ -1094,6 +1096,7 @@ class ChatsScreenTest {
 
         // When
         composeTestRule.onNodeWithText("Alice").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then
         assertEquals("alice_hash", mainHash)
@@ -1122,6 +1125,7 @@ class ChatsScreenTest {
 
         // When
         composeTestRule.onNodeWithContentDescription("Sync messages").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - verify sync was triggered
         assertEquals(1, syncs)
@@ -1149,6 +1153,7 @@ class ChatsScreenTest {
 
         // When - click the star button
         composeTestRule.onNodeWithContentDescription("Save to contacts").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - verify save was triggered
         assertEquals(conversation, saved)
@@ -1174,6 +1179,7 @@ class ChatsScreenTest {
 
         // When - click the star button
         composeTestRule.onNodeWithContentDescription("Remove from contacts").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - verify remove was triggered
         assertEquals("test_peer", removedPeer)
@@ -1224,7 +1230,9 @@ class ChatsScreenTest {
 
         // When - the card's context menu opens and View Peer Details is chosen
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("View Peer Details").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - the screen navigates to that peer, not to the first card
         assertEquals("alice_hash", viewedPeerHash)
@@ -1247,7 +1255,9 @@ class ChatsScreenTest {
 
         // When
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Locate on Map").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then
         assertEquals("alice_hash", locatedPeerHash)
@@ -1269,6 +1279,7 @@ class ChatsScreenTest {
 
         // When/Then - the menu opens without the map entry (and the rest of it is intact)
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("View Peer Details").assertIsDisplayed()
         composeTestRule.onNodeWithText("Locate on Map").assertDoesNotExist()
     }
@@ -1290,11 +1301,14 @@ class ChatsScreenTest {
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Block User").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // When - the confirmation names the peer and both options are left off
         composeTestRule.onNodeWithText("Block Alice?").assertIsDisplayed()
         composeTestRule.onNodeWithText("Block").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - the dialog hands the peer on, with the unchecked options
         assertEquals(1, blocks.size)
@@ -1320,15 +1334,19 @@ class ChatsScreenTest {
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Block User").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // When - "Also delete conversation and messages" is ticked. The labels are not
         // clickable, so the checkbox is the control, and asserting it flipped keeps the
         // verification below from passing on a dialog nobody changed.
         val options = composeTestRule.onAllNodes(isToggleable())
         options[0].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         options[0].assertIsOn()
         composeTestRule.onNodeWithText("Block").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - the choice survives the screen's dialog wiring, not just the dialog itself
         assertEquals(listOf("alice_hash" to (true to false)), blocks)
@@ -1351,11 +1369,14 @@ class ChatsScreenTest {
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Block User").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // When - only "Also blackhole" is ticked
         val options = composeTestRule.onAllNodes(isToggleable())
         options[1].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         options[1].assertIsOn()
 
         // Blackholing is announced as deferred while transport is down: the identity is not
@@ -1367,6 +1388,7 @@ class ChatsScreenTest {
             ).assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Block").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - exactly the option the user chose reaches the view model
         assertEquals(listOf("alice_hash" to (false to true)), blocks)
@@ -1387,10 +1409,13 @@ class ChatsScreenTest {
             )
         }
         composeTestRule.onNodeWithText("Alice").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Block User").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // When
         composeTestRule.onNodeWithText("Cancel").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - nothing was blocked, and the dialog is gone
         assertEquals(0, blockCalls)
@@ -1413,7 +1438,9 @@ class ChatsScreenTest {
 
         // When - the top-bar QR button, then the sheet's scan option
         composeTestRule.onNodeWithContentDescription("QR Code").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Scan QR Code").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then
         assertTrue("the sheet's scan option must drive the scanner navigation", scannerOpened)
@@ -1435,7 +1462,9 @@ class ChatsScreenTest {
         val affordances = composeTestRule.onAllNodesWithContentDescription("New call")
         affordances.assertCountEquals(2)
         affordances[0].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         affordances[1].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         assertEquals(2, newCallClicks)
     }
 
@@ -1543,6 +1572,7 @@ class ChatsScreenTest {
 
         // When - the thread row inside the expanded card is tapped
         composeTestRule.onNodeWithText("Trip").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - the thread id and its title travel with the peer it belongs to
         assertEquals("alice_hash", tappedPeer)
@@ -1565,10 +1595,12 @@ class ChatsScreenTest {
 
         // While the search bar is open the chip stays out of the way
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Filtering: \"bob\"").assertDoesNotExist()
 
         // When - dismissing the search bar
         composeTestRule.onNodeWithContentDescription("Close search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - the still-active filter stays visible outside the bar
         composeTestRule.onNodeWithText("Filtering: \"bob\"").assertIsDisplayed()
@@ -1590,6 +1622,7 @@ class ChatsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         // The screen's BackHandler only becomes enabled once the toggle recomposes
         composeTestRule.waitForIdle()
 
@@ -1635,6 +1668,7 @@ class ChatsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Clear search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals("", lastQueryChange)
     }
@@ -1651,6 +1685,7 @@ class ChatsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Clear search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals("", lastQueryChange)
     }

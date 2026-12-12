@@ -76,6 +76,8 @@
     <string name="call_failure_invalid_peer">Invalid peer identity</string>
     <string name="call_failure_service_startup">Call service startup failed</string>
     <string name="call_failure_unknown">Unknown failure</string>
+    <string name="codec_profile_latency_low">Low Latency</string>
+    <string name="codec_profile_latency_ultra_low">Ultra Low Latency</string>
 
     <!-- app_name is defined per build type in app/build.gradle.kts via resValue
          (release: "Columba", debug: "columbatest") so debug + release builds can
@@ -89,11 +91,24 @@
     <string name="call_decline_content_description">Decline call</string>
     <string name="error_no_file_manager">No file manager app found on this device</string>
     <string name="error_no_app_for_link">No app found to open link</string>
+    <string name="voice_message_quality_codec2_1200">Codec2 1200</string>
+    <string name="voice_message_quality_codec2_1200_description">Very low bandwidth voice</string>
+    <string name="voice_message_quality_codec2_2400">Codec2 2400</string>
+    <string name="voice_message_quality_codec2_2400_description">Low bandwidth voice</string>
+    <string name="voice_message_quality_codec2_3200">Codec2 3200</string>
+    <string name="voice_message_quality_codec2_3200_description">Clearer speech at low bandwidth</string>
+    <string name="voice_message_quality_medium">Medium Quality</string>
+    <string name="voice_message_quality_medium_description">Opus 8 kbps mono - good balance of quality and bandwidth</string>
+    <string name="voice_message_quality_high">High Quality</string>
+    <string name="voice_message_quality_high_description">Opus 16 kbps mono - higher fidelity audio</string>
+    <string name="voice_message_quality_maximum">Maximum Quality</string>
+    <string name="voice_message_quality_maximum_description">Opus 32 kbps stereo - best audio, requires more bandwidth</string>
     <string name="message_voice_resend_failed">Unable to re-send voice message</string>
 
     <!-- Locate on Map -->
 
     <!-- Service restart banner -->
+    <string name="service_restart_banner">Restarting Reticulum service\u2026</string>
 
     <!-- Offline mode banner -->
 
@@ -125,6 +140,10 @@
     <string name="interface_mode_boundary">Boundary</string>
     <string name="interface_mode_internal">Internal (don\u2019t re-broadcast announces from boundaries)</string>
     <!-- Per-mode explanations shown beneath the selector for user guidance -->
+    <string name="interface_mode_desc_full">Default mode with all interface features enabled.</string>
+    <string name="interface_mode_desc_gateway">Enables path discovery for other devices on the network.</string>
+    <string name="interface_mode_desc_internal">Announces are not re-broadcast out this interface unless explicitly targeted to internal.</string>
+    <string name="interface_mode_desc_unknown">Imported mode not recognized by this version. It will be saved unchanged; select a mode above to switch.</string>
 
     <!-- Network restriction indicator on interface cards (issue #897) -->
     <string name="interface_restriction_wifi_only">Wi-Fi only</string>
@@ -809,6 +828,7 @@
     <!-- i18n ticket 10: utils, services, data models -->
     <!-- TimeUtils relative time -->
     <string name="time_relative_just_now">Just now</string>
+    <string name="time_since_just_now">just now</string>
     <plurals name="time_minutes_ago">
         <item quantity="one">%1$d minute ago</item>
         <item quantity="other">%1$d minutes ago</item>
@@ -825,10 +845,16 @@
         <item quantity="one">%1$d week ago</item>
         <item quantity="other">%1$d weeks ago</item>
     </plurals>
+    <string name="label_unknown">Unknown</string>
     <!-- DestinationHashValidator -->
     <!-- InputValidator -->
+    <string name="validation_identity_input_required">Please enter an identity string or destination hash</string>
+    <string name="validation_identity_input_format">"Invalid format. Enter either:\n• Full identity: lxma://hash:pubkey\n• Destination hash: 32 hexadecimal characters"</string>
+    <string name="validation_interface_name_duplicate">An interface with this name already exists</string>
     <!-- Permission rationales -->
     <string name="camera_permission_rationale">"Columba needs camera access to:\n• Scan QR codes to add contacts\n• Read identity information from QR codes\n\nYour camera is only used for QR code scanning and no photos are stored.\n"</string>
+    <string name="location_permission_rationale">"Columba collects your device's location (precise or approximate, depending on what you grant) to:\n\n• Show your position on the map\n• Calculate distance and direction to contacts\n• Share your location with contacts you choose, for as long as you choose\n• Power Group Tracker: automatically send your location to the group host you choose, who may share it with your group\n• Choose an area for offline maps\n• Sort nearby interfaces by distance\n\nGroup Tracker and active Location Sharing sessions can also keep sending while the app is closed or not in use. When Group Tracker is on, Columba also receives locations shared by your group. Location is encrypted and sent only to the contacts or group host you choose. It is never stored on a central server. You can stop sharing at any time.\n"</string>
+    <string name="location_precise_rationale">"Columba collects your precise location to share accurate positions with the contacts or group host you choose.\n\nWithout precise access, shared positions are approximate and can be off by a kilometre or more. You can still use Columba with approximate location.\n\nThe same Location permission also enables the map, distance to contacts, Location Sharing, Group Tracker, and offline-map setup. Each feature explains its use when you enable it."</string>
     <string name="location_group_tracker_rationale">"Group Tracker automatically sends your location to the group host you choose so your group can see where each other is. It can keep sending while the app is closed or not in use, at the interval you set.\n\nWhen Group Tracker is on, Columba also receives locations shared by your group. Your location is encrypted and sent to your group host; that host may share it with your group. You can stop Group Tracker at any time.\n\nThe same Location permission also enables the map, distance to contacts, Location Sharing, and offline-map setup. Each feature explains its use when you enable it."</string>
     <string name="location_group_tracker_title">How Group Tracker uses your location</string>
     <string name="location_precise_title">Precise Location</string>
@@ -882,6 +908,16 @@
     <string name="map_style_light">Light</string>
     <string name="map_style_dark">Dark</string>
     <!-- ImageCompressionPreset -->
+    <string name="compression_preset_low">Low</string>
+    <string name="compression_preset_medium">Medium</string>
+    <string name="compression_preset_high">High</string>
+    <string name="compression_preset_original">Original</string>
+    <string name="compression_preset_auto">Auto</string>
+    <string name="compression_desc_low">32KB max - optimized for LoRa and BLE</string>
+    <string name="compression_desc_medium">128KB max - balanced for mixed networks</string>
+    <string name="compression_desc_high">512KB max - good quality for general use</string>
+    <string name="compression_desc_original">25MB max - minimal compression for fast networks</string>
+    <string name="compression_desc_auto">Automatically select based on enabled interfaces</string>
     <!-- ModemPreset -->
     <string name="modem_preset_short_turbo">Short Turbo</string>
     <string name="modem_preset_short_fast">Short Fast</string>
@@ -965,6 +1001,7 @@
     <string name="iface_cfg_type_auto">Auto Discovery</string>
     <string name="iface_cfg_type_tcp_client">TCP Client</string>
     <string name="iface_cfg_type_tcp_server">TCP Server</string>
+    <string name="iface_cfg_type_label">Interface Type</string>
 
     <!-- AutoInterfaceFields -->
 
@@ -973,11 +1010,22 @@
     <!-- RNodeFields IFAC card description -->
 
     <!-- DiscoveryScopeSelector -->
+    <string name="iface_cfg_scope_link">Link (local network only)</string>
+    <string name="iface_cfg_scope_admin">Admin</string>
+    <string name="iface_cfg_scope_site">Site</string>
+    <string name="iface_cfg_scope_organisation">Organisation</string>
+    <string name="iface_cfg_scope_global">Global</string>
+    <string name="iface_cfg_scope_fallback">Link</string>
+    <string name="iface_cfg_scope_label">Discovery Scope</string>
 
     <!-- AndroidBLEFields -->
     <string name="iface_cfg_preset_performance">Performance</string>
 
     <!-- NetworkRestrictionSelector -->
+    <string name="iface_cfg_network_restriction_desc">Network restriction</string>
+    <string name="iface_cfg_active_on_network">Active On Network</string>
+    <string name="iface_cfg_restriction_any">Any</string>
+    <string name="iface_cfg_restriction_support">Skip starting this interface when the device\'s active network doesn\'t match. Wi-Fi/Ethernet are bucketed together; cellular includes mobile data.</string>
 
     <!-- TCPServerFields -->
     <!-- Interface management screens (ticket 14) -->
@@ -1236,6 +1284,11 @@
         <item quantity="other">Search to find any of %d icons</item>
     </plurals>
     <!-- ColorPickerDialog -->
+    <string name="color_picker_hex_color">Hex Color</string>
+    <string name="color_picker_hue">Hue</string>
+    <string name="color_picker_saturation">Saturation</string>
+    <string name="color_picker_lightness">Lightness</string>
+    <string name="color_picker_confirm">Confirm</string>
     <!-- ImageQualitySelectionDialog -->
     <plurals name="image_quality_send_images">
         <item quantity="one">Send %d Images</item>
@@ -1245,7 +1298,10 @@
     <!-- BlePermissionBottomSheet.kt -->
     <string name="ble_perm_not_now">Not Now</string>
     <!-- LocationPermissionBottomSheet.kt -->
+    <string name="loc_perm_not_now">Not Now</string>
     <!-- PermissionDeniedCard.kt -->
+    <string name="perm_denied_title">Permissions Required</string>
+    <string name="perm_denied_default_message">Bluetooth permissions have been denied. To use BLE features in Columba, please grant Bluetooth permissions in your device settings.\n\nWithout these permissions, Columba cannot discover or connect to nearby devices via Bluetooth.</string>
     <!-- BluetoothPermissionController.kt -->
     <string name="ble_ctrl_open_settings">Open Settings</string>
     <string name="ble_ctrl_grant_permissions">Grant Permissions</string>
@@ -1258,6 +1314,10 @@
     <!-- QrCodeBottomSheet -->
 
     <!-- QrCodeComposables -->
+    <string name="qr_composables_no_data">No data to encode</string>
+    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
+    <string name="qr_composables_qr_code">QR Code</string>
+    <string name="qr_composables_copy">Copy</string>
 
     <!-- IdentityQrCodeDialogContent -->
     <string name="identity_qr_title">Your Identity</string>
@@ -1267,6 +1327,7 @@
     <!-- SearchableTopAppBar -->
 
     <!-- SearchFilterSummary / SearchNoResultsState -->
+    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
     <plurals name="search_filter_match_count">
         <item quantity="one">%1$d match</item>
         <item quantity="other">%1$d matches</item>
@@ -1296,12 +1357,17 @@
     <string name="micron_img_save_failed">Could not save image</string>
 
     <!-- ProfileIcon.kt -->
+    <string name="profile_icon_description">Profile icon</string>
 
     <!-- PropagationNodeReorderList.kt -->
+    <string name="prop_reorder_restriction_any">Any</string>
+    <string name="prop_reorder_remove">Remove</string>
 
     <!-- ReplyComponents.kt -->
 
     <!-- StarToggleButton.kt -->
+    <string name="star_toggle_remove">Remove from contacts</string>
+    <string name="star_toggle_save">Save to contacts</string>
     <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
     <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
     <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
@@ -1327,6 +1393,11 @@
     <!-- AnnounceFilterChips -->
     <!-- CodecSelectionDialog -->
     <!-- QualitySelectionDialog -->
+    <string name="quality_path_probing">Probing link...</string>
+    <string name="quality_path_connecting">Connecting...</string>
+    <string name="quality_path_mtu">%1$dB MTU</string>
+    <string name="quality_path_failed">Connection failed</string>
+    <string name="quality_path_no_link">No active link</string>
     <!-- PeerCard -->
     <string name="peer_card_path_current">Current path %1$s</string>
     <plurals name="peer_card_path_history">
@@ -1416,6 +1487,12 @@
     <string name="message_detail_signature_unverified_detail">No conclusive signature verification result is available for this message. The sender has not been authenticated. This is not a confirmed signature failure.</string>
     <!-- ChatsScreen -->
     <string name="chats_share_identity">Share Identity</string>
+    <string name="chats_delete_conversation_body">Are you sure you want to delete your conversation with %1$s? This will permanently delete all messages.</string>
+    <string name="chats_block_title">Block %1$s?</string>
+    <string name="chats_block_delete_messages">Also delete conversation and messages</string>
+    <string name="chats_block_blackhole">Also blackhole (don\'t relay their announces)</string>
+    <string name="chats_block_transport_disabled">Transport is currently disabled. This identity will be blackholed whenever transport is later enabled.</string>
+    <string name="chats_block_confirm">Block</string>
     <!-- BlockedUsersScreen -->
     <!-- PropagationNodesScreen -->
     <string name="propagation_nodes_title">Propagation Nodes</string>
@@ -1520,6 +1597,14 @@
     </plurals>
     <!-- ContactsScreen -->
     <string name="contacts_clear_search">Clear search</string>
+    <string name="contacts_identity_or_address">Identity or Address</string>
+    <string name="contacts_full_lxma_hint">Full lxma:// URL or 32-character hex address</string>
+    <string name="contacts_nickname_optional">Nickname (optional)</string>
+    <string name="contacts_add">Add</string>
+    <string name="contacts_nickname">Nickname</string>
+    <string name="contacts_clear_nickname">Clear nickname</string>
+    <string name="contacts_clear_nickname_hint">Clearing the nickname will use the announce name if available</string>
+    <string name="contacts_save">Save</string>
     <plurals name="contacts_tab_my_contacts">
         <item quantity="one">My Contacts (%1$d)</item>
         <item quantity="other">My Contacts (%1$d)</item>
@@ -2519,8 +2604,11 @@
     <string name="call_status_call_ended">Call Ended</string>
     <string name="call_unmute">Unmute</string>
     <string name="call_mute">Mute</string>
+    <string name="call_earpiece">Earpiece</string>
+    <string name="call_audio_title">Audio output</string>
     <string name="call_audio_control">Audio</string>
     <string name="call_audio_control_content_description">Choose audio output</string>
+    <string name="call_audio_bluetooth">Bluetooth</string>
     <string name="call_hold_to_talk">Hold to talk</string>
     <string name="call_talking">TALKING</string>
     <string name="call_hold_talk_multiline">HOLD\nTO TALK</string>
@@ -2644,6 +2732,7 @@
     </plurals>
 
     <!-- In-call audio profile picker -->
+    <string name="call_profile_title">Audio profile</string>
     <string name="call_profile_control">Audio</string>
     <string name="call_profile_control_content_description">Audio profile</string>
     <!-- Message privacy (settings + onboarding) -->

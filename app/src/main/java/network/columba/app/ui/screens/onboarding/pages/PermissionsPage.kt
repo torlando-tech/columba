@@ -36,8 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
-import network.columba.app.data.model.NotificationPrivacyLevel
-import network.columba.app.ui.components.NotificationPrivacyChooser
 
 /**
  * Permissions page - explains and requests notification and battery permissions.
@@ -46,10 +44,9 @@ import network.columba.app.ui.components.NotificationPrivacyChooser
 fun PermissionsPage(
     notificationsGranted: Boolean,
     batteryOptimizationExempt: Boolean,
-    notificationPrivacyLevel: NotificationPrivacyLevel,
+    notificationPrivacyChooser: @Composable () -> Unit,
     onEnableNotifications: () -> Unit,
     onEnableBatteryOptimization: () -> Unit,
-    onNotificationPrivacyLevelChange: (NotificationPrivacyLevel) -> Unit,
     onBack: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
@@ -119,10 +116,7 @@ fun PermissionsPage(
         Spacer(modifier = Modifier.height(12.dp))
 
         // Message privacy choice (text exposure is app-controlled, not just an OS setting)
-        MessagePrivacySection(
-            privacyLevel = notificationPrivacyLevel,
-            onPrivacyLevelChange = onNotificationPrivacyLevelChange,
-        )
+        MessagePrivacySection(chooser = notificationPrivacyChooser)
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -195,8 +189,7 @@ private fun FeatureItem(
 
 @Composable
 private fun MessagePrivacySection(
-    privacyLevel: NotificationPrivacyLevel,
-    onPrivacyLevelChange: (NotificationPrivacyLevel) -> Unit,
+    chooser: @Composable () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -236,10 +229,7 @@ private fun MessagePrivacySection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            NotificationPrivacyChooser(
-                selected = privacyLevel,
-                onSelect = onPrivacyLevelChange,
-            )
+            chooser()
         }
     }
 }

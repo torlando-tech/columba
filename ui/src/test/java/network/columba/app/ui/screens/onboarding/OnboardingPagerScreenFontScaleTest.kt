@@ -106,15 +106,19 @@ class OnboardingPagerScreenFontScaleTest {
 
     private fun renderWelcomePage(crashReportingAvailable: Boolean) {
         val pages = onboardingPages(crashReportingAvailable)
+        val fixture =
+            OnboardingScreenTestFixtures(
+                crashReportingAvailable = crashReportingAvailable,
+                currentPage = pages.indexOf(OnboardingPage.WELCOME),
+            )
         currentContent = {
             WithFontScale(FONT_SCALE) {
-                OnboardingScreenTestFixtures(
-                    crashReportingAvailable = crashReportingAvailable,
-                    currentPage = pages.indexOf(OnboardingPage.WELCOME),
-                ).Render()
+                fixture.Render()
             }
         }
         composeTestRule.waitForIdle()
+        // Churn-by-default: the tree is measured after a recomposition.
+        fixture.churn(composeTestRule)
     }
 
     private companion object {

@@ -769,27 +769,32 @@ class OnboardingPagerScreenTest {
         onCheckInitialBatteryState: () -> Unit = {},
         onRefreshPermissionState: () -> Unit = {},
     ) {
-        publishContent(crashReportingAvailable) {
-            CompositionLocalProvider(LocalLifecycleOwner provides testLifecycleOwner) {
-                OnboardingScreenTestFixtures(
+        val fixture =
+            OnboardingScreenTestFixtures(
                 crashReportingAvailable = crashReportingAvailable,
                 currentPage = currentPage,
                 displayName = displayName,
                 selectedInterfaces = selectedInterfaces,
                 isSaving = isSaving,
                 isLoading = isLoading,
-            ).Render(
-                onSkip = onSkip,
-                onCurrentPageChange = onCurrentPageChange,
-                onInterfaceToggle = onInterfaceToggle,
-                onRequestBlePermissions = onRequestBlePermissions,
-                onNotificationPermissionResult = onNotificationPermissionResult,
-                onImportData = onImportData,
-                onCheckInitialBatteryState = onCheckInitialBatteryState,
-                onRefreshPermissionState = onRefreshPermissionState,
             )
+        publishContent(crashReportingAvailable) {
+            CompositionLocalProvider(LocalLifecycleOwner provides testLifecycleOwner) {
+                fixture.Render(
+                    onSkip = onSkip,
+                    onCurrentPageChange = onCurrentPageChange,
+                    onInterfaceToggle = onInterfaceToggle,
+                    onRequestBlePermissions = onRequestBlePermissions,
+                    onNotificationPermissionResult = onNotificationPermissionResult,
+                    onImportData = onImportData,
+                    onCheckInitialBatteryState = onCheckInitialBatteryState,
+                    onRefreshPermissionState = onRefreshPermissionState,
+                )
             }
         }
+        // Churn-by-default: the freshly rendered screen must survive a
+        // recomposition before the test's interactions begin.
+        fixture.churn(composeRule)
     }
 
     /**

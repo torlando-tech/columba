@@ -51,20 +51,21 @@ class PasswordKeyboardTypeRequiredRule(
         if (callee != "TextField" && callee != "OutlinedTextField" && !callee.endsWith(".TextField")) {
             return
         }
-        // Match on named arguments only: the transformation must actually be
-        // applied as `visualTransformation = ...` and the keyboard type must
-        // actually be set as `keyboardOptions = ...`, so a comment mentioning
-        // either name cannot satisfy the rule.
+        // Match on named arguments only, with comments stripped: the
+        // transformation must actually be applied as
+        // `visualTransformation = ...` and the keyboard type must actually be
+        // set as `keyboardOptions = ...`, so a comment mentioning either name
+        // cannot satisfy the rule.
         val transformation =
             expression.valueArguments
                 .firstOrNull { it.getArgumentName()?.asName?.identifier == "visualTransformation" }
                 ?.getArgumentExpression()?.text.orEmpty()
-        if (!transformation.contains("PasswordVisualTransformation")) return
+        if (!withoutComments(transformation).contains("PasswordVisualTransformation")) return
         val keyboardOptions =
             expression.valueArguments
                 .firstOrNull { it.getArgumentName()?.asName?.identifier == "keyboardOptions" }
                 ?.getArgumentExpression()?.text.orEmpty()
-        if (keyboardOptions.contains("KeyboardType.Password")) return
+        if (withoutComments(keyboardOptions).contains("KeyboardType.Password")) return
         report(
             CodeSmell(
                 issue = issue,
@@ -103,5 +104,7 @@ class PasswordKeyboardTypeRequiredRule(
     }
 
     private fun withoutComments(text: String): String =
-        text.replace(Regex("//.*?$"), "").replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+        text
+            .replace(Regex("//.*?$", RegexOption.MULTILINE), "")
+            .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
 }

@@ -26,11 +26,6 @@ import network.columba.app.ui.model.AudioAttachmentUi
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-data class VoiceMessageMetadata(
-    val durationMs: Int,
-    val waveformLevels: List<Float>,
-)
-
 internal interface VoicePlaybackEngine {
     val durationMs: Int
     val currentPositionMs: Int

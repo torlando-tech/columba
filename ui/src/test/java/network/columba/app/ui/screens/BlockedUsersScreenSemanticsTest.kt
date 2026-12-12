@@ -112,6 +112,9 @@ class BlockedUsersScreenSemanticsTest {
             }
         }
         composeRule.waitForIdle()
+        // render-only characterization: still give every render one churn pass,
+        // so the snapshot reflects the tree after a forced recomposition
+        fixture.churn(composeRule)
     }
 
     /**

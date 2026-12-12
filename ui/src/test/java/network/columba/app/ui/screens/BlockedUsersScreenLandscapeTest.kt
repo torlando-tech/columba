@@ -33,6 +33,7 @@ class BlockedUsersScreenLandscapeTest : BlockedUsersScreenReachabilityFixture() 
             }
         }
         composeRule.waitForIdle()
+        fixture.churn(composeRule) // one churn pass so reachability holds after a forced recomposition
         assertActionsReachable()
     }
 }

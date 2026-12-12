@@ -63,9 +63,10 @@ class BlockedUsersScreenTest {
     @Test
     fun backAction_click_firesOnBackClickOnce() {
         var backClicks = 0
-        render(onBackClick = { backClicks++ })
+        val fixture = render(onBackClick = { backClicks++ })
 
         composeRule.onNodeWithContentDescription(resText(R.string.back)).performClick()
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(1, backClicks)
     }
@@ -117,6 +118,7 @@ class BlockedUsersScreenTest {
         val fixture = render()
 
         composeRule.onAllNodes(isToggleable())[0].performClick()
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(listOf(NAMED_PEER to false), fixture.toggleBlackholeCalls)
         // the screen never flips the flag itself: with the list pinned the switch keeps the
@@ -129,6 +131,7 @@ class BlockedUsersScreenTest {
         val fixture = render()
 
         composeRule.onAllNodes(isToggleable())[1].performScrollTo().performClick()
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(listOf(UNNAMED_PEER to true), fixture.toggleBlackholeCalls)
         // the same guard on the off state: no optimistic toggle either way
@@ -140,6 +143,7 @@ class BlockedUsersScreenTest {
         val fixture = render()
 
         composeRule.onAllNodesWithText(resText(R.string.blocked_users_unblock))[0].performClick()
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         composeRule.onNodeWithText("Unblock Alice Nomad?").assertIsDisplayed()
         composeRule
@@ -165,9 +169,10 @@ class BlockedUsersScreenTest {
     fun unblockDialog_cancel_closesWithoutUnblockingOrToasting() {
         val fixture = render()
         openUnblockDialog(index = 0)
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         composeRule.onNodeWithText(resText(R.string.cancel)).performClick()
-        composeRule.waitForIdle()
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         composeRule.onNodeWithText("Unblock Alice Nomad?").assertDoesNotExist()
         assertTrue(fixture.unblockCalls.isEmpty())
@@ -179,8 +184,10 @@ class BlockedUsersScreenTest {
     fun unblockDialog_confirm_unblocksThatPeerClosesDialogAndToasts() {
         val fixture = render()
         openUnblockDialog(index = 0)
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         clickDialogConfirm()
+        fixture.churn(composeRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(listOf(NAMED_PEER), fixture.unblockCalls)
         composeRule.onNodeWithText("Unblock Alice Nomad?").assertDoesNotExist()

@@ -86,6 +86,10 @@ import network.columba.app.navigation.callDetailsDestination
 import network.columba.app.navigation.callDetailsRoute
 import network.columba.app.navigation.AppDestination
 import network.columba.app.navigation.ConversationNavigation
+import network.columba.app.navigation.ChatsBinding
+import network.columba.app.navigation.ContactsBinding
+import network.columba.app.navigation.MessagingBinding
+import network.columba.app.navigation.OnboardingBinding
 import network.columba.app.navigation.appComposable
 import network.columba.app.navigation.completeCurrentFlow
 import network.columba.app.navigation.navigateToAnsweredCall
@@ -104,7 +108,6 @@ import network.columba.app.rns.host.ReticulumService
 import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.components.LocalWindowSize
-import network.columba.app.ui.components.NotificationPrivacyChooser
 import network.columba.app.ui.components.OfflineModeBanner
 import network.columba.app.ui.screens.AnnounceDetailScreen
 import network.columba.app.ui.screens.AnnounceFilterScreen
@@ -112,8 +115,6 @@ import network.columba.app.ui.screens.AnnounceStreamScreen
 import network.columba.app.ui.screens.ApkSharingScreen
 import network.columba.app.ui.screens.BleConnectionStatusScreen
 import network.columba.app.ui.screens.BlockedUsersScreen
-import network.columba.app.ui.screens.ChatsScreen
-import network.columba.app.ui.screens.ContactsScreen
 import network.columba.app.ui.screens.DiscoveredInterfacesScreen
 import network.columba.app.ui.screens.IdentityManagerScreen
 import network.columba.app.ui.screens.IdentityUnlockScreen
@@ -122,11 +123,6 @@ import network.columba.app.ui.screens.IncomingCallScreen
 import network.columba.app.ui.screens.InterfaceManagementScreen
 import network.columba.app.ui.screens.MapScreen
 import network.columba.app.ui.screens.MessageDetailScreen
-import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
-import network.columba.app.ui.screens.onboarding.OnboardingPage
-import network.columba.app.ui.screens.onboarding.onboardingPages
-import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
-import network.columba.app.ui.screens.MessagingScreen
 import network.columba.app.ui.screens.MigrationScreen
 import network.columba.app.ui.screens.NewCallHashEntryScreen
 import network.columba.app.ui.screens.NewCallScreen
@@ -145,7 +141,6 @@ import network.columba.app.ui.screens.flasher.PyxisUpdaterScreen
 import network.columba.app.ui.screens.flasher.RNodeFlasherScreen
 import network.columba.app.ui.screens.offlinemaps.OfflineMapDownloadScreen
 import network.columba.app.ui.screens.offlinemaps.OfflineMapsScreen
-import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
 import network.columba.app.ui.screens.tcpclient.TcpClientWizardScreen
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.ui.theme.ThemeMode
@@ -153,22 +148,12 @@ import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
-import androidx.activity.ComponentActivity
-import network.columba.app.ui.screens.AnnounceStreamContent
-import network.columba.app.audio.VoiceMessagePlayer
-import network.columba.app.ui.screens.VoicePlaybackHandle
 import network.columba.app.viewmodel.AnnounceStreamViewModel
-import network.columba.app.ui.components.InterfaceConfigImportDialog
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
-import network.columba.app.viewmodel.InterfaceImportViewModel
-import network.columba.app.viewmodel.MessagingScreenActions
-import network.columba.app.viewmodel.MessagingScreenState
 import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
-import network.columba.app.util.BatteryOptimizationManager
-import network.columba.app.util.getBlePermissions
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
@@ -1377,146 +1362,13 @@ fun ColumbaNavigation(
     // differs, so both entries stay in lockstep automatically.
     @Composable
     fun ChatsDestination(voiceOnly: Boolean) {
-        val context = LocalContext.current
-        val chatsViewModel: ChatsViewModel = hiltViewModel()
         val debugViewModel: DebugViewModel = hiltViewModel()
-        val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-        val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-        val chatsState by chatsViewModel.chatsState.collectAsState()
-        val searchQuery by chatsViewModel.searchQuery.collectAsState()
-        val voiceSearchQuery by chatsViewModel.voiceSearchQuery.collectAsState()
-        val selectedSegment by chatsViewModel.selectedSegment.collectAsState()
-        val voiceHistoryState by chatsViewModel.voiceHistoryState.collectAsState()
-        val isSyncing by chatsViewModel.isSyncing.collectAsState()
-        val syncProgress by chatsViewModel.syncProgress.collectAsState()
-        val draftsMap by chatsViewModel.draftsMap.collectAsState()
-        val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsState()
-        val threadsEnabled by chatsViewModel.threadsEnabled.collectAsState()
-        val expandedCards by chatsViewModel.expandedCards.collectAsState()
-        val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
-        val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
-        val settingsState by settingsViewModel.state.collectAsState()
-
-        ChatsScreen(
-            onChatClick = { destinationHash, peerName ->
-                val encodedHash = Uri.encode(destinationHash)
-                val encodedName = Uri.encode(peerName)
-                navController.navigate("messaging/$encodedHash/$encodedName")
-            },
-            onThreadClick = { destinationHash, peerName, threadIdHex, threadTitle ->
-                navController.navigate(
-                    network.columba.app.navigation.ConversationNavigation.routeFor(
-                        encodedDestinationHash = Uri.encode(destinationHash),
-                        encodedPeerName = Uri.encode(peerName),
-                        fromNotification = false,
-                        notificationEventId = 0L,
-                        threadId = threadIdHex,
-                        encodedThreadTitle = threadTitle?.let { Uri.encode(it) },
-                    ),
-                )
-            },
-            onViewPeerDetails = { peerHash ->
-                val encodedHash = Uri.encode(peerHash)
-                navController.navigate("announce_detail/$encodedHash")
-            },
-            onLocateOnMap = { peerHash ->
-                mapViewModel.focusOnContact(peerHash)
-                navController.navigate(Screen.Map.route) {
-                    popUpTo(navController.graph.startDestinationId) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            },
-            onCallHistoryClick = { callAttemptId ->
-                navController.navigate(callDetailsRoute(callAttemptId))
-            },
-            onActiveCallHistoryClick = { callAttemptId, localIdentityHash, remoteIdentityHash, profileCode ->
-                navController.navigate(
-                    activeCallRoute(callAttemptId, remoteIdentityHash, profileCode, localIdentityHash),
-                )
-            },
-            onNavigateToQrScanner = {
-                navController.navigate("qr_scanner")
-            },
-            onNewCallClick = {
-                navController.navigate("new_call")
-            },
+        ChatsBinding(
             voiceOnly = voiceOnly,
-            chatsState = chatsState,
-            searchQuery = searchQuery,
-            voiceSearchQuery = voiceSearchQuery,
-            selectedSegment = selectedSegment,
-            voiceHistoryState = voiceHistoryState,
-            isSyncing = isSyncing,
-            syncProgress = syncProgress,
-            draftsMap = draftsMap,
-            isTransportEnabled = isTransportEnabled,
-            threadsEnabled = threadsEnabled,
-            expandedCards = expandedCards,
-            hasPendingSharedText = pendingSharedText != null,
-            hasPendingSharedImages = pendingSharedImages != null,
-            callHistoryNavigation = chatsViewModel.callHistoryNavigation,
-            manualSyncResult = chatsViewModel.manualSyncResult,
-            contactToggleResult = chatsViewModel.contactToggleResult,
-            isContactSaved = chatsViewModel::isContactSaved,
-            cardThreads = chatsViewModel::cardThreads,
-            getContactLocation = chatsViewModel::getContactLocation,
-            onSearchQueryChange = { chatsViewModel.searchQuery.value = it },
-            onVoiceSearchQueryChange = { chatsViewModel.voiceSearchQuery.value = it },
-            onSegmentSelected = { chatsViewModel.selectedSegment.value = it },
-            onSyncNow = chatsViewModel::syncFromPropagationNode,
-            onRecordClick = chatsViewModel::openCallHistory,
-            onRetryVoiceHistory = chatsViewModel::retryVoiceHistory,
-            onSaveToContacts = chatsViewModel::saveToContacts,
-            onRemoveFromContacts = chatsViewModel::removeFromContacts,
-            onMarkAsUnread = chatsViewModel::markAsUnread,
-            onDeleteConversation = chatsViewModel::deleteConversation,
-            onClearCallHistory = chatsViewModel::clearCallHistory,
-            onBlockUser = { peerHash, peerIdentityHash, displayName, deleteConversation, blackholeEnabled ->
-                chatsViewModel.blockUser(
-                    peerHash = peerHash,
-                    peerIdentityHash = peerIdentityHash,
-                    displayName = displayName,
-                    deleteConversation = deleteConversation,
-                    blackholeEnabled = blackholeEnabled,
-                )
-            },
-            onSetCardExpanded = chatsViewModel::setCardExpanded,
-            onRenameThread = chatsViewModel::renameThread,
-            onMarkThreadRead = chatsViewModel::markThreadRead,
-            onArchiveThreads = chatsViewModel::archiveThreads,
-            onUnarchiveThreads = chatsViewModel::unarchiveThreads,
-            onDeleteThread = chatsViewModel::deleteThread,
-            onAssignSharedText = sharedTextViewModel::assignToDestination,
-            onAssignSharedImages = sharedImageViewModel::assignToDestination,
-            identityQrDialog = { onDismiss ->
-                val qrCodeData by debugViewModel.qrCodeData.collectAsState()
-                val identityHash by debugViewModel.identityHash.collectAsState()
-                val destinationHash by debugViewModel.destinationHash.collectAsState()
-                if (identityHash != null) {
-                    IdentityQrCodeDialog(
-                        displayName = settingsState.displayName,
-                        identityHash = identityHash,
-                        destinationHash = destinationHash,
-                        qrCodeData = qrCodeData,
-                        onDismiss = onDismiss,
-                        onShareClick = {
-                            val shareText = debugViewModel.generateShareText(settingsState.displayName)
-                            if (shareText != null) {
-                                val sendIntent =
-                                    Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                        type = "text/plain"
-                                    }
-                                context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.chats_share_identity)))
-                            }
-                        },
-                    )
-                }
-            },
+            navController = navController,
+            mapViewModel = mapViewModel,
+            displayName = settingsState.displayName,
+            debugViewModel = debugViewModel,
         )
     }
 
@@ -1529,104 +1381,11 @@ fun ColumbaNavigation(
         pendingDeepLinkContact: String?,
         onDeepLinkContactProcessed: () -> Unit,
     ) {
-        val contactsViewModel: ContactsViewModel = hiltViewModel()
-        val announceViewModel: AnnounceStreamViewModel = hiltViewModel()
-        val sharedTextViewModel: SharedTextViewModel =
-            viewModel(viewModelStoreOwner = LocalContext.current as ComponentActivity)
-        val sharedImageViewModel: SharedImageViewModel =
-            viewModel(viewModelStoreOwner = LocalContext.current as ComponentActivity)
-        val contactsState by contactsViewModel.contactsState.collectAsState()
-        val contactCount by contactsViewModel.contactCount.collectAsState()
-        val searchQuery by contactsViewModel.searchQuery.collectAsState()
-        val selectedContactTypes by contactsViewModel.selectedContactTypes.collectAsState()
-        val currentRelayInfo by contactsViewModel.currentRelayInfo.collectAsState()
-        val pendingSharedText by sharedTextViewModel.sharedText.collectAsState()
-        val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsState()
-        val announceSearchQuery by announceViewModel.searchQuery.collectAsState()
-        val announceCount by announceViewModel.announceCount.collectAsState()
-        val isAnnouncing by announceViewModel.isAnnouncing.collectAsState()
-        val announceSuccess by announceViewModel.announceSuccess.collectAsState()
-        val announceError by announceViewModel.announceError.collectAsState()
-
-        ContactsScreen(
-            onContactClick = { destinationHash, displayName ->
-                val encodedHash = Uri.encode(destinationHash)
-                navController.navigate("announce_detail/$encodedHash")
-            },
-            onViewPeerDetails = { destinationHash ->
-                val encodedHash = Uri.encode(destinationHash)
-                navController.navigate("announce_detail/$encodedHash")
-            },
-            onLocateOnMap = { peerHash ->
-                mapViewModel.focusOnContact(peerHash)
-                navController.navigate(Screen.Map.route) {
-                    popUpTo(navController.graph.startDestinationId) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            },
-            onNavigateToQrScanner = {
-                navController.navigate("qr_scanner")
-            },
+        ContactsBinding(
             pendingDeepLinkContact = pendingDeepLinkContact,
             onDeepLinkContactProcessed = onDeepLinkContactProcessed,
-            onNavigateToConversation = { destinationHash ->
-                val contacts = contactsViewModel.contacts.value
-                val contact = contacts.find { it.destinationHash == destinationHash }
-                val peerName = contact?.displayName ?: destinationHash.take(16)
-                val encodedHash = Uri.encode(destinationHash)
-                val encodedName = Uri.encode(peerName)
-                navController.navigate("messaging/$encodedHash/$encodedName")
-            },
-            onStartChat = { destinationHash, peerName ->
-                val encodedHash = Uri.encode(destinationHash)
-                val encodedName = Uri.encode(peerName)
-                navController.navigate("messaging/$encodedHash/$encodedName")
-            },
-            contactsState = contactsState,
-            contactCount = contactCount,
-            searchQuery = searchQuery,
-            selectedContactTypes = selectedContactTypes,
-            currentRelayInfo = currentRelayInfo,
-            announceSearchQuery = announceSearchQuery,
-            announceCount = announceCount,
-            isAnnouncing = isAnnouncing,
-            announceSuccess = announceSuccess,
-            announceError = announceError,
-            hasPendingSharedText = pendingSharedText != null,
-            hasPendingSharedImages = pendingSharedImages != null,
-            onSearchQueryChange = { contactsViewModel.onSearchQueryChanged(it) },
-            onUpdateSelectedContactTypes = contactsViewModel::updateSelectedContactTypes,
-            onTogglePin = contactsViewModel::togglePin,
-            onDeleteContact = contactsViewModel::deleteContact,
-            onUpdateNickname = contactsViewModel::updateNickname,
-            onRetryIdentityResolution = contactsViewModel::retryIdentityResolution,
-            onUnsetRelayAndDelete = { hash, autoSelect ->
-                contactsViewModel.unsetRelayAndDelete(hash, autoSelectNew = autoSelect)
-            },
-            onGetContactLocation = contactsViewModel::getContactLocation,
-            onDecodeQrCode = contactsViewModel::decodeQrCode,
-            onCheckContactExists = contactsViewModel::checkContactExists,
-            onAddContactFromInput = contactsViewModel::addContactFromInput,
-            onAddContactFromQrCode = contactsViewModel::addContactFromQrCode,
-            onAnnounceSearchQueryChange = { announceViewModel.searchQuery.value = it },
-            onTriggerAnnounce = announceViewModel::triggerAnnounce,
-            onDeleteAllAnnounces = announceViewModel::deleteAllAnnounces,
-            onAssignSharedText = sharedTextViewModel::assignToDestination,
-            onAssignSharedImages = sharedImageViewModel::assignToDestination,
-            networkTab = { filtersExpanded, onExpandFiltersRequest, showSearchFilter, onPeerClick, onStartChatSlot, modifier ->
-                AnnounceStreamContent(
-                    viewModel = announceViewModel,
-                    filtersExpanded = filtersExpanded,
-                    onExpandFiltersRequest = onExpandFiltersRequest,
-                    showSearchFilter = showSearchFilter,
-                    onPeerClick = onPeerClick,
-                    onStartChat = onStartChatSlot,
-                    modifier = modifier,
-                )
-            },
+            navController = navController,
+            mapViewModel = mapViewModel,
         )
     }
 
@@ -1695,132 +1454,8 @@ fun ColumbaNavigation(
                             popExitTransition = { fadeOut(tween(75)) },
                         ) {
                             appComposable(AppDestination.WELCOME) {
-                                val onboardingViewModel: OnboardingViewModel = hiltViewModel()
-                                val debugViewModel: DebugViewModel = hiltViewModel()
-                                val onboardingState by onboardingViewModel.state.collectAsState()
-                                val identityHash by debugViewModel.identityHash.collectAsState()
-                                val destinationHash by debugViewModel.destinationHash.collectAsState()
-                                val qrCodeData by debugViewModel.qrCodeData.collectAsState()
-                                val context = LocalContext.current
-                                val handleOnboardingComplete = { navigateToRNodeWizard: Boolean ->
-                                    navController.navigate(Screen.Chats.route) {
-                                        popUpTo(Screen.Welcome.route) { inclusive = true }
-                                    }
-                                    // Navigate to RNode wizard if LoRa Radio was selected
-                                    if (navigateToRNodeWizard) {
-                                        navController.navigate("rnode_wizard")
-                                    }
-                                }
-                                val blePermissionsLauncher =
-                                    rememberLauncherForActivityResult(
-                                        ActivityResultContracts.RequestMultiplePermissions(),
-                                    ) { permissions ->
-                                        val allGranted = permissions.values.all { it }
-                                        val anyDenied = permissions.values.any { !it }
-                                        onboardingViewModel.onBlePermissionsResult(allGranted, anyDenied)
-                                        // Toggle BLE on only if all permissions were granted
-                                        if (allGranted) {
-                                            onboardingViewModel.toggleInterface(OnboardingInterfaceType.BLE)
-                                        }
-                                    }
-                                OnboardingPagerScreen(
-                                    crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
-                                    currentPage = onboardingState.currentPage,
-                                    isLoading = onboardingState.isLoading,
-                                    isSaving = onboardingState.isSaving,
-                                    displayName = onboardingState.displayName,
-                                    selectedInterfaces = onboardingState.selectedInterfaces,
-                                    blePermissionsGranted = onboardingState.blePermissionsGranted,
-                                    blePermissionsDenied = onboardingState.blePermissionsDenied,
-                                    notificationsGranted = onboardingState.notificationsGranted,
-                                    batteryOptimizationExempt = onboardingState.batteryOptimizationExempt,
-                                    crashReportingEnabled = onboardingState.crashReportingEnabled,
-                                    identityHash = identityHash,
-                                    destinationHash = destinationHash,
-                                    qrCodeData = qrCodeData,
-                                    identityQrDialog = { onDismiss ->
-                                        val anonymousPeer = stringResource(R.string.onboarding_anonymous_peer)
-                                        IdentityQrCodeDialog(
-                                            displayName = onboardingState.displayName.ifEmpty { anonymousPeer },
-                                            identityHash = identityHash,
-                                            destinationHash = destinationHash,
-                                            qrCodeData = qrCodeData,
-                                            onDismiss = onDismiss,
-                                            onShareClick = {
-                                                val shareText = context.getString(
-                                                    R.string.onboarding_complete_share_text,
-                                                    onboardingState.displayName.ifEmpty { anonymousPeer },
-                                                    qrCodeData,
-                                                )
-                                                val sendIntent =
-                                                    Intent().apply {
-                                                        action = Intent.ACTION_SEND
-                                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                                        type = "text/plain"
-                                                    }
-                                                context.startActivity(
-                                                    Intent.createChooser(
-                                                        sendIntent,
-                                                        context.getString(R.string.onboarding_complete_share_chooser),
-                                                    ),
-                                                )
-                                            },
-                                        )
-                                    },
-                                    notificationPrivacyChooser = {
-                                        NotificationPrivacyChooser(
-                                            selected = onboardingState.notificationPrivacyLevel,
-                                            onSelect = onboardingViewModel::setNotificationPrivacyLevel,
-                                        )
-                                    },
-                                    onSkip = {
-                                        onboardingViewModel.skipOnboarding { handleOnboardingComplete(false) }
-                                    },
-                                    onCheckInitialBatteryState = {
-                                        onboardingViewModel.checkBatteryOptimizationStatus(context)
-                                    },
-                                    onRefreshPermissionState = {
-                                        onboardingViewModel.checkBatteryOptimizationStatus(context)
-                                        onboardingViewModel.checkNotificationPermissionStatus(context)
-                                        onboardingViewModel.checkBlePermissionsStatus(context)
-                                    },
-                                    onCurrentPageChange = { page ->
-                                        onboardingViewModel.setCurrentPage(page)
-                                        // Refresh identity data when entering the CompletePage
-                                        if (onboardingPages(BuildConfig.CRASH_REPORTING_AVAILABLE)
-                                                .getOrNull(page) == OnboardingPage.COMPLETE
-                                        ) {
-                                            debugViewModel.refreshIdentityData()
-                                        }
-                                    },
-                                    onDisplayNameChange = onboardingViewModel::updateDisplayName,
-                                    onInterfaceToggle = onboardingViewModel::toggleInterface,
-                                    onRequestBlePermissions = {
-                                        blePermissionsLauncher.launch(getBlePermissions())
-                                    },
-                                    onNotificationPermissionResult = onboardingViewModel::onNotificationPermissionResult,
-                                    onEnableBatteryOptimization = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                            // Use safe method that handles OEM devices without direct
-                                            // exemption support. The screen's ON_RESUME observer re-reads
-                                            // the post-grant state once the user returns from the system
-                                            // Settings activity.
-                                            BatteryOptimizationManager.requestBatteryOptimizationExemption(context)
-                                        }
-                                    },
-                                    onCrashReportingToggle = onboardingViewModel::setCrashReportingEnabled,
-                                    onStartMessaging = { hasLoRaSelected ->
-                                        onboardingViewModel.completeOnboarding {
-                                            handleOnboardingComplete(hasLoRaSelected)
-                                        }
-                                    },
-                                    onOnboardingComplete = handleOnboardingComplete,
-                                    onImportData = {
-                                        navController.navigate("migration")
-                                    },
-                                )
+                                OnboardingBinding(navController)
                             }
-
                             appComposable(AppDestination.IDENTITY_UNLOCK) {
                                 network.columba.app.ui.screens.IdentityUnlockScreen(
                                     onResolved = {
@@ -2738,252 +2373,15 @@ fun ColumbaNavigation(
                                 val initialThreadTitle =
                                     backStackEntry.arguments?.getString("threadTitle")?.takeIf { it.isNotEmpty() }
 
-                                val messagingViewModel: MessagingViewModel = hiltViewModel()
-                                val sharedTextViewModel: SharedTextViewModel =
-                                    viewModel(viewModelStoreOwner = context as ComponentActivity)
-                                val sharedImageViewModel: SharedImageViewModel =
-                                    viewModel(viewModelStoreOwner = context as ComponentActivity)
-
-                                val currentConversationHash by messagingViewModel.currentConversationHash.collectAsStateWithLifecycle()
-                                val peerActivity by messagingViewModel.peerActivity.collectAsStateWithLifecycle()
-                                val conversationLinkState by messagingViewModel.conversationLinkState.collectAsStateWithLifecycle()
-                                val currentLinkState by messagingViewModel.currentLinkState.collectAsStateWithLifecycle()
-                                val threadsEnabled by messagingViewModel.threadsEnabled.collectAsStateWithLifecycle()
-                                val threadsSettingsLoaded by messagingViewModel.threadsSettingsLoaded.collectAsStateWithLifecycle()
-                                val selectedThread by messagingViewModel.selectedThread.collectAsStateWithLifecycle()
-                                val threadPill by messagingViewModel.threadPill.collectAsStateWithLifecycle()
-                                val threadSheetState by messagingViewModel.threadSheetState.collectAsStateWithLifecycle()
-                                val threadHooks by messagingViewModel.threadHooks.collectAsStateWithLifecycle()
-                                val threadView by messagingViewModel.threadView.collectAsStateWithLifecycle()
-                                val scrollToMessageId by messagingViewModel.scrollToMessageId.collectAsStateWithLifecycle()
-                                val draftText by messagingViewModel.draftText.collectAsStateWithLifecycle()
-                                val isSyncing by messagingViewModel.isSyncing.collectAsStateWithLifecycle()
-                                val syncProgress by messagingViewModel.syncProgress.collectAsStateWithLifecycle()
-                                val transferProgress by messagingViewModel.transferProgress.collectAsStateWithLifecycle()
-                                val isContactSaved by messagingViewModel.isContactSaved.collectAsStateWithLifecycle()
-                                val isSending by messagingViewModel.isSending.collectAsStateWithLifecycle()
-                                val hasContactLocation by messagingViewModel.hasContactLocation.collectAsStateWithLifecycle()
-                                val isTransportEnabled by messagingViewModel.isTransportEnabled.collectAsStateWithLifecycle()
-                                val messageFontScale by messagingViewModel.messageFontScale.collectAsStateWithLifecycle()
-                                val myIdentityHash by messagingViewModel.myIdentityHash.collectAsStateWithLifecycle()
-                                val selectedImageData by messagingViewModel.selectedImageData.collectAsStateWithLifecycle()
-                                val selectedImageFormat by messagingViewModel.selectedImageFormat.collectAsStateWithLifecycle()
-                                val selectedImageIsAnimated by messagingViewModel.selectedImageIsAnimated.collectAsStateWithLifecycle()
-                                val isProcessingImage by messagingViewModel.isProcessingImage.collectAsStateWithLifecycle()
-                                val isProcessingFile by messagingViewModel.isProcessingFile.collectAsStateWithLifecycle()
-                                val selectedFileAttachments by messagingViewModel.selectedFileAttachments.collectAsStateWithLifecycle()
-                                val totalAttachmentSize by messagingViewModel.totalAttachmentSize.collectAsStateWithLifecycle()
-                                val loadedImageIds by messagingViewModel.loadedImageIds.collectAsStateWithLifecycle()
-                                val decodedImages by messagingViewModel.decodedImages.collectAsStateWithLifecycle()
-                                val locationSharingState by messagingViewModel.locationSharingState.collectAsStateWithLifecycle()
-                                val pendingReplyTo by messagingViewModel.pendingReplyTo.collectAsStateWithLifecycle()
-                                val replyPreviewCache by messagingViewModel.replyPreviewCache.collectAsStateWithLifecycle()
-                                val reactionModeState by messagingViewModel.reactionModeState.collectAsStateWithLifecycle()
-                                val qualitySelectionState by messagingViewModel.qualitySelectionState.collectAsStateWithLifecycle()
-                                val voiceRecordingState = messagingViewModel.voiceRecordingState.collectAsStateWithLifecycle()
-                                val isVoiceRecordingBlockedByCall by messagingViewModel.isVoiceRecordingBlockedByCall.collectAsStateWithLifecycle()
-                                val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
-                                val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
-
-                                MessagingScreen(
+                                MessagingBinding(
                                     destinationHash = destinationHash,
                                     peerName = peerName,
                                     fromNotification = fromNotification,
                                     notificationEventId = notificationEventId,
                                     initialThreadId = initialThreadId,
                                     initialThreadTitle = initialThreadTitle,
-                                    state =
-                                        MessagingScreenState(
-                                            currentConversationHash = currentConversationHash,
-                                            peerActivity = peerActivity,
-                                            conversationLinkState = conversationLinkState,
-                                            currentLinkState = currentLinkState,
-                                            threadsEnabled = threadsEnabled,
-                                            threadsSettingsLoaded = threadsSettingsLoaded,
-                                            selectedThread = selectedThread,
-                                            threadPill = threadPill,
-                                            threadSheetState = threadSheetState,
-                                            threadHooks = threadHooks,
-                                            threadView = threadView,
-                                            scrollToMessageId = scrollToMessageId,
-                                            draftText = draftText,
-                                            isSyncing = isSyncing,
-                                            syncProgress = syncProgress,
-                                            transferProgress = transferProgress,
-                                            isContactSaved = isContactSaved,
-                                            isSending = isSending,
-                                            hasContactLocation = hasContactLocation,
-                                            isTransportEnabled = isTransportEnabled,
-                                            messageFontScale = messageFontScale,
-                                            myIdentityHash = myIdentityHash,
-                                            selectedImageData = selectedImageData,
-                                            selectedImageFormat = selectedImageFormat,
-                                            selectedImageIsAnimated = selectedImageIsAnimated,
-                                            isProcessingImage = isProcessingImage,
-                                            isProcessingFile = isProcessingFile,
-                                            selectedFileAttachments = selectedFileAttachments,
-                                            totalAttachmentSize = totalAttachmentSize,
-                                            loadedImageIds = loadedImageIds,
-                                            decodedImages = decodedImages,
-                                            locationSharingState = locationSharingState,
-                                            pendingReplyTo = pendingReplyTo,
-                                            replyPreviewCache = replyPreviewCache,
-                                            reactionModeState = reactionModeState,
-                                            qualitySelectionState = qualitySelectionState,
-                                            voiceRecordingState = voiceRecordingState.value,
-                                            isVoiceRecordingBlockedByCall = isVoiceRecordingBlockedByCall,
-                                            isVoiceMessageSupported = messagingViewModel.isVoiceMessageSupported,
-                                            pendingSharedText = pendingSharedText?.text,
-                                            pendingSharedImages = pendingSharedImages?.uris ?: emptyList(),
-                                        ),
-                                    messages = messagingViewModel.messages,
-                                    manualSyncResult = messagingViewModel.manualSyncResult,
-                                    contactToggleResult = messagingViewModel.contactToggleResult,
-                                    composerSendResult = messagingViewModel.composerSendResult,
-                                    fileAttachmentError = messagingViewModel.fileAttachmentError,
-                                    sharedImageError = messagingViewModel.sharedImageError,
-                                    locationSharingMessage = messagingViewModel.locationSharingMessage,
-                                    threadComposerPrefill = messagingViewModel.threadComposerPrefill,
-                                    actions =
-                                        MessagingScreenActions(
-                                            onConversationVisible = messagingViewModel::onConversationVisible,
-                                            loadMessages = messagingViewModel::loadMessages,
-                                            selectThread = messagingViewModel::selectThread,
-                                            startNewThread = messagingViewModel::startNewThread,
-                                            startThreadFromMessage = messagingViewModel::startThreadFromMessage,
-                                            renameThread = messagingViewModel::renameThread,
-                                            markThreadRead = messagingViewModel::markThreadRead,
-                                            archiveThreads = messagingViewModel::archiveThreads,
-                                            unarchiveThreads = messagingViewModel::unarchiveThreads,
-                                            deleteThread = messagingViewModel::deleteThread,
-                                            openMainAtMessage = messagingViewModel::openMainAtMessage,
-                                            markAsRead = messagingViewModel::markAsRead,
-                                            clearScrollToMessage = messagingViewModel::clearScrollToMessage,
-                                            saveMessageFontScale = messagingViewModel::saveMessageFontScale,
-                                            enterReactionMode = messagingViewModel::enterReactionMode,
-                                            exitReactionMode = messagingViewModel::exitReactionMode,
-                                            showOriginalMessage = messagingViewModel::showOriginalMessage,
-                                            setReplyTo = messagingViewModel::setReplyTo,
-                                            clearReplyTo = messagingViewModel::clearReplyTo,
-                                            sendReaction = messagingViewModel::sendReaction,
-                                            toggleContact = messagingViewModel::toggleContact,
-                                            blockUser = messagingViewModel::blockUser,
-                                            startSharingWithPeer = messagingViewModel::startSharingWithPeer,
-                                            stopSharingWithPeer = messagingViewModel::stopSharingWithPeer,
-                                            onDraftTextChanged = messagingViewModel::onDraftTextChanged,
-                                            sendMessage = messagingViewModel::sendMessage,
-                                            selectImage = messagingViewModel::selectImage,
-                                            clearSelectedImage = messagingViewModel::clearSelectedImage,
-                                            addFileAttachment = messagingViewModel::addFileAttachment,
-                                            removeFileAttachment = messagingViewModel::removeFileAttachment,
-                                            requestStartVoiceRecording = messagingViewModel::requestStartVoiceRecording,
-                                            requestStopVoiceRecording = messagingViewModel::requestStopVoiceRecording,
-                                            requestCancelVoiceRecording = messagingViewModel::requestCancelVoiceRecording,
-                                            cancelActiveVoiceRecording = messagingViewModel::cancelActiveVoiceRecording,
-                                            requestCancelActiveVoiceRecording = messagingViewModel::requestCancelActiveVoiceRecording,
-                                            requestRemoveVoiceRecording = messagingViewModel::requestRemoveVoiceRecording,
-                                            setProcessingFile = messagingViewModel::setProcessingFile,
-                                            saveReceivedFileAttachment = messagingViewModel::saveReceivedFileAttachment,
-                                            getFileAttachmentUri = messagingViewModel::getFileAttachmentUri,
-                                            saveImage = messagingViewModel::saveImage,
-                                            saveVoice = messagingViewModel::saveVoice,
-                                            isVoicePayloadAvailable = messagingViewModel::isVoicePayloadAvailable,
-                                            getImageShareUri = messagingViewModel::getImageShareUri,
-                                            getImageExtension = messagingViewModel::getImageExtension,
-                                            loadReplyPreviewAsync = messagingViewModel::loadReplyPreviewAsync,
-                                            processImageWithCompression = messagingViewModel::processImageWithCompression,
-                                            selectImageQuality = messagingViewModel::selectImageQuality,
-                                            dismissQualitySelection = messagingViewModel::dismissQualitySelection,
-                                            processSharedImages = messagingViewModel::processSharedImages,
-                                            selectImageQualityForSharedImages = messagingViewModel::selectImageQualityForSharedImages,
-                                            pendingSharedImageCount = messagingViewModel::pendingSharedImageCount,
-                                            loadImageAsync = messagingViewModel::loadImageAsync,
-                                            syncFromPropagationNode = messagingViewModel::syncFromPropagationNode,
-                                            fetchPendingFile = messagingViewModel::fetchPendingFile,
-                                            resendVoiceMessage = messagingViewModel::resendVoiceMessage,
-                                            retryFailedMessage = messagingViewModel::retryFailedMessage,
-                                            deleteMessage = messagingViewModel::deleteMessage,
-                                            getRecommendedCodecProfile = messagingViewModel::getRecommendedCodecProfile,
-                                        ),
-                                    voicePlayerFactory = { scope ->
-                                        val player = VoiceMessagePlayer(context, scope)
-                                        VoicePlaybackHandle(
-                                            state = player.state,
-                                            metadata = player.metadata,
-                                            close = player::close,
-                                            prepareMetadata = player::prepareMetadata,
-                                            cancelMetadata = player::cancelMetadata,
-                                            toggle = player::toggle,
-                                            toggleFile = player::toggleFile,
-                                        )
-                                    },
-                                    consumeSharedText = sharedTextViewModel::consumeForDestination,
-                                    consumeSharedImages = { hash ->
-                                        sharedImageViewModel.consumeForDestination(hash).orEmpty()
-                                    },
-                                    interfaceImportDialog = { configText, onClose ->
-                                        val context = LocalContext.current
-                                        val interfaceImportViewModel: InterfaceImportViewModel = hiltViewModel()
-                                        val importState by interfaceImportViewModel.state.collectAsStateWithLifecycle()
-                                        // Only consume results after this dialog instance opened, so a stale
-                                        // result from an earlier chat/screen can never close it immediately.
-                                        var dialogReady by remember(configText) { mutableStateOf(false) }
-
-                                        LaunchedEffect(configText) {
-                                            interfaceImportViewModel.open(configText)
-                                            dialogReady = true
-                                        }
-                                        LaunchedEffect(importState.resultMessage, dialogReady) {
-                                            if (dialogReady) {
-                                                importState.resultMessage?.let { message ->
-                                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                                    interfaceImportViewModel.consumeResult()
-                                                    if (message.startsWith("Added ")) onClose()
-                                                }
-                                            }
-                                        }
-
-                                        if (importState.isOpen) {
-                                            InterfaceConfigImportDialog(
-                                                state = importState,
-                                                onDismiss = {
-                                                    interfaceImportViewModel.close()
-                                                    onClose()
-                                                },
-                                                onTextChange = interfaceImportViewModel::updateText,
-                                                onToggle = interfaceImportViewModel::toggle,
-                                                onImport = interfaceImportViewModel::importSelected,
-                                            )
-                                        }
-                                    },
-                                    onBackClick = { navController.popBackStack() },
-                                    onPeerClick = {
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("announce_detail/$encodedHash")
-                                    },
-                                    onViewMessageDetails = { messageId ->
-                                        val encodedId = Uri.encode(messageId)
-                                        navController.navigate("message_detail/$encodedId")
-                                    },
-                                    onVoiceCall = { profileCode ->
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("voice_call/$encodedHash?profileCode=$profileCode")
-                                    },
-                                    onLocateOnMap = { peerHash ->
-                                        mapViewModel.focusOnContact(peerHash)
-                                        navController.navigate(Screen.Map.route) {
-                                            popUpTo(navController.graph.startDestinationId) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    onUpdatePyxisPackage = { packageUri ->
-                                        navController.navigate(
-                                            "pyxis_updater?packageUri=${Uri.encode(packageUri.toString())}",
-                                        )
-                                    },
+                                    navController = navController,
+                                    mapViewModel = mapViewModel,
                                 )
                             }
 

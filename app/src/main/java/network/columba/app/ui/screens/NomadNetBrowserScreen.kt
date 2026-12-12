@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -329,16 +328,12 @@ fun NomadNetBrowserScreen(
     }
 
     Scaffold(
-        // The outer Scaffold in MainActivity ignores innerPadding, so the NavHost
-        // (and this screen) extends behind the app's bottom NavigationBar.
-        // 80dp = Material3 NavigationBar height with labeled items, matching the
-        // padding convention used elsewhere in the codebase.
+        // MainActivity's NavHost owns the bottom edge (max(ime, navClearance)
+        // padding), so snackbars clear the keyboard/bar without screen-local
+        // clearance.
         snackbarHost = {
             Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 80.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 SnackbarHost(snackbarHostState)
             }
@@ -709,17 +704,13 @@ fun NomadNetBrowserScreen(
                 PullToRefreshBox(
                     isRefreshing = isPullRefreshing,
                     onRefresh = { viewModel.refresh() },
-                    // imePadding required because MainActivity uses enableEdgeToEdge(),
-                    // which makes the manifest's adjustResize a no-op — without it the
-                    // soft keyboard slides up on top of focused micron form fields.
-                    // 88.dp bottom clears the always-visible bottom nav bar
-                    // (matches ContactsScreen's content padding convention).
+                    // Keyboard and bottom-bar clearance is owned by MainActivity's
+                    // NavHost inset (max(ime, navClearance)); no screen-local
+                    // imePadding or clearance band here.
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .padding(paddingValues)
-                            .padding(bottom = 88.dp)
-                            .imePadding(),
+                            .padding(paddingValues),
                 ) {
                     if (renderingMode == RenderingMode.MONOSPACE_SCROLL) {
                         // BoxWithConstraints captures viewport width before

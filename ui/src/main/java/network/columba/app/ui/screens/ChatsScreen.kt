@@ -406,7 +406,9 @@ fun ChatsScreen(
                         Modifier
                             .align(Alignment.BottomEnd)
                             .padding(paddingValues)
-                            .padding(end = 16.dp, bottom = 96.dp),
+                            // FAB clearance only: the NavHost inset ends at the
+                            // bottom bar's top edge.
+                            .padding(end = 16.dp, bottom = 16.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -454,15 +456,14 @@ fun ChatsScreen(
                             .padding(paddingValues)
                             .consumeWindowInsets(paddingValues)
                             .simpleVerticalScrollbar(listState),
-                    // Bottom clearance = the app bottom bar overlaying this
-                    // list, so the last conversation scrolls fully clear of
-                    // it while the list itself stays flush under the bar.
+                    // Bottom clearance is owned by MainActivity's NavHost inset;
+                    // only content spacing remains here.
                     contentPadding =
                         PaddingValues(
                             start = 16.dp,
                             top = 16.dp,
                             end = 16.dp,
-                            bottom = 16.dp + bottomBarClearance(),
+                            bottom = 16.dp,
                         ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

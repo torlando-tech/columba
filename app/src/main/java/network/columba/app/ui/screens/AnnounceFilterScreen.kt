@@ -99,17 +99,14 @@ fun AnnounceFilterScreen(
                 .padding(paddingValues)
                 .consumeWindowInsets(paddingValues)
                 .verticalScroll(rememberScrollState())
-                // Padding AFTER verticalScroll rides the content, so the
-                // last row scrolls fully clear of the app NavigationBar;
-                // the clearance is the live bar inset, not a hardcoded 88.
-                // (Padding before the scroll node would shrink the viewport
-                // and expose a window-background band — banned since
-                // 302e446e7.)
+                // Padding AFTER verticalScroll rides the content; MainActivity's
+                // NavHost owns the bottom-bar clearance, so only content
+                // spacing remains here.
                 .padding(
                     start = 16.dp,
                     top = 16.dp,
                     end = 16.dp,
-                    bottom = 16.dp + bottomBarClearance(),
+                    bottom = 16.dp,
                 ),
         ) {
             // ---- master switch ------------------------------------------------

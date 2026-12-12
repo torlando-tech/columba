@@ -23,7 +23,6 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -801,8 +800,9 @@ class MessagingScreenTest {
 
         composeTestRule.onNodeWithText("Type a message...").performTextInput("Keep composer visible")
         fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
-        val spacerBeforeSend = composeTestRule.onNodeWithTag("messageKeyboardSpacer").fetchSemanticsNode()
-        assertTrue(spacerBeforeSend.layoutInfo.coordinates.isAttached)
+        val composerBeforeSend =
+            composeTestRule.onNodeWithText("Keep composer visible").fetchSemanticsNode()
+        assertTrue(composerBeforeSend.layoutInfo.coordinates.isAttached)
 
         composeTestRule.onNodeWithContentDescription("Send message").performClick()
 
@@ -810,8 +810,12 @@ class MessagingScreenTest {
             listOf(MessagingTestFixtures.Constants.TEST_DESTINATION_HASH to "Keep composer visible"),
             fixture.sendMessageCalls,
         )
-        val spacerAfterSend = composeTestRule.onNodeWithTag("messageKeyboardSpacer").fetchSemanticsNode()
-        assertTrue(spacerAfterSend.layoutInfo.coordinates.isAttached)
+        // MainActivity's NavHost owns the IME inset now, so there is no manual
+        // keyboard spacer to assert on; the composer (send button) must simply
+        // stay attached after send.
+        val composerAfterSend =
+            composeTestRule.onNodeWithContentDescription("Send message").fetchSemanticsNode()
+        assertTrue(composerAfterSend.layoutInfo.coordinates.isAttached)
     }
 
     @Test

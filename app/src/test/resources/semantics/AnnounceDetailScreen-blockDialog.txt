@@ -7,7 +7,7 @@ Node
     |-Node
     | IsTraversalGroup = 'true'
     | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
-    | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=902.0, reverseScrolling=false)'
+    | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=830.0, reverseScrolling=false)'
     | Actions = [ScrollBy, ScrollByOffset]
     |  |-Node
     |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'

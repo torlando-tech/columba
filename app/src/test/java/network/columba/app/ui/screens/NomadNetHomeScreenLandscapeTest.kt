@@ -30,14 +30,16 @@ class NomadNetHomeScreenLandscapeTest : NomadNetHomeScreenReachabilityFixture() 
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(SHORT_WINDOW_DP) {
-                    NomadNetHomeScreen(
-                        lastPageNodeHash = NODE_CONTINUE,
-                        lastPagePath = "/page/forum/thread.mu",
-                        onOpenPage = { _, _, _ -> },
-                        onContinuePage = { _, _ -> },
-                        onOpenConversation = {},
-                        viewModel = stubViewModel(),
-                    )
+                    NavHostOwnerInset {
+                        NomadNetHomeScreen(
+                            lastPageNodeHash = NODE_CONTINUE,
+                            lastPagePath = "/page/forum/thread.mu",
+                            onOpenPage = { _, _, _ -> },
+                            onContinuePage = { _, _ -> },
+                            onOpenConversation = {},
+                            viewModel = stubViewModel(),
+                        )
+                    }
                 }
             }
         }

@@ -2,20 +2,13 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>BottomBarInsetTrap:AnnounceDetailScreen.kt$padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp)</ID>
-    <ID>BottomBarInsetTrap:DiscoveredInterfacesScreen.kt$PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp)</ID>
-    <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$PaddingValues( start = 16.dp, end = 16.dp, top = 16.dp, // Extra padding for FAB, bottom nav, and dropdown menu bottom = 160.dp, )</ID>
-    <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$padding(bottom = 80.dp)</ID>
-    <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$padding(end = 16.dp, bottom = 88.dp)</ID>
+    <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$PaddingValues( start = 16.dp, end = 16.dp, top = 16.dp, // Extra padding for FAB and dropdown menu; bottom-bar // clearance is owned by MainActivity's NavHost inset. bottom = 80.dp, )</ID>
     <ID>BottomBarInsetTrap:IncomingCallActivityScreen.kt$padding(bottom = 80.dp)</ID>
     <ID>BottomBarInsetTrap:IncomingCallScreen.kt$padding(bottom = 80.dp)</ID>
     <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 180.dp)</ID>
-    <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 80.dp)</ID>
     <ID>BottomBarInsetTrap:MapScreen.kt$padding(end = 72.dp, bottom = 172.dp)</ID>
-    <ID>BottomBarInsetTrap:NomadNetBrowserScreen.kt$padding(bottom = 80.dp)</ID>
-    <ID>BottomBarInsetTrap:NomadNetBrowserScreen.kt$padding(bottom = 88.dp)</ID>
-    <ID>CyclomaticComplexMethod:ColumbaApplication.kt$ColumbaApplication$override fun onCreate()</ID>
     <ID>CyclomaticComplexMethod:ColumbaApplication.kt$ColumbaApplication$fun runDeferredRnsInit()</ID>
+    <ID>CyclomaticComplexMethod:ColumbaApplication.kt$ColumbaApplication$override fun onCreate()</ID>
     <ID>CyclomaticComplexMethod:DebugViewModel.kt$DebugViewModel$private fun fetchDebugInfo()</ID>
     <ID>CyclomaticComplexMethod:InterfaceRepository.kt$InterfaceRepository$fun entityToConfig(entity: InterfaceEntity): InterfaceConfig</ID>
     <ID>CyclomaticComplexMethod:MessageCollector.kt$MessageCollector$fun startCollecting()</ID>
@@ -45,7 +38,6 @@
     <ID>SwallowedException:QrScannerScreen.kt$QrCodeAnalyzer$e: Exception</ID>
     <ID>SwallowedException:SettingsRepository.kt$SettingsRepository$e: IllegalArgumentException</ID>
     <ID>ThrowsCount:IdentityManagerViewModel.kt$IdentityManagerViewModel$fun createNewIdentity(displayName: String)</ID>
-    <ID>ThrowsCount:IdentityManagerViewModel.kt$IdentityManagerViewModel$fun importIdentity( fileUri: Uri, displayName: String, )</ID>
     <ID>TooGenericExceptionThrown:AnnounceStreamViewModel.kt$AnnounceStreamViewModel$throw RuntimeException("Service error: ${status.message}")</ID>
     <ID>TooGenericExceptionThrown:DebugViewModel.kt$DebugViewModel$throw RuntimeException("Could not get LXMF destination")</ID>
     <ID>TooGenericExceptionThrown:IdentityManagerViewModel.kt$IdentityManagerViewModel$throw Exception("No destination_hash in result")</ID>
@@ -58,7 +50,6 @@
     <ID>TooManyFunctions:SettingsRepository.kt$SettingsRepository</ID>
     <ID>UnusedParameter:DebugViewModel.kt$DebugViewModel$identity: network.columba.app.rns.api.model.Identity</ID>
     <ID>UnusedParameter:IdentityManagerViewModel.kt$IdentityManagerViewModel$identityHash: String</ID>
-    <ID>UnusedParameter:IdentityScreen.kt$identityHash: String?</ID>
     <ID>UnusedParameter:MyIdentityScreen.kt$onNavigateToIdentityManager: () -&gt; Unit = {}</ID>
     <ID>UnusedParameter:MyIdentityScreen.kt$publicKey: ByteArray?</ID>
     <ID>UnusedParameter:QrScannerScreen.kt$onNavigateToConversation: (destinationHash: String) -&gt; Unit = {}</ID>

@@ -23,7 +23,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
@@ -55,7 +58,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -136,6 +141,7 @@ import network.columba.app.ui.screens.SettingsScreen
 import network.columba.app.ui.screens.ThemeEditorScreen
 import network.columba.app.ui.screens.ThemeManagementScreen
 import network.columba.app.ui.screens.VoiceCallScreen
+import network.columba.app.ui.screens.bottomBarClearance
 import network.columba.app.ui.screens.buildFocusInterfaceDetails
 import network.columba.app.ui.screens.flasher.PyxisUpdaterScreen
 import network.columba.app.ui.screens.flasher.RNodeFlasherScreen
@@ -1335,6 +1341,16 @@ fun ColumbaNavigation(
             currentRoute !in hideBottomNavScreens &&
             hideBottomNavPrefixes.none { currentRoute.startsWith(it) }
 
+    // Single owner of the bottom edge: the NavHost below pads by this inset,
+    // so screens must not reserve their own bottom clearance. When the IME is
+    // up the keyboard paints the reserved region; otherwise the NavigationBar
+    // does. Screens that hide the bar keep their own system nav-strip padding
+    // (the Scaffold's inset consumption is a no-op when the bar is absent).
+    val rootDensity = LocalDensity.current
+    val imeBottom = with(rootDensity) { WindowInsets.ime.getBottom(rootDensity).toDp() }
+    val navClearance = if (shouldShowBottomNav) bottomBarClearance() else 0.dp
+    val bottomInset = maxOf(imeBottom, navClearance)
+
     // User-configurable bottom bar tabs (Settings pinned last, max NavTab.MAX_TABS).
     // The NomadNet tab is a normal tab: the bar stays visible while browsing pages.
     val bottomNavTabs = settingsState.bottomNavTabs
@@ -1680,7 +1696,10 @@ fun ColumbaNavigation(
                         Box(modifier = Modifier.weight(1f))
                     } else {
                         NavHost(
-                            modifier = Modifier.weight(1f),
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .padding(bottom = bottomInset),
                             navController = navController,
                             startDestination = resolvedStartDestination,
                             enterTransition = { fadeIn(tween(150)) },

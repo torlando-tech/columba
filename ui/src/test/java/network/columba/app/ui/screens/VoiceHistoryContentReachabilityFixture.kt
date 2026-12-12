@@ -1,13 +1,18 @@
 package network.columba.app.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -26,8 +31,9 @@ import java.time.Instant
  * Shared wiring for the layer-C variants of [VoiceHistoryContent] (issue 102).
  *
  * [VoiceHistoryContent] is tab content with no bar of its own: the app's
- * NavigationBar is drawn over it, and the list reserves that height through
- * `contentPadding` (`BottomBarClearance.kt`). Its only touch targets are the
+ * NavigationBar's footprint is reserved by MainActivity's NavHost (the
+ * bottom-edge single owner), which the rig models with its own owner-inset box.
+ * Its only touch targets are the
  * call-history cards themselves, so the reachability contract is about the list:
  * the first card must sit whole inside the harness window without scrolling, and
  * the last one must be bringable fully inside it - the bottom-bar clearance that
@@ -63,11 +69,22 @@ abstract class VoiceHistoryContentReachabilityFixture {
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(windowHeightDp) {
-                    wrapper {
-                        VoiceHistoryContent(
-                            state = VoiceHistoryState(records = RECORDS, isLoading = false),
-                            onRecordClick = {},
-                        )
+                    // MainActivity's NavHost pads every destination by
+                    // max(ime, navClearance); for a nav-visible tab that is the 80dp bar
+                    // height (the system strip term reads 0 in this JVM window). The
+                    // list no longer reserves the bar itself, so the rig models the owner.
+                    Box(
+                        modifier =
+                            Modifier
+                                .testTag("navHostOwnerInset")
+                                .padding(bottom = OWNER_BOTTOM_INSET_DP),
+                    ) {
+                        wrapper {
+                            VoiceHistoryContent(
+                                state = VoiceHistoryState(records = RECORDS, isLoading = false),
+                                onRecordClick = {},
+                            )
+                        }
                     }
                 }
             }
@@ -103,30 +120,46 @@ abstract class VoiceHistoryContentReachabilityFixture {
 
         // The deepest record is the one a lost bottom-bar clearance strands. Scroll to it by
         // index, not a minimal scroll-to-node: aligning the last item to the start clamps the
-        // list at maximum scroll, where its trailing `contentPadding` is actually realized and
+        // list at maximum scroll, where its trailing contentPadding is actually realized and
         // the card rests clear of the reserved band (a minimal scroll would instead bottom-align
         // the card to the raw viewport edge, hiding the clearance whether or not it is present).
         list.performScrollToIndex(LAST_CARD_INDEX)
-        assertFullyWithinViewport(
-            composeRule.onNode(hasContentDescription(LAST_PEER, substring = true)),
-            LAST_PEER,
-            LAST_CARD_BOTTOM_CLEARANCE_DP,
+        val lastCard = composeRule.onNode(hasContentDescription(LAST_PEER, substring = true))
+        assertFullyWithinViewport(lastCard, LAST_PEER)
+        // Since the bottom-edge single-owner fix the list no longer reserves the bar itself
+        // (the owner box's padding does), so the card legitimately rests at the list's bottom
+        // edge. What must still hold: it comes to rest inside the owner-padded region, and the
+        // owner model is present at all — a dropped wrapper fails the tag lookup below.
+        assertAboveOwnerBand(lastCard, LAST_PEER)
+    }
+
+    /**
+     * The node must come to rest at or above the top edge of the owner's reserved bottom band -
+     * the 80dp the [renderRecords] owner box pads. Content inside the box can never overlap the
+     * band by construction, so this fails only if the deepest record fails to scroll into the
+     * owner-padded region (a font-scale or landscape stranding) or the owner model is gone.
+     */
+    private fun assertAboveOwnerBand(
+        node: SemanticsNodeInteraction,
+        label: String,
+    ) {
+        val bounds = node.getUnclippedBoundsInRoot()
+        val bandTop =
+            composeRule
+                .onNodeWithTag("navHostOwnerInset")
+                .getUnclippedBoundsInRoot()
+                .bottom - OWNER_BOTTOM_INSET_DP
+        assertTrue(
+            "'$label' rests at $bounds, below the owner's reserved band top at ${bandTop.value}dp: " +
+                "the deepest record must scroll wholly into the owner-padded region",
+            bounds.bottom <= bandTop + CONTAINMENT_TOLERANCE_DP,
         )
     }
 
     /**
      * The node's full measured box, at its full measured size, wholly inside the
-     * scrolling viewport - "the user can see and press this whole card" - with its
-     * bottom at least [bottomClearance] above the viewport edge. Clipped bounds are
+     * scrolling viewport - "the user can see and press this whole card". Clipped bounds are
      * deliberately not used; see the class doc.
-     *
-     * [bottomClearance] is what makes the deepest record's check bind to the app's
-     * bottom-bar reservation ([BottomBarClearance.kt]: 80dp plus the system inset,
-     * applied by [VoiceHistoryContent] as `contentPadding`). [VoiceHistoryContent] draws
-     * no bar of its own, so containment against the raw viewport would let a card resting
-     * inside that reserved band pass even if the clearance were dropped - which is exactly
-     * the overlay occlusion this layer exists to guard. Requiring the last card to clear
-     * the band is what turns a lost `contentPadding` red.
      *
      * [CONTAINMENT_TOLERANCE_DP] absorbs the px->dp rounding of two independently
      * computed edges, the same slack compose-ui-test's own bounds assertions use.
@@ -194,12 +227,8 @@ abstract class VoiceHistoryContentReachabilityFixture {
         /** Slack for edge rounding, mirroring compose-ui-test's own bounds-assertion tolerance. */
         private val CONTAINMENT_TOLERANCE_DP = 0.5.dp
 
-        /**
-         * The last card must rest at least this far above the viewport edge - below the
-         * 80dp+inset clearance [VoiceHistoryContent] reserves, but far above the window
-         * edge it would reach if that `contentPadding` were removed.
-         */
-        val LAST_CARD_BOTTOM_CLEARANCE_DP = 60.dp
+        /** The owner's bottom inset: the app NavigationBar's 80dp content height. */
+        private val OWNER_BOTTOM_INSET_DP = 80.dp
 
         /** Lazy-list item index of the last card: one day header, then `RECORD_COUNT` cards. */
         const val LAST_CARD_INDEX = RECORD_COUNT

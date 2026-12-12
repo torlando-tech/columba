@@ -60,10 +60,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -72,6 +68,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
+import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.migration.ExportResult
 import network.columba.app.migration.MigrationPreview
@@ -929,41 +926,33 @@ internal fun PasswordDialog(
                     style = MaterialTheme.typography.bodyMedium,
                 )
 
-                OutlinedTextField(
+                PasswordTextField(
                     value = password,
                     onValueChange = {
                         password = it
                         errorMessage = null
                     },
                     label = { Text(stringResource(R.string.migration_password_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation =
-                        if (passwordVisible) VisualTransformation.None
-                        else PasswordVisualTransformation(),
                     trailingIcon = {
                         TextButton(onClick = { passwordVisible = !passwordVisible }) {
                             Text(if (passwordVisible) stringResource(R.string.migration_hide) else stringResource(R.string.migration_show))
                         }
                     },
                     isError = errorMessage != null,
+                    visible = passwordVisible,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 if (isConfirmMode) {
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = confirmPassword,
                         onValueChange = {
                             confirmPassword = it
                             errorMessage = null
                         },
                         label = { Text(stringResource(R.string.migration_confirm_password_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        visualTransformation =
-                            if (passwordVisible) VisualTransformation.None
-                            else PasswordVisualTransformation(),
                         isError = errorMessage != null,
+                        visible = passwordVisible,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

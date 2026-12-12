@@ -15,13 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -45,6 +41,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import network.columba.app.R
+import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.IdentityProtection
 
@@ -140,7 +137,14 @@ fun LockScreen(
                 style = MaterialTheme.typography.headlineMedium,
             )
             Text(
-                text = stringResource(R.string.app_lock_subtitle),
+                text =
+                    stringResource(
+                        if (protection == IdentityProtection.PROTECTED) {
+                            R.string.app_lock_subtitle_password
+                        } else {
+                            R.string.app_lock_subtitle
+                        },
+                    ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -148,7 +152,7 @@ fun LockScreen(
             Spacer(Modifier.height(32.dp))
 
             if (protection == IdentityProtection.PROTECTED) {
-                OutlinedTextField(
+                PasswordTextField(
                     value = password,
                     onValueChange = {
                         password = it
@@ -161,12 +165,6 @@ fun LockScreen(
                             Text(stringResource(R.string.app_lock_wrong_password))
                         }
                     },
-                    // Match the migration password dialogs: password input
-                    // type disables suggestions and gives the IME's number
-                    // row for digits.
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(

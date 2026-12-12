@@ -13,7 +13,7 @@ Node
        | Text = '[App Lock]'
        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
        |-Node
-       | Text = '[Enter your password or use your screen lock to continue]'
+       | Text = '[Enter your password to continue]'
        | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
        |-Node
        | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'

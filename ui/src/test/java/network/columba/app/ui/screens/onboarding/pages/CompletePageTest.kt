@@ -8,12 +8,14 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -851,41 +853,47 @@ class CompletePageTest {
                 // call site. This test wires it exactly like MainActivity does.
                 // The dialog (and its share intent) moved behind the identityQrDialog slot:
                 // the real IdentityQrCodeDialog stays in :app and is wired at the navigation
-                // call site. This test wires it exactly like MainActivity does, including the
-                // share intent, so the CHOOSER contract stays pinned at the seam.
+                // call site. This stub reproduces that wiring's observable contract — a
+                // "Share Identity" affordance that fires a text/plain CHOOSER carrying the
+                // QR payload, and dismissal on back — so the seam stays pinned.
                 identityQrDialog = { onDismiss ->
-                    IdentityQrCodeDialog(
-                        displayName = "Test User",
-                        identityHash = "test_identity_hash",
-                        destinationHash = "test_destination_hash",
-                        qrCodeData = "lxst://test-identity-hash",
-                        onDismiss = onDismiss,
-                        onShareClick = {
-                            val context =
-                                androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-                                    .getInstance()
-                                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                                    .first() as android.app.Activity
-                            val shareText =
-                                context.getString(
-                                    network.columba.app.R.string.onboarding_complete_share_text,
-                                    "Test User",
-                                    "lxst://test-identity-hash",
-                                )
-                            val sendIntent =
-                                Intent().apply {
-                                    action = Intent.ACTION_SEND
-                                    putExtra(Intent.EXTRA_TEXT, shareText)
-                                    type = "text/plain"
-                                }
-                            context.startActivity(
-                                Intent.createChooser(
-                                    sendIntent,
-                                    context.getString(network.columba.app.R.string.onboarding_complete_share_chooser),
-                                ),
+                    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+                        androidx.compose.foundation.layout.Column(
+                            modifier =
+                                androidx.compose.ui.Modifier
+                                    .verticalScroll(rememberScrollState()),
+                        ) {
+                            androidx.compose.material3.Text(
+                                text = "Share Identity",
+                                modifier =
+                                    androidx.compose.ui.Modifier.clickable {
+                                        val context =
+                                            androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+                                                .getInstance()
+                                                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                                                .first() as android.app.Activity
+                                        val shareText =
+                                            context.getString(
+                                                network.columba.app.ui.R.string.onboarding_complete_share_text,
+                                                "Test User",
+                                                "lxst://test-identity-hash",
+                                            )
+                                        val sendIntent =
+                                            Intent().apply {
+                                                action = Intent.ACTION_SEND
+                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                                type = "text/plain"
+                                            }
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                sendIntent,
+                                                context.getString(network.columba.app.ui.R.string.onboarding_complete_share_chooser),
+                                            ),
+                                        )
+                                    },
                             )
-                        },
-                    )
+                        }
+                    }
                 },
             )
         }
@@ -924,15 +932,17 @@ class CompletePageTest {
                 isSaving = false,
                 onStartMessaging = {},
                 qrCodeData = "lxst://test-identity-hash",
+                // Same seam stub as above: dismissal must clear the dialog.
                 identityQrDialog = { onDismiss ->
-                    IdentityQrCodeDialog(
-                        displayName = "Test User",
-                        identityHash = "test_identity_hash",
-                        destinationHash = "test_destination_hash",
-                        qrCodeData = "lxst://test-identity-hash",
-                        onDismiss = onDismiss,
-                        onShareClick = {},
-                    )
+                    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+                        androidx.compose.foundation.layout.Column(
+                            modifier =
+                                androidx.compose.ui.Modifier
+                                    .verticalScroll(rememberScrollState()),
+                        ) {
+                            androidx.compose.material3.Text("Share Identity")
+                        }
+                    }
                 },
             )
         }

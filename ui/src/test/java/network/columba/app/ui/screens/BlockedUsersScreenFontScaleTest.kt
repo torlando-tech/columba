@@ -25,20 +25,18 @@ import org.robolectric.annotation.GraphicsMode
 class BlockedUsersScreenFontScaleTest : BlockedUsersScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsBlockedUsersScreenReachable() {
-        val viewModel = pinnedPeersViewModel()
+        val fixture = pinnedPeersFixture()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
-                        BlockedUsersScreen(
-                            onBackClick = {},
-                            viewModel = viewModel,
-                        )
+                        fixture.Render()
                     }
                 }
             }
         }
         composeRule.waitForIdle()
+        fixture.churn(composeRule) // one churn pass so reachability holds after a forced recomposition
         assertActionsReachable()
     }
 }

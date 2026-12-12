@@ -8,13 +8,10 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.db.entity.BlockedPeerEntity
+import network.columba.app.test.BlockedUsersScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.viewmodel.BlockedUsersViewModel
 import org.junit.Rule
 import org.junit.rules.RuleChain
 
@@ -39,11 +36,8 @@ abstract class BlockedUsersScreenReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    protected fun pinnedPeersViewModel(): BlockedUsersViewModel {
-        val viewModel = mockk<BlockedUsersViewModel>()
-        every { viewModel.blockedPeers } returns MutableStateFlow(peers)
-        return viewModel
-    }
+    protected fun pinnedPeersFixture(): BlockedUsersScreenFixture =
+        BlockedUsersScreenFixture(peers)
 
     protected fun assertActionsReachable() {
         assertWithinWindow(composeRule.onNodeWithContentDescription("Back"))

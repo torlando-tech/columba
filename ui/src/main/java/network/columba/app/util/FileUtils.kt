@@ -5,7 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
 import java.io.File
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.util.FileAttachment
 import network.columba.app.ui.util.fileIconForMimeType
 import network.columba.app.ui.util.formatFileSize as formatFileSizeUi

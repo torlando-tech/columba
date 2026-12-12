@@ -151,8 +151,15 @@ import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
 import androidx.activity.ComponentActivity
 import network.columba.app.ui.screens.AnnounceStreamContent
+import network.columba.app.audio.VoiceMessagePlayer
+import network.columba.app.ui.screens.VoicePlaybackHandle
 import network.columba.app.viewmodel.AnnounceStreamViewModel
+import network.columba.app.ui.components.InterfaceConfigImportDialog
 import network.columba.app.viewmodel.AppUnlockViewModel
+import network.columba.app.viewmodel.InterfaceImportViewModel
+import network.columba.app.viewmodel.MessagingScreenActions
+import network.columba.app.viewmodel.MessagingScreenState
+import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.DebugViewModel
@@ -2617,6 +2624,53 @@ fun ColumbaNavigation(
                                 val initialThreadTitle =
                                     backStackEntry.arguments?.getString("threadTitle")?.takeIf { it.isNotEmpty() }
 
+                                val messagingViewModel: MessagingViewModel = hiltViewModel()
+                                val sharedTextViewModel: SharedTextViewModel =
+                                    viewModel(viewModelStoreOwner = context as ComponentActivity)
+                                val sharedImageViewModel: SharedImageViewModel =
+                                    viewModel(viewModelStoreOwner = context as ComponentActivity)
+
+                                val currentConversationHash by messagingViewModel.currentConversationHash.collectAsStateWithLifecycle()
+                                val peerActivity by messagingViewModel.peerActivity.collectAsStateWithLifecycle()
+                                val conversationLinkState by messagingViewModel.conversationLinkState.collectAsStateWithLifecycle()
+                                val currentLinkState by messagingViewModel.currentLinkState.collectAsStateWithLifecycle()
+                                val threadsEnabled by messagingViewModel.threadsEnabled.collectAsStateWithLifecycle()
+                                val threadsSettingsLoaded by messagingViewModel.threadsSettingsLoaded.collectAsStateWithLifecycle()
+                                val selectedThread by messagingViewModel.selectedThread.collectAsStateWithLifecycle()
+                                val threadPill by messagingViewModel.threadPill.collectAsStateWithLifecycle()
+                                val threadSheetState by messagingViewModel.threadSheetState.collectAsStateWithLifecycle()
+                                val threadHooks by messagingViewModel.threadHooks.collectAsStateWithLifecycle()
+                                val threadView by messagingViewModel.threadView.collectAsStateWithLifecycle()
+                                val scrollToMessageId by messagingViewModel.scrollToMessageId.collectAsStateWithLifecycle()
+                                val draftText by messagingViewModel.draftText.collectAsStateWithLifecycle()
+                                val isSyncing by messagingViewModel.isSyncing.collectAsStateWithLifecycle()
+                                val syncProgress by messagingViewModel.syncProgress.collectAsStateWithLifecycle()
+                                val transferProgress by messagingViewModel.transferProgress.collectAsStateWithLifecycle()
+                                val isContactSaved by messagingViewModel.isContactSaved.collectAsStateWithLifecycle()
+                                val isSending by messagingViewModel.isSending.collectAsStateWithLifecycle()
+                                val hasContactLocation by messagingViewModel.hasContactLocation.collectAsStateWithLifecycle()
+                                val isTransportEnabled by messagingViewModel.isTransportEnabled.collectAsStateWithLifecycle()
+                                val messageFontScale by messagingViewModel.messageFontScale.collectAsStateWithLifecycle()
+                                val myIdentityHash by messagingViewModel.myIdentityHash.collectAsStateWithLifecycle()
+                                val selectedImageData by messagingViewModel.selectedImageData.collectAsStateWithLifecycle()
+                                val selectedImageFormat by messagingViewModel.selectedImageFormat.collectAsStateWithLifecycle()
+                                val selectedImageIsAnimated by messagingViewModel.selectedImageIsAnimated.collectAsStateWithLifecycle()
+                                val isProcessingImage by messagingViewModel.isProcessingImage.collectAsStateWithLifecycle()
+                                val isProcessingFile by messagingViewModel.isProcessingFile.collectAsStateWithLifecycle()
+                                val selectedFileAttachments by messagingViewModel.selectedFileAttachments.collectAsStateWithLifecycle()
+                                val totalAttachmentSize by messagingViewModel.totalAttachmentSize.collectAsStateWithLifecycle()
+                                val loadedImageIds by messagingViewModel.loadedImageIds.collectAsStateWithLifecycle()
+                                val decodedImages by messagingViewModel.decodedImages.collectAsStateWithLifecycle()
+                                val locationSharingState by messagingViewModel.locationSharingState.collectAsStateWithLifecycle()
+                                val pendingReplyTo by messagingViewModel.pendingReplyTo.collectAsStateWithLifecycle()
+                                val replyPreviewCache by messagingViewModel.replyPreviewCache.collectAsStateWithLifecycle()
+                                val reactionModeState by messagingViewModel.reactionModeState.collectAsStateWithLifecycle()
+                                val qualitySelectionState by messagingViewModel.qualitySelectionState.collectAsStateWithLifecycle()
+                                val voiceRecordingState = messagingViewModel.voiceRecordingState.collectAsStateWithLifecycle()
+                                val isVoiceRecordingBlockedByCall by messagingViewModel.isVoiceRecordingBlockedByCall.collectAsStateWithLifecycle()
+                                val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
+                                val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
+
                                 MessagingScreen(
                                     destinationHash = destinationHash,
                                     peerName = peerName,
@@ -2624,6 +2678,170 @@ fun ColumbaNavigation(
                                     notificationEventId = notificationEventId,
                                     initialThreadId = initialThreadId,
                                     initialThreadTitle = initialThreadTitle,
+                                    state =
+                                        MessagingScreenState(
+                                            currentConversationHash = currentConversationHash,
+                                            peerActivity = peerActivity,
+                                            conversationLinkState = conversationLinkState,
+                                            currentLinkState = currentLinkState,
+                                            threadsEnabled = threadsEnabled,
+                                            threadsSettingsLoaded = threadsSettingsLoaded,
+                                            selectedThread = selectedThread,
+                                            threadPill = threadPill,
+                                            threadSheetState = threadSheetState,
+                                            threadHooks = threadHooks,
+                                            threadView = threadView,
+                                            scrollToMessageId = scrollToMessageId,
+                                            draftText = draftText,
+                                            isSyncing = isSyncing,
+                                            syncProgress = syncProgress,
+                                            transferProgress = transferProgress,
+                                            isContactSaved = isContactSaved,
+                                            isSending = isSending,
+                                            hasContactLocation = hasContactLocation,
+                                            isTransportEnabled = isTransportEnabled,
+                                            messageFontScale = messageFontScale,
+                                            myIdentityHash = myIdentityHash,
+                                            selectedImageData = selectedImageData,
+                                            selectedImageFormat = selectedImageFormat,
+                                            selectedImageIsAnimated = selectedImageIsAnimated,
+                                            isProcessingImage = isProcessingImage,
+                                            isProcessingFile = isProcessingFile,
+                                            selectedFileAttachments = selectedFileAttachments,
+                                            totalAttachmentSize = totalAttachmentSize,
+                                            loadedImageIds = loadedImageIds,
+                                            decodedImages = decodedImages,
+                                            locationSharingState = locationSharingState,
+                                            pendingReplyTo = pendingReplyTo,
+                                            replyPreviewCache = replyPreviewCache,
+                                            reactionModeState = reactionModeState,
+                                            qualitySelectionState = qualitySelectionState,
+                                            voiceRecordingState = voiceRecordingState.value,
+                                            isVoiceRecordingBlockedByCall = isVoiceRecordingBlockedByCall,
+                                            isVoiceMessageSupported = messagingViewModel.isVoiceMessageSupported,
+                                            pendingSharedText = pendingSharedText?.text,
+                                            pendingSharedImages = pendingSharedImages?.uris ?: emptyList(),
+                                        ),
+                                    messages = messagingViewModel.messages,
+                                    manualSyncResult = messagingViewModel.manualSyncResult,
+                                    contactToggleResult = messagingViewModel.contactToggleResult,
+                                    composerSendResult = messagingViewModel.composerSendResult,
+                                    fileAttachmentError = messagingViewModel.fileAttachmentError,
+                                    sharedImageError = messagingViewModel.sharedImageError,
+                                    locationSharingMessage = messagingViewModel.locationSharingMessage,
+                                    threadComposerPrefill = messagingViewModel.threadComposerPrefill,
+                                    actions =
+                                        MessagingScreenActions(
+                                            onConversationVisible = messagingViewModel::onConversationVisible,
+                                            loadMessages = messagingViewModel::loadMessages,
+                                            selectThread = messagingViewModel::selectThread,
+                                            startNewThread = messagingViewModel::startNewThread,
+                                            startThreadFromMessage = messagingViewModel::startThreadFromMessage,
+                                            renameThread = messagingViewModel::renameThread,
+                                            markThreadRead = messagingViewModel::markThreadRead,
+                                            archiveThreads = messagingViewModel::archiveThreads,
+                                            unarchiveThreads = messagingViewModel::unarchiveThreads,
+                                            deleteThread = messagingViewModel::deleteThread,
+                                            openMainAtMessage = messagingViewModel::openMainAtMessage,
+                                            markAsRead = messagingViewModel::markAsRead,
+                                            clearScrollToMessage = messagingViewModel::clearScrollToMessage,
+                                            saveMessageFontScale = messagingViewModel::saveMessageFontScale,
+                                            enterReactionMode = messagingViewModel::enterReactionMode,
+                                            exitReactionMode = messagingViewModel::exitReactionMode,
+                                            showOriginalMessage = messagingViewModel::showOriginalMessage,
+                                            setReplyTo = messagingViewModel::setReplyTo,
+                                            clearReplyTo = messagingViewModel::clearReplyTo,
+                                            sendReaction = messagingViewModel::sendReaction,
+                                            toggleContact = messagingViewModel::toggleContact,
+                                            blockUser = messagingViewModel::blockUser,
+                                            startSharingWithPeer = messagingViewModel::startSharingWithPeer,
+                                            stopSharingWithPeer = messagingViewModel::stopSharingWithPeer,
+                                            onDraftTextChanged = messagingViewModel::onDraftTextChanged,
+                                            sendMessage = messagingViewModel::sendMessage,
+                                            selectImage = messagingViewModel::selectImage,
+                                            clearSelectedImage = messagingViewModel::clearSelectedImage,
+                                            addFileAttachment = messagingViewModel::addFileAttachment,
+                                            removeFileAttachment = messagingViewModel::removeFileAttachment,
+                                            requestStartVoiceRecording = messagingViewModel::requestStartVoiceRecording,
+                                            requestStopVoiceRecording = messagingViewModel::requestStopVoiceRecording,
+                                            requestCancelVoiceRecording = messagingViewModel::requestCancelVoiceRecording,
+                                            cancelActiveVoiceRecording = messagingViewModel::cancelActiveVoiceRecording,
+                                            requestCancelActiveVoiceRecording = messagingViewModel::requestCancelActiveVoiceRecording,
+                                            requestRemoveVoiceRecording = messagingViewModel::requestRemoveVoiceRecording,
+                                            setProcessingFile = messagingViewModel::setProcessingFile,
+                                            saveReceivedFileAttachment = messagingViewModel::saveReceivedFileAttachment,
+                                            getFileAttachmentUri = messagingViewModel::getFileAttachmentUri,
+                                            saveImage = messagingViewModel::saveImage,
+                                            saveVoice = messagingViewModel::saveVoice,
+                                            isVoicePayloadAvailable = messagingViewModel::isVoicePayloadAvailable,
+                                            getImageShareUri = messagingViewModel::getImageShareUri,
+                                            getImageExtension = messagingViewModel::getImageExtension,
+                                            loadReplyPreviewAsync = messagingViewModel::loadReplyPreviewAsync,
+                                            processImageWithCompression = messagingViewModel::processImageWithCompression,
+                                            selectImageQuality = messagingViewModel::selectImageQuality,
+                                            dismissQualitySelection = messagingViewModel::dismissQualitySelection,
+                                            processSharedImages = messagingViewModel::processSharedImages,
+                                            selectImageQualityForSharedImages = messagingViewModel::selectImageQualityForSharedImages,
+                                            pendingSharedImageCount = messagingViewModel::pendingSharedImageCount,
+                                            loadImageAsync = messagingViewModel::loadImageAsync,
+                                            syncFromPropagationNode = messagingViewModel::syncFromPropagationNode,
+                                            fetchPendingFile = messagingViewModel::fetchPendingFile,
+                                            resendVoiceMessage = messagingViewModel::resendVoiceMessage,
+                                            retryFailedMessage = messagingViewModel::retryFailedMessage,
+                                            deleteMessage = messagingViewModel::deleteMessage,
+                                            getRecommendedCodecProfile = messagingViewModel::getRecommendedCodecProfile,
+                                        ),
+                                    voicePlayerFactory = { scope ->
+                                        val player = VoiceMessagePlayer(context, scope)
+                                        VoicePlaybackHandle(
+                                            state = player.state,
+                                            metadata = player.metadata,
+                                            close = player::close,
+                                            prepareMetadata = player::prepareMetadata,
+                                            cancelMetadata = player::cancelMetadata,
+                                            toggle = player::toggle,
+                                            toggleFile = player::toggleFile,
+                                        )
+                                    },
+                                    consumeSharedText = sharedTextViewModel::consumeForDestination,
+                                    consumeSharedImages = { hash ->
+                                        sharedImageViewModel.consumeForDestination(hash).orEmpty()
+                                    },
+                                    interfaceImportDialog = { configText, onClose ->
+                                        val context = LocalContext.current
+                                        val interfaceImportViewModel: InterfaceImportViewModel = hiltViewModel()
+                                        val importState by interfaceImportViewModel.state.collectAsStateWithLifecycle()
+                                        // Only consume results after this dialog instance opened, so a stale
+                                        // result from an earlier chat/screen can never close it immediately.
+                                        var dialogReady by remember(configText) { mutableStateOf(false) }
+
+                                        LaunchedEffect(configText) {
+                                            interfaceImportViewModel.open(configText)
+                                            dialogReady = true
+                                        }
+                                        LaunchedEffect(importState.resultMessage, dialogReady) {
+                                            if (dialogReady) {
+                                                importState.resultMessage?.let { message ->
+                                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                                    interfaceImportViewModel.consumeResult()
+                                                    if (message.startsWith("Added ")) onClose()
+                                                }
+                                            }
+                                        }
+
+                                        if (importState.isOpen) {
+                                            InterfaceConfigImportDialog(
+                                                state = importState,
+                                                onDismiss = {
+                                                    interfaceImportViewModel.close()
+                                                    onClose()
+                                                },
+                                                onTextChange = interfaceImportViewModel::updateText,
+                                                onToggle = interfaceImportViewModel::toggle,
+                                                onImport = interfaceImportViewModel::importSelected,
+                                            )
+                                        }
+                                    },
                                     onBackClick = { navController.popBackStack() },
                                     onPeerClick = {
                                         val encodedHash = Uri.encode(destinationHash)

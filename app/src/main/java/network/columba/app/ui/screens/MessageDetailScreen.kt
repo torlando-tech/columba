@@ -196,7 +196,7 @@ fun MessageDetailScreen(
                             icon = Icons.Default.Error,
                             iconTint = MaterialTheme.colorScheme.error,
                             title = stringResource(R.string.message_detail_error_details),
-                            content = msg.errorMessage,
+                            content = msg.errorMessage ?: "",
                             contentColor = MaterialTheme.colorScheme.error,
                         )
                     }

@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -174,14 +173,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
@@ -191,9 +188,22 @@ import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
+import androidx.paging.PagingData
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import network.columba.app.ui.model.MessageUi
+import network.columba.app.ui.model.ThreadComposerPrefill
+import network.columba.app.viewmodel.ComposerSendResult
+import network.columba.app.viewmodel.MessagingScreenActions
+import network.columba.app.viewmodel.MessagingScreenState
+import network.columba.app.viewmodel.QualitySelectionState
+import network.columba.app.viewmodel.ReactionModeState
+import network.columba.app.viewmodel.UiMessage
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import network.columba.app.R
+import kotlinx.coroutines.withTimeoutOrNull
+import network.columba.app.ui.R
 import network.columba.app.service.SyncProgress
 import network.columba.app.service.SyncResult
 import network.columba.app.rns.api.BackendCapabilities.Support
@@ -241,14 +251,12 @@ import network.columba.app.ui.components.simpleVerticalScrollbar
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.ui.model.LocationSharingState
 import network.columba.app.ui.model.MessageRenderer
-import network.columba.app.audio.VoiceMessagePlayer
-import network.columba.app.audio.VoiceMessageMetadata
 import network.columba.app.audio.VoiceMessagePlayerState
 import network.columba.app.audio.VoiceMessageFormat
+import network.columba.app.audio.VoiceMessageMetadata
 import network.columba.app.ui.model.AudioAttachmentUi
 import network.columba.app.ui.model.AudioAttachmentMode
 import network.columba.app.navigation.NEW_THREAD_ARG
-import network.columba.app.navigation.ConversationNavigation
 import network.columba.app.ui.model.ThreadHeaderUi
 import network.columba.app.ui.model.ThreadHookUi
 import network.columba.app.ui.theme.MeshConnected
@@ -264,10 +272,6 @@ import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
 import network.columba.app.ui.util.validation.ValidationConstants
 import network.columba.app.viewmodel.ContactToggleResult
-import network.columba.app.viewmodel.InterfaceImportViewModel
-import network.columba.app.viewmodel.MessagingViewModel
-import network.columba.app.viewmodel.SharedImageViewModel
-import network.columba.app.viewmodel.SharedTextViewModel
 import network.columba.app.viewmodel.messageResource
 import android.Manifest
 import java.text.SimpleDateFormat
@@ -285,6 +289,10 @@ private const val IMAGE_PREVIEW_MAX_DIMENSION_PX = 1024
 // Upper bound for a single system Photo Picker multi-select.
 private const val MAX_PICKER_PHOTOS = 10
 private const val ROOT_JUMP_MAX_PAGES = 50
+
+// How long the thread-prefill collector waits for a lagging state snapshot to
+// catch up to the VM's selection before dropping the quote as misrouted.
+private const val PREFILL_SNAPSHOT_CATCHUP_TIMEOUT_MS = 500L
 
 @Composable
 private fun LinkifiedMessageText(
@@ -411,21 +419,42 @@ fun MessagingScreen(
     notificationEventId: Long = 0L,
     initialThreadId: String? = null,
     initialThreadTitle: String? = null,
-    viewModel: MessagingViewModel = hiltViewModel(),
+    // ---- state (collected from :app ViewModels at the call site) ----
+    state: MessagingScreenState = MessagingScreenState(),
+    // ---- event flows (side effects stay in the screen; call site forwards the VM flows) ----
+    messages: Flow<PagingData<MessageUi>> = flowOf(PagingData.empty()),
+    manualSyncResult: Flow<SyncResult> = emptyFlow(),
+    contactToggleResult: Flow<ContactToggleResult> = emptyFlow(),
+    composerSendResult: Flow<ComposerSendResult> = emptyFlow(),
+    fileAttachmentError: Flow<UiMessage> = emptyFlow(),
+    sharedImageError: Flow<UiMessage> = emptyFlow(),
+    locationSharingMessage: Flow<UiMessage> = emptyFlow(),
+    threadComposerPrefill: Flow<ThreadComposerPrefill> = emptyFlow(),
+    // ---- actions (call site forwards to the MessagingViewModel) ----
+    actions: MessagingScreenActions = MessagingScreenActions(),
+    // Voice playback: VoiceMessagePlayer is :app-resident; the call site wraps
+    // it in a handle per screen instance.
+    voicePlayerFactory: (kotlinx.coroutines.CoroutineScope) -> VoicePlaybackHandle = { VoicePlaybackHandle.NOOP },
+    // Shared-content consumption (SharedText/SharedImageViewModel stay :app-resident)
+    consumeSharedText: (destinationHash: String) -> String? = { null },
+    consumeSharedImages: (destinationHash: String) -> List<Uri> = { emptyList() },
+    // The interface-config import dialog is :app-resident (InterfaceImportViewModel);
+    // the screen owns *when* it shows, the call site supplies *what* renders.
+    interfaceImportDialog: @Composable (configText: String, onClose: () -> Unit) -> Unit = { _, _ -> },
 ) {
-    val pagingItems = viewModel.messages.collectAsLazyPagingItems()
-    val peerActivity by viewModel.peerActivity.collectAsStateWithLifecycle()
-    val currentConversationHash by viewModel.currentConversationHash.collectAsStateWithLifecycle()
-    val conversationLinkState by viewModel.conversationLinkState.collectAsStateWithLifecycle()
+    val pagingItems = messages.collectAsLazyPagingItems()
+    val peerActivity = state.peerActivity
+    val currentConversationHash = state.currentConversationHash
+    val conversationLinkState = state.conversationLinkState
     // Threads P2 state (every surface is gated by threads_enabled).
-    val threadsEnabled by viewModel.threadsEnabled.collectAsStateWithLifecycle()
-    val threadsSettingsLoaded by viewModel.threadsSettingsLoaded.collectAsStateWithLifecycle()
-    val selectedThread by viewModel.selectedThread.collectAsStateWithLifecycle()
-    val threadPill by viewModel.threadPill.collectAsStateWithLifecycle()
-    val threadSheetState by viewModel.threadSheetState.collectAsStateWithLifecycle()
-    val threadHooks by viewModel.threadHooks.collectAsStateWithLifecycle()
-    val threadView by viewModel.threadView.collectAsStateWithLifecycle()
-    val scrollTargetMessageId by viewModel.scrollToMessageId.collectAsStateWithLifecycle()
+    val threadsEnabled = state.threadsEnabled
+    val threadsSettingsLoaded = state.threadsSettingsLoaded
+    val selectedThread = state.selectedThread
+    val threadPill = state.threadPill
+    val threadSheetState = state.threadSheetState
+    val threadHooks = state.threadHooks
+    val threadView = state.threadView
+    val scrollTargetMessageId = state.scrollToMessageId
     var showThreadSheet by remember { mutableStateOf(false) }
     // Null when the flag is off: the screen behaves exactly like pre-P2.
     val activeThread = if (threadsEnabled) selectedThread else null
@@ -454,7 +483,7 @@ fun MessagingScreen(
     var pendingInterfaceConfig by remember { mutableStateOf<String?>(null) }
 
     // Restore draft text when opening a conversation
-    val draftText by viewModel.draftText.collectAsStateWithLifecycle()
+    val draftText = state.draftText
     LaunchedEffect(draftText, destinationHash, activeThread) {
         when {
             composerThreadSet && composerThread != activeThread -> {
@@ -477,11 +506,22 @@ fun MessagingScreen(
     }
 
     // Threads P2: "Thread from here" prefills the composer with an editable quote.
+    // LaunchedEffect(Unit) captures only the first `state` snapshot, so the live
+    // selection must be read through rememberUpdatedState.
+    val currentSelectedThread by rememberUpdatedState(state.selectedThread)
     LaunchedEffect(Unit) {
-        viewModel.threadComposerPrefill.collect { prefill ->
+        threadComposerPrefill.collect { prefill ->
             // Bound to the target it was created for: a switch while the root
             // was persisting must not put the quote in another thread's draft.
-            if (viewModel.selectedThread.value != prefill.threadIdHex) return@collect
+            // The VM announces the new selection before emitting, so the event
+            // can land one recomposition ahead of the state snapshot; wait for
+            // the live read to catch up before dropping the quote.
+            if (currentSelectedThread != prefill.threadIdHex) {
+                withTimeoutOrNull(PREFILL_SNAPSHOT_CATCHUP_TIMEOUT_MS) {
+                    snapshotFlow { currentSelectedThread }.firstOrNull { it == prefill.threadIdHex }
+                }
+                if (currentSelectedThread != prefill.threadIdHex) return@collect
+            }
             val merged =
                 if (messageText.isBlank()) {
                     prefill.text
@@ -491,15 +531,13 @@ fun MessagingScreen(
             messageText = merged
             // Same path as typing: an untouched quoted draft must still be
             // flushed to the thread when the user switches away.
-            viewModel.onDraftTextChanged(merged)
+            actions.onDraftTextChanged(merged)
         }
     }
 
-    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-    val sharedTextFromViewModel by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
+    val sharedTextFromViewModel = state.pendingSharedText
 
-    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-    val sharedImagesFromViewModel by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
+    val sharedImagesFromViewModel = state.pendingSharedImages
 
     // Threads P2: the target this route asked to open, resolved to a real thread
     // id. "+ New" resolves to the id its effect below saves, and that id is
@@ -544,7 +582,7 @@ fun MessagingScreen(
 
     LaunchedEffect(destinationHash, sharedTextFromViewModel, sharedContentTargetReady) {
         if (!sharedContentTargetReady) return@LaunchedEffect
-        val pending = sharedTextViewModel.consumeForDestination(destinationHash)
+        val pending = consumeSharedText(destinationHash)
         if (!pending.isNullOrBlank()) {
             val trimmed = pending.trim()
             messageText =
@@ -571,60 +609,60 @@ fun MessagingScreen(
     // compression preset, which is functionally safe (just skips link-based recommendation).
     LaunchedEffect(destinationHash, sharedImagesFromViewModel, sharedContentTargetReady) {
         if (!sharedContentTargetReady) return@LaunchedEffect
-        val pendingUris = sharedImageViewModel.consumeForDestination(destinationHash)
+        val pendingUris = consumeSharedImages(destinationHash)
         if (!pendingUris.isNullOrEmpty()) {
             if (pendingUris.size == 1) {
                 // Single image: use existing flow (preview in composer, user sends manually)
-                viewModel.processImageWithCompression(context, pendingUris.first())
+                actions.processImageWithCompression(context, pendingUris.first())
             } else {
                 // Multiple images: show one quality dialog, then compress+send each as a message.
                 // The batch carries the thread that is on screen, which the wait above
                 // guarantees is the target the route asked for.
-                viewModel.processSharedImages(context, pendingUris, destinationHash, activeThread)
+                actions.processSharedImages(context, pendingUris, destinationHash, activeThread)
             }
         }
     }
 
     // Image selection state
-    val selectedImageData by viewModel.selectedImageData.collectAsStateWithLifecycle()
-    val selectedImageFormat by viewModel.selectedImageFormat.collectAsStateWithLifecycle()
-    val selectedImageIsAnimated by viewModel.selectedImageIsAnimated.collectAsStateWithLifecycle()
-    val isProcessingImage by viewModel.isProcessingImage.collectAsStateWithLifecycle()
-    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
-    val syncProgress by viewModel.syncProgress.collectAsStateWithLifecycle()
-    val transferProgress by viewModel.transferProgress.collectAsStateWithLifecycle()
+    val selectedImageData = state.selectedImageData
+    val selectedImageFormat = state.selectedImageFormat
+    val selectedImageIsAnimated = state.selectedImageIsAnimated
+    val isProcessingImage = state.isProcessingImage
+    val isSyncing = state.isSyncing
+    val syncProgress = state.syncProgress
+    val transferProgress = state.transferProgress
     val capabilities = LocalCapabilities.current
     val supportsTransferProgress =
         capabilities.messaging.outgoingResourceProgress == Support.FULL ||
             capabilities.messaging.incomingDirectResourceProgress == Support.FULL
     val activeTransferProgress = if (supportsTransferProgress) transferProgress.values.toList() else emptyList()
     val incomingTransfers = activeTransferProgress.filter { it.isIncomingForConversation(destinationHash) }
-    val isContactSaved by viewModel.isContactSaved.collectAsStateWithLifecycle()
+    val isContactSaved = state.isContactSaved
     var showSyncStatusSheet by remember { mutableStateOf(false) }
     val syncStatusSheetState = rememberModalBottomSheetState()
 
     // Message font scale (text size dialog)
-    val messageFontScale by viewModel.messageFontScale.collectAsStateWithLifecycle()
+    val messageFontScale = state.messageFontScale
     var showTextSizeDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
-    val isTransportEnabled by viewModel.isTransportEnabled.collectAsStateWithLifecycle()
+    val isTransportEnabled = state.isTransportEnabled
 
     // File attachment state
-    val selectedFileAttachments by viewModel.selectedFileAttachments.collectAsStateWithLifecycle()
-    val totalAttachmentSize by viewModel.totalAttachmentSize.collectAsStateWithLifecycle()
-    val isProcessingFile by viewModel.isProcessingFile.collectAsStateWithLifecycle()
-    val isSending by viewModel.isSending.collectAsStateWithLifecycle()
-    val voiceRecordingState by viewModel.voiceRecordingState.collectAsStateWithLifecycle()
-    val isVoiceRecordingBlockedByCall by viewModel.isVoiceRecordingBlockedByCall.collectAsStateWithLifecycle()
+    val selectedFileAttachments = state.selectedFileAttachments
+    val totalAttachmentSize = state.totalAttachmentSize
+    val isProcessingFile = state.isProcessingFile
+    val isSending = state.isSending
+    val voiceRecordingState = state.voiceRecordingState
+    val isVoiceRecordingBlockedByCall = state.isVoiceRecordingBlockedByCall
 
     // Observe loaded image IDs to trigger recomposition when images become available
-    val loadedImageIds by viewModel.loadedImageIds.collectAsStateWithLifecycle()
+    val loadedImageIds = state.loadedImageIds
     // Map of decoded images (includes raw bytes for animated GIFs)
-    val decodedImages by viewModel.decodedImages.collectAsStateWithLifecycle()
+    val decodedImages = state.decodedImages
 
     // Location sharing state
-    val locationSharingState by viewModel.locationSharingState.collectAsStateWithLifecycle()
-    val hasContactLocation by viewModel.hasContactLocation.collectAsStateWithLifecycle()
+    val locationSharingState = state.locationSharingState
+    val hasContactLocation = state.hasContactLocation
     var showShareLocationSheet by remember { mutableStateOf(false) }
     val shareLocationSheetState = rememberModalBottomSheetState()
     var showLocationPermissionSheet by remember { mutableStateOf(false) }
@@ -655,16 +693,16 @@ fun MessagingScreen(
         }
 
     // Reply state
-    val pendingReplyTo by viewModel.pendingReplyTo.collectAsStateWithLifecycle()
+    val pendingReplyTo = state.pendingReplyTo
 
     // Reply preview cache - maps message ID to its loaded reply preview
-    val replyPreviewCache by viewModel.replyPreviewCache.collectAsStateWithLifecycle()
+    val replyPreviewCache = state.replyPreviewCache
 
     // Reaction picker state (myIdentityHash is still used for highlighting own reactions)
-    val myIdentityHash by viewModel.myIdentityHash.collectAsStateWithLifecycle()
+    val myIdentityHash = state.myIdentityHash
 
     // Reaction mode state (for overlay display)
-    val reactionModeState by viewModel.reactionModeState.collectAsStateWithLifecycle()
+    val reactionModeState = state.reactionModeState
 
     // Track message positions for jump-to-original functionality
     val messagePositions = remember { mutableStateMapOf<String, Int>() }
@@ -673,14 +711,14 @@ fun MessagingScreen(
     val scope = rememberCoroutineScope()
 
     // Image quality selection dialog state
-    val qualitySelectionState by viewModel.qualitySelectionState.collectAsStateWithLifecycle()
+    val qualitySelectionState = state.qualitySelectionState
 
     // Current link state for showing path info in quality dialog
-    val currentLinkState by viewModel.currentLinkState.collectAsStateWithLifecycle()
+    val currentLinkState = state.currentLinkState
 
     // Observe manual sync results and show Toast
     LaunchedEffect(Unit) {
-        viewModel.manualSyncResult.collect { result ->
+        manualSyncResult.collect { result ->
             val message =
                 when (result) {
                     is SyncResult.Success ->
@@ -699,7 +737,7 @@ fun MessagingScreen(
 
     // Observe contact toggle results and show Toast
     LaunchedEffect(Unit) {
-        viewModel.contactToggleResult.collect { result ->
+        contactToggleResult.collect { result ->
             val message =
                 when (result) {
                     is ContactToggleResult.Added -> context.getString(R.string.messaging_saved_to_contacts, peerName)
@@ -713,14 +751,14 @@ fun MessagingScreen(
 
     // Observe file attachment errors and show Toast
     LaunchedEffect(Unit) {
-        viewModel.fileAttachmentError.collect { message ->
+        fileAttachmentError.collect { message ->
             Toast.makeText(context, message.resolve(context), Toast.LENGTH_SHORT).show()
         }
     }
 
     // Observe shared image compression errors and show Toast
     LaunchedEffect(Unit) {
-        viewModel.sharedImageError.collect { message ->
+        sharedImageError.collect { message ->
             Toast.makeText(context, message.resolve(context), Toast.LENGTH_SHORT).show()
         }
     }
@@ -730,14 +768,14 @@ fun MessagingScreen(
     // was already refused inside LocationSharingManager — this is purely
     // user feedback so the tap doesn't feel silently dropped.
     LaunchedEffect(Unit) {
-        viewModel.locationSharingMessage.collect { message ->
+        locationSharingMessage.collect { message ->
             Toast.makeText(context, message.resolve(context), Toast.LENGTH_LONG).show()
         }
     }
 
     // Compose-level clock for refreshing relative timestamps ("Just now" → "5 min ago").
     // Reading this state in the item composable triggers recomposition of visible items only —
-    // unlike the old _messagesRefreshTrigger / viewModel.refreshTimestamps() approach, this
+    // unlike the old _messagesRefreshTrigger / actions.refreshTimestamps() approach, this
     // does NOT recreate PagingData, so scroll position is preserved while reading old messages.
     val timestampTick = rememberLifecycleTickerMillis(periodMs = 30_000L)
 
@@ -747,7 +785,7 @@ fun MessagingScreen(
             contract = ActivityResultContracts.GetContent(),
         ) { uri: android.net.Uri? ->
             uri?.let {
-                viewModel.processImageWithCompression(context, it)
+                actions.processImageWithCompression(context, it)
             }
         }
 
@@ -767,8 +805,8 @@ fun MessagingScreen(
         ) { uris: List<Uri> ->
             when {
                 uris.isEmpty() -> Unit
-                uris.size == 1 -> viewModel.processImageWithCompression(context, uris.first())
-                else -> viewModel.processSharedImages(context, uris, destinationHash, photosPickerThreadHex)
+                uris.size == 1 -> actions.processImageWithCompression(context, uris.first())
+                else -> actions.processSharedImages(context, uris, destinationHash, photosPickerThreadHex)
             }
         }
 
@@ -778,13 +816,13 @@ fun MessagingScreen(
             contract = ActivityResultContracts.OpenMultipleDocuments(),
         ) { uris ->
             uris.forEach { uri ->
-                viewModel.setProcessingFile(true)
+                actions.setProcessingFile(true)
                 scope.launch(Dispatchers.IO) {
                     val result = FileUtils.readFileFromUriWithResult(context, uri)
                     withContext(Dispatchers.Main) {
                         when (result) {
                             is FileUtils.FileReadResult.Success -> {
-                                viewModel.addFileAttachment(result.attachment)
+                                actions.addFileAttachment(result.attachment)
                             }
                             is FileUtils.FileReadResult.FileTooLarge -> {
                                 val maxSizeKb = result.maxSize / 1024
@@ -805,7 +843,7 @@ fun MessagingScreen(
                                     ).show()
                             }
                         }
-                        viewModel.setProcessingFile(false)
+                        actions.setProcessingFile(false)
                     }
                 }
             }
@@ -827,7 +865,7 @@ fun MessagingScreen(
                 pendingFileSave?.let { (messageId, fileIndex, _) ->
                     scope.launch(Dispatchers.IO) {
                         val success =
-                            viewModel.saveReceivedFileAttachment(
+                            actions.saveReceivedFileAttachment(
                                 context,
                                 messageId,
                                 fileIndex,
@@ -863,7 +901,7 @@ fun MessagingScreen(
             uri?.let { destinationUri ->
                 pendingImageSave?.let { (messageId, _) ->
                     scope.launch(Dispatchers.IO) {
-                        val success = viewModel.saveImage(context, messageId, destinationUri)
+                        val success = actions.saveImage(context, messageId, destinationUri)
                         withContext(Dispatchers.Main) {
                             val message = context.getString(if (success) R.string.messaging_image_saved else R.string.messaging_image_save_failed)
                             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -883,7 +921,7 @@ fun MessagingScreen(
             pendingVoiceSave = null
             if (uri != null && messageId != null) {
                 scope.launch {
-                    val saved = viewModel.saveVoice(context, messageId, uri)
+                    val saved = actions.saveVoice(context, messageId, uri)
                     val result = if (saved) R.string.messaging_file_saved else R.string.messaging_file_save_failed
                     Toast.makeText(context, context.getString(result), Toast.LENGTH_SHORT).show()
                 }
@@ -934,8 +972,8 @@ fun MessagingScreen(
     // send completing after a thread switch cannot clear the NEW target's
     // composer when both happen to hold the same text.
     val currentActiveThread by rememberUpdatedState(activeThread)
-    LaunchedEffect(destinationHash, viewModel) {
-        viewModel.composerSendResult.collect { result ->
+    LaunchedEffect(destinationHash, composerSendResult) {
+        composerSendResult.collect { result ->
             val clearsComposer =
                 result.destinationHash == destinationHash &&
                     result.clearComposer &&
@@ -955,7 +993,7 @@ fun MessagingScreen(
             if (granted) {
                 audioPermissionPermanentlyDenied = false
                 showVoiceControls = true
-                viewModel.requestStartVoiceRecording(voiceMessageFormat)
+                actions.requestStartVoiceRecording(voiceMessageFormat)
             } else {
                 val activity = runCatching { context.findActivity() }.getOrNull()
                 audioPermissionPermanentlyDenied =
@@ -963,10 +1001,16 @@ fun MessagingScreen(
                     !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
             }
         }
-    val voicePlayer = remember { VoiceMessagePlayer(context, scope) }
+    val voicePlayer = remember { voicePlayerFactory(scope) }
     val voicePlayerState by voicePlayer.state.collectAsStateWithLifecycle()
     val voiceMetadata by voicePlayer.metadata.collectAsStateWithLifecycle()
-    DisposableEffect(lifecycleOwner, viewModel) {
+    // `actions` is rebuilt on every state change (the caller constructs a new
+    // MessagingScreenActions inline), so keying the effect on it would run
+    // cleanup — closing playback and canceling the active recording — during
+    // ordinary screen updates. Keep it out of the key and read the latest
+    // callbacks through rememberUpdatedState.
+    val currentActions by rememberUpdatedState(actions)
+    DisposableEffect(lifecycleOwner) {
         val observer =
             LifecycleEventObserver { _, event ->
                 when (event) {
@@ -978,7 +1022,7 @@ fun MessagingScreen(
                             audioPermissionPermanentlyDenied = false
                         }
                     }
-                    Lifecycle.Event.ON_STOP -> viewModel.requestCancelActiveVoiceRecording()
+                    Lifecycle.Event.ON_STOP -> currentActions.requestCancelActiveVoiceRecording()
                     else -> Unit
                 }
             }
@@ -986,13 +1030,13 @@ fun MessagingScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             voicePlayer.close()
-            viewModel.requestCancelActiveVoiceRecording()
+            currentActions.requestCancelActiveVoiceRecording()
         }
     }
 
     val cancelActiveVoiceRecording = {
         voicePlayer.close()
-        viewModel.requestCancelVoiceRecording()
+        actions.requestCancelVoiceRecording()
         showVoiceControls = false
     }
     BackHandler(enabled = showVoiceControls && voiceRecordingState.selectedRecording == null) {
@@ -1108,13 +1152,13 @@ fun MessagingScreen(
     // A notification can be posted while Columba is backgrounded even when this conversation
     // remains composed. Re-assert visibility on every resume so that notification is dismissed
     // and the newly visible messages are marked read.
-    ConversationVisibilityEffect(destinationHash, viewModel::onConversationVisible)
+    ConversationVisibilityEffect(destinationHash, actions.onConversationVisible)
 
     // Load messages for this peer, opening straight on the thread the route asked
     // for: the view model takes the target in the same step as the conversation, so
     // the first page shown is the tapped thread rather than Main for a frame.
     LaunchedEffect(destinationHash) {
-        viewModel.loadMessages(destinationHash, peerName, routeThreadHex)
+        actions.loadMessages(destinationHash, peerName, routeThreadHex)
     }
 
     // Threads P2: apply the thread the route asked for (hook pill, sheet row,
@@ -1136,9 +1180,9 @@ fun MessagingScreen(
                 val existing = startedThreadHex
                 // selectThread is idempotent, so re-applying after a reload is
                 // what restores the thread the user was reading.
-                if (existing != null) viewModel.selectThread(existing) else startedThreadHex = viewModel.startNewThread()
+                if (existing != null) actions.selectThread(existing) else startedThreadHex = actions.startNewThread()
             }
-            else -> viewModel.selectThread(initialThreadId)
+            else -> actions.selectThread(initialThreadId)
         }
     }
 
@@ -1146,13 +1190,13 @@ fun MessagingScreen(
     // Uses newestMessageId to only trigger on new messages, not pagination
     LaunchedEffect(destinationHash, newestMessageId) {
         if (newestMessageId != null) {
-            viewModel.markAsRead(destinationHash)
+            actions.markAsRead(destinationHash)
         }
     }
 
     // Threads P2: back from a thread view returns to Main, keeping the chat.
     BackHandler(enabled = activeThread != null) {
-        viewModel.selectThread(null)
+        actions.selectThread(null)
     }
 
     // Threads P2: the pinned root banner opens Main at the root message.
@@ -1176,7 +1220,7 @@ fun MessagingScreen(
             val position = pagingItems.itemSnapshotList.indexOfFirst { it?.id == target }
             if (position >= 0) {
                 listState.animateScrollToItem(position)
-                viewModel.clearScrollToMessage()
+                actions.clearScrollToMessage()
                 return@LaunchedEffect
             }
             val settled =
@@ -1200,19 +1244,19 @@ fun MessagingScreen(
                 }
                 if (pagingItems.itemCount == seenCount) {
                     // Main's history ends here; drop the request.
-                    viewModel.clearScrollToMessage()
+                    actions.clearScrollToMessage()
                     return@LaunchedEffect
                 }
                 seenCount = pagingItems.itemCount
                 pages++
             }
         }
-        viewModel.clearScrollToMessage()
+        actions.clearScrollToMessage()
     }
 
     // Handle back button when reaction mode is active
     BackHandler(enabled = reactionModeState != null) {
-        viewModel.exitReactionMode()
+        actions.exitReactionMode()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1449,7 +1493,7 @@ fun MessagingScreen(
                     // Star toggle button for contact status
                     StarToggleButton(
                         isStarred = isContactSaved,
-                        onClick = { viewModel.toggleContact() },
+                        onClick = { actions.toggleContact() },
                     )
 
                     // Overflow menu
@@ -1500,7 +1544,7 @@ fun MessagingScreen(
                                     if (isSyncing) {
                                         showSyncStatusSheet = true
                                     } else {
-                                        viewModel.syncFromPropagationNode()
+                                        actions.syncFromPropagationNode()
                                     }
                                 },
                             )
@@ -1600,7 +1644,7 @@ fun MessagingScreen(
                             replyCount = threadView?.replyCount ?: 0,
                             onClick =
                                 if (threadHeader is ThreadHeaderUi.Root) {
-                                    { threadView?.rootMessageId?.let(viewModel::openMainAtMessage) }
+                                    { threadView?.rootMessageId?.let(actions.openMainAtMessage) }
                                 } else {
                                     null
                                 },
@@ -1667,7 +1711,7 @@ fun MessagingScreen(
                                     // Trigger async image loading if needed
                                     LaunchedEffect(message.id, needsImageLoading) {
                                         if (needsImageLoading && message.fieldsJson != null) {
-                                            viewModel.loadImageAsync(message.id, message.fieldsJson)
+                                            actions.loadImageAsync(message.id, message.fieldsJson)
                                         }
                                     }
 
@@ -1681,7 +1725,7 @@ fun MessagingScreen(
                                     LaunchedEffect(message.id, needsReplyPreviewLoading) {
                                         if (needsReplyPreviewLoading) {
                                             message.replyToMessageId?.let { replyToId ->
-                                                viewModel.loadReplyPreviewAsync(message.id, replyToId)
+                                                actions.loadReplyPreviewAsync(message.id, replyToId)
                                             }
                                         }
                                     }
@@ -1712,7 +1756,7 @@ fun MessagingScreen(
                                     // Wrap in SwipeableMessageBubble for swipe-to-reply
                                     SwipeableMessageBubble(
                                         isFromMe = displayMessage.isFromMe,
-                                        onReply = { viewModel.setReplyTo(message.id) },
+                                        onReply = { actions.setReplyTo(message.id) },
                                         modifier =
                                             Modifier
                                                 // Hide message when it's being shown in reaction overlay
@@ -1726,7 +1770,7 @@ fun MessagingScreen(
                                             isFromMe = displayMessage.isFromMe,
                                             clipboardManager = clipboardManager,
                                             threadHook = threadHooks[message.id],
-                                            onThreadHookClick = { viewModel.selectThread(it) },
+                                            onThreadHookClick = { actions.selectThread(it) },
                                             myIdentityHash = myIdentityHash,
                                             peerName = peerName,
                                             syncProgress = syncProgress,
@@ -1745,14 +1789,14 @@ fun MessagingScreen(
                                             onVoiceMetadataNeeded = { attachment ->
                                                 voicePlayer.prepareMetadata(displayMessage.id, attachment)
                                             },
-                                            onVoiceMetadataCancelled = voicePlayer::cancelMetadata,
+                                            onVoiceMetadataCancelled = voicePlayer.cancelMetadata,
                                             onVoiceToggle = {
                                                 displayMessage.audioAttachment?.let { attachment ->
                                                     voicePlayer.toggle(displayMessage.id, attachment)
                                                 }
                                             },
                                             onViewDetails = onViewMessageDetails,
-                                            onRetry = { viewModel.retryFailedMessage(message.id) },
+                                            onRetry = { actions.retryFailedMessage(message.id) },
                                             onAddInterfaceConfig = { configText ->
                                                 pendingInterfaceConfig = configText
                                             },
@@ -1760,7 +1804,7 @@ fun MessagingScreen(
                                                 selectedFileInfo = Triple(messageId, fileIndex, filename)
                                                 showFileOptionsSheet = true
                                             },
-                                            onReply = { viewModel.setReplyTo(message.id) },
+                                            onReply = { actions.setReplyTo(message.id) },
                                             onReplyPreviewClick = { replyToId ->
                                                 // Jump to original message
                                                 messagePositions[replyToId]?.let { position ->
@@ -1769,9 +1813,9 @@ fun MessagingScreen(
                                                     }
                                                 }
                                             },
-                                            onReact = { emoji -> viewModel.sendReaction(message.id, emoji) },
+                                            onReact = { emoji -> actions.sendReaction(message.id, emoji) },
                                             onFetchPendingFile = { fileSizeBytes ->
-                                                viewModel.fetchPendingFile(fileSizeBytes)
+                                                actions.fetchPendingFile(fileSizeBytes)
                                             },
                                             onImageOptionsTap = { messageId, isAnimated ->
                                                 selectedImageMessageId = messageId
@@ -1781,7 +1825,7 @@ fun MessagingScreen(
                                             onLongPress = { msgId, fromMe, failed, bitmap, x, y, width, height ->
                                                 // Dismiss keyboard before entering reaction mode
                                                 keyboardController?.hide()
-                                                viewModel.enterReactionMode(msgId, index, fromMe, failed, bitmap, x, y, width, height)
+                                                actions.enterReactionMode(msgId, index, fromMe, failed, bitmap, x, y, width, height)
                                             },
                                         )
                                     }
@@ -1795,7 +1839,7 @@ fun MessagingScreen(
                 pendingReplyTo?.let { replyPreview ->
                     ReplyInputBar(
                         replyPreview = replyPreview,
-                        onCancelReply = { viewModel.clearReplyTo() },
+                        onCancelReply = { actions.clearReplyTo() },
                     )
                 }
 
@@ -1808,7 +1852,7 @@ fun MessagingScreen(
                                 Manifest.permission.RECORD_AUDIO,
                             ) == android.content.pm.PackageManager.PERMISSION_GRANTED,
                         permissionPermanentlyDenied = audioPermissionPermanentlyDenied,
-                        isSupported = viewModel.isVoiceMessageSupported,
+                        isSupported = state.isVoiceMessageSupported,
                         isBlockedByCall = isVoiceRecordingBlockedByCall,
                         onRequestPermission = {
                             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -1823,12 +1867,12 @@ fun MessagingScreen(
                         },
                         onStart = {
                             voicePlayer.close()
-                            viewModel.requestStartVoiceRecording(voiceMessageFormat)
+                            actions.requestStartVoiceRecording(voiceMessageFormat)
                         },
-                        onStop = { viewModel.requestStopVoiceRecording() },
+                        onStop = { actions.requestStopVoiceRecording() },
                         onCancel = {
                             voicePlayer.close()
-                            viewModel.requestCancelVoiceRecording()
+                            actions.requestCancelVoiceRecording()
                             showVoiceControls = false
                         },
                     )
@@ -1847,17 +1891,17 @@ fun MessagingScreen(
                     messageText = messageText,
                     onMessageTextChange = {
                         messageText = it
-                        viewModel.onDraftTextChanged(it)
+                        actions.onDraftTextChanged(it)
                     },
                     selectedImageData = selectedImageData,
                     selectedImageIsAnimated = selectedImageIsAnimated,
                     onImageContentReceived = { data, format, isAnimated ->
-                        viewModel.selectImage(data, format, isAnimated)
+                        actions.selectImage(data, format, isAnimated)
                     },
-                    onClearImage = { viewModel.clearSelectedImage() },
+                    onClearImage = { actions.clearSelectedImage() },
                     selectedFileAttachments = selectedFileAttachments,
                     totalAttachmentSize = totalAttachmentSize,
-                    onRemoveFileAttachment = { index -> viewModel.removeFileAttachment(index) },
+                    onRemoveFileAttachment = { index -> actions.removeFileAttachment(index) },
                     hasVoiceAttachment = voiceRecordingState.selectedRecording != null,
                     voiceAttachmentDurationMillis = voiceRecordingState.selectedRecording?.durationMillis,
                     voicePreviewState =
@@ -1874,7 +1918,7 @@ fun MessagingScreen(
                     },
                     onRemoveVoiceAttachment = {
                         voicePlayer.close()
-                        viewModel.requestRemoveVoiceRecording()
+                        actions.requestRemoveVoiceRecording()
                         showVoiceControls = false
                     },
                     onSendClick = {
@@ -1888,7 +1932,7 @@ fun MessagingScreen(
                         if (hasComposerContent) {
                             voicePlayer.close()
                             val wasVoiceMessage = voiceRecordingState.selectedRecording != null
-                            viewModel.sendMessage(destinationHash, messageText)
+                            actions.sendMessage(destinationHash, messageText)
                             inputPanelMode =
                                 inputPanelModeAfterSend(
                                     currentMode = inputPanelMode,
@@ -1916,7 +1960,7 @@ fun MessagingScreen(
                         AttachmentPanel(
                             panelHeight = panelHeightDp,
                             onPhotosClick = {
-                                photosPickerThreadHex = viewModel.selectedThread.value
+                                photosPickerThreadHex = state.selectedThread
                                 val request =
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 if (!photosPickerLauncher.launchSafely(request)) {
@@ -1976,7 +2020,7 @@ fun MessagingScreen(
                     ScrollableAlertDialog(
                         onDismissRequest = {
                             showDeleteConfirmation = false
-                            viewModel.exitReactionMode()
+                            actions.exitReactionMode()
                         },
                         title = { Text(stringResource(R.string.messaging_delete_message)) },
                         text = { Text(stringResource(R.string.messaging_delete_message_body)) },
@@ -1984,8 +2028,8 @@ fun MessagingScreen(
                             androidx.compose.material3.TextButton(
                                 onClick = {
                                     showDeleteConfirmation = false
-                                    viewModel.deleteMessage(state.messageId)
-                                    viewModel.exitReactionMode()
+                                    actions.deleteMessage(state.messageId)
+                                    actions.exitReactionMode()
                                 },
                             ) {
                                 Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
@@ -1995,7 +2039,7 @@ fun MessagingScreen(
                             androidx.compose.material3.TextButton(
                                 onClick = {
                                     showDeleteConfirmation = false
-                                    viewModel.exitReactionMode()
+                                    actions.exitReactionMode()
                                 },
                             ) {
                                 Text(stringResource(R.string.cancel))
@@ -2008,10 +2052,10 @@ fun MessagingScreen(
                 if (showFullEmojiPicker) {
                     FullEmojiPickerDialog(
                         onEmojiSelected = { emoji ->
-                            viewModel.sendReaction(state.messageId, emoji)
+                            actions.sendReaction(state.messageId, emoji)
                             showFullEmojiPicker = false
                             // Direct exit, no animation needed for full picker
-                            viewModel.exitReactionMode()
+                            actions.exitReactionMode()
                         },
                         onDismiss = { showFullEmojiPicker = false },
                     )
@@ -2022,7 +2066,7 @@ fun MessagingScreen(
                     ScrollableAlertDialog(
                         onDismissRequest = {
                             showResendConfirmation = false
-                            viewModel.exitReactionMode()
+                            actions.exitReactionMode()
                         },
                         title = { Text(stringResource(R.string.message_voice_resend)) },
                         text = { Text(stringResource(R.string.message_voice_resend_confirm_body)) },
@@ -2030,8 +2074,8 @@ fun MessagingScreen(
                             androidx.compose.material3.TextButton(
                                 onClick = {
                                     showResendConfirmation = false
-                                    viewModel.resendVoiceMessage(state.messageId)
-                                    viewModel.exitReactionMode()
+                                    actions.resendVoiceMessage(state.messageId)
+                                    actions.exitReactionMode()
                                 },
                             ) {
                                 Text(stringResource(R.string.message_voice_resend))
@@ -2041,7 +2085,7 @@ fun MessagingScreen(
                             androidx.compose.material3.TextButton(
                                 onClick = {
                                     showResendConfirmation = false
-                                    viewModel.exitReactionMode()
+                                    actions.exitReactionMode()
                                 },
                             ) {
                                 Text(stringResource(R.string.cancel))
@@ -2082,7 +2126,7 @@ fun MessagingScreen(
                 LaunchedEffect(state.messageId, overlayVoiceAttachment) {
                     voicePayloadAvailable =
                         overlayVoiceAttachment != null &&
-                            viewModel.isVoicePayloadAvailable(state.messageId)
+                            actions.isVoicePayloadAvailable(state.messageId)
                 }
                 val voiceDownloadAction: (() -> Unit)? =
                     overlayVoiceAttachment
@@ -2119,11 +2163,11 @@ fun MessagingScreen(
                     messageHeight = state.messageHeight,
                     messageContent = selectableMessageContent,
                     onReactionSelected = { emoji ->
-                        viewModel.sendReaction(state.messageId, emoji)
+                        actions.sendReaction(state.messageId, emoji)
                     },
                     onShowFullPicker = { showFullEmojiPicker = true },
                     onReply = {
-                        viewModel.setReplyTo(state.messageId)
+                        actions.setReplyTo(state.messageId)
                     },
                     onCopy = {
                         val message =
@@ -2141,7 +2185,7 @@ fun MessagingScreen(
                     onViewDetails = { onViewMessageDetails(state.messageId) },
                     onRetry =
                         if (state.isFailed) {
-                            { viewModel.retryFailedMessage(state.messageId) }
+                            { actions.retryFailedMessage(state.messageId) }
                         } else {
                             null
                         },
@@ -2154,20 +2198,20 @@ fun MessagingScreen(
                                 val rootContent =
                                     pagingItems.itemSnapshotList
                                         .find { it?.id == state.messageId }?.content.orEmpty()
-                                viewModel.startThreadFromMessage(state.messageId, rootContent)
+                                actions.startThreadFromMessage(state.messageId, rootContent)
                             }
                         } else {
                             null
                         },
                     onDismissStarted = {
                         // Show original message immediately when dismiss animation starts
-                        viewModel.showOriginalMessage()
+                        actions.showOriginalMessage()
                     },
                     onDismiss = {
                         // Clean up after animation completes
                         // key() handles race condition - if user long-pressed another message,
                         // this composition was disposed and this callback never runs
-                        viewModel.exitReactionMode()
+                        actions.exitReactionMode()
                     },
                 )
             }
@@ -2191,7 +2235,7 @@ fun MessagingScreen(
             onOpenWith = {
                 showFileOptionsSheet = false
                 scope.launch {
-                    val result = viewModel.getFileAttachmentUri(context, messageId, fileIndex)
+                    val result = actions.getFileAttachmentUri(context, messageId, fileIndex)
                     if (result != null) {
                         val (uri, mimeType) = result
                         val intent =
@@ -2226,7 +2270,7 @@ fun MessagingScreen(
                     {
                         showFileOptionsSheet = false
                         scope.launch {
-                            val result = viewModel.getFileAttachmentUri(context, messageId, fileIndex)
+                            val result = actions.getFileAttachmentUri(context, messageId, fileIndex)
                             if (result != null) {
                                 onUpdatePyxisPackage(result.first)
                             } else {
@@ -2257,7 +2301,7 @@ fun MessagingScreen(
             onSaveToDevice = {
                 showImageOptionsSheet = false
                 scope.launch {
-                    val extension = viewModel.getImageExtension(messageId)
+                    val extension = actions.getImageExtension(messageId)
                     pendingImageSave = Pair(messageId, extension)
                     if (!imageSaveLauncher.launchSafely("image.$extension")) {
                         context.showNoFileManagerToast()
@@ -2267,7 +2311,7 @@ fun MessagingScreen(
             onShare = {
                 showImageOptionsSheet = false
                 scope.launch {
-                    val result = viewModel.getImageShareUri(context, messageId)
+                    val result = actions.getImageShareUri(context, messageId)
                     if (result != null) {
                         val (uri, mimeType) = result
                         val intent =
@@ -2306,19 +2350,19 @@ fun MessagingScreen(
             onDismiss = { showThreadSheet = false },
             onThreadClick = { threadIdHex ->
                 showThreadSheet = false
-                viewModel.selectThread(threadIdHex)
+                actions.selectThread(threadIdHex)
             },
-            onMainClick = { viewModel.selectThread(null) },
+            onMainClick = { actions.selectThread(null) },
             onCreateThread = {
                 showThreadSheet = false
-                viewModel.startNewThread()
+                actions.startNewThread()
             },
-            onRename = viewModel::renameThread,
-            onMarkRead = viewModel::markThreadRead,
-            onArchive = viewModel::archiveThreads,
-            onUnarchive = viewModel::unarchiveThreads,
-            onReopenThread = viewModel::selectThread,
-            onDelete = viewModel::deleteThread,
+            onRename = actions.renameThread,
+            onMarkRead = actions.markThreadRead,
+            onArchive = actions.archiveThreads,
+            onUnarchive = actions.unarchiveThreads,
+            onReopenThread = actions.selectThread,
+            onDelete = actions.deleteThread,
         )
     }
 
@@ -2332,11 +2376,11 @@ fun MessagingScreen(
         ThreadRenameDialog(
             initialTitle = localTitle,
             onConfirm = { newTitle ->
-                viewModel.renameThread(renameTarget, newTitle)
+                actions.renameThread(renameTarget, newTitle)
                 renameThreadId = null
             },
             onResetToAutomatic = {
-                viewModel.renameThread(renameTarget, null)
+                actions.renameThread(renameTarget, null)
                 renameThreadId = null
             },
             onDismiss = { renameThreadId = null },
@@ -2364,7 +2408,7 @@ fun MessagingScreen(
             contactName = peerName,
             onDismiss = { showShareLocationSheet = false },
             onStartSharing = { duration ->
-                viewModel.startSharingWithPeer(destinationHash, peerName, duration)
+                actions.startSharingWithPeer(destinationHash, peerName, duration)
                 showShareLocationSheet = false
             },
             sheetState = shareLocationSheetState,
@@ -2387,7 +2431,7 @@ fun MessagingScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.stopSharingWithPeer(destinationHash)
+                        actions.stopSharingWithPeer(destinationHash)
                         showStopSharingDialog = false
                     },
                     colors =
@@ -2417,19 +2461,19 @@ fun MessagingScreen(
 
     // Image quality selection dialog
     qualitySelectionState?.let { state ->
-        val sharedImageCount = viewModel.pendingSharedImageCount()
+        val sharedImageCount = actions.pendingSharedImageCount()
         ImageQualitySelectionDialog(
             recommendedPreset = state.recommendedPreset,
             linkState = currentLinkState,
             transferTimeEstimates = state.transferTimeEstimates,
             onSelect = { preset ->
                 if (sharedImageCount > 1) {
-                    viewModel.selectImageQualityForSharedImages(preset)
+                    actions.selectImageQualityForSharedImages(preset)
                 } else {
-                    viewModel.selectImageQuality(preset)
+                    actions.selectImageQuality(preset)
                 }
             },
-            onDismiss = { viewModel.dismissQualitySelection() },
+            onDismiss = { actions.dismissQualitySelection() },
             imageCount = sharedImageCount,
         )
     }
@@ -2456,13 +2500,13 @@ fun MessagingScreen(
                 voiceMessageFormat = format
                 showVoiceControls = true
                 when {
-                    !viewModel.isVoiceMessageSupported -> Unit
+                    !state.isVoiceMessageSupported -> Unit
                     isVoiceRecordingBlockedByCall -> Unit
                     androidx.core.content.ContextCompat.checkSelfPermission(
                         context,
                         Manifest.permission.RECORD_AUDIO,
                     ) == android.content.pm.PackageManager.PERMISSION_GRANTED ->
-                        viewModel.requestStartVoiceRecording(format)
+                        actions.requestStartVoiceRecording(format)
                     audioPermissionPermanentlyDenied -> Unit
                     else -> audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -2477,7 +2521,7 @@ fun MessagingScreen(
     // recommendation tier at the same moment.
     if (showCodecSelectionDialog) {
         LaunchedEffect(Unit) {
-            recommendedCodecProfile = viewModel.getRecommendedCodecProfile()
+            recommendedCodecProfile = actions.getRecommendedCodecProfile()
             isProbingLinkSpeed = false
         }
         CodecSelectionDialog(
@@ -2488,7 +2532,7 @@ fun MessagingScreen(
             onProfileSelected = { profile ->
                 showCodecSelectionDialog = false
                 scope.launch {
-                    withContext(Dispatchers.IO) { viewModel.cancelActiveVoiceRecording() }
+                    withContext(Dispatchers.IO) { actions.cancelActiveVoiceRecording() }
                     onVoiceCall(profile.code)
                 }
             },
@@ -2499,7 +2543,7 @@ fun MessagingScreen(
     if (showTextSizeDialog) {
         TextSizeDialog(
             currentScale = messageFontScale,
-            onScaleChange = { viewModel.saveMessageFontScale(it) },
+            onScaleChange = { actions.saveMessageFontScale(it) },
             onDismiss = { showTextSizeDialog = false },
         )
     }
@@ -2510,10 +2554,7 @@ fun MessagingScreen(
             peerName = peerName,
             isTransportEnabled = isTransportEnabled,
             onConfirm = { deleteMessages, blackholeEnabled ->
-                viewModel.blockUser(
-                    deleteConversation = deleteMessages,
-                    blackholeEnabled = blackholeEnabled,
-                )
+                actions.blockUser(deleteMessages, blackholeEnabled)
                 showBlockDialog = false
                 onBackClick()
                 android.widget.Toast
@@ -2525,38 +2566,7 @@ fun MessagingScreen(
     }
 
     pendingInterfaceConfig?.let { configText ->
-        val interfaceImportViewModel: InterfaceImportViewModel = hiltViewModel()
-        val importState by interfaceImportViewModel.state.collectAsStateWithLifecycle()
-        // Only consume results after this dialog instance opened, so a stale
-        // result from an earlier chat/screen can never close it immediately.
-        var dialogReady by remember(configText) { mutableStateOf(false) }
-
-        LaunchedEffect(configText) {
-            interfaceImportViewModel.open(configText)
-            dialogReady = true
-        }
-        LaunchedEffect(importState.resultMessage, dialogReady) {
-            if (dialogReady) {
-                importState.resultMessage?.let { message ->
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                    interfaceImportViewModel.consumeResult()
-                    if (message.startsWith("Added ")) pendingInterfaceConfig = null
-                }
-            }
-        }
-
-        if (importState.isOpen) {
-            InterfaceConfigImportDialog(
-                state = importState,
-                onDismiss = {
-                    interfaceImportViewModel.close()
-                    pendingInterfaceConfig = null
-                },
-                onTextChange = interfaceImportViewModel::updateText,
-                onToggle = interfaceImportViewModel::toggle,
-                onImport = interfaceImportViewModel::importSelected,
-            )
-        }
+        interfaceImportDialog(configText) { pendingInterfaceConfig = null }
     }
 }
 
@@ -2811,9 +2821,10 @@ fun MessageBubble(
             }
 
             // Fullscreen dialog for GIF-only messages
-            if (showFullscreenImage && message.imageData != null) {
+            val fullscreenImageData = message.imageData
+            if (showFullscreenImage && fullscreenImageData != null) {
                 FullscreenAnimatedImageDialog(
-                    imageData = message.imageData,
+                    imageData = fullscreenImageData,
                     onDismiss = { showFullscreenImage = false },
                     onShowOptions = {
                         showFullscreenImage = false

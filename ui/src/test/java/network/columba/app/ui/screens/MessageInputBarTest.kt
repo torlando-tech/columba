@@ -14,7 +14,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import network.columba.app.audio.VoiceMessagePlayerState
+import network.columba.app.test.RecompositionChurn
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.churn
 import network.columba.app.ui.util.FileAttachment
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -42,6 +44,13 @@ import org.robolectric.annotation.Config
 class MessageInputBarTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
+
+    /**
+     * Deterministic recomposition trigger the rendered composition reads; see
+     * [RecompositionChurn]. Churn between interactions (the default) or
+     * suppress with `churnState.withoutChurn { }`.
+     */
+    private val churnState = RecompositionChurn()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
@@ -75,6 +84,7 @@ class MessageInputBarTest {
         render(Draft(messageText = ""), rec)
 
         composeRule.onNode(hasSetTextAction()).performTextInput(TYPED_TEXT)
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.waitForIdle()
 
         assertEquals(
@@ -90,7 +100,10 @@ class MessageInputBarTest {
         render(Draft(messageText = DRAFT_TEXT), rec)
 
         val send = composeRule.onNodeWithContentDescription(SEND_LABEL)
-        repeat(TAPS) { send.performClick() }
+        repeat(TAPS) {
+            send.performClick()
+            composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
+        }
 
         assertEquals("No tap may be swallowed, none may double-send", TAPS, rec.sends)
     }
@@ -108,6 +121,7 @@ class MessageInputBarTest {
         render(Draft(messageText = "", hasVoiceAttachment = true), rec)
 
         composeRule.onNodeWithContentDescription(SEND_LABEL).performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals("A recorded voice note is a sendable message on its own", 1, rec.sends)
     }
@@ -125,6 +139,7 @@ class MessageInputBarTest {
         )
 
         composeRule.onNodeWithContentDescription(SEND_LABEL).performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals("A picked file is a sendable message on its own", 1, rec.sends)
     }
@@ -136,9 +151,11 @@ class MessageInputBarTest {
 
         composeRule.onNodeWithText("Image attached (2 KB)").assertIsDisplayed()
         composeRule.onNodeWithContentDescription(SEND_LABEL).performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         assertEquals(1, rec.sends)
 
         composeRule.onNodeWithContentDescription("Remove image").performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         assertEquals(1, rec.clearedImages)
     }
 
@@ -148,6 +165,7 @@ class MessageInputBarTest {
         render(Draft(messageText = DRAFT_TEXT), rec)
 
         composeRule.onNodeWithContentDescription("Attach").performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(1, rec.panelToggles)
     }
@@ -198,7 +216,9 @@ class MessageInputBarTest {
 
         composeRule.onNodeWithText("0:00 of 0:05").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Play voice message").performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         composeRule.onNodeWithContentDescription("Remove recording").performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(1, rec.voiceToggles)
         assertEquals(1, rec.voiceRemoves)
@@ -221,6 +241,7 @@ class MessageInputBarTest {
         )
 
         composeRule.onNodeWithContentDescription("Remove log.txt").performClick()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(
             "The chip must report its own position, not the first one",
@@ -236,6 +257,7 @@ class MessageInputBarTest {
 
         val field = composeRule.onNode(hasSetTextAction())
         field.requestFocus()
+        composeRule.churn(churnState) // forced recomposition between interactions (recompositional transparency)
         field.performKeyInput { pressKey(Key.Enter) }
         composeRule.waitForIdle()
 
@@ -248,6 +270,10 @@ class MessageInputBarTest {
         rec: Recorders = Recorders(),
     ) {
         composeRule.setContent {
+            // Read so a churn bump recomposes the composer with the same
+            // arguments — the shape of an ordinary caller recomposition.
+            @Suppress("UNUSED_EXPRESSION")
+            churnState.tick
             MessageInputBar(
                 messageText = draft.messageText,
                 onMessageTextChange = { rec.publishedDrafts.add(it) },

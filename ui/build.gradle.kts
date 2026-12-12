@@ -17,6 +17,11 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = "2048m"
+                // Restart the test JVM after at most ten classes, mirroring :app:
+                // Robolectric/coroutine state accumulates across classes in a single
+                // fork and starves Paging differ work under memory contention
+                // (issue #1005 teardown debt).
+                it.setForkEvery(10)
                 // Same record mode plumbing as :app (issue #24): the moved
                 // semantics-snapshot tests read the `recordTexts` system property, and
                 // the Robolectric fork drops Test.systemProperty, so the flag must ride
@@ -67,12 +72,20 @@ dependencies {
     implementation(project(":data"))
     implementation(libs.compose.activity)
     implementation(libs.core.ktx)
+    // Copied from :app — MessagingScreen's paging list, Coil image loading, and lifecycle collectAsStateWithLifecycle.
+    implementation(libs.paging.compose)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
+    implementation(libs.lifecycle.runtime.compose)
     // Copied from :app — shared model types the migrated components take as parameters.
     implementation(project(":domain"))
     implementation(libs.lxst.kt)
     // Copied from :app — migrated components use material/lucide icons.
     implementation("com.composables:icons-lucide-android:2.2.1")
     implementation(libs.zxing.core)
+    // Copied from :app — MarkdownMessageText renders markdown via mikepenz renderer.
+    implementation(libs.markdown.renderer.m3)
+    implementation(libs.markdown.renderer.code)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
@@ -80,7 +93,12 @@ dependencies {
     testImplementation(libs.compose.test)
     testImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit.android)
+    testImplementation(libs.mockk)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.lifecycle.runtime.testing)
+    testImplementation(libs.paging.testing)
     testImplementation(libs.test.core)
+    testImplementation("androidx.test.ext:junit:1.1.5")
     debugImplementation(libs.compose.tooling)
     implementation(libs.compose.preview)
     debugImplementation("androidx.compose.ui:ui-test-manifest")

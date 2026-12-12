@@ -61,7 +61,7 @@ internal fun toBrowsableUrl(rawUrl: String): String {
  * Converts a raw URL string to a browsable Uri.
  * @see toBrowsableUrl for the string cleaning logic
  */
-internal fun toBrowsableUri(rawUrl: String): Uri = Uri.parse(toBrowsableUrl(rawUrl))
+fun toBrowsableUri(rawUrl: String): Uri = Uri.parse(toBrowsableUrl(rawUrl))
 
 /**
  * Returns a browsable URI only for schemes Columba explicitly supports in messages.

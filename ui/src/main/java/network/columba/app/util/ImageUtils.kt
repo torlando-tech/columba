@@ -8,7 +8,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.util.Log
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.viewmodel.UiMessage
 import java.io.ByteArrayOutputStream
@@ -359,7 +359,7 @@ object ImageUtils {
      * Apply EXIF orientation to bitmap, returning a new rotated bitmap if needed.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun applyExifOrientation(
+    fun applyExifOrientation(
         bitmap: Bitmap,
         orientation: Int,
     ): Bitmap {
@@ -423,7 +423,7 @@ object ImageUtils {
      * @return Sample size (1, 2, 4, 8, etc.) for inSampleSize
      */
     @androidx.annotation.VisibleForTesting
-    internal fun calculateSampleSize(
+    fun calculateSampleSize(
         imageWidth: Int,
         imageHeight: Int,
         maxDimension: Int,

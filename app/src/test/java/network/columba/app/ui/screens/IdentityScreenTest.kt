@@ -23,7 +23,7 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.BleConnectionInfo
 import network.columba.app.data.model.ConnectionType
-import network.columba.app.test.ChatsScreenTestFixtures
+import network.columba.app.test.IdentityScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.BleConnectionsUiState
 import network.columba.app.viewmodel.BleConnectionsViewModel
@@ -407,7 +407,7 @@ class IdentityScreenTest {
         bleViewModel: BleConnectionsViewModel? = null,
     ): DebugViewModel {
         val viewModel = createMockDebugViewModel(debugInfo, testResult, isRestarting)
-        val settingsViewModel = ChatsScreenTestFixtures.settingsViewModel()
+        val settingsViewModel = IdentityScreenTestFixtures.settingsViewModel()
         if (sharedReticulum) {
             every { settingsViewModel.state } returns
                 MutableStateFlow(SettingsState(isSharedInstance = true, sharedInstanceOnline = true))

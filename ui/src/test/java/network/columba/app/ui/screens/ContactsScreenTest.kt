@@ -190,6 +190,7 @@ class ContactsScreenTest {
 
         // Click search button
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Search bar appears
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").assertIsDisplayed()
@@ -205,10 +206,12 @@ class ContactsScreenTest {
 
         // Open search bar
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").assertIsDisplayed()
 
         // Click close button
         composeTestRule.onNodeWithContentDescription("Close search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Search bar is hidden
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").assertDoesNotExist()
@@ -223,7 +226,9 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithContentDescription("Close search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // The live filter must stay visible outside the dismissed bar
         composeTestRule.onNodeWithText("Filtering: \"Alice\"").assertIsDisplayed()
@@ -240,6 +245,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         // The screen's BackHandler only becomes enabled once the toggle recomposes
         composeTestRule.waitForIdle()
         composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -283,12 +289,14 @@ class ContactsScreenTest {
 
         // Open search bar
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Then - search field is displayed
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").assertIsDisplayed()
 
         // Enter text (find the text field and input text)
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").performTextInput("Alice")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Verify viewModel method was called
         assertEquals("Alice", fixture.onSearchQueryChangedCalls.last())
@@ -304,6 +312,7 @@ class ContactsScreenTest {
 
         // Open search bar
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Search by name, hash, or tag...").assertIsDisplayed()
 
         // Regression for the "contacts search bar doesn't let you type a space" bug:
@@ -312,15 +321,18 @@ class ContactsScreenTest {
         // was eaten on the next render and the query never contained a space.
         val field = composeTestRule.onNodeWithText("Search by name, hash, or tag...")
         field.performTextInput("Alice")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // User presses the space key: the field content becomes "Alice "
         field.performTextInput("Alice ")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         assertEquals("Alice ", fixture.onSearchQueryChangedCalls.last())
 
         // User continues typing: the internal space must survive into the query
         field.performTextInput("Alice Smith")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         assertEquals("Alice Smith", fixture.onSearchQueryChangedCalls.last())
     }
@@ -335,12 +347,14 @@ class ContactsScreenTest {
 
         // Open search bar
         composeTestRule.onNodeWithContentDescription("Search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Clear button should be visible when there's text
         composeTestRule.onNodeWithContentDescription("Clear search").assertIsDisplayed()
 
         // Click clear button
         composeTestRule.onNodeWithContentDescription("Clear search").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         // Verify clear was called
         assertEquals("", fixture.onSearchQueryChangedCalls.last())
@@ -1282,6 +1296,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Test Contact").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertTrue(clickedHash == "test_hash")
         assertTrue(clickedName == "Test Contact")
@@ -1353,6 +1368,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Announce now").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // The screen's success toast is the user-visible outcome of the click.
@@ -1417,6 +1433,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Relays").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Relays").assertIsSelected()
@@ -1435,6 +1452,7 @@ class ContactsScreenTest {
         composeTestRule.onNodeWithText("Peers").assertIsSelected()
 
         composeTestRule.onNodeWithText("Peers").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("All").assertIsSelected()
@@ -1449,6 +1467,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Hide filters").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.mainClock.advanceTimeBy(1_000)
         composeTestRule.waitForIdle()
 
@@ -1465,6 +1484,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Hide filters").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.mainClock.advanceTimeBy(1_000)
         composeTestRule.waitForIdle()
 
@@ -1525,12 +1545,14 @@ class ContactsScreenTest {
 
         // Short test viewport: the state scrolls so its action stays reachable.
         composeTestRule.onNodeWithText("Clear search").performScrollTo().performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // The type filter alone still hides every contact.
         composeTestRule.onNodeWithText("No contacts match your filters").assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Clear filters").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         // Both filters dropped -> the genuine "no contacts" state takes over.
@@ -1557,6 +1579,7 @@ class ContactsScreenTest {
         // My Contacts offers two entry points: the top-bar icon and the FAB.
         composeTestRule.onAllNodesWithContentDescription("Add contact").assertCountEquals(2)
         composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Scan QR Code").assertIsDisplayed()
@@ -1574,6 +1597,7 @@ class ContactsScreenTest {
         // The FAB carries its own onClick, independent of the top-bar action: it must
         // open the same sheet on its own, not by proxy of the first entry point.
         composeTestRule.onAllNodesWithContentDescription("Add contact")[1].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Scan QR Code").assertIsDisplayed()
@@ -1591,9 +1615,11 @@ class ContactsScreenTest {
             )
         }
         composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Scan QR Code").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertTrue("the sheet's Scan option must drive onNavigateToQrScanner", scanned)
@@ -1608,9 +1634,11 @@ class ContactsScreenTest {
             fixture.Render()
         }
         composeTestRule.onAllNodesWithContentDescription("Add contact")[0].performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Manual Entry").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Identity or Address").assertIsDisplayed()
@@ -1633,7 +1661,9 @@ class ContactsScreenTest {
         openManualEntryDialog()
 
         composeTestRule.onNodeWithText("Identity or Address").performTextInput("0123456789abcdef0123456789abcdef")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Add").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertEquals(listOf("0123456789abcdef0123456789abcdef" to null), fixture.addContactFromInputCalls)
@@ -1652,7 +1682,9 @@ class ContactsScreenTest {
         openManualEntryDialog()
 
         composeTestRule.onNodeWithText("Identity or Address").performTextInput("0123456789abcdef0123456789abcdef")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Add").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Contact Already Added").assertIsDisplayed()
@@ -1660,6 +1692,7 @@ class ContactsScreenTest {
             .onNodeWithText("already in your contacts list as \"Alice\"", substring = true)
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("OK").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Contact Already Added").assertDoesNotExist()
     }
@@ -1675,7 +1708,9 @@ class ContactsScreenTest {
         openManualEntryDialog()
 
         composeTestRule.onNodeWithText("Identity or Address").performTextInput("0123456789abcdef0123456789abcdef")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Add").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertEquals(1, fixture.addContactFromInputCalls.size)
@@ -1698,6 +1733,7 @@ class ContactsScreenTest {
 
         composeTestRule.onNodeWithText("Add Contact?").assertIsDisplayed()
         composeTestRule.onNodeWithText("Add Contact").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertEquals(listOf("lxma://abcd1234:0011" to null), fixture.addContactFromQrCodeCalls)
@@ -1766,10 +1802,12 @@ class ContactsScreenTest {
 
         // A pending contact must not open a conversation - it has no identity yet.
         composeTestRule.onNodeWithText("Pending Person").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Searching for Identity").assertIsDisplayed()
         composeTestRule.onNodeWithText("Search Again Now").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(listOf("pend1"), fixture.retryIdentityResolutionCalls)
     }
@@ -1796,9 +1834,11 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Pending Person").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Remove Contact").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(listOf("pend1"), fixture.deleteContactCalls)
 
@@ -1824,6 +1864,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Pending Person").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Identity Not Found").assertIsDisplayed()
@@ -1905,8 +1946,10 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Remove from Contacts").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(listOf("test_hash"), fixture.deleteContactCalls)
 
@@ -1939,8 +1982,10 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("View Peer Details").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals("test_hash", openedHash)
     }
@@ -1966,13 +2011,17 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Test Contact").performTouchInput { longClick() }
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Edit Nickname").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Contact: test_hash", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Nickname").performTextInput("Alice")
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.onNodeWithText("Save").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
 
         assertEquals(listOf("test_hash" to "Alice"), fixture.updateNicknameCalls)
     }
@@ -2011,6 +2060,7 @@ class ContactsScreenTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Pin").performClick()
+        fixture.churn(composeTestRule) // forced recomposition between interactions (recompositional transparency)
         composeTestRule.waitForIdle()
 
         assertEquals(listOf("test_hash"), fixture.togglePinCalls)

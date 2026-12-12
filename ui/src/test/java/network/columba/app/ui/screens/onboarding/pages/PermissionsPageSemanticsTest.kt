@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import network.columba.app.data.model.NotificationPrivacyLevel
+import network.columba.app.test.TestNotificationPrivacyChooser
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import org.junit.Assert.assertEquals
@@ -63,7 +63,7 @@ class PermissionsPageSemanticsTest {
         render(
             notificationsGranted = true,
             batteryOptimizationExempt = true,
-            notificationPrivacyLevel = NotificationPrivacyLevel.NAME_ONLY,
+            privacySelectedOrdinal = 1,
         )
         val tree = rootTree()
         assertSnapshot(
@@ -77,17 +77,18 @@ class PermissionsPageSemanticsTest {
     private fun render(
         notificationsGranted: Boolean,
         batteryOptimizationExempt: Boolean,
-        notificationPrivacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.FULL,
+        privacySelectedOrdinal: Int = 0,
     ) {
         composeRule.setContent {
             MaterialTheme {
                 PermissionsPage(
                     notificationsGranted = notificationsGranted,
                     batteryOptimizationExempt = batteryOptimizationExempt,
-                    notificationPrivacyLevel = notificationPrivacyLevel,
                     onEnableNotifications = {},
                     onEnableBatteryOptimization = {},
-                    onNotificationPrivacyLevelChange = {},
+                    notificationPrivacyChooser = {
+                        TestNotificationPrivacyChooser(selectedOrdinal = privacySelectedOrdinal)
+                    },
                     onBack = {},
                     onContinue = {},
                 )

@@ -1,6 +1,5 @@
 package network.columba.app.ui.screens.onboarding.pages
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,9 +38,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
-import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 
 /**
  * Complete page - shows summary and starts messaging.
@@ -55,9 +53,12 @@ fun CompletePage(
     isSaving: Boolean,
     onStartMessaging: () -> Unit,
     modifier: Modifier = Modifier,
+    @Suppress("UnusedParameter")
     identityHash: String? = null,
+    @Suppress("UnusedParameter")
     destinationHash: String? = null,
     qrCodeData: String? = null,
+    identityQrDialog: @Composable (onDismiss: () -> Unit) -> Unit = { _ -> },
 ) {
     val context = LocalContext.current
     var showQrDialog by remember { mutableStateOf(false) }
@@ -226,23 +227,7 @@ fun CompletePage(
 
     // QR Code Dialog
     if (showQrDialog && qrCodeData != null) {
-        IdentityQrCodeDialog(
-            displayName = displayName.ifEmpty { anonymousPeer },
-            identityHash = identityHash,
-            destinationHash = destinationHash,
-            qrCodeData = qrCodeData,
-            onDismiss = { showQrDialog = false },
-            onShareClick = {
-                val shareText = context.getString(R.string.onboarding_complete_share_text, displayName.ifEmpty { anonymousPeer }, qrCodeData)
-                val sendIntent =
-                    Intent().apply {
-                        action = Intent.ACTION_SEND
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                        type = "text/plain"
-                    }
-                context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.onboarding_complete_share_chooser)))
-            },
-        )
+        identityQrDialog { showQrDialog = false }
     }
 }
 

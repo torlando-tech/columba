@@ -59,9 +59,19 @@ class BottomBarInsetTrapRule(
 
     private var testSource = false
 
+    /** Import aliases that resolve to `androidx.compose.foundation.layout.imePadding` in the current file. */
+    private var imePaddingAliases: Set<String> = emptySet()
+
     override fun visitKtFile(file: org.jetbrains.kotlin.psi.KtFile) {
         val path = file.virtualFilePath.replace('\\', '/')
         testSource = "/src/test/" in path || "/src/androidTest/" in path
+        imePaddingAliases = file.importDirectives
+            .mapNotNull { directive ->
+                directive.aliasName?.takeIf {
+                    directive.importedFqName?.asString().orEmpty().endsWith(".imePadding")
+                }
+            }
+            .toSet()
         super.visitKtFile(file)
     }
 
@@ -108,7 +118,7 @@ class BottomBarInsetTrapRule(
         super.visitCallExpression(expression)
         if (testSource) return
         val callee = expression.calleeExpression?.text.orEmpty()
-        if (callee == "imePadding" || callee.endsWith(".imePadding")) {
+        if (callee == "imePadding" || callee.endsWith(".imePadding") || callee in imePaddingAliases) {
             report(
                 CodeSmell(
                     issue = issue,

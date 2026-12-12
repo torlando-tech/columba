@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -845,6 +846,47 @@ class CompletePageTest {
                 isSaving = false,
                 onStartMessaging = {},
                 qrCodeData = "lxst://test-identity-hash",
+                // The dialog (and its share intent) moved behind the identityQrDialog slot:
+                // the real IdentityQrCodeDialog stays in :app and is wired at the navigation
+                // call site. This test wires it exactly like MainActivity does.
+                // The dialog (and its share intent) moved behind the identityQrDialog slot:
+                // the real IdentityQrCodeDialog stays in :app and is wired at the navigation
+                // call site. This test wires it exactly like MainActivity does, including the
+                // share intent, so the CHOOSER contract stays pinned at the seam.
+                identityQrDialog = { onDismiss ->
+                    IdentityQrCodeDialog(
+                        displayName = "Test User",
+                        identityHash = "test_identity_hash",
+                        destinationHash = "test_destination_hash",
+                        qrCodeData = "lxst://test-identity-hash",
+                        onDismiss = onDismiss,
+                        onShareClick = {
+                            val context =
+                                androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+                                    .getInstance()
+                                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                                    .first() as android.app.Activity
+                            val shareText =
+                                context.getString(
+                                    network.columba.app.R.string.onboarding_complete_share_text,
+                                    "Test User",
+                                    "lxst://test-identity-hash",
+                                )
+                            val sendIntent =
+                                Intent().apply {
+                                    action = Intent.ACTION_SEND
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                    type = "text/plain"
+                                }
+                            context.startActivity(
+                                Intent.createChooser(
+                                    sendIntent,
+                                    context.getString(network.columba.app.R.string.onboarding_complete_share_chooser),
+                                ),
+                            )
+                        },
+                    )
+                },
             )
         }
 
@@ -882,6 +924,16 @@ class CompletePageTest {
                 isSaving = false,
                 onStartMessaging = {},
                 qrCodeData = "lxst://test-identity-hash",
+                identityQrDialog = { onDismiss ->
+                    IdentityQrCodeDialog(
+                        displayName = "Test User",
+                        identityHash = "test_identity_hash",
+                        destinationHash = "test_destination_hash",
+                        qrCodeData = "lxst://test-identity-hash",
+                        onDismiss = onDismiss,
+                        onShareClick = {},
+                    )
+                },
             )
         }
         composeTestRule.onNodeWithText("Show QR Code").performScrollTo().performClick()

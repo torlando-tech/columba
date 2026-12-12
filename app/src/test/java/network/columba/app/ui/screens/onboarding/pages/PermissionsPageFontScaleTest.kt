@@ -5,7 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
-import network.columba.app.data.model.NotificationPrivacyLevel
+import network.columba.app.test.TestNotificationPrivacyChooser
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
@@ -44,10 +44,9 @@ class PermissionsPageFontScaleTest {
                         PermissionsPage(
                             notificationsGranted = false,
                             batteryOptimizationExempt = false,
-                            notificationPrivacyLevel = NotificationPrivacyLevel.FULL,
                             onEnableNotifications = {},
                             onEnableBatteryOptimization = {},
-                            onNotificationPrivacyLevelChange = {},
+                            notificationPrivacyChooser = { TestNotificationPrivacyChooser() },
                             onBack = {},
                             onContinue = {},
                         )

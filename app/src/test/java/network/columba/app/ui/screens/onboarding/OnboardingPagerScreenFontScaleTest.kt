@@ -8,7 +8,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import network.columba.app.BuildConfig
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import network.columba.app.test.OnboardingScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
@@ -41,6 +45,10 @@ import org.robolectric.annotation.GraphicsMode
  * `@GraphicsMode(NATIVE)` per plan §2.1: under Robolectric's legacy text stubs enlarged type is
  * still measured as if it were normal size, so the overflow this class exists to catch would be
  * invisible.
+ *
+ * Both flavor variants are rendered: the screen takes `crashReportingAvailable` as a plain
+ * parameter, so this single-flavor module pins the welcome page with and without the
+ * crash-reporting page in the flow.
  */
 @OptIn(ExperimentalTestApi::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -57,38 +65,53 @@ class OnboardingPagerScreenFontScaleTest {
 
     @Test
     fun primaryActionsReachable_atFontScale2() {
-        renderWelcomePage()
+        bothVariants { crashReportingAvailable ->
+            renderWelcomePage(crashReportingAvailable)
 
-        // The top bar's escape hatch must not move, and the page's CTA must be reachable by
-        // scrolling the page - swipe is disabled on this pager, so the button is the only way on.
-        assertWithinWindow(composeTestRule.onNodeWithText("Skip"))
+            // The top bar's escape hatch must not move, and the page's CTA must be reachable by
+            // scrolling the page - swipe is disabled on this pager, so the button is the only way on.
+            assertWithinWindow(composeTestRule.onNodeWithText("Skip"))
 
-        val callToAction = composeTestRule.onNodeWithText("Get Started")
-        callToAction.performScrollTo()
-        callToAction.assertIsDisplayed()
-        assertWithinWindow(callToAction)
-        callToAction.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
+            val callToAction = composeTestRule.onNodeWithText("Get Started")
+            callToAction.performScrollTo()
+            callToAction.assertIsDisplayed()
+            assertWithinWindow(callToAction)
+            callToAction.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
 
-        val restore = composeTestRule.onNodeWithText("Restore from backup")
-        restore.performScrollTo()
-        assertWithinWindow(restore)
-        restore.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
+            val restore = composeTestRule.onNodeWithText("Restore from backup")
+            restore.performScrollTo()
+            assertWithinWindow(restore)
+            restore.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
+        }
     }
 
     // ========== Helpers ==========
 
-    private fun renderWelcomePage() {
-        val pages = onboardingPages(BuildConfig.CRASH_REPORTING_AVAILABLE)
-        val viewModel =
-            OnboardingScreenTestFixtures.onboardingViewModel(currentPage = pages.indexOf(OnboardingPage.WELCOME))
+    private val crashReportingAvailableState = mutableStateOf(false)
+    private var currentContent by mutableStateOf<@Composable () -> Unit>({})
+
+    private fun bothVariants(body: (crashReportingAvailable: Boolean) -> Unit) {
+        crashReportingAvailableState.value = false
         composeTestRule.setContent {
+            key(crashReportingAvailableState.value) {
+                currentContent()
+            }
+        }
+        composeTestRule.waitForIdle()
+        body(false)
+        crashReportingAvailableState.value = true
+        composeTestRule.waitForIdle()
+        body(true)
+    }
+
+    private fun renderWelcomePage(crashReportingAvailable: Boolean) {
+        val pages = onboardingPages(crashReportingAvailable)
+        currentContent = {
             WithFontScale(FONT_SCALE) {
-                OnboardingPagerScreen(
-                    onOnboardingComplete = {},
-                    onImportData = {},
-                    viewModel = viewModel,
-                    debugViewModel = OnboardingScreenTestFixtures.debugViewModel(),
-                )
+                OnboardingScreenTestFixtures(
+                    crashReportingAvailable = crashReportingAvailable,
+                    currentPage = pages.indexOf(OnboardingPage.WELCOME),
+                ).Render()
             }
         }
         composeTestRule.waitForIdle()

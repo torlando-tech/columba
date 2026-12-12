@@ -7,7 +7,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import network.columba.app.BuildConfig
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import network.columba.app.test.OnboardingScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
@@ -32,6 +36,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * `@GraphicsMode(NATIVE)` per plan §2.1: text measurement, and therefore what overflows a short
  * landscape window, is unobservable under Robolectric's legacy text stubs.
+ *
+ * Both flavor variants are rendered: the screen takes `crashReportingAvailable` as a plain
+ * parameter, so this single-flavor module pins the welcome page with and without the
+ * crash-reporting page in the flow.
  */
 @OptIn(ExperimentalTestApi::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -48,27 +56,46 @@ class OnboardingPagerScreenLandscapeTest {
 
     @Test
     fun primaryActionsReachable_inShortLandscape() {
-        val pages = onboardingPages(BuildConfig.CRASH_REPORTING_AVAILABLE)
-        val viewModel =
-            OnboardingScreenTestFixtures.onboardingViewModel(currentPage = pages.indexOf(OnboardingPage.WELCOME))
+        bothVariants { crashReportingAvailable ->
+            renderWelcomePage(crashReportingAvailable)
+
+            assertWithinWindow(composeTestRule.onNodeWithText("Skip"))
+
+            // Swiping is disabled, so the page's own CTA is the only way forward: it must be brought
+            // to a position inside the window, not merely composed somewhere below it.
+            val callToAction = composeTestRule.onNodeWithText("Get Started")
+            callToAction.performScrollTo()
+            assertWithinWindow(callToAction)
+            callToAction.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
+        }
+    }
+
+    private val crashReportingAvailableState = mutableStateOf(false)
+    private var currentContent by mutableStateOf<@Composable () -> Unit>({})
+
+    private fun bothVariants(body: (crashReportingAvailable: Boolean) -> Unit) {
+        crashReportingAvailableState.value = false
         composeTestRule.setContent {
-            OnboardingPagerScreen(
-                onOnboardingComplete = {},
-                onImportData = {},
-                viewModel = viewModel,
-                debugViewModel = OnboardingScreenTestFixtures.debugViewModel(),
-            )
+            key(crashReportingAvailableState.value) {
+                currentContent()
+            }
         }
         composeTestRule.waitForIdle()
+        body(false)
+        crashReportingAvailableState.value = true
+        composeTestRule.waitForIdle()
+        body(true)
+    }
 
-        assertWithinWindow(composeTestRule.onNodeWithText("Skip"))
-
-        // Swiping is disabled, so the page's own CTA is the only way forward: it must be brought
-        // to a position inside the window, not merely composed somewhere below it.
-        val callToAction = composeTestRule.onNodeWithText("Get Started")
-        callToAction.performScrollTo()
-        assertWithinWindow(callToAction)
-        callToAction.assertHeightIsAtLeast(MIN_ACTION_HEIGHT)
+    private fun renderWelcomePage(crashReportingAvailable: Boolean) {
+        val pages = onboardingPages(crashReportingAvailable)
+        currentContent = {
+            OnboardingScreenTestFixtures(
+                crashReportingAvailable = crashReportingAvailable,
+                currentPage = pages.indexOf(OnboardingPage.WELCOME),
+            ).Render()
+        }
+        composeTestRule.waitForIdle()
     }
 
     private companion object {

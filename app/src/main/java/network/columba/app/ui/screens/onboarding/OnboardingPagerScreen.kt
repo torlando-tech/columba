@@ -31,7 +31,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +42,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import network.columba.app.BuildConfig
 import network.columba.app.R
 import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.ui.screens.onboarding.pages.CompletePage
@@ -56,15 +53,17 @@ import network.columba.app.ui.screens.onboarding.pages.CrashReportingPage
 import network.columba.app.ui.screens.onboarding.pages.IdentityPage
 import network.columba.app.ui.screens.onboarding.pages.PermissionsPage
 import network.columba.app.ui.screens.onboarding.pages.WelcomePage
-import network.columba.app.util.BatteryOptimizationManager
-import network.columba.app.util.getBlePermissions
-import network.columba.app.viewmodel.DebugViewModel
-import network.columba.app.viewmodel.OnboardingViewModel
 import kotlinx.coroutines.launch
 
 /**
  * Main onboarding screen with horizontal pager for multi-step setup.
  * Guides users through identity setup, connectivity options, and permissions.
+ *
+ * The screen takes state + callbacks only: its ViewModels ([OnboardingViewModel],
+ * [network.columba.app.viewmodel.DebugViewModel]) stay in `:app` and are wired at the
+ * navigation call site. The crash-reporting opt-in page is present only when
+ * [crashReportingAvailable] is set — `BuildConfig.CRASH_REPORTING_AVAILABLE` is read by
+ * the caller, never here.
  *
  * @param onOnboardingComplete Callback when onboarding finishes. Parameter indicates whether to
  *                             navigate to RNode wizard (true if LoRa Radio was selected).
@@ -74,10 +73,35 @@ import kotlinx.coroutines.launch
 fun OnboardingPagerScreen(
     onOnboardingComplete: (navigateToRNodeWizard: Boolean) -> Unit,
     onImportData: () -> Unit,
-    viewModel: OnboardingViewModel = hiltViewModel(),
-    debugViewModel: DebugViewModel = hiltViewModel(),
+    crashReportingAvailable: Boolean,
+    currentPage: Int,
+    isLoading: Boolean,
+    isSaving: Boolean,
+    displayName: String,
+    selectedInterfaces: Set<OnboardingInterfaceType>,
+    blePermissionsGranted: Boolean,
+    blePermissionsDenied: Boolean,
+    notificationsGranted: Boolean,
+    batteryOptimizationExempt: Boolean,
+    crashReportingEnabled: Boolean,
+    identityHash: String?,
+    destinationHash: String?,
+    qrCodeData: String?,
+    identityQrDialog: @Composable (onDismiss: () -> Unit) -> Unit,
+    notificationPrivacyChooser: @Composable () -> Unit,
+    onSkip: () -> Unit,
+    onCheckInitialBatteryState: () -> Unit,
+    onRefreshPermissionState: () -> Unit,
+    onCurrentPageChange: (Int) -> Unit,
+    onDisplayNameChange: (String) -> Unit,
+    onInterfaceToggle: (OnboardingInterfaceType) -> Unit,
+    onRequestBlePermissions: () -> Unit,
+    onNotificationPermissionResult: (Boolean) -> Unit,
+    onEnableBatteryOptimization: () -> Unit,
+    onCrashReportingToggle: (Boolean) -> Unit,
+    onStartMessaging: (hasLoRaSelected: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -87,39 +111,20 @@ fun OnboardingPagerScreen(
     // Ordered pages for this flavor. The crash-reporting opt-in page is only present when
     // crash reporting is available (sentry flavor). Navigation below is relative
     // (page + 1 / page - 1) so a missing page never breaks indices.
-    val pages = remember { onboardingPages(BuildConfig.CRASH_REPORTING_AVAILABLE) }
+    val pages = remember(crashReportingAvailable) { onboardingPages(crashReportingAvailable) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
-
-    // Identity data for QR code dialog
-    val identityHash by debugViewModel.identityHash.collectAsState()
-    val destinationHash by debugViewModel.destinationHash.collectAsState()
-    val qrCodeData by debugViewModel.qrCodeData.collectAsState()
 
     // Notification permission launcher (Android 13+)
     val notificationPermissionLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
-            viewModel.onNotificationPermissionResult(granted)
-        }
-
-    // BLE permissions launcher
-    val blePermissionsLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions(),
-        ) { permissions ->
-            val allGranted = permissions.values.all { it }
-            val anyDenied = permissions.values.any { !it }
-            viewModel.onBlePermissionsResult(allGranted, anyDenied)
-            // Toggle BLE on only if all permissions were granted
-            if (allGranted) {
-                viewModel.toggleInterface(OnboardingInterfaceType.BLE)
-            }
+            onNotificationPermissionResult(granted)
         }
 
     // Check initial battery status
     LaunchedEffect(Unit) {
-        viewModel.checkBatteryOptimizationStatus(context)
+        onCheckInitialBatteryState()
     }
 
     // Refresh permission state on every ON_RESUME so cards reflect grants made
@@ -129,9 +134,7 @@ fun OnboardingPagerScreen(
         val observer =
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    viewModel.checkBatteryOptimizationStatus(context)
-                    viewModel.checkNotificationPermissionStatus(context)
-                    viewModel.checkBlePermissionsStatus(context)
+                    onRefreshPermissionState()
                 }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -140,27 +143,23 @@ fun OnboardingPagerScreen(
         }
     }
 
-    // Sync pager state with viewmodel state
-    LaunchedEffect(state.currentPage) {
-        if (pagerState.currentPage != state.currentPage) {
-            pagerState.animateScrollToPage(state.currentPage)
+    // Sync pager state with the caller's current page
+    LaunchedEffect(currentPage) {
+        if (pagerState.currentPage != currentPage) {
+            pagerState.animateScrollToPage(currentPage)
         }
     }
 
-    // Update viewmodel when user swipes
+    // Report pager page changes to the caller
     LaunchedEffect(pagerState.currentPage) {
-        viewModel.setCurrentPage(pagerState.currentPage)
-        // Refresh identity data when entering the CompletePage
-        if (pages.getOrNull(pagerState.currentPage) == OnboardingPage.COMPLETE) {
-            debugViewModel.refreshIdentityData()
-        }
+        onCurrentPageChange(pagerState.currentPage)
     }
 
     Surface(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-        if (state.isLoading) {
+        if (isLoading) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
@@ -178,10 +177,8 @@ fun OnboardingPagerScreen(
                 TopBar(
                     currentPage = pagerState.currentPage,
                     pageCount = pages.size,
-                    onSkip = {
-                        viewModel.skipOnboarding { onOnboardingComplete(false) }
-                    },
-                    enabled = !state.isSaving,
+                    onSkip = onSkip,
+                    enabled = !isSaving,
                 )
 
                 // Main pager content
@@ -206,17 +203,17 @@ fun OnboardingPagerScreen(
                             )
                         OnboardingPage.IDENTITY ->
                             IdentityPage(
-                                displayName = state.displayName,
-                                onDisplayNameChange = viewModel::updateDisplayName,
+                                displayName = displayName,
+                                onDisplayNameChange = onDisplayNameChange,
                                 onBack = { goBack() },
                                 onContinue = { goNext() },
                             )
                         OnboardingPage.CONNECTIVITY ->
                             ConnectivityPage(
-                                selectedInterfaces = state.selectedInterfaces,
+                                selectedInterfaces = selectedInterfaces,
                                 onInterfaceToggle = { interfaceType ->
                                     if (interfaceType == OnboardingInterfaceType.BLE &&
-                                        !state.selectedInterfaces.contains(OnboardingInterfaceType.BLE)
+                                        !selectedInterfaces.contains(OnboardingInterfaceType.BLE)
                                     ) {
                                         // Request BLE permissions after the disclosure. On Android 11
                                         // and older this also explains the Location permission
@@ -224,19 +221,18 @@ fun OnboardingPagerScreen(
                                         showBlePermissionSheet = true
                                     } else {
                                         // For other interfaces or disabling BLE, toggle immediately
-                                        viewModel.toggleInterface(interfaceType)
+                                        onInterfaceToggle(interfaceType)
                                     }
                                 },
-                                blePermissionsGranted = state.blePermissionsGranted,
-                                blePermissionsDenied = state.blePermissionsDenied,
+                                blePermissionsGranted = blePermissionsGranted,
+                                blePermissionsDenied = blePermissionsDenied,
                                 onBack = { goBack() },
                                 onContinue = { goNext() },
                             )
                         OnboardingPage.PERMISSIONS ->
                             PermissionsPage(
-                                notificationsGranted = state.notificationsGranted,
-                                batteryOptimizationExempt = state.batteryOptimizationExempt,
-                                notificationPrivacyLevel = state.notificationPrivacyLevel,
+                                notificationsGranted = notificationsGranted,
+                                batteryOptimizationExempt = batteryOptimizationExempt,
                                 onEnableNotifications = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                         notificationPermissionLauncher.launch(
@@ -244,44 +240,35 @@ fun OnboardingPagerScreen(
                                         )
                                     } else {
                                         // Pre-Android 13, notifications are enabled by default
-                                        viewModel.onNotificationPermissionResult(true)
+                                        onNotificationPermissionResult(true)
                                     }
                                 },
-                                onEnableBatteryOptimization = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                        // Use safe method that handles OEM devices without direct exemption support.
-                                        // The ON_RESUME observer above re-reads the post-grant state once the
-                                        // user returns from the system Settings activity.
-                                        BatteryOptimizationManager.requestBatteryOptimizationExemption(context)
-                                    }
-                                },
-                                onNotificationPrivacyLevelChange = viewModel::setNotificationPrivacyLevel,
+                                onEnableBatteryOptimization = onEnableBatteryOptimization,
+                                notificationPrivacyChooser = notificationPrivacyChooser,
                                 onBack = { goBack() },
                                 onContinue = { goNext() },
                             )
                         OnboardingPage.CRASH_REPORTING ->
                             CrashReportingPage(
-                                crashReportingEnabled = state.crashReportingEnabled,
-                                onCrashReportingToggle = viewModel::setCrashReportingEnabled,
+                                crashReportingEnabled = crashReportingEnabled,
+                                onCrashReportingToggle = onCrashReportingToggle,
                                 onBack = { goBack() },
                                 onContinue = { goNext() },
                             )
                         OnboardingPage.COMPLETE ->
                             CompletePage(
-                                displayName = state.displayName,
-                                selectedInterfaces = state.selectedInterfaces,
-                                notificationsEnabled = state.notificationsGranted,
-                                batteryOptimizationExempt = state.batteryOptimizationExempt,
-                                isSaving = state.isSaving,
+                                displayName = displayName,
+                                selectedInterfaces = selectedInterfaces,
+                                notificationsEnabled = notificationsGranted,
+                                batteryOptimizationExempt = batteryOptimizationExempt,
+                                isSaving = isSaving,
                                 onStartMessaging = {
-                                    val hasLoRaSelected = state.selectedInterfaces.contains(OnboardingInterfaceType.RNODE)
-                                    viewModel.completeOnboarding {
-                                        onOnboardingComplete(hasLoRaSelected)
-                                    }
+                                    onStartMessaging(selectedInterfaces.contains(OnboardingInterfaceType.RNODE))
                                 },
                                 identityHash = identityHash,
                                 destinationHash = destinationHash,
                                 qrCodeData = qrCodeData,
+                                identityQrDialog = identityQrDialog,
                             )
                     }
                 }
@@ -305,7 +292,7 @@ fun OnboardingPagerScreen(
             onDismiss = { showBlePermissionSheet = false },
             onRequestPermissions = {
                 showBlePermissionSheet = false
-                blePermissionsLauncher.launch(getBlePermissions())
+                onRequestBlePermissions()
             },
             sheetState = blePermissionSheetState,
         )

@@ -314,7 +314,7 @@ jobs:
 
   kotlin-tests:
     name: Kotlin Tests (Shard ${{ matrix.shard }}/4)
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     # 25, not 20 (issue 159). The ceiling covers the post-job Gradle-home save as well as
     # the test steps, and a congested runner stretches the shard itself: run 47356905678
@@ -471,7 +471,7 @@ jobs:
 
   messaging-isolated-tests:
     name: MessagingScreen tests (isolated JVM)
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     # Own job, own budget (issue 159). This used to be the first step of "Kotlin Tests
     # (Shard 0/4)", where it cost 4m23s median / 5m51s max — about 80% of which is the app
@@ -576,7 +576,7 @@ jobs:
 
   sentry-privacy-tests:
     name: Sentry Privacy and Memory Diagnostics
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     # Own job, own budget. This used to be the last step of "Kotlin Tests (Shard
     # 0/4)", inheriting that job's whole 20-minute ceiling behind a ~4-minute
@@ -679,7 +679,7 @@ jobs:
 
   module-tests:
     name: Module Tests (reticulum + data + micron)
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -809,7 +809,7 @@ jobs:
     # un-renamed. Chaquopy resolves them by name, so obfuscation would silently
     # break the python flavor at runtime. No emulator needed — checking the rename
     # table is the canonical, deterministic way to verify keep rules.
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -874,7 +874,7 @@ jobs:
   instrumented-tests:
     name: Instrumented Tests (Kotlin + Identity Recovery)
     # Run in parallel with other jobs
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -1056,7 +1056,7 @@ jobs:
 
   transfer-progress-e2e:
     name: Real LXMF Resource Progress E2E
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -1171,7 +1171,7 @@ jobs:
 
   rns-recovery-e2e:
     name: RNS Profile-Swap Recovery E2E (issue #1127)
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 

@@ -963,15 +963,16 @@ fun MessagingScreen(
 
     // Fallback panel height when keyboard was never opened (300dp ~ typical keyboard)
     val fallbackPanelHeightPx = with(density) { 300.dp.roundToPx() }
-    // AttachmentPanel applies navigationBarsPadding outside its height, so the
-    // panel height must exclude the strip to keep the same footprint as the
-    // keyboard it replaces (the raw IME inset spans the strip). Compose-side
-    // nav reads are valid here: the bar is hidden on this route, so the root
-    // Scaffold's inset consumption is a no-op.
+    // AttachmentPanel applies navigationBarsPadding outside its height, and the
+    // NavHost pads the live IME while the keyboard dismisses under the panel, so
+    // the panel must shed exactly max(strip, liveIme) to keep the composer at one
+    // keyboard height through the whole transition (no jump, no double reserve).
+    // Compose-side nav reads are valid here: the bar is hidden on this route, so
+    // the root Scaffold's inset consumption is a no-op.
     val navStripPx = WindowInsets.navigationBars.getBottom(density)
     val panelHeightPx =
         if (lastKnownKeyboardHeightPx > 0) {
-            (lastKnownKeyboardHeightPx - navStripPx).coerceAtLeast(0)
+            (lastKnownKeyboardHeightPx - maxOf(navStripPx, imeBottomInset)).coerceAtLeast(0)
         } else {
             fallbackPanelHeightPx
         }

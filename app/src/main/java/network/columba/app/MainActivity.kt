@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
@@ -1699,7 +1700,8 @@ fun ColumbaNavigation(
                             modifier =
                                 Modifier
                                     .weight(1f)
-                                    .padding(bottom = bottomInset),
+                                    .padding(bottom = bottomInset)
+                                    .consumeWindowInsets(PaddingValues(bottom = bottomInset)),
                             navController = navController,
                             startDestination = resolvedStartDestination,
                             enterTransition = { fadeIn(tween(150)) },

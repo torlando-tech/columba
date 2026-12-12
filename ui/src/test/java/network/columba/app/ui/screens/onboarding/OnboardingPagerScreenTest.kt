@@ -385,7 +385,7 @@ class OnboardingPagerScreenTest {
             renderFixture(crashReportingAvailable, isLoading = true)
 
             // When loading, the welcome text should NOT be displayed
-            composeTestRule.onAllNodesWithText("Welcome to Columba").fetchSemanticsNodes().isEmpty()
+            composeTestRule.onNodeWithText("Welcome to Columba").assertDoesNotExist()
         }
     }
 
@@ -399,7 +399,7 @@ class OnboardingPagerScreenTest {
 
             // Then - Skip button should not be visible on last page
             composeTestRule.waitForIdle()
-            composeTestRule.onAllNodesWithText("Skip").fetchSemanticsNodes().isEmpty()
+            composeTestRule.onNodeWithText("Skip").assertDoesNotExist()
         }
     }
 
@@ -587,7 +587,7 @@ class OnboardingPagerScreenTest {
 
             // Then - turning an interface off needs no permission, so no sheet stands in the way
             assertTrue("BLE should toggle exactly once", toggles.count { it == OnboardingInterfaceType.BLE } == 1)
-            composeTestRule.onAllNodesWithText("Bluetooth Permissions Required").fetchSemanticsNodes().isEmpty()
+            composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
         }
     }
 
@@ -610,7 +610,7 @@ class OnboardingPagerScreenTest {
 
             // Then
             assertTrue("TCP should toggle exactly once", toggles.count { it == OnboardingInterfaceType.TCP } == 1)
-            composeTestRule.onAllNodesWithText("Bluetooth Permissions Required").fetchSemanticsNodes().isEmpty()
+            composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
         }
     }
 
@@ -636,7 +636,7 @@ class OnboardingPagerScreenTest {
             composeTestRule.waitForIdle()
 
             // Then - the sheet closes and the interface remains off
-            composeTestRule.onAllNodesWithText("Bluetooth Permissions Required").fetchSemanticsNodes().isEmpty()
+            composeTestRule.onNodeWithText("Bluetooth Permissions Required").assertDoesNotExist()
             assertTrue("BLE must not toggle on decline", OnboardingInterfaceType.BLE !in toggles)
             assertTrue("declining must not request permissions", !blePermissionsRequested)
         }

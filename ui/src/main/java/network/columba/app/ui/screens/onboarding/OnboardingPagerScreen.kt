@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingPagerScreen(
+    @Suppress("UnusedParameter")
     onOnboardingComplete: (navigateToRNodeWizard: Boolean) -> Unit,
     onImportData: () -> Unit,
     crashReportingAvailable: Boolean,

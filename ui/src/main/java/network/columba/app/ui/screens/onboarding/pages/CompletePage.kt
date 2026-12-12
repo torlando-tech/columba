@@ -53,7 +53,9 @@ fun CompletePage(
     isSaving: Boolean,
     onStartMessaging: () -> Unit,
     modifier: Modifier = Modifier,
+    @Suppress("UnusedParameter")
     identityHash: String? = null,
+    @Suppress("UnusedParameter")
     destinationHash: String? = null,
     qrCodeData: String? = null,
     identityQrDialog: @Composable (onDismiss: () -> Unit) -> Unit = { _ -> },

@@ -96,4 +96,32 @@ class BottomBarInsetTrapRuleTest {
 
         assertEquals(0, rule.lint(code).size, "Small spacings and non-literal clearance must not report")
     }
+
+    @Test
+    fun `screen level imePadding reports`() {
+        val code = """
+            import androidx.compose.foundation.layout.fillMaxSize
+            import androidx.compose.foundation.layout.imePadding
+            import androidx.compose.ui.Modifier
+
+            fun screen(modifier: Modifier) = modifier.fillMaxSize().imePadding()
+            fun bare() = imePadding()
+        """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(2, findings.size, "Screen-local imePadding must report in both chained and bare form")
+    }
+
+    @Test
+    fun `aliased imePadding import reports`() {
+        val code = """
+            import androidx.compose.foundation.layout.imePadding as keyboardPadding
+            import androidx.compose.ui.Modifier
+
+            fun screen(modifier: Modifier) = modifier.keyboardPadding()
+        """.trimIndent()
+
+        val findings = rule.lint(code)
+        assertEquals(1, findings.size, "Aliased imePadding must report like the direct call")
+    }
 }

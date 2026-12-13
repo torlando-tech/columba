@@ -29,6 +29,14 @@ import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
  *    or `PaddingValues(...)` — the signature of guessing the NavigationBar
  *    height; real clearance varies with the system inset and must be read.
  *
+ * 4. `Modifier.imePadding()` in main sources — MainActivity's NavHost is the
+ *    single owner of the bottom edge (`max(ime, navClearance)` applied to the
+ *    NavHost). A screen-local `imePadding` double-pads on nav-visible screens
+ *    (whose NavHost already reserves the edge) and under-pads when the bar's
+ *    consumed insets are subtracted; it is the recurring shape of the
+ *    keyboard black-band bug. The keyboard clearance must come from the
+ *    single owner at the NavHost, never from inside a destination.
+ *
  * Correct pattern: `contentPadding = PaddingValues(bottom = bottomBarClearance())`
  * for scroll containers; the helper reads the raw inset from
  * `ViewCompat.getRootWindowInsets(LocalView.current)`, which the Scaffold cannot
@@ -51,9 +59,19 @@ class BottomBarInsetTrapRule(
 
     private var testSource = false
 
+    /** Import aliases that resolve to `androidx.compose.foundation.layout.imePadding` in the current file. */
+    private var imePaddingAliases: Set<String> = emptySet()
+
     override fun visitKtFile(file: org.jetbrains.kotlin.psi.KtFile) {
         val path = file.virtualFilePath.replace('\\', '/')
         testSource = "/src/test/" in path || "/src/androidTest/" in path
+        imePaddingAliases = file.importDirectives
+            .mapNotNull { directive ->
+                directive.aliasName?.takeIf {
+                    directive.importedFqName?.asString().orEmpty().endsWith(".imePadding")
+                }
+            }
+            .toSet()
         super.visitKtFile(file)
     }
 
@@ -100,6 +118,21 @@ class BottomBarInsetTrapRule(
         super.visitCallExpression(expression)
         if (testSource) return
         val callee = expression.calleeExpression?.text.orEmpty()
+        if (callee == "imePadding" || callee.endsWith(".imePadding") || callee in imePaddingAliases) {
+            report(
+                CodeSmell(
+                    issue = issue,
+                    entity = Entity.from(expression),
+                    message =
+                        "Modifier.imePadding() double-pads inside a screen: MainActivity's " +
+                            "NavHost is the single owner of the bottom edge and already applies " +
+                            "max(ime, navClearance) to every destination. Remove the screen-local " +
+                            "IME padding; the composer/content sits flush above the keyboard " +
+                            "through the NavHost inset.",
+                ),
+            )
+            return
+        }
         if (callee != "padding" && callee != "PaddingValues" &&
             !callee.endsWith(".padding") && !callee.endsWith(".PaddingValues")
         ) {

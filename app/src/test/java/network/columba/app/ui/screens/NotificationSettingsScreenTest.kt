@@ -20,20 +20,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.clearAllMocks
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.NotificationPrivacyLevel
-import network.columba.app.notifications.NotificationHelper
-import network.columba.app.repository.SettingsRepository
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.NotificationSettingsViewModel
-import org.junit.After
+import network.columba.app.viewmodel.NotificationSettingsState
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -73,70 +65,31 @@ class NotificationSettingsScreenTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val notificationsEnabled = MutableStateFlow(true)
-    private val receivedMessage = MutableStateFlow(true)
-    private val receivedMessageFavorite = MutableStateFlow(true)
-    private val heardAnnounce = MutableStateFlow(true)
-    private val privacyLevel = MutableStateFlow(NotificationPrivacyLevel.NAME_ONLY)
-    private val announceDirectOnly = MutableStateFlow(true)
-    private val announceExcludeTcp = MutableStateFlow(false)
-    private val bleConnected = MutableStateFlow(false)
-    private val bleDisconnected = MutableStateFlow(true)
-    private val permissionRequested = MutableStateFlow(false)
+    /** The screen state the fixture callbacks write through to, the way the real ViewModel does. */
+    private val state =
+        MutableStateFlow(
+            NotificationSettingsState(
+                notificationsEnabled = true,
+                receivedMessage = true,
+                receivedMessageFavorite = true,
+                heardAnnounce = true,
+                announceDirectOnly = true,
+                announceExcludeTcp = false,
+                bleConnected = false,
+                bleDisconnected = true,
+                privacyLevel = NotificationPrivacyLevel.NAME_ONLY,
+                hasRequestedNotificationPermission = false,
+                isLoading = false,
+            ),
+        )
 
     /** Every persist the screen caused, in order, as `method=value`. */
     private val persisted = mutableListOf<String>()
-
-    private lateinit var settingsRepository: SettingsRepository
-    private lateinit var notificationHelper: NotificationHelper
 
     @Before
     fun setUp() {
         persisted.clear()
         shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        settingsRepository =
-            mockk<SettingsRepository>().apply {
-                every { notificationsEnabledFlow } returns this@NotificationSettingsScreenTest.notificationsEnabled
-                every { notificationReceivedMessageFlow } returns receivedMessage
-                every { notificationReceivedMessageFavoriteFlow } returns receivedMessageFavorite
-                every { notificationHeardAnnounceFlow } returns heardAnnounce
-                every { notificationPrivacyLevelFlow } returns privacyLevel
-                every { notificationAnnounceDirectOnlyFlow } returns announceDirectOnly
-                every { notificationAnnounceExcludeTcpFlow } returns announceExcludeTcp
-                every { notificationBleConnectedFlow } returns bleConnected
-                every { notificationBleDisconnectedFlow } returns bleDisconnected
-                every { hasRequestedNotificationPermissionFlow } returns permissionRequested
-                coEvery { saveNotificationsEnabled(any()) } answers { persist("notificationsEnabled", notificationsEnabled, firstArg()) }
-                coEvery { saveNotificationReceivedMessage(any()) } answers { persist("receivedMessage", receivedMessage, firstArg()) }
-                coEvery { saveNotificationReceivedMessageFavorite(any()) } answers {
-                    persist("receivedMessageFavorite", receivedMessageFavorite, firstArg())
-                }
-                coEvery { saveNotificationHeardAnnounce(any()) } answers { persist("heardAnnounce", heardAnnounce, firstArg()) }
-                coEvery { saveNotificationAnnounceDirectOnly(any()) } answers {
-                    persist("announceDirectOnly", announceDirectOnly, firstArg())
-                }
-                coEvery { saveNotificationAnnounceExcludeTcp(any()) } answers {
-                    persist("announceExcludeTcp", announceExcludeTcp, firstArg())
-                }
-                coEvery { saveNotificationBleConnected(any()) } answers { persist("bleConnected", bleConnected, firstArg()) }
-                coEvery { saveNotificationBleDisconnected(any()) } answers {
-                    persist("bleDisconnected", bleDisconnected, firstArg())
-                }
-                coEvery { markNotificationPermissionRequested() } just Runs
-            }
-        notificationHelper =
-            mockk<NotificationHelper>().apply {
-                coEvery { setMessagePrivacyLevel(any()) } answers {
-                    val level = firstArg<NotificationPrivacyLevel>()
-                    persisted += "privacyLevel=$level"
-                    privacyLevel.value = level
-                }
-            }
-    }
-
-    @After
-    fun tearDown() {
-        clearAllMocks()
     }
 
     @Test
@@ -190,8 +143,7 @@ class NotificationSettingsScreenTest {
 
     @Test
     fun heardAnnounceSwitchOn_persistsAndRevealsTheIndentedSubOptions() {
-        heardAnnounce.value = false
-        announceDirectOnly.value = false
+        state.value = state.value.copy(heardAnnounce = false, announceDirectOnly = false)
         showScreen()
         composeRule.onNodeWithText(resText(R.string.settings_notif_type_direct_only)).assertDoesNotExist()
         composeRule.onNodeWithText(resText(R.string.settings_notif_type_exclude_tcp)).assertDoesNotExist()
@@ -266,8 +218,7 @@ class NotificationSettingsScreenTest {
 
     @Test
     fun masterOff_disablesEveryPreferenceControlAndPersistsNothing() {
-        notificationsEnabled.value = false
-        heardAnnounce.value = false
+        state.value = state.value.copy(notificationsEnabled = false, heardAnnounce = false)
         showScreen()
         // Announce off removes the two indented rows, so the switches are master + five rows.
         composeRule.onAllNodes(hasRole(Role.Switch)).assertCountEquals(6)
@@ -286,7 +237,7 @@ class NotificationSettingsScreenTest {
 
     @Test
     fun masterOffWithAnnounceOn_disablesIndentedSubOptionsAndPersistsNothing() {
-        notificationsEnabled.value = false
+        state.value = state.value.copy(notificationsEnabled = false)
         showScreen()
         // Announce on keeps the two indented rows rendered, so this is the only master-off
         // layout where their `enabled = masterEnabled` wiring is observable.
@@ -298,21 +249,34 @@ class NotificationSettingsScreenTest {
         assertPersisted(emptyList())
     }
 
-    /** Records the call and writes through to [backing], the way the real repository does. */
-    private fun persist(
+    /** Records the persist and writes through to the rendered state, the way the real ViewModel does. */
+    private fun persistToggle(
         name: String,
-        backing: MutableStateFlow<Boolean>,
-        value: Boolean,
-    ) {
-        persisted += "$name=$value"
-        backing.value = value
-    }
+        field: (NotificationSettingsState, Boolean) -> NotificationSettingsState,
+    ): (Boolean) -> Unit =
+        { enabled ->
+            persisted += "$name=$enabled"
+            state.value = field(state.value, enabled)
+        }
 
     private fun showScreen(onNavigateBack: () -> Unit = {}) {
         composeRule.setContent {
             NotificationSettingsScreen(
                 onNavigateBack = onNavigateBack,
-                viewModel = NotificationSettingsViewModel(settingsRepository, notificationHelper),
+                state = state.collectAsState().value,
+                onToggleNotificationsEnabled = persistToggle("notificationsEnabled") { s, v -> s.copy(notificationsEnabled = v) },
+                onSetNotificationPrivacyLevel = { level ->
+                    persisted += "privacyLevel=$level"
+                    state.value = state.value.copy(privacyLevel = level)
+                },
+                onToggleReceivedMessage = persistToggle("receivedMessage") { s, v -> s.copy(receivedMessage = v) },
+                onToggleReceivedMessageFavorite = persistToggle("receivedMessageFavorite") { s, v -> s.copy(receivedMessageFavorite = v) },
+                onToggleHeardAnnounce = persistToggle("heardAnnounce") { s, v -> s.copy(heardAnnounce = v) },
+                onToggleAnnounceDirectOnly = persistToggle("announceDirectOnly") { s, v -> s.copy(announceDirectOnly = v) },
+                onToggleAnnounceExcludeTcp = persistToggle("announceExcludeTcp") { s, v -> s.copy(announceExcludeTcp = v) },
+                onToggleBleConnected = persistToggle("bleConnected") { s, v -> s.copy(bleConnected = v) },
+                onToggleBleDisconnected = persistToggle("bleDisconnected") { s, v -> s.copy(bleDisconnected = v) },
+                onMarkNotificationPermissionRequested = {},
             )
         }
         composeRule.waitForIdle()

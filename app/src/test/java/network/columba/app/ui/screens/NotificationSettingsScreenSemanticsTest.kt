@@ -5,23 +5,11 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.clearAllMocks
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.NotificationPrivacyLevel
-import network.columba.app.notifications.NotificationHelper
-import network.columba.app.repository.SettingsRepository
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
-import network.columba.app.viewmodel.NotificationSettingsViewModel
-import org.junit.After
+import network.columba.app.viewmodel.NotificationSettingsState
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -60,33 +48,14 @@ class NotificationSettingsScreenSemanticsTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val notificationsEnabled = MutableStateFlow(true)
-    private val receivedMessage = MutableStateFlow(true)
-    private val receivedMessageFavorite = MutableStateFlow(true)
-    private val heardAnnounce = MutableStateFlow(true)
-    private val privacyLevel = MutableStateFlow(NotificationPrivacyLevel.NAME_ONLY)
-    private val announceDirectOnly = MutableStateFlow(true)
-    private val announceExcludeTcp = MutableStateFlow(false)
-    private val bleConnected = MutableStateFlow(false)
-    private val bleDisconnected = MutableStateFlow(true)
-    private val permissionRequested = MutableStateFlow(false)
-
-    private lateinit var settingsRepository: SettingsRepository
-
     @Before
     fun grantNotificationPermission() {
         shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        settingsRepository = strictRepository()
-    }
-
-    @After
-    fun tearDown() {
-        clearAllMocks()
     }
 
     @Test
     fun allTypesEnabledWithAnnounceSubOptions_matchesSemanticsSnapshot() {
-        showScreen(viewModel())
+        showScreen(populatedState())
         val tree = rootTree()
         assertSnapshot(
             name = "NotificationSettingsScreen-allTypesWithSubOptions",
@@ -117,10 +86,7 @@ class NotificationSettingsScreenSemanticsTest {
 
     @Test
     fun masterDisabledWithAnnounceOff_matchesSemanticsSnapshot() {
-        notificationsEnabled.value = false
-        heardAnnounce.value = false
-        privacyLevel.value = NotificationPrivacyLevel.FULL
-        showScreen(viewModel())
+        showScreen(populatedState().copy(notificationsEnabled = false, heardAnnounce = false, privacyLevel = NotificationPrivacyLevel.FULL))
         val tree = rootTree()
         assertSnapshot(
             name = "NotificationSettingsScreen-masterDisabled",
@@ -146,7 +112,7 @@ class NotificationSettingsScreenSemanticsTest {
 
     @Test
     fun loadingState_matchesSemanticsSnapshot() {
-        showScreen(loadingViewModel())
+        showScreen(NotificationSettingsState(isLoading = true))
         val tree = rootTree()
         assertSnapshot(
             name = "NotificationSettingsScreen-loading",
@@ -164,44 +130,37 @@ class NotificationSettingsScreenSemanticsTest {
         )
     }
 
-    /** The flow boundary the existing screen tests already fake; save calls are inert here. */
-    private fun strictRepository(): SettingsRepository =
-        mockk<SettingsRepository>().apply {
-            every { notificationsEnabledFlow } returns this@NotificationSettingsScreenSemanticsTest.notificationsEnabled
-            every { notificationReceivedMessageFlow } returns receivedMessage
-            every { notificationReceivedMessageFavoriteFlow } returns receivedMessageFavorite
-            every { notificationHeardAnnounceFlow } returns heardAnnounce
-            every { notificationPrivacyLevelFlow } returns privacyLevel
-            every { notificationAnnounceDirectOnlyFlow } returns announceDirectOnly
-            every { notificationAnnounceExcludeTcpFlow } returns announceExcludeTcp
-            every { notificationBleConnectedFlow } returns bleConnected
-            every { notificationBleDisconnectedFlow } returns bleDisconnected
-            every { hasRequestedNotificationPermissionFlow } returns permissionRequested
-            coEvery { saveNotificationsEnabled(any()) } just Runs
-            coEvery { saveNotificationReceivedMessage(any()) } just Runs
-            coEvery { saveNotificationReceivedMessageFavorite(any()) } just Runs
-            coEvery { saveNotificationHeardAnnounce(any()) } just Runs
-            coEvery { saveNotificationAnnounceDirectOnly(any()) } just Runs
-            coEvery { saveNotificationAnnounceExcludeTcp(any()) } just Runs
-            coEvery { saveNotificationBleConnected(any()) } just Runs
-            coEvery { saveNotificationBleDisconnected(any()) } just Runs
-            coEvery { markNotificationPermissionRequested() } just Runs
-        }
+    /** The fully-populated state the first two snapshots render with (VM defaults, NAME_ONLY privacy). */
+    private fun populatedState(): NotificationSettingsState =
+        NotificationSettingsState(
+            notificationsEnabled = true,
+            receivedMessage = true,
+            receivedMessageFavorite = true,
+            heardAnnounce = true,
+            announceDirectOnly = true,
+            announceExcludeTcp = false,
+            bleConnected = false,
+            bleDisconnected = true,
+            privacyLevel = NotificationPrivacyLevel.NAME_ONLY,
+            hasRequestedNotificationPermission = false,
+            isLoading = false,
+        )
 
-    private fun viewModel(): NotificationSettingsViewModel = NotificationSettingsViewModel(settingsRepository, mockk<NotificationHelper>())
-
-    /** Same screen, same ViewModel: one source flow that never emits keeps `isLoading` true. */
-    private fun loadingViewModel(): NotificationSettingsViewModel {
-        val never: Flow<Boolean> = MutableSharedFlow()
-        every { settingsRepository.notificationsEnabledFlow } returns never
-        return NotificationSettingsViewModel(settingsRepository, mockk<NotificationHelper>())
-    }
-
-    private fun showScreen(viewModel: NotificationSettingsViewModel) {
+    private fun showScreen(state: NotificationSettingsState) {
         composeRule.setContent {
             NotificationSettingsScreen(
                 onNavigateBack = {},
-                viewModel = viewModel,
+                state = state,
+                onToggleNotificationsEnabled = {},
+                onSetNotificationPrivacyLevel = {},
+                onToggleReceivedMessage = {},
+                onToggleReceivedMessageFavorite = {},
+                onToggleHeardAnnounce = {},
+                onToggleAnnounceDirectOnly = {},
+                onToggleAnnounceExcludeTcp = {},
+                onToggleBleConnected = {},
+                onToggleBleDisconnected = {},
+                onMarkNotificationPermissionRequested = {},
             )
         }
         composeRule.waitForIdle()

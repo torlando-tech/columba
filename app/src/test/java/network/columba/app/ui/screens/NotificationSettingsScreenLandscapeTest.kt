@@ -23,14 +23,10 @@ import org.robolectric.annotation.Config
 class NotificationSettingsScreenLandscapeTest : NotificationSettingsScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsNotificationPreferencesReachable() {
-        val viewModel = allPreferencesOnViewModel()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
-                    NotificationSettingsScreen(
-                        onNavigateBack = {},
-                        viewModel = viewModel,
-                    )
+                    renderScreen(allPreferencesOnState())
                 }
             }
         }

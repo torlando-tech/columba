@@ -17,6 +17,14 @@
     <string name="preset_theme_expressive_label">Expressive</string>
     <string name="preset_theme_expressive_desc">Purple/lavender palette with sage/mint green accents</string>
 
+    <!-- NotificationSettingsScreen migration; :app copies intentionally kept -->
+    <string name="message_privacy_level_full_name">Name and message</string>
+    <string name="message_privacy_level_full_desc">Notifications show the sender\'s name and the message text.</string>
+    <string name="message_privacy_level_name_only_name">Name only</string>
+    <string name="message_privacy_level_name_only_desc">Notifications show the sender\'s name, never the message text.</string>
+    <string name="message_privacy_level_none_name">No name or message</string>
+    <string name="message_privacy_level_none_desc">Notifications only say that a message arrived.</string>
+
     <!-- Wave 1B component migration (harness issues 017-030); :app copies intentionally kept -->
     <string name="profile_icon_description">Profile icon</string>
     <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>

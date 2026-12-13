@@ -23,15 +23,11 @@ import org.robolectric.annotation.GraphicsMode
 class NotificationSettingsScreenFontScaleTest : NotificationSettingsScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsNotificationPreferencesReachable() {
-        val viewModel = allPreferencesOnViewModel()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
-                        NotificationSettingsScreen(
-                            onNavigateBack = {},
-                            viewModel = viewModel,
-                        )
+                        renderScreen(allPreferencesOnState())
                     }
                 }
             }

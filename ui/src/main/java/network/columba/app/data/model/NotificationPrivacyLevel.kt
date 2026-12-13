@@ -1,7 +1,7 @@
 package network.columba.app.data.model
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * How much a received-message notification reveals.

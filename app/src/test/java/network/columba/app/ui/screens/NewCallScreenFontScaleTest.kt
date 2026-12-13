@@ -24,14 +24,14 @@ import org.robolectric.annotation.GraphicsMode
 class NewCallScreenFontScaleTest : NewCallScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsModeSelectionReachable() {
-        val viewModel = stackedRecentsViewModel()
+        val recents = stackedRecents()
         composeRule.setContent {
             WithFontScale(FONT_SCALE) {
                 NewCallScreen(
+                    recentDestinations = recents,
                     onBackClick = {},
                     onModeSelected = {},
                     onRecentSelected = {},
-                    viewModel = viewModel,
                 )
             }
         }

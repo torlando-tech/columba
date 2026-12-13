@@ -4,14 +4,10 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.NewCallInputMode
-import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.NewCallRecentDestination
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -116,16 +112,12 @@ class NewCallScreenSemanticsTest {
     }
 
     private fun render(recents: List<NewCallRecentDestination>) {
-        val viewModel =
-            mockk<NewCallPickerViewModel>().apply {
-                every { this@apply.recentDestinations } returns MutableStateFlow(recents)
-            }
         composeRule.setContent {
             NewCallScreen(
+                recentDestinations = recents,
                 onBackClick = {},
                 onModeSelected = {},
                 onRecentSelected = {},
-                viewModel = viewModel,
             )
         }
         composeRule.waitForIdle()

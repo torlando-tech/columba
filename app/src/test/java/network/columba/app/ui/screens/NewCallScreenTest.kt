@@ -10,13 +10,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.NewCallInputMode
-import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.NewCallRecentDestination
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -166,17 +162,13 @@ class NewCallScreenTest {
     /** Renders the real screen with all three callbacks wired to one ordered log — no silent no-ops. */
     private fun renderAndRecord(recents: List<NewCallRecentDestination>): MutableList<Callback> {
         val calls = mutableListOf<Callback>()
-        val viewModel =
-            mockk<NewCallPickerViewModel>().apply {
-                every { this@apply.recentDestinations } returns MutableStateFlow(recents)
-            }
         composeRule.setContent {
             MaterialTheme {
                 NewCallScreen(
+                    recentDestinations = recents,
                     onBackClick = { calls += Callback.Back },
                     onModeSelected = { calls += Callback.ModeSelected(it) },
                     onRecentSelected = { calls += Callback.RecentSelected(it) },
-                    viewModel = viewModel,
                 )
             }
         }

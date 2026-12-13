@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollToNode
 import network.columba.app.test.CallDetailsTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
+import network.columba.app.ui.model.CodecProfile
 import network.columba.app.viewmodel.BlockLookupState
 import network.columba.app.viewmodel.CallDetailsState
 import org.junit.After
@@ -217,10 +218,16 @@ class CallDetailsScreenSemanticsTest {
     private fun renderScreen(state: CallDetailsState) {
         composeRule.setContent {
             CallDetailsScreen(
+                state = state,
+                callAgainFailureName = null,
                 onBack = {},
                 onCallAgain = { _, _, _ -> },
                 onViewPeer = {},
-                viewModel = CallDetailsTestFixtures.viewModel(state),
+                onToggleBlocked = {},
+                onDelete = {},
+                onConsumeCallAgainFailure = {},
+                onResolveCurrentPeerDestination = {},
+                onGetRecommendedCodecProfile = { CodecProfile.DEFAULT },
             )
         }
         composeRule.waitForIdle()

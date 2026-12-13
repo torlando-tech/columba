@@ -26,19 +26,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import network.columba.app.R
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.viewmodel.NewCallInputMode
-import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.NewCallRecentDestination
 
 /**
@@ -50,12 +46,11 @@ import network.columba.app.viewmodel.NewCallRecentDestination
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewCallScreen(
+    recentDestinations: List<NewCallRecentDestination>,
     onBackClick: () -> Unit,
     onModeSelected: (NewCallInputMode) -> Unit,
     onRecentSelected: (NewCallRecentDestination) -> Unit,
-    viewModel: NewCallPickerViewModel = hiltViewModel(),
 ) {
-    val recentDestinations by viewModel.recentDestinations.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
             TopAppBar(

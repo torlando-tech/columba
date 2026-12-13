@@ -165,6 +165,7 @@ import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.NotificationSettingsViewModel
+import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
@@ -2623,7 +2624,10 @@ fun ColumbaNavigation(
 
                             // New call — manual destination entry (identity or LXST destination hash)
                             appComposable(AppDestination.NEW_CALL) {
+                                val newCallPickerViewModel: NewCallPickerViewModel = hiltViewModel()
+                                val recentDestinations by newCallPickerViewModel.recentDestinations.collectAsStateWithLifecycle()
                                 NewCallScreen(
+                                    recentDestinations = recentDestinations,
                                     onBackClick = { navController.popBackStack() },
                                     onModeSelected = { mode ->
                                         val modeSegment =

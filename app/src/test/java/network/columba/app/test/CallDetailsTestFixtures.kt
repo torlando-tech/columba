@@ -1,15 +1,8 @@
 package network.columba.app.test
 
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.viewmodel.BlockLookupState
 import network.columba.app.viewmodel.CallDetailsState
-import network.columba.app.viewmodel.CallDetailsViewModel
 
 /**
  * Boundary fakes for the call-details harness tasks
@@ -80,18 +73,4 @@ object CallDetailsTestFixtures {
             localIdentityMatches = localIdentityMatches,
         )
 
-    /**
-     * [CallDetailsViewModel] doubled for the screen-level composable: the two state flows it
-     * collects, the deletion signal whose emission routes it to `onBack`, and the one
-     * consumption it performs. Anything else the screen starts calling fails the test loudly
-     * instead of returning a default.
-     */
-    fun viewModel(state: CallDetailsState): CallDetailsViewModel {
-        val viewModel = mockk<CallDetailsViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.callAgainFailure } returns MutableStateFlow(null)
-        every { viewModel.deleted } returns MutableSharedFlow()
-        every { viewModel.consumeCallAgainFailure() } just Runs
-        return viewModel
-    }
 }

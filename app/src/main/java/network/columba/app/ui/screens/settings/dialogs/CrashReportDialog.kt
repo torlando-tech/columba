@@ -82,11 +82,12 @@ fun CrashReportDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (crashReport.message != null) {
+                val message = crashReport.message
+                if (message != null) {
                     Text(
                         text =
-                            crashReport.message.take(100) +
-                                if (crashReport.message.length > 100) "..." else "",
+                            message.take(100) +
+                                if (message.length > 100) "..." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

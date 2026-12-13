@@ -31,8 +31,6 @@ import network.columba.app.rns.api.model.CallState
 import network.columba.app.rns.api.model.VoiceCallState
 import network.columba.app.ui.model.CodecProfile
 
-enum class BlockLookupState { LOADING, BLOCKED, UNBLOCKED, ERROR }
-
 const val CALL_AGAIN_FAILURE_RESULT = "callAgainFailure"
 private const val LIVE_OWNERSHIP_RETRY_MILLIS = 500L
 

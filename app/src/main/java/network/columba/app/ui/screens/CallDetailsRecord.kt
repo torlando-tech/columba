@@ -32,7 +32,7 @@ import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.viewmodel.BlockLookupState
 
 @Composable
-internal fun CallDetailsRecord(
+fun CallDetailsRecord(
     record: CallHistoryRecord,
     blockState: BlockLookupState,
     actionError: Boolean,

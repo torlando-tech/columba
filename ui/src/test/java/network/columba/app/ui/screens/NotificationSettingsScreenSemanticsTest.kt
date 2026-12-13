@@ -30,9 +30,9 @@ import java.io.File
  *    rows gone),
  *  - `isLoading` (only the progress indicator; none of the cards exist yet).
  *
- * The screen is rendered over the production [NotificationSettingsViewModel] with `SettingsRepository`
- * faked at the flow boundary, exactly as `NotificationSettingsScreenPermissionTest` does, so the
- * state→tree mapping is characterized rather than stubbed. `POST_NOTIFICATIONS` is granted so the
+ * The screen is rendered over a fixed [NotificationSettingsState] with recorded callbacks (the hoist
+ * removed the ViewModel from the screen's signature), exactly as `NotificationSettingsScreenPermissionTest`
+ * does, so the state→tree mapping is characterized rather than stubbed. `POST_NOTIFICATIONS` is granted so the
  * TOR-31 warning card (already characterized in issue 026) is not part of these trees. The loading
  * state keeps the combine silent by handing it one flow that never emits.
  *

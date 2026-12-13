@@ -25,8 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.data.model.ModemPreset
-import network.columba.app.viewmodel.RNodeWizardViewModel
 
 /**
  * Step 3: Modem Preset Selection
@@ -43,9 +40,11 @@ import network.columba.app.viewmodel.RNodeWizardViewModel
  * the LoRa modulation parameters (SF, BW, CR).
  */
 @Composable
-fun ModemPresetStep(viewModel: RNodeWizardViewModel) {
-    val state by viewModel.state.collectAsState()
-    val presets = viewModel.getModemPresets()
+fun ModemPresetStep(
+    selectedModemPreset: ModemPreset,
+    presets: List<ModemPreset>,
+    onSelectModemPreset: (ModemPreset) -> Unit,
+) {
 
     Column(
         modifier =
@@ -80,8 +79,8 @@ fun ModemPresetStep(viewModel: RNodeWizardViewModel) {
             ) { preset ->
                 ModemPresetCard(
                     preset = preset,
-                    isSelected = state.selectedModemPreset == preset,
-                    onClick = { viewModel.selectModemPreset(preset) },
+                    isSelected = selectedModemPreset == preset,
+                    onClick = { onSelectModemPreset(preset) },
                 )
             }
         }

@@ -2,6 +2,10 @@ package network.columba.app.ui.screens.rnode
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -9,17 +13,10 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.ModemPreset
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.test.snapshotTree
-import network.columba.app.viewmodel.RNodeWizardViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,24 +44,24 @@ class ModemPresetStepTest {
 
     @Test
     fun firstCardClick_selectsShortTurbo() {
-        val viewModel = render(RNodeWizardState()).viewModel
+        val harness = render(RNodeWizardState())
 
         composeRule.onNode(hasScrollAction()).performScrollToIndex(0)
         composeRule.onNodeWithText("Short Turbo").performClick()
 
-        verify(exactly = 1) { viewModel.selectModemPreset(ModemPreset.SHORT_TURBO) }
+        assertEquals(listOf(ModemPreset.SHORT_TURBO), harness.selected)
         // the click consumed the row, not a scroll or a sibling
         composeRule.onNodeWithText("Short Turbo").assertIsDisplayed()
     }
 
     @Test
     fun lastCardClick_selectsLongSlow() {
-        val viewModel = render(RNodeWizardState()).viewModel
+        val harness = render(RNodeWizardState())
 
         composeRule.onNode(hasScrollAction()).performScrollToIndex(ModemPreset.entries.size - 1)
         composeRule.onNodeWithText("Long Slow").performClick()
 
-        verify(exactly = 1) { viewModel.selectModemPreset(ModemPreset.LONG_SLOW) }
+        assertEquals(listOf(ModemPreset.LONG_SLOW), harness.selected)
         // the click consumed the row, not a scroll or a sibling
         composeRule.onNodeWithText("Long Slow").assertIsDisplayed()
     }
@@ -93,6 +90,7 @@ class ModemPresetStepTest {
     @Test
     fun selectionChangeAfterRender_checkIndicatorFollowsLiveState() {
         val harness = render(RNodeWizardState())
+        composeRule.waitForIdle()
 
         // at rest on the DEFAULT row: its Recommended chip and its check
         // indicator
@@ -109,10 +107,10 @@ class ModemPresetStepTest {
             restTree.contains("ContentDescription = '[Selected]'"),
         )
 
-        // change the state after rendering: a component that stopped
-        // collecting would keep showing the old selection
-        harness.stateFlow.value =
-            RNodeWizardState(selectedModemPreset = ModemPreset.LONG_SLOW)
+        // change the state after rendering: a caller that stopped passing the
+        // new selection would keep showing the old one
+        harness.setState(RNodeWizardState(selectedModemPreset = ModemPreset.LONG_SLOW))
+        composeRule.waitForIdle()
 
         composeRule.onNode(hasScrollAction()).performScrollToIndex(ModemPreset.entries.size - 1)
         val movedTree = composeRule.onAllNodes(isRoot())[0].snapshotTree()
@@ -138,22 +136,26 @@ class ModemPresetStepTest {
     }
 
     private class Harness(
-        val viewModel: RNodeWizardViewModel,
-        val stateFlow: MutableStateFlow<RNodeWizardState>,
+        val selected: MutableList<ModemPreset>,
+        val setState: (RNodeWizardState) -> Unit,
     )
 
     private fun render(state: RNodeWizardState): Harness {
-        val viewModel = mockk<RNodeWizardViewModel>()
-        val stateFlow = MutableStateFlow(state)
-        every { viewModel.state } returns stateFlow
-        every { viewModel.getModemPresets() } returns ModemPreset.entries
-        every { viewModel.selectModemPreset(any()) } just Runs
+        val selected = mutableListOf<ModemPreset>()
+        var update: ((RNodeWizardState) -> Unit)? = null
         composeRule.setContent {
+            var current by remember { mutableStateOf(state) }
+            update = { current = it }
             MaterialTheme {
-                ModemPresetStep(viewModel = viewModel)
+                ModemPresetStep(
+                    selectedModemPreset = current.selectedModemPreset,
+                    presets = ModemPreset.entries,
+                    onSelectModemPreset = { selected.add(it) },
+                )
             }
         }
-        composeRule.waitForIdle()
-        return Harness(viewModel, stateFlow)
+        return Harness(selected) { newState ->
+            update?.invoke(newState)
+        }
     }
 }

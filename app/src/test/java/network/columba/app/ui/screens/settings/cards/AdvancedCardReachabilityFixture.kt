@@ -137,6 +137,7 @@ abstract class AdvancedCardReachabilityFixture {
                                 AdvancedCard(
                                     isExpanded = true,
                                     onExpandedChange = {},
+                                    crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
                                     transportNodeEnabled = true,
                                     onTransportNodeToggle = {},
                                     shareInstanceHostingEnabled = true,

@@ -62,7 +62,7 @@ import androidx.core.content.PermissionChecker
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.ui.components.NotificationPermissionWarningCard
 import network.columba.app.ui.components.NotificationPrivacyChooser

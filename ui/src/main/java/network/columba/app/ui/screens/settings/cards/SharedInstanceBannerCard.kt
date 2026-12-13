@@ -49,7 +49,7 @@ import network.columba.app.ui.R
  * - This instance is itself hosting a shared instance (python backend)
  * - The user enabled hosting but a co-located master is in the way (conflict)
  */
-internal fun shouldShowSharedInstanceBanner(
+fun shouldShowSharedInstanceBanner(
     isSharedInstance: Boolean,
     sharedInstanceOnline: Boolean,
     wasUsingSharedInstance: Boolean,

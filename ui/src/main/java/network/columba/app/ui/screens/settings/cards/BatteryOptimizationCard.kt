@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.BackendCapabilities
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.ui.components.LocalCapabilities

@@ -11,7 +11,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.snapshotTree
@@ -479,13 +479,18 @@ class AutoAnnounceCardSemanticsTest {
         return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
     }
 
-    /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
+    /** Resolves `ui/src/test/resources/semantics/<name>.txt`, from the module or the repo root. */
     private fun snapshotFile(name: String): File {
-        var dir = File("").absoluteFile
+        val cwd = File("").absoluteFile
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
+            .map { File(cwd, it) }
+            .firstOrNull { it.isDirectory }
+            ?.let { return File(it, "$name.txt") }
+        var dir = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     companion object {

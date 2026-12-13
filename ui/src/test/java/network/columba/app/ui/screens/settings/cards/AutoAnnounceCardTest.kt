@@ -20,7 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.AutoAnnounceTestFixtures
 import network.columba.app.test.AutoAnnounceTestFixtures.CardConfig
 import network.columba.app.test.RegisterComponentActivityRule

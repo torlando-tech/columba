@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.ui.components.CodecSelectionDialog
 import network.columba.app.ui.components.ProfileIcon
@@ -51,7 +51,6 @@ import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.viewmodel.BlockLookupState
 import network.columba.app.viewmodel.CallDetailsState
-import network.columba.app.viewmodel.CallDetailsViewModel
 import network.columba.app.viewmodel.CallInitiationFailure
 
 @OptIn(ExperimentalMaterial3Api::class)

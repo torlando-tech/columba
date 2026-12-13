@@ -105,7 +105,10 @@ object BatteryOptimizationManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return false // No Doze mode
         }
+        return isExemptionPromptDue(context)
+    }
 
+    private fun isExemptionPromptDue(context: Context): Boolean {
         // Check if already exempted
         if (isIgnoringBatteryOptimizations(context)) {
             return false // Already exempted, no need to prompt

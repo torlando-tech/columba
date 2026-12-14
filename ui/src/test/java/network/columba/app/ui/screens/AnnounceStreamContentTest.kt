@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens
 
+import androidx.compose.runtime.mutableStateOf
 import android.app.Application
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -221,15 +222,33 @@ class AnnounceStreamContentTest {
         val rows = AnnounceStreamTestFixtures.announceRange(ROW_COUNT)
         val stub = viewModelWith(announces = rows, searchQuery = QUERY)
 
-        renderContent(stub)
+        // Wire the callback into snapshot state so the host recomposes with the blanked
+        // query — the same round-trip the ViewModel's `searchQuery` flow performs.
+        val query = mutableStateOf(QUERY)
+        composeRule.setContent {
+            AnnounceStreamContent(
+                announces = stub.announces,
+                searchQuery = query.value,
+                onSearchQueryChange = { query.value = it; stub.searchQueryChanges += it },
+                selectedNodeTypes = stub.selectedNodeTypes,
+                showAudioAnnounces = stub.showAudioAnnounces,
+                selectedInterfaceTypes = stub.selectedInterfaceTypes,
+                rowEdits = stub.rowEdits,
+                onPeerClick = { _, _ -> },
+                onStartChat = { _, _ -> },
+            )
+        }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithText(formatRes(R.string.search_filter_chip, QUERY)).assertIsDisplayed()
 
         composeRule.onNodeWithText(formatRes(R.string.search_filter_chip, QUERY)).performClick()
+        composeRule.waitForIdle()
 
-        // The hoisted seam records the blanking write; the chip vanishes when the host
-        // recomposes with the new query, which the recording pins here.
+        // The blanking write reached the seam AND the chip vanished with it, while the
+        // list stayed mounted throughout (paging is independent of the query).
         assertEquals(listOf(""), stub.searchQueryChanges)
+        composeRule.onNodeWithText(formatRes(R.string.search_filter_chip, QUERY)).assertDoesNotExist()
         for (row in rows) {
             composeRule.onNodeWithText(row.peerName).assertIsDisplayed()
         }

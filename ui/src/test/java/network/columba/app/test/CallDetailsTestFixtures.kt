@@ -72,5 +72,4 @@ object CallDetailsTestFixtures {
             canStartCall = canStartCall,
             localIdentityMatches = localIdentityMatches,
         )
-
 }

@@ -80,7 +80,13 @@ data class ChatsScreenFixture(
         onSaveToContacts: (Conversation) -> Unit = {},
         onRemoveFromContacts: (String) -> Unit = {},
         onDeleteConversation: (String) -> Unit = {},
-        onBlockUser: (peerHash: String, peerIdentityHash: String?, displayName: String?, deleteConversation: Boolean, blackholeEnabled: Boolean) -> Unit = { _, _, _, _, _ -> },
+        onBlockUser: (
+            peerHash: String,
+            peerIdentityHash: String?,
+            displayName: String?,
+            deleteConversation: Boolean,
+            blackholeEnabled: Boolean,
+        ) -> Unit = { _, _, _, _, _ -> },
     ) {
         // Read so a churn bump recomposes the whole Render body, rebuilding
         // every parameter object the screen receives — the shape of the

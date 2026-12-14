@@ -9,25 +9,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
-import network.columba.app.audio.CallMicrophoneAdmissionCoordinator
-import network.columba.app.audio.MicrophoneAdmissionArbiter
-import network.columba.app.data.repository.AnnounceRepository
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.model.CodecProfile
-import network.columba.app.viewmodel.CallViewModel
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -56,66 +44,31 @@ class VoiceCallScreenProfilePickerTest {
 
     private val composeTestRule get() = composeRule
 
-    private lateinit var telephony: RnsTelephony
-    private lateinit var contactRepository: ContactRepository
-    private lateinit var announceRepository: AnnounceRepository
-    private lateinit var callStateFlow: MutableStateFlow<CallState>
-    private lateinit var activeProfileCodeFlow: MutableStateFlow<Int?>
-    private lateinit var scope: CoroutineScope
-    private lateinit var viewModel: CallViewModel
+    private lateinit var harness: VoiceCallScreenHarness
 
     private fun resText(id: Int): String =
         ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     @Before
     fun setup() {
-        telephony = mockk()
-        callStateFlow = MutableStateFlow(CallState.Active(REMOTE_IDENTITY))
-        activeProfileCodeFlow = MutableStateFlow(CodecProfile.QUALITY_MEDIUM.code)
-        scope = CoroutineScope(Dispatchers.Unconfined)
-
-        every { telephony.callState } returns callStateFlow
-        every { telephony.isMuted } returns MutableStateFlow(false)
-        every { telephony.isSpeakerOn } returns MutableStateFlow(false)
-        every { telephony.isPttMode } returns MutableStateFlow(false)
-        every { telephony.isPttActive } returns MutableStateFlow(false)
-        every { telephony.remoteIdentity } returns MutableStateFlow<String?>(REMOTE_IDENTITY)
-        every { telephony.activeProfileCode } returns activeProfileCodeFlow
-        every { telephony.callMode } returns MutableStateFlow<String?>(null)
-        every { telephony.hasActiveCall() } returns true
-        coEvery { telephony.switchCallProfile(any()) } answers { }
-        coEvery { telephony.getCallAudioRoutes() } returns Result.success(emptyList())
-        coEvery { telephony.selectCallAudioRoute(any()) } answers { }
-
-        contactRepository = mockk()
-        announceRepository = mockk()
-        coEvery { contactRepository.getContact(any()) } returns null
-        coEvery { announceRepository.getAnnounce(any()) } returns null
-        coEvery { announceRepository.findByIdentityHash(any()) } returns null
-
-        viewModel =
-            CallViewModel(
-                contactRepository = contactRepository,
-                announceRepository = announceRepository,
-                telephony = telephony,
-                callMicrophoneCoordinator =
-                    CallMicrophoneAdmissionCoordinator(MicrophoneAdmissionArbiter(), telephony, scope),
+        harness =
+            VoiceCallScreenHarness(
+                initialCallState = CallState.Active(REMOTE_IDENTITY),
+                initialAudioRoutes = emptyList(),
+                peerNickname = null,
             )
+        harness.grantMicrophonePermission()
     }
 
     @After
     fun tearDown() {
-        scope.cancel()
+        harness.close()
     }
 
     private fun renderScreen() {
         composeTestRule.setContent {
             MaterialTheme {
-                VoiceCallScreen(
-                    destinationHash = REMOTE_IDENTITY,
-                    onEndCall = {},
-                    viewModel = viewModel,
-                )
+                harness.Screen()
             }
         }
     }
@@ -153,14 +106,14 @@ class VoiceCallScreenProfilePickerTest {
             .performClick()
         composeTestRule.waitForIdle()
 
-        coVerify(exactly = 1) { telephony.switchCallProfile(CodecProfile.BANDWIDTH_ULTRA_LOW.code) }
+        assertEquals(listOf(CodecProfile.BANDWIDTH_ULTRA_LOW), harness.switchedProfiles)
         // The sheet closes as soon as a profile is picked.
         composeTestRule.onNodeWithText(resText(R.string.call_profile_title)).assertDoesNotExist()
     }
 
     @Test
     fun `control is disabled before the call is established`() {
-        callStateFlow.value = CallState.Connecting(REMOTE_IDENTITY)
+        harness.callStateFlow.value = CallState.Connecting(REMOTE_IDENTITY)
         renderScreen()
 
         composeTestRule.onNodeWithTag("profileButton").assertIsNotEnabled()

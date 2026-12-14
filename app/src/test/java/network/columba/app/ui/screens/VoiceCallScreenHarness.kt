@@ -1,42 +1,36 @@
 package network.columba.app.ui.screens
-
 import android.Manifest
 import android.app.Application
 import android.media.AudioDeviceInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.audio.CallMicrophoneAdmissionCoordinator
-import network.columba.app.audio.MicrophoneAdmissionArbiter
-import network.columba.app.data.db.entity.ContactEntity
-import network.columba.app.data.repository.AnnounceRepository
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.rns.api.model.CallAudioRoute
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.ui.model.CodecProfile
-import network.columba.app.viewmodel.CallViewModel
 import org.robolectric.Shadows.shadowOf
+import java.util.Locale
 
 /**
- * Shared seam for the [VoiceCallScreen] harness classes (issue 100): the real screen over a real
- * [CallViewModel] over a strict `RnsTelephony` double, i.e. the same boundary
- * `VoiceCallScreenProfilePickerTest` already fakes. Nothing below that boundary is real here; the
- * screen, the view model and both in-call sheets are production composables.
+ * The seam-side rig for [VoiceCallScreen].
  *
- * The state the screen renders is driven through the exposed flows — flip [callStateFlow] or
- * [callModeFlow] and the screen recomposes through the view model, exactly as a live call would.
- * [audioRoutes] is read by the `getCallAudioRoutes` stub, so it is what the route picker and the
- * route label show, including after the screen's own refresh.
+ * After the state hoist the screen is pure state + callbacks: this rig plays
+ * the role the :app caller binding plays in production. State is driven
+ * through the exposed flows and the screen recomposes through the collected
+ * values, exactly as a live call would; every screen callback is recorded on
+ * this rig (and mirrored into the flows where the production caller would
+ * update the state, e.g. the mute toggle), so contract tests assert on the
+ * seam instead of on a view model.
  *
- * Naming follows the harness plan (§0.11): this file holds no test class, so CI's filename-based
- * shard discovery (classes in files ending `Test.kt`) cannot mistake it for one.
+ * [audioRoutes] is what [VoiceCallScreenHarness.refreshAudioRoutes] publishes,
+ * so it is what the route picker and the route label show, including after the
+ * screen's own refresh.
+ *
+ * Naming follows the harness plan (§0.11): this file holds no test class, so
+ * CI's filename-based shard discovery (classes in files ending `Test.kt`)
+ * cannot mistake it for one.
  */
 class VoiceCallScreenHarness(
     initialCallState: CallState = CallState.Active(IDENTITY_HASH),
@@ -53,80 +47,110 @@ class VoiceCallScreenHarness(
     val activeProfileCodeFlow = MutableStateFlow<Int?>(initialProfileCode)
     val callModeFlow = MutableStateFlow(initialCallMode)
 
-    /**
-     * What the `getCallAudioRoutes` stub answers, read per call. The view model queries it once when
-     * the call becomes Active, so a change made after construction only reaches the UI through a
-     * refresh — which is exactly what the audio control performs on tap.
-     */
+    /** What the screen's [refreshAudioRoutes] callback publishes, read per call. */
     var audioRoutes: List<CallAudioRoute> = initialAudioRoutes
 
-    val telephony: RnsTelephony = mockk()
-    private val scope = CoroutineScope(Dispatchers.Unconfined)
-    val viewModel: CallViewModel
+    /** The peer label the screen renders; the caller resolves it before the screen. */
+    val peerName: String? = peerNickname ?: FORMATTED_HASH
 
-    init {
-        every { telephony.callState } returns callStateFlow
-        every { telephony.isMuted } returns isMutedFlow
-        every { telephony.isSpeakerOn } returns MutableStateFlow(false)
-        every { telephony.isPttMode } returns MutableStateFlow(false)
-        every { telephony.isPttActive } returns isPttActiveFlow
-        every { telephony.remoteIdentity } returns MutableStateFlow<String?>(IDENTITY_HASH)
-        every { telephony.activeProfileCode } returns activeProfileCodeFlow
-        every { telephony.callMode } returns callModeFlow
-        every { telephony.hasActiveCall() } returns true
+    // Recorded seam callbacks, mirroring what the :app caller binding would do.
+    val hangUps = mutableListOf<Unit>()
 
-        coEvery { telephony.getCallAudioRoutes() } answers { Result.success(audioRoutes) }
-        coEvery { telephony.selectCallAudioRoute(any()) } answers { }
-        coEvery { telephony.switchCallProfile(any()) } answers { }
-        coEvery { telephony.cycleCallMode() } answers { }
-        coEvery { telephony.setPttActive(any()) } answers { }
-        coEvery { telephony.setPttActiveLocally(any()) } answers { }
-        coEvery { telephony.setMutedLocally(any()) } answers { }
-        coEvery { telephony.setCallMuted(any()) } answers { }
-        coEvery { telephony.hangupCall() } answers { }
-        coEvery { telephony.setEnded() } answers { }
-        coEvery { telephony.answerCall() } returns Result.success(Unit)
-        coEvery { telephony.initiateCall(any(), any()) } returns Result.success(Unit)
-        // The outgoing-call path marks the peer connecting before placing the call. An unstubbed seam
-        // method aborts the view model's coroutine here with a "no answer found" MockK failure, so the
-        // call itself would never be recorded.
-        coEvery { telephony.setConnecting(any()) } answers { }
-
-        val contactRepository = mockk<ContactRepository>()
-        if (peerNickname == null) {
-            coEvery { contactRepository.getContact(any()) } returns null
-        } else {
-            val contact = mockk<ContactEntity>()
-            every { contact.customNickname } returns peerNickname
-            coEvery { contactRepository.getContact(any()) } returns contact
-        }
-        val announceRepository = mockk<AnnounceRepository>()
-        coEvery { announceRepository.getAnnounce(any()) } returns null
-        coEvery { announceRepository.findByIdentityHash(any()) } returns null
-
-        viewModel =
-            CallViewModel(
-                contactRepository = contactRepository,
-                announceRepository = announceRepository,
-                telephony = telephony,
-                callMicrophoneCoordinator =
-                    CallMicrophoneAdmissionCoordinator(MicrophoneAdmissionArbiter(), telephony, scope),
-            )
+    /** End-call button presses; the production caller hangs up through the backend. */
+    fun hangUp() {
+        hangUps += Unit
     }
 
-    /** The real screen with this rig's view model; everything else stays at the call-site default. */
+    val toggleMutes = mutableListOf<Unit>()
+    fun toggleMute() {
+        toggleMutes += Unit
+        isMutedFlow.value = !isMutedFlow.value
+    }
+
+    val cycleModes = mutableListOf<Unit>()
+    fun cycleMode() {
+        cycleModes += Unit
+    }
+
+    val refreshAudioRoutesCalls = mutableListOf<Unit>()
+    fun refreshAudioRoutes() {
+        refreshAudioRoutesCalls += Unit
+        audioRoutesFlow.value = audioRoutes
+    }
+
+    val selectedRouteIds = mutableListOf<Int>()
+    fun selectAudioRoute(deviceId: Int) {
+        selectedRouteIds += deviceId
+    }
+
+    val switchedProfiles = mutableListOf<CodecProfile>()
+    fun switchProfile(profile: CodecProfile) {
+        switchedProfiles += profile
+        activeProfileCodeFlow.value = profile.code
+    }
+
+    val pttRequests = mutableListOf<Boolean>()
+    fun setPttActive(active: Boolean) {
+        pttRequests += active
+        isPttActiveFlow.value = active
+    }
+
+    val answerCalls = mutableListOf<Unit>()
+    fun answerCall() {
+        answerCalls += Unit
+    }
+
+    val initiatedProfileCodes = mutableListOf<Int?>()
+    fun initiateCall(profileCode: Int?) {
+        initiatedProfileCodes += profileCode
+    }
+
+    // The production caller loads routes when the call becomes Active; before
+    // that the screen renders the "no route" fallback, exactly as the VM did.
+    private val audioRoutesFlow =
+        MutableStateFlow(if (initialCallState is CallState.Active) initialAudioRoutes else emptyList())
+
+    /** The screen's duration formatter; same shape as the production caller's. */
+    fun formatDuration(seconds: Long): String =
+        String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
+
+    /** The real screen over this rig's state; everything else stays at the call-site default. */
     @Composable
     fun Screen(
         autoAnswer: Boolean = false,
         profileCode: Int? = null,
         onEndCall: () -> Unit = {},
     ) {
+        val callState by callStateFlow.collectAsState()
+        val isMuted by isMutedFlow.collectAsState()
+        val isPttActive by isPttActiveFlow.collectAsState()
+        val activeProfileCode by activeProfileCodeFlow.collectAsState()
+        val callMode by callModeFlow.collectAsState()
+        val routes by audioRoutesFlow.collectAsState()
+
         VoiceCallScreen(
             destinationHash = IDENTITY_HASH,
+            callState = callState,
+            isMuted = isMuted,
+            audioRoutes = routes,
+            isPttActive = isPttActive,
+            callDurationSeconds = 0L,
+            peerName = peerName,
+            activeProfileCode = activeProfileCode,
+            callMode = callMode,
+            formatDuration = ::formatDuration,
             onEndCall = onEndCall,
+            onHangUp = ::hangUp,
+            onAnswerCall = ::answerCall,
+            onInitiateCall = ::initiateCall,
+            onToggleMute = ::toggleMute,
+            onCycleMode = ::cycleMode,
+            onRefreshAudioRoutes = ::refreshAudioRoutes,
+            onSelectAudioRoute = ::selectAudioRoute,
+            onSwitchProfile = ::switchProfile,
+            onSetPttActive = ::setPttActive,
             autoAnswer = autoAnswer,
             profileCode = profileCode,
-            viewModel = viewModel,
         )
     }
 
@@ -137,7 +161,7 @@ class VoiceCallScreenHarness(
     }
 
     fun close() {
-        scope.cancel()
+        // No background resources since the state hoist; kept for rig symmetry.
     }
 
     companion object {
@@ -146,7 +170,7 @@ class VoiceCallScreenHarness(
         /** The contact nickname the peer resolves to; longest realistic peer label. */
         const val PEER_NICKNAME = "Alice"
 
-        /** Formatted fallback the view model derives when no contact or announce names the peer. */
+        /** Formatted fallback the caller derives when no contact or announce names the peer. */
         val FORMATTED_HASH: String = "${IDENTITY_HASH.take(6)}...${IDENTITY_HASH.takeLast(6)}"
 
         val earpieceRoute: CallAudioRoute =

@@ -40,8 +40,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import network.columba.app.R
 import network.columba.app.viewmodel.NewCallInputMode
 import network.columba.app.viewmodel.NewCallInvalidReason
@@ -61,27 +59,28 @@ import network.columba.app.viewmodel.NewCallViewModel
 @Composable
 fun NewCallHashEntryScreen(
     mode: NewCallInputMode,
+    lookupState: NewCallLookupState,
     initialHash: String? = null,
     onBackClick: () -> Unit,
     onViewNodeDetails: (destinationHash: String) -> Unit,
     onStartCall: (destinationHash: String) -> Unit,
-    viewModel: NewCallViewModel = hiltViewModel(),
+    onSubmit: (hash: String) -> Unit,
+    onSearchNetwork: (destinationHash: String) -> Unit,
 ) {
     var hashInput by rememberSaveable { mutableStateOf(initialHash.orEmpty()) }
-    val lookupState by viewModel.state.collectAsStateWithLifecycle()
 
     // Submit the saved input, not the navigation argument: after process or
     // configuration recreation `hashInput` holds what the user last typed,
     // while `initialHash` still carries the originally tapped destination.
-    // Skip when the (navigation-scoped) view model already resolved or is
-    // mid-search — resubmitting would cancel the surviving network search.
+    // Skip when the view model already resolved or is mid-search —
+    // resubmitting would cancel the surviving network search.
     LaunchedEffect(Unit) {
         val pendingHash = hashInput
         if (
             pendingHash.isNotBlank() &&
-            viewModel.state.value is NewCallLookupState.Idle
+            lookupState is NewCallLookupState.Idle
         ) {
-            viewModel.submit(pendingHash, mode)
+            onSubmit(pendingHash)
         }
     }
 
@@ -157,7 +156,7 @@ fun NewCallHashEntryScreen(
             )
 
             Button(
-                onClick = { viewModel.submit(hashInput, mode) },
+                onClick = { onSubmit(hashInput) },
                 enabled = hashInput.isNotBlank() && lookupState !is NewCallLookupState.Searching,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -191,10 +190,11 @@ fun NewCallHashEntryScreen(
                 is NewCallLookupState.InvalidInput -> Unit
 
                 is NewCallLookupState.Resolved -> {
-                    if (state.announce != null) {
+                    val announce = state.announce
+                    if (announce != null) {
                         FoundAnnounceCard(
                             destinationHash = state.telephonyDestinationHash,
-                            peerName = state.announce.peerName,
+                            peerName = announce.peerName,
                             onViewNodeDetails = { onViewNodeDetails(state.telephonyDestinationHash) },
                             onStartCall = { onStartCall(state.telephonyDestinationHash) },
                         )
@@ -203,7 +203,7 @@ fun NewCallHashEntryScreen(
                             destinationHash = state.telephonyDestinationHash,
                             requesting = false,
                             errorMessage = null,
-                            onSearchNetwork = { viewModel.searchNetwork(state.telephonyDestinationHash) },
+                            onSearchNetwork = { onSearchNetwork(state.telephonyDestinationHash) },
                         )
                     }
                 }
@@ -222,7 +222,7 @@ fun NewCallHashEntryScreen(
                         destinationHash = state.telephonyDestinationHash,
                         requesting = false,
                         errorMessage = state.message ?: stringResource(R.string.new_call_network_request_failed),
-                        onSearchNetwork = { viewModel.searchNetwork(state.telephonyDestinationHash) },
+                        onSearchNetwork = { onSearchNetwork(state.telephonyDestinationHash) },
                     )
                 }
             }

@@ -1,30 +1,18 @@
 package network.columba.app.ui.screens
-
 import android.Manifest
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.audio.CallMicrophoneAdmissionCoordinator
-import network.columba.app.audio.MicrophoneAdmissionArbiter
-import network.columba.app.data.repository.AnnounceRepository
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.CallViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -39,13 +27,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Layer B for the real [IncomingCallScreen] (issue 049): the screen's whole
- * callback surface runs through a real [CallViewModel] over a stubbed
- * `RnsTelephony` — Decline ends the call through the telephony seam; Answer is
- * gated on the microphone permission (granted → `answerCall`, denied → the
- * permission flow starts and nothing is answered); and the state machine drives
- * navigation (`Active` → answered, `Ended`/`Rejected` → declined) which is what
- * the hosting activity observes.
+ * Layer B for the real [IncomingCallScreen] (issue 100): the screen is pure
+ * state + callbacks, so this rig stands in for the :app binding — call state is
+ * driven through a flow, and the answer/decline callbacks are recorded on the
+ * rig. Answer runs the microphone permission flow, Decline reports through the
+ * seam, and the host-navigation effects fire on call-state transitions.
  *
  * Deliberately *not* an extension of `IncomingCallScreenTest`: that suite
  * renders a test-local mirror composable rather than this screen, so it holds
@@ -60,62 +46,29 @@ class IncomingCallScreenContractTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private lateinit var telephony: RnsTelephony
-    private lateinit var contactRepository: ContactRepository
-    private lateinit var announceRepository: AnnounceRepository
     private lateinit var callStateFlow: MutableStateFlow<CallState>
-    private lateinit var scope: CoroutineScope
-    private lateinit var viewModel: CallViewModel
+
+    val answerCalls = mutableListOf<Unit>()
+    val declineCalls = mutableListOf<Unit>()
 
     @Before
     fun setup() {
-        telephony = mockk()
         callStateFlow = MutableStateFlow<CallState>(CallState.Incoming(IDENTITY_HASH))
-        scope = CoroutineScope(Dispatchers.Unconfined)
-
-        every { telephony.callState } returns callStateFlow
-        every { telephony.isMuted } returns MutableStateFlow(false)
-        every { telephony.isSpeakerOn } returns MutableStateFlow(false)
-        every { telephony.isPttMode } returns MutableStateFlow(false)
-        every { telephony.isPttActive } returns MutableStateFlow(false)
-        every { telephony.remoteIdentity } returns MutableStateFlow<String?>(IDENTITY_HASH)
-        every { telephony.activeProfileCode } returns MutableStateFlow(null)
-        every { telephony.callMode } returns MutableStateFlow(null)
-        every { telephony.hasActiveCall() } returns true
-        coEvery { telephony.answerCall() } returns Result.success(Unit)
-        coEvery { telephony.hangupCall() } returns Unit
-        coEvery { telephony.setEnded() } returns Unit
-        coEvery { telephony.getCallAudioRoutes() } returns Result.success(emptyList())
-
-        contactRepository = mockk()
-        announceRepository = mockk()
-        coEvery { contactRepository.getContact(any()) } returns null
-        coEvery { announceRepository.getAnnounce(any()) } returns null
-        coEvery { announceRepository.findByIdentityHash(any()) } returns null
-
-        viewModel =
-            CallViewModel(
-                contactRepository = contactRepository,
-                announceRepository = announceRepository,
-                telephony = telephony,
-                callMicrophoneCoordinator =
-                    CallMicrophoneAdmissionCoordinator(MicrophoneAdmissionArbiter(), telephony, scope),
-            )
     }
 
     @After
     fun tearDown() {
-        scope.cancel()
+        answerCalls.clear()
+        declineCalls.clear()
     }
 
     @Test
-    fun decline_endsCallThroughTelephony() {
+    fun decline_endsCallThroughTheSeam() {
         render()
 
         composeRule.onNodeWithContentDescription("Decline call").performSemanticsAction(SemanticsActions.OnClick)
 
-        coVerify { telephony.hangupCall() }
-        coVerify { telephony.setEnded() }
+        assertEquals(1, declineCalls.size)
         // the screen itself never navigates; the host does, on state change
         composeRule.onNodeWithContentDescription("Answer call").assertExists()
     }
@@ -127,7 +80,7 @@ class IncomingCallScreenContractTest {
 
         composeRule.onNodeWithContentDescription("Answer call").performSemanticsAction(SemanticsActions.OnClick)
 
-        coVerify(exactly = 1) { telephony.answerCall() }
+        assertEquals(1, answerCalls.size)
         composeRule.onNodeWithContentDescription("Answer call").assertExists()
     }
 
@@ -150,7 +103,7 @@ class IncomingCallScreenContractTest {
             "the request must ask for RECORD_AUDIO, got ${requested?.contentToString()}",
             requested?.contentEquals(arrayOf(Manifest.permission.RECORD_AUDIO)) == true,
         )
-        coVerify(exactly = 0) { telephony.answerCall() }
+        assertEquals(0, answerCalls.size)
         // the screen stays ringing: the permission flow defers, it does not answer silently
         composeRule.onNodeWithContentDescription("Answer call").assertExists()
     }
@@ -205,11 +158,19 @@ class IncomingCallScreenContractTest {
     ) {
         composeRule.setContent {
             MaterialTheme {
+                val callState by callStateFlow.collectAsState()
                 IncomingCallScreen(
                     identityHash = IDENTITY_HASH,
+                    callState = callState,
+                    peerName = null,
+                    onAnswer = {
+                        answerCalls += Unit
+                    },
+                    onDecline = {
+                        declineCalls += Unit
+                    },
                     onCallAnswered = onAnswered,
                     onCallDeclined = onDeclined,
-                    viewModel = viewModel,
                 )
             }
         }

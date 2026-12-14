@@ -110,15 +110,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     protected val permissions = VoiceCallPermissionsCardState()
     private val recorder = VoiceCallPermissionsCardRecorder()
 
-    @Before
-    fun installSeams() {
-        permissions.stubConstructedHelper()
-    }
-
-    @After
-    fun removeSeams() {
-        permissions.clearSeams()
-    }
 
     /**
      * Render the expanded, permission-missing card in the band the Settings screen gives it, then certify
@@ -134,8 +125,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
      * puts both copies in this single composition and tells them apart by position.
      */
     private fun renderBand(cards: List<@Composable (@Composable () -> Unit) -> Unit>) {
-        permissions.applyPermissionShadow(composeRule.activity)
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             ColumbaTheme {
                 withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
@@ -159,7 +148,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                 }
             }
         }
-        composeRule.mainClock.advanceTimeBy(INITIAL_POLL_DELAY_MS)
         composeRule.waitForIdle()
         composeRule.assertHarnessWindowFitsViewport(
             windowWidthDp.value.toInt(),

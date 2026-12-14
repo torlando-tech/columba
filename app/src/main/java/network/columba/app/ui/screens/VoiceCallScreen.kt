@@ -55,10 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import network.columba.app.R
-import network.columba.app.call.PttMediaSessionManager
+import network.columba.app.rns.api.model.CallAudioRoute
 import network.columba.app.ui.components.CallAudioRouteSheet
 import network.columba.app.ui.components.CallProfileSheet
 import network.columba.app.ui.components.callAudioRouteIcon
@@ -67,36 +65,41 @@ import network.columba.app.ui.components.findActivity
 import network.columba.app.ui.components.FullScreenScreen
 import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.ui.model.CodecProfile
-import network.columba.app.viewmodel.CallViewModel
 import network.columba.app.rns.api.model.CallState
 
 /**
- * Voice call screen for active/outgoing calls.
+ * Voice call screen for active/outgoing calls: pure state + callbacks.
  *
- * Material 3 full-screen UI with:
- * - Avatar and peer name
- * - Call status/duration
- * - Mute, speaker, and PTT controls
- * - Hold-to-talk button when PTT mode is active
- * - End call button
+ * All platform access (the Bluetooth PTT MediaSession) and the call view model
+ * live with the :app caller; this composable renders [callState] and reports
+ * intents back through the callbacks.
  */
 @Composable
 fun VoiceCallScreen(
     destinationHash: String,
+    callState: CallState,
+    isMuted: Boolean,
+    audioRoutes: List<CallAudioRoute>,
+    isPttActive: Boolean,
+    callDurationSeconds: Long,
+    peerName: String?,
+    activeProfileCode: Int?,
+    callMode: String?,
+    formatDuration: (seconds: Long) -> String,
     onEndCall: () -> Unit,
+    onHangUp: () -> Unit,
+    onAnswerCall: () -> Unit,
+    onInitiateCall: (profileCode: Int?) -> Unit,
+    onToggleMute: () -> Unit,
+    onCycleMode: () -> Unit,
+    onRefreshAudioRoutes: () -> Unit,
+    onSelectAudioRoute: (deviceId: Int) -> Unit,
+    onSwitchProfile: (profile: CodecProfile) -> Unit,
+    onSetPttActive: (active: Boolean) -> Unit,
     autoAnswer: Boolean = false,
     profileCode: Int? = null,
-    viewModel: CallViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val callState by viewModel.callState.collectAsStateWithLifecycle()
-    val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
-    val audioRoutes by viewModel.audioRoutes.collectAsStateWithLifecycle()
-    val isPttActive by viewModel.isPttActive.collectAsStateWithLifecycle()
-    val callDuration by viewModel.callDuration.collectAsStateWithLifecycle()
-    val peerName by viewModel.peerName.collectAsStateWithLifecycle()
-    val activeProfileCode by viewModel.activeProfileCode.collectAsStateWithLifecycle()
-    val callMode by viewModel.callMode.collectAsStateWithLifecycle()
 
     // Current profile resolved from the backend id; the compact control shows
     // its LXST abbreviation, the sheet shows the full label. Null until the
@@ -144,28 +147,6 @@ fun VoiceCallScreen(
         }
     }
 
-    // PTT MediaSession for Bluetooth headset button capture
-    val pttManager =
-        remember {
-            PttMediaSessionManager(context) { active ->
-                viewModel.setPttActive(active)
-            }
-        }
-
-    // Activate/deactivate MediaSession based on half-duplex mode and call state
-    LaunchedEffect(isHalfDuplex, callState) {
-        if (isHalfDuplex && callState is CallState.Active) {
-            pttManager.activate()
-        } else {
-            pttManager.deactivate()
-        }
-    }
-
-    // Cleanup MediaSession when leaving the screen
-    DisposableEffect(Unit) {
-        onDispose { pttManager.release() }
-    }
-
     // Permission state
     var hasAudioPermission by remember {
         mutableStateOf(
@@ -183,7 +164,7 @@ fun VoiceCallScreen(
             hasAudioPermission = isGranted
             if (isGranted && callState is CallState.Idle) {
                 android.util.Log.w("VoiceCallScreen", "📞 Permission granted, initiating call...")
-                viewModel.initiateCall(destinationHash, profileCode)
+                onInitiateCall(profileCode)
             } else if (!isGranted) {
                 android.util.Log.w("VoiceCallScreen", "📞 Permission denied, cannot make call")
             }
@@ -197,14 +178,14 @@ fun VoiceCallScreen(
         // Auto-answer incoming call from notification or IncomingCallScreen
         if (autoAnswer && callState is CallState.Incoming) {
             android.util.Log.w("VoiceCallScreen", "📞 Auto-answering incoming call (callState=$callState)...")
-            viewModel.answerCall()
+            onAnswerCall()
             return@LaunchedEffect
         }
 
         if (callState is CallState.Idle) {
             if (hasAudioPermission) {
                 android.util.Log.w("VoiceCallScreen", "📞 Permission already granted, calling initiateCall()...")
-                viewModel.initiateCall(destinationHash, profileCode)
+                onInitiateCall(profileCode)
             } else if (!permissionRequested) {
                 android.util.Log.w("VoiceCallScreen", "📞 Requesting microphone permission...")
                 permissionRequested = true
@@ -299,7 +280,7 @@ fun VoiceCallScreen(
                                         stringResource(R.string.call_status_listening)
                                     }
                                 } else {
-                                    viewModel.formatDuration(callDuration)
+                                    formatDuration(callDurationSeconds)
                                 }
                             is CallState.Busy -> stringResource(R.string.call_status_line_busy)
                             is CallState.Rejected -> stringResource(R.string.call_status_call_rejected)
@@ -318,7 +299,7 @@ fun VoiceCallScreen(
                 // Show duration below PTT status when in half duplex
                 if (isHalfDuplex && callState is CallState.Active) {
                     Text(
-                        text = viewModel.formatDuration(callDuration),
+                        text = formatDuration(callDurationSeconds),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -343,11 +324,11 @@ fun VoiceCallScreen(
                 // press handler already released, or the call is ending) and in
                 // full duplex (setPttActive is a no-op there).
                 DisposableEffect(Unit) {
-                    onDispose { viewModel.setPttActive(false) }
+                    onDispose { onSetPttActive(false) }
                 }
                 PttButton(
                     isActive = isPttActive,
-                    onPttStateChanged = { active -> viewModel.setPttActive(active) },
+                    onPttStateChanged = onSetPttActive,
                     modifier = Modifier.testTag("pttButton"),
                 )
             }
@@ -370,7 +351,7 @@ fun VoiceCallScreen(
                         icon = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
                         label = if (isMuted) stringResource(R.string.call_unmute) else stringResource(R.string.call_mute),
                         isActive = isMuted,
-                        onClick = { viewModel.toggleMute() },
+                        onClick = onToggleMute,
                         enabled = callState is CallState.Active && !isHalfDuplex,
                         testTag = "muteButton",
                     )
@@ -385,7 +366,7 @@ fun VoiceCallScreen(
                         icon = Icons.Default.SwapVert,
                         label = (callMode ?: "FDX").uppercase(),
                         isActive = isHalfDuplex,
-                        onClick = { viewModel.cycleMode() },
+                        onClick = onCycleMode,
                         enabled = callState is CallState.Active,
                         testTag = "modeCycleButton",
                     )
@@ -401,7 +382,7 @@ fun VoiceCallScreen(
                         contentDescription = stringResource(R.string.call_audio_control_content_description),
                         isActive = activeAudioRoute != null,
                         onClick = {
-                            viewModel.refreshAudioRoutes()
+                            onRefreshAudioRoutes()
                             showAudioSheet = true
                         },
                         enabled = callState is CallState.Active,
@@ -429,7 +410,7 @@ fun VoiceCallScreen(
 
                 // End call button
                 FilledIconButton(
-                    onClick = { viewModel.endCall() },
+                    onClick = onHangUp,
                     modifier =
                         Modifier
                             .size(72.dp)
@@ -465,7 +446,7 @@ fun VoiceCallScreen(
                     routes = audioRoutes,
                     onRouteSelected = { deviceId ->
                         showAudioSheet = false
-                        viewModel.selectAudioRoute(deviceId)
+                        onSelectAudioRoute(deviceId)
                     },
                     onDismiss = { showAudioSheet = false },
                 )
@@ -476,7 +457,7 @@ fun VoiceCallScreen(
                     activeProfileCode = activeProfileCode,
                     onProfileSelected = { profile ->
                         showProfileSheet = false
-                        viewModel.switchProfile(profile)
+                        onSwitchProfile(profile)
                     },
                     onDismiss = { showProfileSheet = false },
                 )

@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
@@ -57,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import network.columba.app.BuildConfig
 import network.columba.app.R
@@ -71,6 +73,7 @@ import network.columba.app.util.safeOpenUrl
 import network.columba.app.ui.screens.settings.cards.AdvancedCard
 import network.columba.app.ui.screens.settings.cards.AutoAnnounceCard
 import network.columba.app.ui.screens.settings.cards.BatteryOptimizationCard
+import network.columba.app.ui.screens.settings.cards.VoiceCallPermissionsCardBinding
 import network.columba.app.ui.screens.settings.cards.BottomNavigationCard
 import network.columba.app.ui.screens.settings.cards.DataMigrationCard
 import network.columba.app.ui.screens.settings.cards.IdentityCard
@@ -442,7 +445,7 @@ fun SettingsScreen(
                     onManageClick = onNavigateToNotifications,
                 )
 
-                VoiceCallPermissionsCard(
+                VoiceCallPermissionsCardBinding(
                     isExpanded = state.cardExpansionStates[SettingsCardId.VOICE_CALL_PERMISSIONS.name] ?: false,
                     onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.VOICE_CALL_PERMISSIONS, it) },
                     allowVoiceCalls = state.allowVoiceCalls,
@@ -882,3 +885,4 @@ fun SettingsScreen(
         }
     }
 }
+

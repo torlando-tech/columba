@@ -48,8 +48,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import network.columba.app.R
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.viewmodel.CallViewModel
@@ -65,13 +63,14 @@ import network.columba.app.viewmodel.CallViewModel
 @Composable
 fun IncomingCallScreen(
     identityHash: String,
+    callState: CallState,
+    peerName: String?,
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit,
     onCallAnswered: () -> Unit,
     onCallDeclined: () -> Unit,
-    viewModel: CallViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val callState by viewModel.callState.collectAsStateWithLifecycle()
-    val peerName by viewModel.peerName.collectAsStateWithLifecycle()
 
     // Permission state
     var hasAudioPermission by remember {
@@ -89,7 +88,7 @@ fun IncomingCallScreen(
             hasAudioPermission = isGranted
             if (isGranted) {
                 android.util.Log.i("IncomingCallScreen", "📞 Permission granted, answering call...")
-                viewModel.answerCall()
+                onAnswer()
             } else {
                 android.util.Log.w("IncomingCallScreen", "📞 Permission denied, cannot answer call")
             }
@@ -98,7 +97,7 @@ fun IncomingCallScreen(
     // Function to handle answer with permission check
     val handleAnswer: () -> Unit = {
         if (hasAudioPermission) {
-            viewModel.answerCall()
+            onAnswer()
         } else {
             android.util.Log.i("IncomingCallScreen", "📞 Requesting microphone permission to answer...")
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -231,7 +230,7 @@ fun IncomingCallScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     FilledIconButton(
-                        onClick = { viewModel.declineCall() },
+                        onClick = onDecline,
                         modifier = Modifier.size(72.dp),
                         colors =
                             IconButtonDefaults.filledIconButtonColors(

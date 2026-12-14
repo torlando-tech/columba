@@ -82,6 +82,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.2.0") {
         exclude(group = "androidx.fragment", module = "fragment")
     }
+    implementation(project(":micron")) // MicronDocument/Parser: NomadNet browser types + MicronPageContent
     implementation(libs.compose.activity)
     implementation("androidx.biometric:biometric:1.4.0")
     implementation(libs.core.ktx)
@@ -104,6 +105,11 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    // The mockable android.jar stubs org.json out (returnDefaultValues), but
+    // the migrated nomadnet codec tests are plain JUnit and exercise real JSON
+    // round-trips; :app's runtime resolves the same classes via its Robolectric
+    // classpath, so mirror that with the actual artifact.
+    testImplementation("org.json:json:20240303")
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.test)
     testImplementation("androidx.compose.ui:ui-test-manifest")

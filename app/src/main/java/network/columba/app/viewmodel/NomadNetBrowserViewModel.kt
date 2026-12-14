@@ -37,6 +37,10 @@ import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsNomadnet
 import network.columba.app.rns.api.model.NetworkStatus
+import network.columba.app.viewmodel.BrowserState
+import network.columba.app.viewmodel.DownloadState
+import network.columba.app.viewmodel.NavigationEvent
+import network.columba.app.viewmodel.RenderingMode
 import javax.inject.Inject
 
 @Suppress("TooManyFunctions") // ViewModel has 15 UI-interaction methods at the threshold

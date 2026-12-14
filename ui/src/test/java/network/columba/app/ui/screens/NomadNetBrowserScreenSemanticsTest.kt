@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.BrowserState
 import network.columba.app.viewmodel.RenderingMode

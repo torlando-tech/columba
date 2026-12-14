@@ -95,10 +95,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.nomadnet.ImageLoadingMode
 import network.columba.app.nomadnet.NomadNetSavedSites
-import network.columba.app.nomadnet.NomadNetShortcutPinner
 import network.columba.app.nomadnet.NomadNetShortcutSpec
 import network.columba.app.nomadnet.NomadNetShortcuts
 import network.columba.app.nomadnet.PageImageState

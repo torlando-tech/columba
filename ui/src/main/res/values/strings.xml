@@ -2453,4 +2453,60 @@
 </plurals>
 <string name="update_network_error">Network error</string>
 <string name="update_no_releases">No releases found</string>
+    <string name="nomadnet_browser_title">NomadNet Browser</string>
+
+    <string name="nomadnet_clear_image_cache">Clear image cache</string>
+
+    <string name="nomadnet_close">Close</string>
+
+    <string name="nomadnet_close_site">Close site</string>
+
+    <string name="nomadnet_copy_url">Copy URL</string>
+
+    <string name="nomadnet_download_complete_title">Download Complete</string>
+
+    <string name="nomadnet_download_failed_title">Download Failed</string>
+
+    <string name="nomadnet_failed_to_load_page">Failed to load page</string>
+
+    <string name="nomadnet_images_always">Images: always</string>
+
+    <string name="nomadnet_images_auto">Images: auto</string>
+
+    <string name="nomadnet_images_manual">Images: manual</string>
+
+    <string name="nomadnet_images_never">Images: never</string>
+
+    <string name="nomadnet_load_all_images">Load all images</string>
+
+    <string name="nomadnet_ok">OK</string>
+
+    <string name="nomadnet_open">Open</string>
+
+    <string name="nomadnet_open_with">Open with</string>
+
+    <string name="nomadnet_refresh_cd">Refresh</string>
+
+    <string name="nomadnet_reload_all_images">Reload all images</string>
+
+    <string name="nomadnet_rendering_monospace_scroll">Monospace (scroll)</string>
+
+    <string name="nomadnet_rendering_monospace_zoom">Monospace (zoom)</string>
+
+    <string name="nomadnet_rendering_proportional_wrap">Proportional (wrap)</string>
+
+    <string name="nomadnet_retry">Retry</string>
+
+    <string name="nomadnet_share">Share</string>
+
+    <string name="nomadnet_share_chooser_title">Share NomadNet URL</string>
+
+    <string name="nomadnet_share_file">Share file</string>
+
+    <string name="nomadnet_status_downloading">Downloading...</string>
+
+    <string name="page_image_error_loading">Error loading image</string>
+
+    <string name="page_image_invalid_url">Invalid image URL</string>
+    <string name="nomadnet_status_requesting_page">Requesting page...</string>
 </resources>

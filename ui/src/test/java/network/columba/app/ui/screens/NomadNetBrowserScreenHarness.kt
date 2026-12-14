@@ -25,7 +25,7 @@ import io.mockk.clearAllMocks
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.micron.MicronParser
 import network.columba.app.nomadnet.ImageLoadingMode
 import network.columba.app.nomadnet.NomadNetSavedSite
@@ -182,85 +182,7 @@ abstract class NomadNetBrowserScreenHarness {
         }
         composeRule.setContent {
             wrapper {
-                NomadNetBrowserScreen(
-                    destinationHash = destinationHash,
-                    initialPath = INDEX_PATH,
-                    restoreSession = false,
-                    onBackClick = onBackClick,
-                    onCloseSite = onCloseSite,
-                    onOpenConversation = onOpenConversation,
-                    browserState = browserStateFlow.collectAsState().value,
-                    formFields = formFieldsFlow.collectAsState().value,
-                    renderingMode = renderingModeFlow.collectAsState().value,
-                    isIdentified = isIdentifiedFlow.collectAsState().value,
-                    identifyInProgress = identifyInProgressFlow.collectAsState().value,
-                    identifyError = identifyErrorFlow.collectAsState().value,
-                    autoIdentifyNodes = autoIdentifyNodesFlow.collectAsState().value,
-                    partialStates = partialStatesFlow.collectAsState().value,
-                    imageStates = imageStatesFlow.collectAsState().value,
-                    navigationEvents = navigationEvents,
-                    imageLoadingMode = imageLoadingModeFlow.collectAsState().value,
-                    isPullRefreshing = isPullRefreshingFlow.collectAsState().value,
-                    savedPageKeys = savedPageKeysFlow.collectAsState().value,
-                    canGoBack = canGoBackFlow.collectAsState().value,
-                    downloadState = downloadStateFlow.collectAsState().value,
-                    onLoadPage = { hash, path, restore, requestData ->
-                        loadPageCalls += Triple(hash, path to "", restore to requestData)
-                    },
-                    onGoBack = {
-                        goBackCalls += Unit
-                        goBackAnswer()
-                    },
-                    onRefresh = { refreshCalls += Unit },
-                    onCancelLoading = { cancelLoadingCalls += Unit },
-                    onRetry = { retryCalls += Unit },
-                    onNavigateToUrl = { navigateToUrlCalls += it },
-                    onNavigateToLink = { destination, fieldNames ->
-                        navigateToLinkCalls += destination to fieldNames
-                        // An lxmf destination never reaches the page loader: the ViewModel
-                        // answers with a conversation navigation event instead.
-                        if (destination.startsWith("lxmf@")) {
-                            navigationEventsList.value += NavigationEvent.OpenConversation(destination.removePrefix("lxmf@"))
-                        }
-                    },
-                    onUpdateField = { name, value ->
-                        updateFieldCalls += name to value
-                        // A form field write must be observable to later link taps, exactly as
-                        // the ViewModel's formFields map is: model the write here.
-                        formFieldsFlow.value = formFieldsFlow.value + (name to value)
-                    },
-                    onRetryPageImage = { retryPageImageCalls += it },
-                    onIdentifyToNode = { identifyToNodeCalls += Unit },
-                    onClearIdentifyError = { clearIdentifyErrorCalls += Unit },
-                    onSetAutoIdentifyForNode = { hash, enabled -> setAutoIdentifyCalls += hash to enabled },
-                    onSetRenderingMode = { mode ->
-                        setRenderingModeCalls += mode
-                        // The mode must drive the body the user sees immediately.
-                        renderingModeFlow.value = mode
-                    },
-                    onSetImageLoadingMode = { mode ->
-                        setImageLoadingModeCalls += mode
-                        imageLoadingModeFlow.value = mode
-                    },
-                    onLoadPageImages = { loadPageImagesCalls += it },
-                    onClearImageCache = { clearImageCacheCalls += Unit },
-                    onCloseSiteAction = {
-                        closeSiteCalls += Unit
-                        // The ViewModel clears the session and the last-node binding; the state
-                        // the screen is handed is the empty prompt again.
-                        browserStateFlow.value = BrowserState.Initial
-                        canGoBackFlow.value = false
-                    },
-                    onClearDownload = { clearDownloadCalls += Unit },
-                    onCancelDownload = { cancelDownloadCalls += Unit },
-                    onToggleSaved = { hash, persistPath, label, requestData ->
-                        toggleSavedCalls += ToggleSavedCall(hash, persistPath, label, requestData)
-                    },
-                    onPinShortcut = { spec ->
-                        pinShortcutCalls += spec
-                        pinShortcutAnswer(spec)
-                    },
-                )
+                RigScreen(destinationHash, onCloseSite, onBackClick, onOpenConversation)
             }
         }
         if (settleToIdle) {
@@ -268,6 +190,109 @@ abstract class NomadNetBrowserScreenHarness {
         } else {
             composeRule.mainClock.advanceTimeByFrame()
         }
+    }
+
+    /** The production screen over the rig's state holders and recorded actions. */
+    @Composable
+    private fun RigScreen(
+        destinationHash: String,
+        onCloseSite: (() -> Unit)?,
+        onBackClick: () -> Unit,
+        onOpenConversation: (String) -> Unit,
+    ) {
+        val browserState by browserStateFlow.collectAsState()
+        val formFields by formFieldsFlow.collectAsState()
+        val renderingMode by renderingModeFlow.collectAsState()
+        val isIdentified by isIdentifiedFlow.collectAsState()
+        val identifyInProgress by identifyInProgressFlow.collectAsState()
+        val identifyError by identifyErrorFlow.collectAsState()
+        val autoIdentifyNodes by autoIdentifyNodesFlow.collectAsState()
+        val partialStates by partialStatesFlow.collectAsState()
+        val imageStates by imageStatesFlow.collectAsState()
+        val imageLoadingMode by imageLoadingModeFlow.collectAsState()
+        val isPullRefreshing by isPullRefreshingFlow.collectAsState()
+        val savedPageKeys by savedPageKeysFlow.collectAsState()
+        val canGoBack by canGoBackFlow.collectAsState()
+        val downloadState by downloadStateFlow.collectAsState()
+        NomadNetBrowserScreen(
+        destinationHash = destinationHash,
+        initialPath = INDEX_PATH,
+        restoreSession = false,
+        onBackClick = onBackClick,
+        onCloseSite = onCloseSite,
+        onOpenConversation = onOpenConversation,
+        browserState = browserStateFlow.collectAsState().value,
+        formFields = formFieldsFlow.collectAsState().value,
+        renderingMode = renderingModeFlow.collectAsState().value,
+        isIdentified = isIdentifiedFlow.collectAsState().value,
+        identifyInProgress = identifyInProgressFlow.collectAsState().value,
+        identifyError = identifyErrorFlow.collectAsState().value,
+        autoIdentifyNodes = autoIdentifyNodesFlow.collectAsState().value,
+        partialStates = partialStatesFlow.collectAsState().value,
+        imageStates = imageStatesFlow.collectAsState().value,
+        navigationEvents = navigationEvents,
+        imageLoadingMode = imageLoadingModeFlow.collectAsState().value,
+        isPullRefreshing = isPullRefreshingFlow.collectAsState().value,
+        savedPageKeys = savedPageKeysFlow.collectAsState().value,
+        canGoBack = canGoBackFlow.collectAsState().value,
+        downloadState = downloadStateFlow.collectAsState().value,
+        onLoadPage = { hash, path, restore, requestData ->
+            loadPageCalls += Triple(hash, path to "", restore to requestData)
+        },
+        onGoBack = {
+            goBackCalls += Unit
+            goBackAnswer()
+        },
+        onRefresh = { refreshCalls += Unit },
+        onCancelLoading = { cancelLoadingCalls += Unit },
+        onRetry = { retryCalls += Unit },
+        onNavigateToUrl = { navigateToUrlCalls += it },
+        onNavigateToLink = { destination, fieldNames ->
+            navigateToLinkCalls += destination to fieldNames
+            // An lxmf destination never reaches the page loader: the ViewModel
+            // answers with a conversation navigation event instead.
+            if (destination.startsWith("lxmf@")) {
+                navigationEventsList.value += NavigationEvent.OpenConversation(destination.removePrefix("lxmf@"))
+            }
+        },
+        onUpdateField = { name, value ->
+            updateFieldCalls += name to value
+            // A form field write must be observable to later link taps, exactly as
+            // the ViewModel's formFields map is: model the write here.
+            formFieldsFlow.value = formFieldsFlow.value + (name to value)
+        },
+        onRetryPageImage = { retryPageImageCalls += it },
+        onIdentifyToNode = { identifyToNodeCalls += Unit },
+        onClearIdentifyError = { clearIdentifyErrorCalls += Unit },
+        onSetAutoIdentifyForNode = { hash, enabled -> setAutoIdentifyCalls += hash to enabled },
+        onSetRenderingMode = { mode ->
+            setRenderingModeCalls += mode
+            // The mode must drive the body the user sees immediately.
+            renderingModeFlow.value = mode
+        },
+        onSetImageLoadingMode = { mode ->
+            setImageLoadingModeCalls += mode
+            imageLoadingModeFlow.value = mode
+        },
+        onLoadPageImages = { loadPageImagesCalls += it },
+        onClearImageCache = { clearImageCacheCalls += Unit },
+        onCloseSiteAction = {
+            closeSiteCalls += Unit
+            // The ViewModel clears the session and the last-node binding; the state
+            // the screen is handed is the empty prompt again.
+            browserStateFlow.value = BrowserState.Initial
+            canGoBackFlow.value = false
+        },
+        onClearDownload = { clearDownloadCalls += Unit },
+        onCancelDownload = { cancelDownloadCalls += Unit },
+        onToggleSaved = { hash, persistPath, label, requestData ->
+            toggleSavedCalls += ToggleSavedCall(hash, persistPath, label, requestData)
+        },
+        onPinShortcut = { spec ->
+            pinShortcutCalls += spec
+            pinShortcutAnswer(spec)
+        },
+    )
     }
 
     protected fun clickAction(description: String) {

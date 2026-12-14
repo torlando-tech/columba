@@ -17,9 +17,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
@@ -73,11 +70,9 @@ abstract class ThemeEditorScreenReachabilityFixture {
      */
     protected abstract val maxTailBelowLastRowDp: Dp
 
-    protected fun pinnedEditorViewModel(): ThemeEditorViewModel {
-        val viewModel = mockk<ThemeEditorViewModel>()
-        every { viewModel.state } returns MutableStateFlow(loadedTheme)
-        every { viewModel.getSelectedColor() } returns selectedColor
-        return viewModel
+    protected fun pinnedEditorViewModel() {
+        // Kept for the layer-C render below; the hoisted screen takes state +
+        // callbacks, which the fixtures' renderEditor supplies.
     }
 
     protected fun assertScreenReachable() {

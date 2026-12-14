@@ -51,11 +51,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.data.repository.CustomThemeData
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.viewmodel.ThemeManagementViewModel
 
 /**
  * Screen for managing custom themes.
@@ -72,9 +70,9 @@ fun ThemeManagementScreen(
     onCreateTheme: () -> Unit = {},
     onEditTheme: (Long) -> Unit = {},
     onApplyTheme: (Long) -> Unit = {},
-    viewModel: ThemeManagementViewModel = hiltViewModel(),
+    themes: List<CustomThemeData>,
+    onDeleteTheme: (Long) -> Unit,
 ) {
-    val themes by viewModel.themes.collectAsState(initial = emptyList())
     var showDeleteDialog by remember { mutableStateOf<CustomThemeData?>(null) }
 
     Scaffold(
@@ -184,7 +182,7 @@ fun ThemeManagementScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.deleteTheme(theme.id)
+                        onDeleteTheme(theme.id)
                         showDeleteDialog = null
                     },
                 ) {

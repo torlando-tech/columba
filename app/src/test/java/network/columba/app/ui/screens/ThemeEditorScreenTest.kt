@@ -1,7 +1,6 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
@@ -17,13 +16,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.THEME_ID
@@ -32,10 +24,10 @@ import network.columba.app.ui.screens.ThemeEditorScreenFixtures.TYPED_NAME
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.draftTheme
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.loadedTheme
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.resText
-import network.columba.app.ui.screens.ThemeEditorScreenFixtures.selectedColor
 import network.columba.app.viewmodel.ColorRole
 import network.columba.app.viewmodel.ThemeEditorState
-import network.columba.app.viewmodel.ThemeEditorViewModel
+import network.columba.app.ui.screens.ThemeEditorScreenFixtures.ThemeEditorRecorder
+import network.columba.app.ui.screens.ThemeEditorScreenFixtures.renderEditor
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -99,76 +91,72 @@ class ThemeEditorScreenTest {
     @Test
     fun saveButton_blankName_isDisabledAndFiresNothing() {
         var saves = 0
-        val viewModel = render(draftTheme, onSave = { saves++ })
+        val recorder = render(draftTheme, onSave = { saves++ })
 
         composeRule.onNodeWithContentDescription(resText(R.string.theme_save)).assertIsNotEnabled()
         composeRule.onNodeWithContentDescription(resText(R.string.theme_save)).performClick()
 
-        verify(exactly = 0) { viewModel.saveTheme() }
-        verify(exactly = 0) { viewModel.saveAndApplyTheme() }
+        assertEquals(0, recorder.saveCalls)
+        assertEquals(0, recorder.applyCalls)
         assertEquals(0, saves)
     }
 
     @Test
     fun saveButton_named_savesThenCloses() {
         var saves = 0
-        val viewModel = render(loadedTheme, onSave = { saves++ })
+        val recorder = render(loadedTheme, onSave = { saves++ })
 
         composeRule.onNodeWithContentDescription(resText(R.string.theme_save)).assertIsEnabled()
         composeRule.onNodeWithContentDescription(resText(R.string.theme_save)).performClick()
 
-        verify(exactly = 1) { viewModel.saveTheme() }
-        verify(exactly = 0) { viewModel.saveAndApplyTheme() }
+        assertEquals(1, recorder.saveCalls)
+        assertEquals(0, recorder.applyCalls)
         assertEquals(1, saves)
     }
 
     @Test
     fun saveAndApplyButton_named_appliesThenCloses() {
         var saves = 0
-        val viewModel = render(loadedTheme, onSave = { saves++ })
+        val recorder = render(loadedTheme, onSave = { saves++ })
 
         composeRule
             .onNodeWithContentDescription(resText(R.string.theme_save_apply))
             .assertIsEnabled()
             .performClick()
 
-        verify(exactly = 1) { viewModel.saveAndApplyTheme() }
-        verify(exactly = 0) { viewModel.saveTheme() }
+        assertEquals(1, recorder.applyCalls)
+        assertEquals(0, recorder.saveCalls)
         assertEquals(1, saves)
     }
 
     @Test
     fun themeNameField_input_updatesThemeName() {
-        val viewModel = render(draftTheme)
+        val recorder = render(draftTheme)
 
         // The M3 outlined field merges its label into the editable node, so the label finds the input.
         composeRule.onNodeWithText(resText(R.string.theme_name_label)).performTextInput(TYPED_NAME)
 
-        val typed = slot<String>()
-        verify(exactly = 1) { viewModel.updateThemeName(capture(typed)) }
-        assertEquals(TYPED_NAME, typed.captured)
+        assertEquals(listOf(TYPED_NAME), recorder.names)
     }
 
     @Test
     fun themeDescriptionField_input_updatesThemeDescription() {
-        val viewModel = render(draftTheme)
+        val recorder = render(draftTheme)
 
         composeRule
             .onNodeWithText(resText(R.string.theme_description_label))
             .performTextInput(TYPED_DESCRIPTION)
 
-        val typed = slot<String>()
-        verify(exactly = 1) { viewModel.updateThemeDescription(capture(typed)) }
-        assertEquals(TYPED_DESCRIPTION, typed.captured)
+        assertEquals(listOf(TYPED_DESCRIPTION), recorder.descriptions)
     }
 
     @Test
     fun harmonizeSwitch_click_togglesModeAndKeepsHintUnflipped() {
-        val viewModel = render(draftTheme)
+        val recorder = render(draftTheme)
 
         composeRule.onNode(isToggleable()).performClick()
 
-        verify(exactly = 1) { viewModel.toggleHarmonizedMode() }
+        assertEquals(1, recorder.harmonizeToggles)
         // No optimistic flip: the hint reflects the pinned state, which the mock never republishes.
         composeRule.onNodeWithText(resText(R.string.theme_harmonized_hint)).assertExists()
         composeRule.onNodeWithText(resText(R.string.theme_custom_hint)).assertDoesNotExist()
@@ -176,34 +164,22 @@ class ThemeEditorScreenTest {
 
     @Test
     fun secondarySwatch_click_selectsSecondaryRoleOnly() {
-        val viewModel = render(draftTheme)
+        val recorder = render(draftTheme)
 
         clickSwatch(ColorRole.SECONDARY)
 
-        val chosen = slot<ColorRole>()
-        verify(exactly = 1) { viewModel.selectColorRole(capture(chosen)) }
-        assertEquals(ColorRole.SECONDARY, chosen.captured)
-        verify(exactly = 0) { viewModel.selectColorRole(ColorRole.PRIMARY) }
-        verify(exactly = 0) { viewModel.selectColorRole(ColorRole.TERTIARY) }
+        assertEquals(listOf(ColorRole.SECONDARY), recorder.roleSelections)
     }
 
     @Test
     fun colorPicker_confirm_updatesSelectedColorAndCloses() {
-        val viewModel = render(loadedTheme, themeId = THEME_ID)
-        val sentColorBits = mutableListOf<ULong>()
-        // mockk intercepts this call at its mangled JVM form, where the `Color` argument (a
-        // `@JvmInline value class`) arrives as the raw long it is packed into; the stub records that
-        // as the `ULong` of `Color.value`, which is also how the assertion below packs its expected
-        // color.
-        every { viewModel.updateSelectedColor(any()) } answers {
-            sentColorBits += (firstArg<Any>() as Long).toULong()
-        }
+        val recorder = render(loadedTheme, themeId = THEME_ID)
         openColorPicker()
 
-        // The picker opens on [selectedColor] and the stub of `getSelectedColor()` returns exactly
-        // that, so confirming the dialog untouched would also accept a screen that echoes the
-        // ViewModel back instead of the user's choice. Retyping the hex field with a color no
-        // fixture of this screen contains forces the argument to come out of the dialog's state.
+        // The picker opens on the rendered [selectedColor], so confirming the dialog untouched would
+        // also accept a screen that echoes the fixture back instead of the user's choice. Retyping
+        // the hex field with a color no fixture of this screen contains forces the argument to come
+        // out of the dialog's state.
         composeRule
             .onNodeWithText(resText(R.string.color_picker_hex_color), substring = false)
             .performTextReplacement(TYPED_PICKER_HEX)
@@ -211,18 +187,17 @@ class ThemeEditorScreenTest {
 
         assertEquals(
             "opening the dialog and typing into it must not send a color by itself",
-            emptyList<ULong>(),
-            sentColorBits,
+            emptyList<Color>(),
+            recorder.colorUpdates,
         )
 
         composeRule.onNodeWithText(resText(R.string.color_picker_confirm)).performClick()
 
-        // Exactly one color left the dialog, and it is the one typed into it. The recorded value is
-        // the long `Color` packs into, so the expectation is packed the same way.
+        // Exactly one color left the dialog, and it is the one typed into it.
         assertEquals(
-            "the color handed to the ViewModel must be the one typed into the dialog",
-            listOf(PICKER_CHOSEN_COLOR.value),
-            sentColorBits,
+            "the color handed to the screen must be the one typed into the dialog",
+            listOf(PICKER_CHOSEN_COLOR),
+            recorder.colorUpdates,
         )
         composeRule
             .onNodeWithText(resText(R.string.theme_pick_color, resText(R.string.theme_role_secondary)))
@@ -231,12 +206,12 @@ class ThemeEditorScreenTest {
 
     @Test
     fun colorPicker_cancel_doesNotUpdateColorAndCloses() {
-        val viewModel = render(loadedTheme, themeId = THEME_ID)
+        val recorder = render(loadedTheme, themeId = THEME_ID)
         openColorPicker()
 
         composeRule.onNodeWithText(resText(R.string.cancel)).performClick()
 
-        verify(exactly = 0) { viewModel.updateSelectedColor(any()) }
+        assertEquals(emptyList<Color>(), recorder.colorUpdates)
         composeRule
             .onNodeWithText(resText(R.string.theme_pick_color, resText(R.string.theme_role_secondary)))
             .assertDoesNotExist()
@@ -308,31 +283,14 @@ class ThemeEditorScreenTest {
         themeId: Long? = null,
         onBackClick: () -> Unit = {},
         onSave: () -> Unit = {},
-    ): ThemeEditorViewModel {
-        val viewModel = mockk<ThemeEditorViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.getSelectedColor() } returns selectedColor
-        every { viewModel.updateThemeName(any()) } just Runs
-        every { viewModel.updateThemeDescription(any()) } just Runs
-        every { viewModel.toggleHarmonizedMode() } just Runs
-        every { viewModel.selectColorRole(any()) } just Runs
-        every { viewModel.updateSelectedColor(any()) } just Runs
-        every { viewModel.saveTheme() } just Runs
-        every { viewModel.saveAndApplyTheme() } just Runs
-        composeRule.setContent {
-            MaterialTheme {
-                ThemeEditorScreen(
-                    themeId = themeId,
-                    onBackClick = onBackClick,
-                    onSave = onSave,
-                    initialDarkTheme = false,
-                    viewModel = viewModel,
-                )
-            }
-        }
-        composeRule.waitForIdle()
-        return viewModel
-    }
+    ): ThemeEditorRecorder =
+        ThemeEditorScreenFixtures.renderEditor(
+            composeRule = composeRule,
+            state = state,
+            themeId = themeId,
+            onBackClick = onBackClick,
+            onSave = onSave,
+        )
 
     private companion object {
         /** Tolerance (px) between a swatch's bottom edge and its label's top edge at the harness density. */

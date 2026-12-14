@@ -12,17 +12,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.DpRect
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
+import network.columba.app.data.repository.CustomThemeData
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
 import network.columba.app.ui.screens.ThemeManagementScreenFixtures.resText
-import network.columba.app.viewmodel.ThemeManagementViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -70,13 +65,8 @@ abstract class ThemeManagementScreenReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    /** Strict mock: the one read and the one side effect the screen makes, nothing relaxed. */
-    protected fun viewModelWithThemes(): ThemeManagementViewModel {
-        val viewModel = mockk<ThemeManagementViewModel>()
-        every { viewModel.themes } returns MutableStateFlow(ThemeManagementScreenFixtures.reachabilityThemes)
-        every { viewModel.deleteTheme(any()) } just Runs
-        return viewModel
-    }
+    /** The hoisted screen renders the shared fixture rows with no-op callbacks. */
+    protected fun themesForRender(): List<CustomThemeData> = ThemeManagementScreenFixtures.reachabilityThemes
 
     protected fun assertPrimaryActionsAndFirstRowReachable() {
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)))

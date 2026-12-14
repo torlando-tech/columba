@@ -8,12 +8,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.repository.CustomThemeData
 import network.columba.app.test.RegisterComponentActivityRule
@@ -61,7 +55,7 @@ class ThemeManagementScreenTest {
     private var backClicks = 0
     private var createThemeClicks = 0
 
-    private lateinit var viewModel: ThemeManagementViewModel
+    private lateinit var viewModel: ThemeManagementScreenFixtures.ThemeManagementRecorder
 
     @Test
     fun backAction_click_navigatesBackWithoutTouchingAnyTheme() {
@@ -154,7 +148,7 @@ class ThemeManagementScreenTest {
         composeRule
             .onNodeWithText(resText(R.string.theme_delete_body, ThemeManagementScreenFixtures.THEME_TWO_NAME))
             .assertExists()
-        verify(exactly = 0) { viewModel.deleteTheme(any()) }
+        assertEquals(0, viewModel.deleteCalls.size)
     }
 
     @Test
@@ -164,10 +158,10 @@ class ThemeManagementScreenTest {
 
         composeRule.onNodeWithText(resText(R.string.delete)).performClick()
 
-        verify(exactly = 1) { viewModel.deleteTheme(ThemeManagementScreenFixtures.THEME_TWO_ID) }
-        // The stub accepts any id, so pin that confirming deleted exactly one theme: an extra
-        // deleteTheme(otherId) would pass the id-specific check while silently dropping a row.
-        verify(exactly = 1) { viewModel.deleteTheme(any()) }
+        assertEquals(listOf(ThemeManagementScreenFixtures.THEME_TWO_ID), viewModel.deleteCalls)
+        // Pin that confirming deleted exactly one theme: an extra deleteTheme(otherId) call
+        // would pass the id-specific check while silently dropping a row.
+        assertEquals(1, viewModel.deleteCalls.size)
         composeRule.onNodeWithText(resText(R.string.theme_delete_title)).assertDoesNotExist()
     }
 
@@ -180,7 +174,7 @@ class ThemeManagementScreenTest {
 
         composeRule.onNodeWithText(resText(R.string.theme_delete_title)).assertDoesNotExist()
         composeRule.onAllNodesWithContentDescription(resText(R.string.theme_more_options)).assertCountEquals(THEMES.size)
-        verify(exactly = 0) { viewModel.deleteTheme(any()) }
+        assertEquals(0, viewModel.deleteCalls.size)
     }
 
     @Test
@@ -192,14 +186,11 @@ class ThemeManagementScreenTest {
 
         assertEquals(emptyList<Long>(), editedThemeIds)
         assertEquals(emptyList<Long>(), appliedThemeIds)
-        verify(exactly = 1) { viewModel.deleteTheme(ThemeManagementScreenFixtures.THEME_ONE_ID) }
-        verify(exactly = 1) { viewModel.deleteTheme(any()) }
+        assertEquals(listOf(ThemeManagementScreenFixtures.THEME_ONE_ID), viewModel.deleteCalls)
     }
 
     private fun render(themes: List<CustomThemeData> = THEMES) {
-        viewModel = mockk<ThemeManagementViewModel>()
-        every { viewModel.themes } returns MutableStateFlow(themes)
-        every { viewModel.deleteTheme(any()) } just Runs
+        viewModel = ThemeManagementScreenFixtures.ThemeManagementRecorder()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(WINDOW_HEIGHT_DP) {
@@ -208,7 +199,8 @@ class ThemeManagementScreenTest {
                         onCreateTheme = { createThemeClicks++ },
                         onEditTheme = { editedThemeIds += it },
                         onApplyTheme = { appliedThemeIds += it },
-                        viewModel = viewModel,
+                        themes = themes,
+                        onDeleteTheme = { viewModel.deleteCalls += it },
                     )
                 }
             }

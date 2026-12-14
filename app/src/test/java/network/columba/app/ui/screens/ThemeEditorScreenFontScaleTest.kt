@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.THEME_ID
+import network.columba.app.ui.screens.ThemeEditorScreenFixtures.loadedTheme
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,7 +31,6 @@ class ThemeEditorScreenFontScaleTest : ThemeEditorScreenReachabilityFixture() {
 
     @Test
     fun largeFont_keepsThemeEditorScreenReachable() {
-        val viewModel = pinnedEditorViewModel()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
@@ -39,7 +39,15 @@ class ThemeEditorScreenFontScaleTest : ThemeEditorScreenReachabilityFixture() {
                             themeId = THEME_ID,
                             onBackClick = {},
                             onSave = {},
-                            viewModel = viewModel,
+                            state = loadedTheme,
+                            selectedColor = ThemeEditorScreenFixtures.selectedColor,
+                            onUpdateThemeName = {},
+                            onUpdateThemeDescription = {},
+                            onToggleHarmonizedMode = {},
+                            onSelectColorRole = {},
+                            onUpdateSelectedColor = {},
+                            onSaveTheme = {},
+                            onSaveAndApplyTheme = {},
                         )
                     }
                 }

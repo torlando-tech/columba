@@ -15,16 +15,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.DpRect
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.repository.CustomThemeData
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
-import network.columba.app.viewmodel.ThemeManagementViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -148,13 +144,12 @@ class ThemeManagementScreenFabClearanceTest {
         fontScale: Float,
         windowHeightDp: Int,
     ) {
-        val viewModel = mockk<ThemeManagementViewModel>()
-        every { viewModel.themes } returns MutableStateFlow(themeRows())
+        val themes = themeRows()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(windowHeightDp) {
                     WithFontScale(fontScale) {
-                        ThemeManagementScreen(viewModel = viewModel)
+                        ThemeManagementScreen(themes = themes, onDeleteTheme = {})
                     }
                 }
             }

@@ -17,6 +17,7 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+
 /**
  * Manages crash detection, persistence, and bug report generation.
  *
@@ -238,16 +239,16 @@ class CrashReportManager
                     appendLine()
 
                     // System Information (using DeviceInfoUtil's format helper)
-                    appendLine(DeviceInfoUtil.formatForBugReport(systemInfo))
+                    appendLine(formatForBugReport(systemInfo))
                     appendLine()
 
                     // Crash Information (if present)
                     if (crashReport != null) {
                         appendLine("### Crash Information")
                         appendLine("**Exception**: `${filterSensitiveData(crashReport.exceptionClass)}`")
-                        val message = crashReport.message
-                        if (message != null) {
-                            appendLine("**Message**: ${filterSensitiveData(message)}")
+                        val crashMessage = crashReport.message
+                        if (crashMessage != null) {
+                            appendLine("**Message**: ${filterSensitiveData(crashMessage)}")
                         }
                         val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
                         appendLine("**Time**: ${dateFormat.format(Date(crashReport.timestamp))}")

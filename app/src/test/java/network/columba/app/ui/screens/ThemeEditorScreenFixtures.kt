@@ -1,7 +1,9 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.viewmodel.ColorRole
 import network.columba.app.viewmodel.ThemeEditorState
@@ -73,6 +75,58 @@ object ThemeEditorScreenFixtures {
             lastCustomSecondaryColor = secondarySeed,
             lastCustomTertiaryColor = tertiarySeed,
         )
+
+    /**
+     * Records every callback the hoisted [ThemeEditorScreen] can fire, so the
+     * layer-B contract asserts on what the screen sent instead of on ViewModel
+     * mock invocations.
+     */
+    class ThemeEditorRecorder {
+        var saveCalls = 0
+        var applyCalls = 0
+        val names = mutableListOf<String>()
+        val descriptions = mutableListOf<String>()
+        var harmonizeToggles = 0
+        val roleSelections = mutableListOf<ColorRole>()
+        val colorUpdates = mutableListOf<Color>()
+    }
+
+    /**
+     * Renders [state] through the screen's hoisted state+callbacks signature
+     * with [selectedColor] as the derived color, wiring the callbacks into an
+     * optional [recorder].
+     */
+    fun renderEditor(
+        composeRule: ComposeContentTestRule,
+        state: ThemeEditorState,
+        themeId: Long? = null,
+        initialDarkTheme: Boolean = false,
+        onBackClick: () -> Unit = {},
+        onSave: () -> Unit = {},
+        recorder: ThemeEditorRecorder = ThemeEditorRecorder(),
+    ): ThemeEditorRecorder {
+        composeRule.setContent {
+            MaterialTheme {
+                ThemeEditorScreen(
+                    themeId = themeId,
+                    onBackClick = onBackClick,
+                    onSave = onSave,
+                    initialDarkTheme = initialDarkTheme,
+                    state = state,
+                    selectedColor = selectedColor,
+                    onUpdateThemeName = { recorder.names += it },
+                    onUpdateThemeDescription = { recorder.descriptions += it },
+                    onToggleHarmonizedMode = { recorder.harmonizeToggles++ },
+                    onSelectColorRole = { recorder.roleSelections += it },
+                    onUpdateSelectedColor = { recorder.colorUpdates += it },
+                    onSaveTheme = { recorder.saveCalls++ },
+                    onSaveAndApplyTheme = { recorder.applyCalls++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        return recorder
+    }
 
     /** Screen text, read from the resources the screen itself reads. */
     fun resText(

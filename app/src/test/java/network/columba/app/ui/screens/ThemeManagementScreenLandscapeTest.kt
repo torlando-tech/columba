@@ -33,7 +33,8 @@ class ThemeManagementScreenLandscapeTest : ThemeManagementScreenReachabilityFixt
                         onCreateTheme = {},
                         onEditTheme = {},
                         onApplyTheme = {},
-                        viewModel = viewModelWithThemes(),
+                        themes = themesForRender(),
+                        onDeleteTheme = {},
                     )
                 }
             }

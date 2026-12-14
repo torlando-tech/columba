@@ -109,26 +109,31 @@ fun AboutCard(
 
             // Protocol Versions
             InfoSection(title = stringResource(R.string.about_protocol_versions)) {
-                if (systemInfo.reticulumVersion != null) {
-                    InfoRow(label = stringResource(R.string.about_reticulum), value = systemInfo.reticulumVersion)
+                val reticulumVersion = systemInfo.reticulumVersion
+                if (reticulumVersion != null) {
+                    InfoRow(label = stringResource(R.string.about_reticulum), value = reticulumVersion)
                 }
-                if (systemInfo.lxmfVersion != null) {
-                    InfoRow(label = stringResource(R.string.about_lxmf), value = systemInfo.lxmfVersion)
+                val lxmfVersion = systemInfo.lxmfVersion
+                if (lxmfVersion != null) {
+                    InfoRow(label = stringResource(R.string.about_lxmf), value = lxmfVersion)
                 }
-                if (systemInfo.bleReticulumVersion != null) {
-                    InfoRow(label = stringResource(R.string.about_ble_reticulum), value = systemInfo.bleReticulumVersion)
+                val bleReticulumVersion = systemInfo.bleReticulumVersion
+                if (bleReticulumVersion != null) {
+                    InfoRow(label = stringResource(R.string.about_ble_reticulum), value = bleReticulumVersion)
                 }
-                if (systemInfo.lxstVersion != null) {
-                    InfoRow(label = stringResource(R.string.about_lxst), value = systemInfo.lxstVersion)
+                val lxstVersion = systemInfo.lxstVersion
+                if (lxstVersion != null) {
+                    InfoRow(label = stringResource(R.string.about_lxst), value = lxstVersion)
                 }
             }
 
             HorizontalDivider()
 
             // Identity
-            if (systemInfo.identityHash != null) {
+            val identityHash = systemInfo.identityHash
+            if (identityHash != null) {
                 InfoSection(title = stringResource(R.string.about_identity)) {
-                    InfoRow(label = stringResource(R.string.about_identity_hash), value = systemInfo.identityHash)
+                    InfoRow(label = stringResource(R.string.about_identity_hash), value = identityHash)
                 }
                 HorizontalDivider()
             }

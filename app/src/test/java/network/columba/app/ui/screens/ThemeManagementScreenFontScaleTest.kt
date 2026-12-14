@@ -35,7 +35,8 @@ class ThemeManagementScreenFontScaleTest : ThemeManagementScreenReachabilityFixt
                             onCreateTheme = {},
                             onEditTheme = {},
                             onApplyTheme = {},
-                            viewModel = viewModelWithThemes(),
+                            themes = themesForRender(),
+                        onDeleteTheme = {},
                         )
                     }
                 }

@@ -14,6 +14,11 @@ import network.columba.app.data.repository.ThemeColorSet
  * `*Test.kt` filename pattern, so a shared rig living in such a file would never run there.
  */
 object ThemeManagementScreenFixtures {
+    /** Records the delete callback the hoisted screen fires. */
+    class ThemeManagementRecorder {
+        val deleteCalls = mutableListOf<Long>()
+    }
+
     const val THEME_ONE_ID = 41L
     const val THEME_TWO_ID = 42L
     const val THEME_ONE_NAME = "Ocean Drift"

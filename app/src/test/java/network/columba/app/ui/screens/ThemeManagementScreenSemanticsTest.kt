@@ -7,17 +7,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.repository.CustomThemeData
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.snapshotTree
 import network.columba.app.test.withWindowHeightDp
-import network.columba.app.viewmodel.ThemeManagementViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -159,9 +153,6 @@ class ThemeManagementScreenSemanticsTest {
     }
 
     private fun render(themes: List<CustomThemeData>) {
-        val viewModel = mockk<ThemeManagementViewModel>()
-        every { viewModel.themes } returns MutableStateFlow(themes)
-        every { viewModel.deleteTheme(any()) } just Runs
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
@@ -170,7 +161,8 @@ class ThemeManagementScreenSemanticsTest {
                         onCreateTheme = {},
                         onEditTheme = {},
                         onApplyTheme = {},
-                        viewModel = viewModel,
+                        themes = themes,
+                        onDeleteTheme = {},
                     )
                 }
             }

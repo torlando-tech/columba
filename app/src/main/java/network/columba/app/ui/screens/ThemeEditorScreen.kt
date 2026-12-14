@@ -52,12 +52,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.ColorPickerDialog
 import network.columba.app.ui.util.ThemeColorGenerator
 import network.columba.app.viewmodel.ColorRole
-import network.columba.app.viewmodel.ThemeEditorViewModel
+import network.columba.app.viewmodel.ThemeEditorState
 
 /**
  * Screen for creating and editing custom themes.
@@ -75,9 +74,16 @@ fun ThemeEditorScreen(
     onBackClick: () -> Unit = {},
     onSave: () -> Unit = {},
     initialDarkTheme: Boolean = false,
-    viewModel: ThemeEditorViewModel = hiltViewModel(),
+    state: ThemeEditorState,
+    selectedColor: Color,
+    onUpdateThemeName: (String) -> Unit,
+    onUpdateThemeDescription: (String) -> Unit,
+    onToggleHarmonizedMode: () -> Unit,
+    onSelectColorRole: (ColorRole) -> Unit,
+    onUpdateSelectedColor: (Color) -> Unit,
+    onSaveTheme: () -> Unit,
+    onSaveAndApplyTheme: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
     var showColorPicker by remember { mutableStateOf(false) }
     var previewMode by remember(initialDarkTheme) { mutableIntStateOf(if (initialDarkTheme) 1 else 0) } // 0 = Light, 1 = Dark
 
@@ -106,7 +112,7 @@ fun ThemeEditorScreen(
                     // Save button
                     IconButton(
                         onClick = {
-                            viewModel.saveTheme()
+                            onSaveTheme()
                             onSave()
                         },
                         enabled = state.themeName.isNotBlank(),
@@ -119,7 +125,7 @@ fun ThemeEditorScreen(
                     // Save & Apply button
                     IconButton(
                         onClick = {
-                            viewModel.saveAndApplyTheme()
+                            onSaveAndApplyTheme()
                             onSave()
                         },
                         enabled = state.themeName.isNotBlank(),
@@ -153,7 +159,7 @@ fun ThemeEditorScreen(
             // Theme Name Input
             OutlinedTextField(
                 value = state.themeName,
-                onValueChange = { viewModel.updateThemeName(it) },
+                onValueChange = { onUpdateThemeName(it) },
                 label = { Text(stringResource(R.string.theme_name_label)) },
                 placeholder = { Text(stringResource(R.string.theme_name_placeholder)) },
                 singleLine = true,
@@ -163,7 +169,7 @@ fun ThemeEditorScreen(
             // Theme Description Input
             OutlinedTextField(
                 value = state.themeDescription,
-                onValueChange = { viewModel.updateThemeDescription(it) },
+                onValueChange = { onUpdateThemeDescription(it) },
                 label = { Text(stringResource(R.string.theme_description_label)) },
                 placeholder = { Text(stringResource(R.string.theme_description_placeholder)) },
                 maxLines = 3,
@@ -205,7 +211,7 @@ fun ThemeEditorScreen(
                         )
                         Switch(
                             checked = state.useHarmonizedColors,
-                            onCheckedChange = { viewModel.toggleHarmonizedMode() },
+                            onCheckedChange = { onToggleHarmonizedMode() },
                         )
                     }
 
@@ -220,7 +226,7 @@ fun ThemeEditorScreen(
                                 Modifier
                                     .size(80.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(viewModel.getSelectedColor())
+                                    .background(selectedColor)
                                     .border(
                                         width = 2.dp,
                                         color = MaterialTheme.colorScheme.outline,
@@ -246,7 +252,7 @@ fun ThemeEditorScreen(
                             Text(
                                 text =
                                     ThemeColorGenerator.argbToHex(
-                                        viewModel.getSelectedColor().toArgb(),
+                                        selectedColor.toArgb(),
                                         includeAlpha = false,
                                     ),
                                 style = MaterialTheme.typography.bodyLarge,
@@ -274,7 +280,7 @@ fun ThemeEditorScreen(
                             color = state.primarySeedColor,
                             isSelected = state.selectedColorRole == ColorRole.PRIMARY,
                             onClick = {
-                                viewModel.selectColorRole(ColorRole.PRIMARY)
+                                onSelectColorRole(ColorRole.PRIMARY)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -283,7 +289,7 @@ fun ThemeEditorScreen(
                             color = state.secondarySeedColor,
                             isSelected = state.selectedColorRole == ColorRole.SECONDARY,
                             onClick = {
-                                viewModel.selectColorRole(ColorRole.SECONDARY)
+                                onSelectColorRole(ColorRole.SECONDARY)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -292,7 +298,7 @@ fun ThemeEditorScreen(
                             color = state.tertiarySeedColor,
                             isSelected = state.selectedColorRole == ColorRole.TERTIARY,
                             onClick = {
-                                viewModel.selectColorRole(ColorRole.TERTIARY)
+                                onSelectColorRole(ColorRole.TERTIARY)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -359,10 +365,10 @@ fun ThemeEditorScreen(
             }
 
         ColorPickerDialog(
-            initialColor = viewModel.getSelectedColor(),
+            initialColor = selectedColor,
             title = stringResource(R.string.theme_pick_color, currentColorRoleName),
             onConfirm = { color ->
-                viewModel.updateSelectedColor(color)
+                onUpdateSelectedColor(color)
             },
             onDismiss = { showColorPicker = false },
         )

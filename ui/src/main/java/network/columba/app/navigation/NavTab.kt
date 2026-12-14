@@ -10,7 +10,7 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Registry of destinations that may appear in the user-configurable bottom

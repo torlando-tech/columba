@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.THEME_ID
+import network.columba.app.ui.screens.ThemeEditorScreenFixtures.loadedTheme
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,7 +31,6 @@ class ThemeEditorScreenLandscapeTest : ThemeEditorScreenReachabilityFixture() {
 
     @Test
     fun shortLandscape_keepsThemeEditorScreenReachable() {
-        val viewModel = pinnedEditorViewModel()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
@@ -38,7 +38,15 @@ class ThemeEditorScreenLandscapeTest : ThemeEditorScreenReachabilityFixture() {
                         themeId = THEME_ID,
                         onBackClick = {},
                         onSave = {},
-                        viewModel = viewModel,
+                        state = loadedTheme,
+                        selectedColor = ThemeEditorScreenFixtures.selectedColor,
+                        onUpdateThemeName = {},
+                        onUpdateThemeDescription = {},
+                        onToggleHarmonizedMode = {},
+                        onSelectColorRole = {},
+                        onUpdateSelectedColor = {},
+                        onSaveTheme = {},
+                        onSaveAndApplyTheme = {},
                     )
                 }
             }

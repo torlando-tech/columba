@@ -6,7 +6,6 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
@@ -54,13 +53,11 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.PermissionChecker
 import androidx.biometric.BiometricManager
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
-import network.columba.app.BuildConfig
 import network.columba.app.R
 import network.columba.app.ui.components.BackgroundLocationPermissionBottomSheet
 import network.columba.app.ui.components.LocationPermissionBottomSheet
@@ -73,7 +70,6 @@ import network.columba.app.util.safeOpenUrl
 import network.columba.app.ui.screens.settings.cards.AdvancedCard
 import network.columba.app.ui.screens.settings.cards.AutoAnnounceCard
 import network.columba.app.ui.screens.settings.cards.BatteryOptimizationCard
-import network.columba.app.ui.screens.settings.cards.VoiceCallPermissionsCardBinding
 import network.columba.app.ui.screens.settings.cards.BottomNavigationCard
 import network.columba.app.ui.screens.settings.cards.DataMigrationCard
 import network.columba.app.ui.screens.settings.cards.IdentityCard
@@ -94,22 +90,95 @@ import network.columba.app.ui.screens.settings.dialogs.CrashReportDialog
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReport
-import network.columba.app.util.CrashReportManager
-import network.columba.app.util.DeviceInfoUtil
+import network.columba.app.util.SystemInfo
+import network.columba.app.util.formatForClipboard
 import network.columba.app.util.LocationPermissionManager
-import network.columba.app.viewmodel.BlockedUsersViewModel
-import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.data.model.NotificationPrivacyLevel
+import network.columba.app.navigation.NavTab
+import network.columba.app.rns.api.model.BatteryProfile
+import network.columba.app.ui.model.ImageCompressionPreset
+import network.columba.app.ui.theme.AppTheme
+import network.columba.app.ui.theme.ThemeMode
 import network.columba.app.viewmodel.SettingsCardId
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.SettingsState
+import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.SharedInstanceAccessEvent
 import network.columba.app.viewmodel.messageResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    viewModel: SettingsViewModel,
-    crashReportManager: CrashReportManager,
-    debugViewModel: DebugViewModel = hiltViewModel(),
+    state: SettingsState,
+    systemInfo: SystemInfo,
+    threadsEnabled: Boolean,
+    appLockEnabled: Boolean,
+    appLockRelockIntervalMinutes: Int,
+    blockedPeerCount: Int,
+    qrCodeData: String?,
+    pendingCrashReport: CrashReport?,
+    onGenerateBugReport: suspend (SystemInfo, CrashReport?) -> String,
+    onClearPendingCrashReport: () -> Unit,
+    telemetryCollectorMessages: SharedFlow<UiMessage>,
+    sharedInstanceAccessEvents: SharedFlow<SharedInstanceAccessEvent>,
+    identityShareTextProvider: (String) -> String?,
+    onSetBlockUnknownSenders: (Boolean) -> Unit,
+    onSetAllowCallsFromContactsOnly: (Boolean) -> Unit,
+    onSetNotificationPrivacyLevel: (NotificationPrivacyLevel) -> Unit,
+    onSetAppLockEnabled: (Boolean) -> Unit,
+    onSetAppLockRelockInterval: (Int) -> Unit,
+    onSetNotificationsEnabled: (Boolean) -> Unit,
+    onSetAllowVoiceCalls: (Boolean) -> Unit,
+    onToggleAutoAnnounce: (Boolean) -> Unit,
+    onSetAnnounceInterval: (Int) -> Unit,
+    onTriggerManualAnnounce: () -> Unit,
+    onSetLocationSharingEnabled: (Boolean) -> Unit,
+    onStopSharingWith: (String) -> Unit,
+    onStopAllSharing: () -> Unit,
+    onSetDefaultSharingDuration: (String) -> Unit,
+    onSetLocationPrecisionRadius: (Int) -> Unit,
+    onSetTelemetryCollectorEnabled: (Boolean) -> Unit,
+    onSetTelemetryCollectorAddress: (String?) -> Unit,
+    onSetTelemetrySendInterval: (Int) -> Unit,
+    onSendTelemetryNow: () -> Unit,
+    onSetTelemetryRequestEnabled: (Boolean) -> Unit,
+    onSetTelemetryRequestInterval: (Int) -> Unit,
+    onRequestTelemetryNow: () -> Unit,
+    onSetTelemetryHostModeEnabled: (Boolean) -> Unit,
+    onSetTelemetryAllowedRequesters: (Set<String>) -> Unit,
+    onSetMapSourceHttpEnabled: (Boolean) -> Unit,
+    onSetMapSourceRmspEnabled: (Boolean) -> Unit,
+    onSetMapMarkerDeclutterEnabled: (Boolean) -> Unit,
+    onSetDefaultDeliveryMethod: (String) -> Unit,
+    onSetTryPropagationOnFail: (Boolean) -> Unit,
+    onSetAutoSelectPropagationNode: (Boolean) -> Unit,
+    onAddManualPropagationNode: (String, String?) -> Unit,
+    onSetAutoRetrieveEnabled: (Boolean) -> Unit,
+    onSetRetrievalIntervalSeconds: (Int) -> Unit,
+    onSyncNow: () -> Unit,
+    onSetIncomingMessageSizeLimit: (Int) -> Unit,
+    onSetSortMessagesBySentTime: (Boolean) -> Unit,
+    onSetImageCompressionPreset: (ImageCompressionPreset) -> Unit,
+    onSetBottomNavTabs: (List<NavTab>) -> Unit,
+    onSetTheme: (AppTheme) -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSetBatteryProfile: (BatteryProfile) -> Unit,
+    onSetTransportNodeEnabled: (Boolean) -> Unit,
+    onSetShareInstanceHostingEnabled: (Boolean) -> Unit,
+    onRestartReticulum: () -> Unit,
+    onSetCrashReportingEnabled: (Boolean) -> Unit,
+    onSetThreadsEnabled: (Boolean) -> Unit,
+    onSetAnnounceFilterEnabled: (Boolean) -> Unit,
+    onSetAutoStartOnBoot: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onSetIncludePrereleaseUpdates: (Boolean) -> Unit,
+    onToggleCardExpanded: (SettingsCardId, Boolean) -> Unit,
+    onToggleQrDialog: (Boolean) -> Unit,
+    onToggleSharedInstanceBannerExpanded: (Boolean) -> Unit,
+    onSaveRpcKey: (String?) -> Unit,
+    onTogglePreferOwnInstance: (Boolean) -> Unit,
+    onCopySharedInstanceAccessConfig: () -> Unit,
+    onSwitchToSharedInstance: () -> Unit,
+    onDismissSharedInstanceAvailable: () -> Unit,
     onNavigateToInterfaces: () -> Unit = {},
     onNavigateToBleConnections: () -> Unit = {},
     onNavigateToIdentity: () -> Unit = {},
@@ -126,20 +195,12 @@ fun SettingsScreen(
     onNavigateToBlockedUsers: () -> Unit = {},
     onNavigateToAnnounceFilter: () -> Unit = {},
 ) {
-    val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
-    val state by viewModel.state.collectAsState()
-    val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsState()
-    val qrCodeData by debugViewModel.qrCodeData.collectAsState()
-    val threadsEnabled by viewModel.threadsEnabled.collectAsState()
-    val appLockSettings by viewModel.appLockSettings.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Crash report dialog state
-    var showCrashDialog by remember { mutableStateOf(false) }
-    var pendingCrashReport by remember { mutableStateOf<CrashReport?>(null) }
+    val showCrashDialog = pendingCrashReport != null
 
     // Location permission state (for indicator in LocationSharingCard)
     var hasForegroundPermission by remember {
@@ -170,7 +231,7 @@ fun SettingsScreen(
             notificationPermissionRequested = true
             // Persist enabled=true only once the permission is actually held.
             if (granted) {
-                viewModel.setNotificationsEnabled(true)
+                onSetNotificationsEnabled(true)
             }
         }
     val notificationPermissionDeniedForever =
@@ -243,27 +304,18 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Check for pending crash report on launch
-    LaunchedEffect(Unit) {
-        if (!LifecycleGuard.isActiveForWindows(lifecycleOwner)) return@LaunchedEffect
-        if (crashReportManager.hasPendingCrashReport()) {
-            pendingCrashReport = crashReportManager.getPendingCrashReport()
-            showCrashDialog = true
-        }
-    }
-
     // Observe master-gate refusals from TelemetryCollectorManager and
     // surface as a Snackbar. The "Share with group" toggle is also
     // preemptively disabled in the card UI when master is off; this is
     // belt-and-suspenders for any other path that hits the gate.
     LaunchedEffect(Unit) {
-        viewModel.telemetryCollectorMessage.collect { message ->
+        telemetryCollectorMessages.collect { message ->
             snackbarHostState.showSnackbar(message.resolve(context))
         }
     }
 
     LaunchedEffect(Unit) {
-        viewModel.sharedInstanceAccessEvents.collect { event ->
+        sharedInstanceAccessEvents.collect { event ->
             when (event) {
                 is SharedInstanceAccessEvent.Copy -> {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -297,8 +349,8 @@ fun SettingsScreen(
                     duration = SnackbarDuration.Indefinite,
                 )
             when (result) {
-                SnackbarResult.ActionPerformed -> viewModel.switchToSharedInstance()
-                SnackbarResult.Dismissed -> viewModel.dismissSharedInstanceAvailable()
+                SnackbarResult.ActionPerformed -> onSwitchToSharedInstance()
+                SnackbarResult.Dismissed -> onDismissSharedInstanceAvailable()
             }
         }
     }
@@ -355,10 +407,10 @@ fun SettingsScreen(
                         sharedInstanceOnline = state.sharedInstanceOnline,
                         isHostingSharedInstance = state.isHostingSharedInstance,
                         isHostingShareInstanceConflict = state.isHostingShareInstanceConflict,
-                        onExpandToggle = { viewModel.toggleSharedInstanceBannerExpanded(it) },
-                        onTogglePreferOwnInstance = { viewModel.togglePreferOwnInstance(it) },
-                        onRpcKeyChange = { viewModel.saveRpcKey(it) },
-                        onCopyAccessConfiguration = { viewModel.copySharedInstanceAccessConfig() },
+                        onExpandToggle = { onToggleSharedInstanceBannerExpanded(it) },
+                        onTogglePreferOwnInstance = { onTogglePreferOwnInstance(it) },
+                        onRpcKeyChange = { onSaveRpcKey(it) },
+                        onCopyAccessConfiguration = { onCopySharedInstanceAccessConfig() },
                     )
                 }
 
@@ -368,7 +420,7 @@ fun SettingsScreen(
 
                 NetworkCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.NETWORK.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.NETWORK, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.NETWORK, it) },
                     onViewStatus = onNavigateToNetworkStatus,
                     onManageInterfaces = onNavigateToInterfaces,
                     onBleConnections = onNavigateToBleConnections,
@@ -378,26 +430,26 @@ fun SettingsScreen(
 
                 IdentityCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.IDENTITY.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.IDENTITY, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.IDENTITY, it) },
                     onViewIdentity = onNavigateToIdentity,
                     onManageIdentities = onNavigateToIdentityManager,
                 )
 
                 PrivacyCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.PRIVACY.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.PRIVACY, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.PRIVACY, it) },
                     blockUnknownSenders = state.blockUnknownSenders,
-                    onBlockUnknownSendersChange = { viewModel.setBlockUnknownSenders(it) },
+                    onBlockUnknownSendersChange = { onSetBlockUnknownSenders(it) },
                     allowCallsFromContactsOnly = state.allowCallsFromContactsOnly,
-                    onAllowCallsFromContactsOnlyChange = { viewModel.setAllowCallsFromContactsOnly(it) },
+                    onAllowCallsFromContactsOnlyChange = { onSetAllowCallsFromContactsOnly(it) },
                     blockedPeerCount = blockedPeerCount,
                     onNavigateToBlockedUsers = onNavigateToBlockedUsers,
                     notificationPrivacyLevel = state.notificationPrivacyLevel,
-                    onNotificationPrivacyLevelChange = { viewModel.setNotificationPrivacyLevel(it) },
-                    appLockEnabled = appLockSettings.enabled,
+                    onNotificationPrivacyLevelChange = { onSetNotificationPrivacyLevel(it) },
+                    appLockEnabled = appLockEnabled,
                     onAppLockToggle = { enable ->
                         if (!enable) {
-                            viewModel.setAppLockEnabled(false)
+                            onSetAppLockEnabled(false)
                         } else {
                             // Refuse to enable without a usable screen lock — the
                             // lock screen's only non-password unlock path is the
@@ -408,7 +460,7 @@ fun SettingsScreen(
                                         BiometricManager.Authenticators.DEVICE_CREDENTIAL,
                                 ) == BiometricManager.BIOMETRIC_SUCCESS
                             if (canAuthenticate) {
-                                viewModel.setAppLockEnabled(true)
+                                onSetAppLockEnabled(true)
                             } else {
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(
@@ -418,13 +470,13 @@ fun SettingsScreen(
                             }
                         }
                     },
-                    appLockRelockIntervalMinutes = appLockSettings.relockIntervalMinutes,
-                    onAppLockRelockIntervalChange = { viewModel.setAppLockRelockInterval(it) },
+                    appLockRelockIntervalMinutes = appLockRelockIntervalMinutes,
+                    onAppLockRelockIntervalChange = { onSetAppLockRelockInterval(it) },
                 )
 
                 NotificationSettingsCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.NOTIFICATIONS.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.NOTIFICATIONS, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.NOTIFICATIONS, it) },
                     notificationsEnabled = state.notificationsEnabled,
                     onNotificationsEnabledChange = { enabled ->
                         // Enabling without POST_NOTIFICATIONS would silently produce
@@ -439,22 +491,22 @@ fun SettingsScreen(
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         } else {
-                            viewModel.setNotificationsEnabled(enabled)
+                            onSetNotificationsEnabled(enabled)
                         }
                     },
                     onManageClick = onNavigateToNotifications,
                 )
 
-                VoiceCallPermissionsCardBinding(
+                VoiceCallPermissionsCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.VOICE_CALL_PERMISSIONS.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.VOICE_CALL_PERMISSIONS, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.VOICE_CALL_PERMISSIONS, it) },
                     allowVoiceCalls = state.allowVoiceCalls,
-                    onAllowVoiceCallsChange = { viewModel.setAllowVoiceCalls(it) },
+                    onAllowVoiceCallsChange = { onSetAllowVoiceCalls(it) },
                 )
 
                 AutoAnnounceCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.AUTO_ANNOUNCE.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.AUTO_ANNOUNCE, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.AUTO_ANNOUNCE, it) },
                     enabled = state.autoAnnounceEnabled,
                     intervalHours = state.autoAnnounceIntervalHours,
                     lastAnnounceTime = state.lastAutoAnnounceTime,
@@ -463,23 +515,23 @@ fun SettingsScreen(
                     showManualAnnounceSuccess = state.showManualAnnounceSuccess,
                     manualAnnounceError =
                         state.manualAnnounceError?.let { it.detail ?: stringResource(it.reason.messageResource()) },
-                    onToggle = { viewModel.toggleAutoAnnounce(it) },
-                    onIntervalChange = { viewModel.setAnnounceInterval(it) },
-                    onManualAnnounce = { viewModel.triggerManualAnnounce() },
+                    onToggle = { onToggleAutoAnnounce(it) },
+                    onIntervalChange = { onSetAnnounceInterval(it) },
+                    onManualAnnounce = { onTriggerManualAnnounce() },
                 )
 
                 LocationSharingCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.LOCATION_SHARING.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.LOCATION_SHARING, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.LOCATION_SHARING, it) },
                     enabled = state.locationSharingEnabled,
-                    onEnabledChange = { viewModel.setLocationSharingEnabled(it) },
+                    onEnabledChange = { onSetLocationSharingEnabled(it) },
                     activeSessions = state.activeSharingSessions,
-                    onStopSharing = { viewModel.stopSharingWith(it) },
-                    onStopAllSharing = { viewModel.stopAllSharing() },
+                    onStopSharing = { onStopSharingWith(it) },
+                    onStopAllSharing = { onStopAllSharing() },
                     defaultDuration = state.defaultSharingDuration,
-                    onDefaultDurationChange = { viewModel.setDefaultSharingDuration(it) },
+                    onDefaultDurationChange = { onSetDefaultSharingDuration(it) },
                     locationPrecisionRadius = state.locationPrecisionRadius,
-                    onLocationPrecisionRadiusChange = { viewModel.setLocationPrecisionRadius(it) },
+                    onLocationPrecisionRadiusChange = { onSetLocationPrecisionRadius(it) },
                     // Telemetry collector props
                     telemetryCollectorEnabled = state.telemetryCollectorEnabled,
                     telemetryCollectorAddress = state.telemetryCollectorAddress,
@@ -491,21 +543,21 @@ fun SettingsScreen(
                             // Always show the Group Tracker disclosure before enabling.
                             // The confirm action routes to the foreground/background
                             // permission requests only if they are still missing.
-                            pendingTelemetryAction = { viewModel.setTelemetryCollectorEnabled(true) }
+                            pendingTelemetryAction = { onSetTelemetryCollectorEnabled(true) }
                             showTelemetryPermissionSheet = true
                         } else {
                             // Disabling doesn't need permission
-                            viewModel.setTelemetryCollectorEnabled(false)
+                            onSetTelemetryCollectorEnabled(false)
                         }
                     },
-                    onTelemetryCollectorAddressChange = { viewModel.setTelemetryCollectorAddress(it) },
-                    onTelemetrySendIntervalChange = { viewModel.setTelemetrySendInterval(it) },
+                    onTelemetryCollectorAddressChange = { onSetTelemetryCollectorAddress(it) },
+                    onTelemetrySendIntervalChange = { onSetTelemetrySendInterval(it) },
                     onTelemetrySendNow = {
                         // Check permission before sending
                         if (LocationPermissionManager.hasPermission(context)) {
-                            viewModel.sendTelemetryNow()
+                            onSendTelemetryNow()
                         } else {
-                            pendingTelemetryAction = { viewModel.sendTelemetryNow() }
+                            pendingTelemetryAction = { onSendTelemetryNow() }
                             showTelemetryPermissionSheet = true
                         }
                     },
@@ -514,16 +566,16 @@ fun SettingsScreen(
                     telemetryRequestIntervalSeconds = state.telemetryRequestIntervalSeconds,
                     lastTelemetryRequestTime = state.lastTelemetryRequestTime,
                     isRequestingTelemetry = state.isRequestingTelemetry,
-                    onTelemetryRequestEnabledChange = { viewModel.setTelemetryRequestEnabled(it) },
-                    onTelemetryRequestIntervalChange = { viewModel.setTelemetryRequestInterval(it) },
-                    onRequestTelemetryNow = { viewModel.requestTelemetryNow() },
+                    onTelemetryRequestEnabledChange = { onSetTelemetryRequestEnabled(it) },
+                    onTelemetryRequestIntervalChange = { onSetTelemetryRequestInterval(it) },
+                    onRequestTelemetryNow = { onRequestTelemetryNow() },
                     // Telemetry host mode props
                     telemetryHostModeEnabled = state.telemetryHostModeEnabled,
-                    onTelemetryHostModeEnabledChange = { viewModel.setTelemetryHostModeEnabled(it) },
+                    onTelemetryHostModeEnabledChange = { onSetTelemetryHostModeEnabled(it) },
                     // Allowed requesters props
                     telemetryAllowedRequesters = state.telemetryAllowedRequesters,
                     contacts = state.contacts,
-                    onTelemetryAllowedRequestersChange = { viewModel.setTelemetryAllowedRequesters(it) },
+                    onTelemetryAllowedRequestersChange = { onSetTelemetryAllowedRequesters(it) },
                     // Local identity for "Myself" option in host picker
                     localDestinationHash = state.destinationHash,
                     localDisplayName = state.displayName.ifEmpty { state.defaultDisplayName },
@@ -561,158 +613,140 @@ fun SettingsScreen(
 
                 MapSourcesCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.MAP_SOURCES.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.MAP_SOURCES, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.MAP_SOURCES, it) },
                     httpEnabled = state.mapSourceHttpEnabled,
-                    onHttpEnabledChange = { viewModel.setMapSourceHttpEnabled(it) },
+                    onHttpEnabledChange = { onSetMapSourceHttpEnabled(it) },
                     rmspEnabled = state.mapSourceRmspEnabled,
-                    onRmspEnabledChange = { viewModel.setMapSourceRmspEnabled(it) },
+                    onRmspEnabledChange = { onSetMapSourceRmspEnabled(it) },
                     markerDeclutterEnabled = state.mapMarkerDeclutterEnabled,
-                    onMarkerDeclutterEnabledChange = { viewModel.setMapMarkerDeclutterEnabled(it) },
+                    onMarkerDeclutterEnabledChange = { onSetMapMarkerDeclutterEnabled(it) },
                     rmspServerCount = state.rmspServerCount,
                     hasOfflineMaps = state.hasOfflineMaps,
                 )
 
                 MessageDeliveryRetrievalCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.MESSAGE_DELIVERY.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.MESSAGE_DELIVERY, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.MESSAGE_DELIVERY, it) },
                     defaultMethod = state.defaultDeliveryMethod,
                     tryPropagationOnFail = state.tryPropagationOnFail,
                     currentRelayName = state.currentRelayName,
                     currentRelayHops = state.currentRelayHops,
                     isAutoSelect = state.autoSelectPropagationNode,
-                    onMethodChange = { viewModel.setDefaultDeliveryMethod(it) },
-                    onTryPropagationToggle = { viewModel.setTryPropagationOnFail(it) },
-                    onAutoSelectToggle = { viewModel.setAutoSelectPropagationNode(it) },
+                    onMethodChange = { onSetDefaultDeliveryMethod(it) },
+                    onTryPropagationToggle = { onSetTryPropagationOnFail(it) },
+                    onAutoSelectToggle = { onSetAutoSelectPropagationNode(it) },
                     onAddManualRelay = { hash, nickname ->
-                        viewModel.addManualPropagationNode(hash, nickname)
+                        onAddManualPropagationNode(hash, nickname)
                     },
                     // Retrieval settings
                     autoRetrieveEnabled = state.autoRetrieveEnabled,
                     retrievalIntervalSeconds = state.retrievalIntervalSeconds,
                     lastSyncTimestamp = state.lastSyncTimestamp,
                     isSyncing = state.isSyncing,
-                    onAutoRetrieveToggle = { viewModel.setAutoRetrieveEnabled(it) },
-                    onIntervalChange = { viewModel.setRetrievalIntervalSeconds(it) },
-                    onSyncNow = { viewModel.syncNow() },
+                    onAutoRetrieveToggle = { onSetAutoRetrieveEnabled(it) },
+                    onIntervalChange = { onSetRetrievalIntervalSeconds(it) },
+                    onSyncNow = { onSyncNow() },
                     onViewMoreRelays = { onNavigateToAnnounces("PROPAGATION_NODE") },
                     onManagePropagationNodes = { onNavigateToPropagationNodes() },
                     // Incoming message size limit
                     incomingMessageSizeLimitKb = state.incomingMessageSizeLimitKb,
-                    onIncomingMessageSizeLimitChange = { viewModel.setIncomingMessageSizeLimit(it) },
+                    onIncomingMessageSizeLimitChange = { onSetIncomingMessageSizeLimit(it) },
                     // Message sorting
                     sortMessagesBySentTime = state.sortMessagesBySentTime,
-                    onSortMessagesBySentTimeToggle = { viewModel.setSortMessagesBySentTime(it) },
+                    onSortMessagesBySentTimeToggle = { onSetSortMessagesBySentTime(it) },
                 )
 
                 ImageCompressionCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.IMAGE_COMPRESSION.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.IMAGE_COMPRESSION, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.IMAGE_COMPRESSION, it) },
                     selectedPreset = state.imageCompressionPreset,
                     detectedPreset = state.detectedCompressionPreset,
                     hasSlowInterface =
                         state.detectedCompressionPreset ==
                             network.columba.app.ui.model.ImageCompressionPreset.LOW,
-                    onPresetChange = { viewModel.setImageCompressionPreset(it) },
+                    onPresetChange = { onSetImageCompressionPreset(it) },
                 )
 
                 BottomNavigationCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.BOTTOM_NAVIGATION.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.BOTTOM_NAVIGATION, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.BOTTOM_NAVIGATION, it) },
                     tabs = state.bottomNavTabs,
-                    onTabsChange = { viewModel.setBottomNavTabs(it) },
+                    onTabsChange = { onSetBottomNavTabs(it) },
                 )
 
                 ThemeSelectionCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.THEME.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.THEME, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.THEME, it) },
                     selectedTheme = state.selectedTheme,
                     customThemes = state.customThemes,
                     themeMode = state.themeMode,
-                    onThemeChange = { viewModel.setTheme(it) },
-                    onThemeModeChange = { viewModel.setThemeMode(it) },
+                    onThemeChange = { onSetTheme(it) },
+                    onThemeModeChange = { onSetThemeMode(it) },
                     onNavigateToCustomThemes = onNavigateToCustomThemes,
                 )
 
                 BatteryOptimizationCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.BATTERY.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.BATTERY, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.BATTERY, it) },
                     batteryProfile = state.batteryProfile,
-                    onBatteryProfileChange = { viewModel.setBatteryProfile(it) },
+                    onBatteryProfileChange = { onSetBatteryProfile(it) },
                 )
 
                 DataMigrationCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.DATA_MIGRATION.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.DATA_MIGRATION, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.DATA_MIGRATION, it) },
                     onNavigateToMigration = onNavigateToMigration,
                 )
 
                 ShareColumbaCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.SHARE_COLUMBA.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.SHARE_COLUMBA, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.SHARE_COLUMBA, it) },
                     onNavigateToApkSharing = onNavigateToApkSharing,
                 )
 
                 RNodeFlasherCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.RNODE_FLASHER.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.RNODE_FLASHER, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.RNODE_FLASHER, it) },
                     onOpenFlasher = onNavigateToFlasher,
                     onOpenPyxisUpdater = onNavigateToPyxisUpdater,
                 )
 
                 AdvancedCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.ADVANCED.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.ADVANCED, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.ADVANCED, it) },
                     transportNodeEnabled = state.transportNodeEnabled,
-                    onTransportNodeToggle = { viewModel.setTransportNodeEnabled(it) },
+                    onTransportNodeToggle = { onSetTransportNodeEnabled(it) },
                     shareInstanceHostingEnabled = state.shareInstanceHostingEnabled,
-                    onShareInstanceHostingToggle = { viewModel.setShareInstanceHostingEnabled(it) },
+                    onShareInstanceHostingToggle = { onSetShareInstanceHostingEnabled(it) },
                     shareInstanceHostingPending =
                         state.shareInstanceHostingEnabled != state.appliedShareInstanceHosting,
-                    onRestartReticulum = { viewModel.restartService() },
+                    onRestartReticulum = { onRestartReticulum() },
                     isRestarting = state.isRestarting,
-                    crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
                     crashReportingEnabled = state.crashReportingEnabled,
-                    onCrashReportingToggle = { viewModel.setCrashReportingEnabled(it) },
+                    onCrashReportingToggle = { onSetCrashReportingEnabled(it) },
                     threadsEnabled = threadsEnabled,
-                    onThreadsToggle = { viewModel.setThreadsEnabled(it) },
+                    onThreadsToggle = { onSetThreadsEnabled(it) },
                     announceFilterEnabled = state.announceFilterEnabled,
                     announceFilterPending = state.announceFilterPending,
-                    onAnnounceFilterToggle = { viewModel.setAnnounceFilterEnabled(it) },
+                    onAnnounceFilterToggle = { onSetAnnounceFilterEnabled(it) },
                     onOpenAnnounceFilter = onNavigateToAnnounceFilter,
                     autoStartOnBoot = state.autoStartOnBoot,
-                    onAutoStartOnBootChange = { viewModel.setAutoStartOnBoot(it) },
+                    onAutoStartOnBootChange = { onSetAutoStartOnBoot(it) },
                 )
 
                 // About section
-                val systemInfo =
-                    remember(
-                        state.identityHash,
-                        state.reticulumVersion,
-                        state.lxmfVersion,
-                        state.bleReticulumVersion,
-                        state.lxstVersion,
-                    ) {
-                        DeviceInfoUtil.getSystemInfo(
-                            context = context,
-                            identityHash = state.identityHash,
-                            reticulumVersion = state.reticulumVersion,
-                            lxmfVersion = state.lxmfVersion,
-                            bleReticulumVersion = state.bleReticulumVersion,
-                            lxstVersion = state.lxstVersion,
-                        )
-                    }
 
                 AboutCard(
                     isExpanded = state.cardExpansionStates[SettingsCardId.ABOUT.name] ?: false,
-                    onExpandedChange = { viewModel.toggleCardExpanded(SettingsCardId.ABOUT, it) },
+                    onExpandedChange = { onToggleCardExpanded(SettingsCardId.ABOUT, it) },
                     systemInfo = systemInfo,
                     updateCheckResult = state.updateCheckResult,
                     includePrereleaseUpdates = state.includePrereleaseUpdates,
-                    onCheckForUpdates = { viewModel.checkForUpdates() },
-                    onSetIncludePrereleaseUpdates = { viewModel.setIncludePrereleaseUpdates(it) },
+                    onCheckForUpdates = { onCheckForUpdates() },
+                    onSetIncludePrereleaseUpdates = { onSetIncludePrereleaseUpdates(it) },
                     onCopySystemInfo = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText(context.getString(R.string.settings_system_info_clip_label), DeviceInfoUtil.formatForClipboard(systemInfo))
+                        val clip = ClipData.newPlainText(context.getString(R.string.settings_system_info_clip_label), formatForClipboard(systemInfo))
                         clipboard.setPrimaryClip(clip)
 
                         // Show snackbar confirmation
@@ -725,7 +759,7 @@ fun SettingsScreen(
                     },
                     onReportBug = {
                         coroutineScope.launch {
-                            val report = crashReportManager.generateBugReport(systemInfo)
+                            val report = onGenerateBugReport(systemInfo, null)
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val clip = ClipData.newPlainText(context.getString(R.string.settings_bug_report_clip_label), report)
                             clipboard.setPrimaryClip(clip)
@@ -757,9 +791,9 @@ fun SettingsScreen(
                 identityHash = state.identityHash,
                 destinationHash = state.destinationHash,
                 qrCodeData = qrCodeData,
-                onDismiss = { viewModel.toggleQrDialog(false) },
+                onDismiss = { onToggleQrDialog(false) },
                 onShareClick = {
-                    val shareText = debugViewModel.generateShareText(state.displayName)
+                    val shareText = identityShareTextProvider(state.displayName)
                     if (shareText != null) {
                         val sendIntent =
                             Intent().apply {
@@ -782,23 +816,10 @@ fun SettingsScreen(
         if (showCrashDialog && pendingCrashReport != null && isLifecycleActive) {
             CrashReportDialog(
                 crashReport = pendingCrashReport!!,
-                onDismiss = {
-                    crashReportManager.clearPendingCrashReport()
-                    showCrashDialog = false
-                    pendingCrashReport = null
-                },
+                onDismiss = onClearPendingCrashReport,
                 onReportBug = {
-                    val systemInfo =
-                        DeviceInfoUtil.getSystemInfo(
-                            context = context,
-                            identityHash = state.identityHash,
-                            reticulumVersion = state.reticulumVersion,
-                            lxmfVersion = state.lxmfVersion,
-                            bleReticulumVersion = state.bleReticulumVersion,
-                            lxstVersion = state.lxstVersion,
-                        )
                     coroutineScope.launch {
-                        val report = crashReportManager.generateBugReport(systemInfo, pendingCrashReport)
+                        val report = onGenerateBugReport(systemInfo, pendingCrashReport)
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val clip = ClipData.newPlainText(context.getString(R.string.settings_bug_report_clip_label), report)
                         clipboard.setPrimaryClip(clip)
@@ -806,9 +827,7 @@ fun SettingsScreen(
                         // Open GitHub Issues in browser (safe: device may have no web handler)
                         val opened = safeOpenUrl(context, GITHUB_NEW_ISSUE_URL)
 
-                        crashReportManager.clearPendingCrashReport()
-                        showCrashDialog = false
-                        pendingCrashReport = null
+                        onClearPendingCrashReport()
 
                         snackbarHostState.showSnackbar(
                             message = if (opened) {
@@ -885,4 +904,3 @@ fun SettingsScreen(
         }
     }
 }
-

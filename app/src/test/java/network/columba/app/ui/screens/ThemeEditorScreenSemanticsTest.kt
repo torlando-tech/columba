@@ -1,7 +1,6 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,9 +12,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
@@ -26,7 +22,6 @@ import network.columba.app.ui.screens.ThemeEditorScreenFixtures.loadedTheme
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.resText
 import network.columba.app.ui.screens.ThemeEditorScreenFixtures.selectedColor
 import network.columba.app.viewmodel.ThemeEditorState
-import network.columba.app.viewmodel.ThemeEditorViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -225,21 +220,12 @@ class ThemeEditorScreenSemanticsTest {
         themeId: Long? = null,
         initialDarkTheme: Boolean = false,
     ) {
-        val viewModel = mockk<ThemeEditorViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.getSelectedColor() } returns selectedColor
-        composeRule.setContent {
-            MaterialTheme {
-                ThemeEditorScreen(
-                    themeId = themeId,
-                    onBackClick = {},
-                    onSave = {},
-                    initialDarkTheme = initialDarkTheme,
-                    viewModel = viewModel,
-                )
-            }
-        }
-        composeRule.waitForIdle()
+        ThemeEditorScreenFixtures.renderEditor(
+            composeRule = composeRule,
+            state = state,
+            themeId = themeId,
+            initialDarkTheme = initialDarkTheme,
+        )
     }
 
     /**

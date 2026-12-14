@@ -93,8 +93,15 @@ class RNodeWizardScreenSemanticsTest {
                 BluetoothType.UNKNOWN -> UiMessage.Text(R.string.rnode_wizard_conn_bt)
             }
         }
-        every { viewModel.getRegionLimits() } returns
-            RegionLimits(maxTxPower = 27, minFrequency = 902_000_000L, maxFrequency = 928_000_000L, dutyCycle = 100)
+        every { viewModel.getRegionLimits() } answers {
+            // derived from the seeded region, exactly as the ViewModel does
+            RegionLimits(
+                maxTxPower = region.maxTxPower,
+                minFrequency = region.frequencyStart,
+                maxFrequency = region.frequencyEnd,
+                dutyCycle = region.dutyCycle,
+            )
+        }
         every { viewModel.getFrequencyForSlot(any()) } returns 915_000_000L
         every { viewModel.isTcpMode() } returns false
         every { viewModel.isUsbMode() } returns false
@@ -208,6 +215,14 @@ class RNodeWizardScreenSemanticsTest {
             // advances the state flow directly, one step per action call
             val next = WizardStep.entries[stateFlow.value.currentStep.ordinal + 1]
             stateFlow.value = stateFlow.value.copy(currentStep = next)
+            if (next == WizardStep.REVIEW_CONFIGURE) {
+                // mirror the VM's applySlotToFrequency when leaving FREQUENCY_SLOT
+                stateFlow.value = stateFlow.value.copy(
+                    frequency = FrequencySlotCalculator
+                        .calculateFrequency(region, regionBandwidth, stateFlow.value.selectedSlot)
+                        .toString(),
+                )
+            }
         }
     }
 

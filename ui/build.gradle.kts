@@ -48,6 +48,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // :data / :rns-api (now :ui dependencies with the map/misc move) declare
+        // core library desugaring in their AAR metadata.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlin {
@@ -63,6 +66,8 @@ android {
 }
 
 dependencies {
+    // Java 8+ core library desugaring runtime (java.time backport for API < 26).
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

@@ -55,6 +55,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class FrequencySlotStepSemanticsTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -101,14 +103,11 @@ class FrequencySlotStepSemanticsTest {
 
     private fun render(slot: Int) {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        lastRenderedState = RNodeWizardState(
                     selectedFrequencyRegion = region,
                     selectedModemPreset = ModemPreset.LONG_FAST,
                     selectedSlot = slot,
-                ),
-            )
+                )
         every { viewModel.getNumSlots() } returns NUM_SLOTS
         every { viewModel.getFrequencyForSlot(any()) } answers {
             FrequencySlotCalculator.calculateFrequency(region, BANDWIDTH, firstArg())
@@ -118,7 +117,7 @@ class FrequencySlotStepSemanticsTest {
 
         composeRule.setContent {
             MaterialTheme {
-                FrequencySlotStep(viewModel = viewModel)
+                FrequencySlotStep(state = lastRenderedState, actions = viewModel)
             }
         }
         composeRule.waitForIdle()

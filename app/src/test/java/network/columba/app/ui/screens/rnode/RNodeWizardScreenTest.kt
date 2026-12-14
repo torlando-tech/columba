@@ -42,6 +42,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RNodeWizardScreenTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -62,7 +64,8 @@ class RNodeWizardScreenTest {
                     preselectedUsbDeviceName = "ch341",
                     onNavigateBack = {},
                     onComplete = {},
-                    viewModel = viewModel,
+                    state = lastRenderedState,
+                    actions = viewModel,
                 )
             }
         }
@@ -83,7 +86,8 @@ class RNodeWizardScreenTest {
                     preselectedUsbDeviceId = 7,
                     onNavigateBack = {},
                     onComplete = {},
-                    viewModel = viewModel,
+                    state = lastRenderedState,
+                    actions = viewModel,
                 )
             }
         }
@@ -105,7 +109,8 @@ class RNodeWizardScreenTest {
                     preselectedLoraBandwidth = 125,
                     onNavigateBack = {},
                     onComplete = {},
-                    viewModel = viewModel,
+                    state = lastRenderedState,
+                    actions = viewModel,
                 )
             }
         }
@@ -125,7 +130,8 @@ class RNodeWizardScreenTest {
                     transportMode = true,
                     onNavigateBack = {},
                     onComplete = {},
-                    viewModel = viewModel,
+                    state = lastRenderedState,
+                    actions = viewModel,
                 )
             }
         }
@@ -223,7 +229,8 @@ class RNodeWizardScreenTest {
                 RNodeWizardScreen(
                     onNavigateBack = {},
                     onComplete = {},
-                    viewModel = viewModel,
+                    state = lastRenderedState,
+                    actions = viewModel,
                 )
             }
         }
@@ -243,7 +250,8 @@ class RNodeWizardScreenTest {
         canProceed: Boolean = false,
     ): RNodeWizardViewModel {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        every { viewModel.blePermissionsGranted() } returns false
+        lastRenderedState = state
         every { viewModel.goToNextStep() } just Runs
         every { viewModel.saveConfiguration() } just Runs
         every { viewModel.applyTransportMode() } just Runs

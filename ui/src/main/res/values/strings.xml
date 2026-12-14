@@ -2550,4 +2550,75 @@
     <string name="apk_sharing_via_wifi">Share via WiFi</string>
     <string name="location_hotspot_rationale">Android requires the Location permission to create a Wi-Fi hotspot on this device. Columba uses the permission to start the hotspot and does not read or share your location for this feature. The same permission also enables the map, distance to contacts, Location Sharing, Group Tracker, and offline-map setup; each feature explains its use when you enable it.</string>
     <string name="location_hotspot_title">Location for Wi-Fi Hotspot</string>
+    <string name="community_slot_desc_default">⚠️ Avoid - Meshtastic interference</string>
+    <string name="community_slot_desc_nova">⚠️ Avoid - Northern Virginia Meshtastic mesh</string>
+    <string name="modem_desc_long_fast">Good balance of speed and range</string>
+    <string name="modem_desc_long_moderate">Better range, slower speed</string>
+    <string name="modem_desc_long_slow">Maximum range, slowest speed</string>
+    <string name="modem_desc_medium_fast">Balanced speed and range</string>
+    <string name="modem_desc_medium_slow">Slower speed, medium range</string>
+    <string name="modem_desc_short_fast">Fast speed, short range</string>
+    <string name="modem_desc_short_slow">Moderate speed, short range</string>
+    <string name="modem_desc_short_turbo">Fastest speed, very short range</string>
+    <string name="modem_preset_long_fast">Long Fast</string>
+    <string name="modem_preset_long_moderate">Long Moderate</string>
+    <string name="modem_preset_long_slow">Long Slow</string>
+    <string name="modem_preset_medium_fast">Medium Fast</string>
+    <string name="modem_preset_medium_slow">Medium Slow</string>
+    <string name="modem_preset_short_fast">Short Fast</string>
+    <string name="modem_preset_short_slow">Short Slow</string>
+    <string name="modem_preset_short_turbo">Short Turbo</string>
+    <string name="preset_desc_as923">920 MHz AS923 band</string>
+    <string name="preset_desc_au_brisbane">Brisbane configuration</string>
+    <string name="preset_desc_au_default">915-928 MHz AU band (default)</string>
+    <string name="preset_desc_au_sydney">Sydney long-range configuration</string>
+    <string name="preset_desc_au_western_sydney">Western Sydney configuration</string>
+    <string name="preset_desc_be_brugge">Brugge (Bruges) configuration</string>
+    <string name="preset_desc_be_duffel">Duffel configuration</string>
+    <string name="preset_desc_ch_bern">Bern configuration</string>
+    <string name="preset_desc_de_darmstadt">Darmstadt configuration</string>
+    <string name="preset_desc_de_ruhrgebiet">Ruhrgebiet configuration (869.4625 MHz, region-default TX, 10% LT airtime)</string>
+    <string name="preset_desc_de_wiesbaden">Wiesbaden configuration</string>
+    <string name="preset_desc_es_default">869 MHz EU band</string>
+    <string name="preset_desc_es_madrid">Madrid configuration</string>
+    <string name="preset_desc_eu868">868 MHz EU band</string>
+    <string name="preset_desc_fi_turku">Turku configuration</string>
+    <string name="preset_desc_gb_default">868 MHz UK band</string>
+    <string name="preset_desc_gb_edinburgh">Edinburgh 868 MHz configuration</string>
+    <string name="preset_desc_gb_edinburgh_2g4">Edinburgh 2.4 GHz configuration</string>
+    <string name="preset_desc_gb_st_helens">St. Helens configuration</string>
+    <string name="preset_desc_it_brescia">Brescia configuration</string>
+    <string name="preset_desc_it_genova">Genova 433 MHz configuration</string>
+    <string name="preset_desc_it_salerno">Salerno configuration</string>
+    <string name="preset_desc_it_treviso">Treviso configuration</string>
+    <string name="preset_desc_nl_rotterdam">Rotterdam Nesselande configuration</string>
+    <string name="preset_desc_no_default">Norway narrowband</string>
+    <string name="preset_desc_se_433">433 MHz band shared by Gothenburg, Borås, Älvsered</string>
+    <string name="preset_desc_se_gothenburg">Gothenburg area configuration</string>
+    <string name="preset_desc_se_morbylanga">Mörbylånga/Bredinge configuration</string>
+    <string name="preset_desc_us_chicago">Chicago, IL configuration</string>
+    <string name="preset_desc_us_default">915 MHz ISM band (default)</string>
+    <string name="preset_desc_us_olympia">Olympia, WA configuration</string>
+    <string name="preset_desc_us_portsmouth">Portsmouth, NH configuration</string>
+    <string name="region_desc_au_915">915-928 MHz ISM band</string>
+    <string name="region_desc_br_902">902-907.5 MHz (limited band)</string>
+    <string name="region_desc_cn_470">470-510 MHz</string>
+    <string name="region_desc_eu_433" formatted="false">433-434 MHz ISM, 10% duty cycle</string>
+    <string name="region_desc_eu_868_l" formatted="false">Sub-band L: 1% duty cycle, 25 mW (UK, IT, NL presets)</string>
+    <string name="region_desc_eu_868_m" formatted="false">Sub-band M: 1% duty cycle, 25 mW (LoRaWAN default)</string>
+    <string name="region_desc_eu_868_p" formatted="false">Sub-band P: 10% duty cycle, 500 mW (best for LoRa)</string>
+    <string name="region_desc_eu_868_q" formatted="false">Sub-band Q: 1% duty cycle, 25 mW</string>
+    <string name="region_desc_in_865">865-867 MHz</string>
+    <string name="region_desc_jp_920">920.8-927.8 MHz ARIB STD-T108</string>
+    <string name="region_desc_kr_920">920-923 MHz</string>
+    <string name="region_desc_lora_24">2.4 GHz ISM (worldwide, short range)</string>
+    <string name="region_desc_my_919">919-924 MHz MCMC</string>
+    <string name="region_desc_nz_865">864-868 MHz alternative band</string>
+    <string name="region_desc_ph_915">915-918 MHz NTC</string>
+    <string name="region_desc_ru_868">868.7-869.2 MHz</string>
+    <string name="region_desc_sg_923">917-925 MHz IMDA</string>
+    <string name="region_desc_th_920">920-925 MHz NBTC</string>
+    <string name="region_desc_tw_920">920-925 MHz LP0002</string>
+    <string name="region_desc_ua_868" formatted="false">868-868.6 MHz, 1% duty cycle (very restrictive)</string>
+    <string name="region_desc_us_915">902-928 MHz ISM band</string>
 </resources>

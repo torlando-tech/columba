@@ -40,7 +40,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,14 +51,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.SelectableMessageText
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.rns.host.usb.UsbDeviceInfo
+import network.columba.app.viewmodel.PyxisUpdaterUiState
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
-import network.columba.app.viewmodel.PyxisUpdaterViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,27 +65,27 @@ fun PyxisUpdaterScreen(
     onNavigateBack: () -> Unit,
     initialPackageUri: String? = null,
     initialDeviceId: Int? = null,
-    viewModel: PyxisUpdaterViewModel = hiltViewModel(),
+    state: PyxisUpdaterUiState,
+    actions: PyxisActions,
 ) {
     val context = LocalContext.current
-    val state by viewModel.state.collectAsState()
     var showConfirmation by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
 
     val packagePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            uri?.let(viewModel::loadPackage)
+            uri?.let(actions::loadPackage)
         }
 
     LaunchedEffect(initialPackageUri) {
         initialPackageUri
             ?.takeIf { it.isNotBlank() }
             ?.let(Uri::parse)
-            ?.let(viewModel::loadPackage)
+            ?.let(actions::loadPackage)
     }
 
     LaunchedEffect(initialDeviceId) {
-        initialDeviceId?.let(viewModel::selectDeviceById)
+        initialDeviceId?.let(actions::selectDeviceById)
     }
 
     BackHandler(enabled = state.isFlashing) {
@@ -144,8 +142,8 @@ fun PyxisUpdaterScreen(
                 permissionPending = state.permissionPending,
                 permissionError = state.permissionError,
                 enabled = !state.isFlashing,
-                onRefresh = viewModel::refreshDevices,
-                onSelect = viewModel::selectDevice,
+                onRefresh = actions::refreshDevices,
+                onSelect = actions::selectDevice,
             )
 
             if (state.isFlashing) {
@@ -196,7 +194,7 @@ fun PyxisUpdaterScreen(
 
             Button(
                 onClick = { showConfirmation = true },
-                enabled = viewModel.canFlash(),
+                enabled = actions.canFlash(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Memory, contentDescription = null)
@@ -224,7 +222,7 @@ fun PyxisUpdaterScreen(
                 Button(
                     onClick = {
                         showConfirmation = false
-                        viewModel.startFlash()
+                        actions.startFlash()
                     },
                 ) {
                     Text(stringResource(R.string.pyxis_update_install))
@@ -239,7 +237,7 @@ fun PyxisUpdaterScreen(
     state.flashError?.let { flashError ->
         val error = flashError.asString()
         AlertDialog(
-            onDismissRequest = viewModel::clearFlashError,
+            onDismissRequest = actions::clearFlashError,
             title = { Text(stringResource(R.string.pyxis_update_failed_title)) },
             text = {
                 SelectableMessageText(
@@ -248,7 +246,7 @@ fun PyxisUpdaterScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = viewModel::clearFlashError) { Text(stringResource(R.string.pyxis_update_ok)) }
+                TextButton(onClick = actions::clearFlashError) { Text(stringResource(R.string.pyxis_update_ok)) }
             },
             dismissButton = {
                 TextButton(onClick = { clipboardManager.setText(AnnotatedString(error)) }) {

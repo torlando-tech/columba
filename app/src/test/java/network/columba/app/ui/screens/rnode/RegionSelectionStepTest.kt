@@ -15,6 +15,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.RNodeWizardState
@@ -37,6 +38,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RegionSelectionStepTest {
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -142,7 +144,6 @@ class RegionSelectionStepTest {
 
     private fun render(stateFlow: MutableStateFlow<RNodeWizardState>): RNodeWizardViewModel {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns stateFlow
         every { viewModel.getFrequencyRegions() } returns
             RegionSelectionStepSemanticsTest.REGIONS
         every { viewModel.getFilteredCountries() } returns
@@ -157,7 +158,7 @@ class RegionSelectionStepTest {
         every { viewModel.selectPreset(any()) } just Runs
         composeRule.setContent {
             MaterialTheme {
-                RegionSelectionStep(viewModel = viewModel)
+                RegionSelectionStep(state = stateFlow.collectAsState().value, actions = viewModel)
             }
         }
         composeRule.waitForIdle()

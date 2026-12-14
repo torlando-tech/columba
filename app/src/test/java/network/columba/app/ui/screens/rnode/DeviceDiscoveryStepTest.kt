@@ -43,6 +43,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class DeviceDiscoveryStepTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -82,6 +84,7 @@ class DeviceDiscoveryStepTest {
     fun unpairedDevice_cardClick_initiatesPairing() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = listOf(unpairedBleDevice),
@@ -89,12 +92,12 @@ class DeviceDiscoveryStepTest {
                 isPairingInProgress = false,
                 isAssociating = false,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.initiateBluetoothPairing(any()) } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the device card (using device name as identifier)
@@ -113,17 +116,15 @@ class DeviceDiscoveryStepTest {
     @Test
     fun pairedDevice_showsAndroidScopedBondLabel() {
         val mockViewModel = mockk<RNodeWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        every { mockViewModel.blePermissionsGranted() } returns false
+        lastRenderedState = RNodeWizardState(
                     discoveredDevices = listOf(pairedBleDevice),
                     isPairingInProgress = false,
                     isAssociating = false,
-                ),
-            )
+                )
 
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Paired in Android").assertIsDisplayed()
@@ -133,19 +134,17 @@ class DeviceDiscoveryStepTest {
     @Test
     fun pairingRepair_showsRecoveryInstructions_insteadOfCurrentDevice() {
         val mockViewModel = mockk<RNodeWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        every { mockViewModel.blePermissionsGranted() } returns false
+        lastRenderedState = RNodeWizardState(
                     isEditMode = true,
                     isPairingRepairMode = true,
                     pairingRepairDeviceName = "RNode E517",
                     pairingRepairDeviceAddress = "AA:BB:CC:DD:EE:51",
                     selectedDevice = null,
-                ),
-            )
+                )
 
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Pairing required").assertIsDisplayed()
@@ -172,18 +171,16 @@ class DeviceDiscoveryStepTest {
                 address = "AA:BB:CC:DD:EE:99",
             )
         val mockViewModel = mockk<RNodeWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        every { mockViewModel.blePermissionsGranted() } returns false
+        lastRenderedState = RNodeWizardState(
                     isEditMode = true,
                     isPairingRepairMode = true,
                     pairingRepairDeviceName = "RNode E517",
                     discoveredDevices = listOf(sameNameDevice),
-                ),
-            )
+                )
 
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         composeTestRule
@@ -208,19 +205,17 @@ class DeviceDiscoveryStepTest {
                 address = "AA:BB:CC:DD:EE:00",
             )
         val mockViewModel = mockk<RNodeWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        every { mockViewModel.blePermissionsGranted() } returns false
+        lastRenderedState = RNodeWizardState(
                     isEditMode = true,
                     isPairingRepairMode = true,
                     pairingRepairDeviceName = "RNode E517",
                     pairingRepairDeviceAddress = configuredDevice.address,
                     discoveredDevices = listOf(otherDevice, configuredDevice),
-                ),
-            )
+                )
 
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         composeTestRule.onNodeWithText("RNode E517").assertIsDisplayed()
@@ -235,20 +230,18 @@ class DeviceDiscoveryStepTest {
                 address = "AA:BB:CC:DD:EE:51",
             )
         val mockViewModel = mockk<RNodeWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        every { mockViewModel.blePermissionsGranted() } returns false
+        lastRenderedState = RNodeWizardState(
                     isEditMode = true,
                     isPairingRepairMode = true,
                     pairingRepairDeviceName = "RNode E517",
                     pairingRepairDeviceAddress = pairedDevice.address,
                     discoveredDevices = listOf(pairedDevice),
                     selectedDevice = pairedDevice,
-                ),
-            )
+                )
 
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Pairing required").assertDoesNotExist()
@@ -260,6 +253,7 @@ class DeviceDiscoveryStepTest {
     fun pairedDevice_cardClick_selectsDevice() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = listOf(pairedBleDevice),
@@ -267,12 +261,12 @@ class DeviceDiscoveryStepTest {
                 isPairingInProgress = false,
                 isAssociating = false,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.requestDeviceAssociation(any(), any()) } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the device card
@@ -291,6 +285,7 @@ class DeviceDiscoveryStepTest {
     fun unknownTypeDevice_cardClick_showsTypeSelector() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = listOf(unknownTypeDevice),
@@ -298,11 +293,11 @@ class DeviceDiscoveryStepTest {
                 isPairingInProgress = false,
                 isAssociating = false,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the device card
@@ -323,6 +318,7 @@ class DeviceDiscoveryStepTest {
     fun unpairedDevice_pairTextButton_initiatesPairing() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = listOf(unpairedBleDevice),
@@ -330,12 +326,12 @@ class DeviceDiscoveryStepTest {
                 isPairingInProgress = false,
                 isAssociating = false,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.initiateBluetoothPairing(any()) } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the "Pair" text button specifically
@@ -355,17 +351,18 @@ class DeviceDiscoveryStepTest {
     fun reconnectWaitingState_showsWaitingCard() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = listOf(unpairedBleDevice),
                 isWaitingForReconnect = true,
                 reconnectDeviceName = "RNode 1234",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - waiting card should be displayed
@@ -376,17 +373,18 @@ class DeviceDiscoveryStepTest {
     fun reconnectWaitingState_showsDeviceName() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = emptyList(),
                 isWaitingForReconnect = true,
                 reconnectDeviceName = "My RNode Device",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - device name should be shown
@@ -397,18 +395,19 @@ class DeviceDiscoveryStepTest {
     fun reconnectWaitingState_cancelButton_callsCancelReconnectScan() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = emptyList(),
                 isWaitingForReconnect = true,
                 reconnectDeviceName = "RNode 1234",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.cancelReconnectScan() } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the Cancel button
@@ -426,17 +425,18 @@ class DeviceDiscoveryStepTest {
     fun reconnectWaitingState_notShownWhenFalse() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 discoveredDevices = listOf(unpairedBleDevice),
                 isWaitingForReconnect = false,
                 reconnectDeviceName = null,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - waiting card should NOT be displayed
@@ -449,16 +449,17 @@ class DeviceDiscoveryStepTest {
     fun tcpMode_showsConnectionForm() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.TCP_WIFI,
                 tcpHost = "",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - TCP connection form should be displayed
@@ -471,16 +472,17 @@ class DeviceDiscoveryStepTest {
     fun tcpMode_hidesBluetoothDeviceList() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.TCP_WIFI,
                 discoveredDevices = listOf(unpairedBleDevice, pairedBleDevice),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - Bluetooth device list should NOT be shown
@@ -492,17 +494,18 @@ class DeviceDiscoveryStepTest {
     fun tcpValidation_inProgress_showsSpinner() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.TCP_WIFI,
                 tcpHost = "10.0.0.1",
                 isTcpValidating = true,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - Test Connection button should show spinner
@@ -513,6 +516,7 @@ class DeviceDiscoveryStepTest {
     fun tcpValidation_success_showsCheckmark() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.TCP_WIFI,
@@ -520,11 +524,11 @@ class DeviceDiscoveryStepTest {
                 isTcpValidating = false,
                 tcpValidationSuccess = true,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - Success indicator should be displayed
@@ -536,6 +540,7 @@ class DeviceDiscoveryStepTest {
     fun tcpValidation_failure_showsErrorIcon() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.TCP_WIFI,
@@ -543,11 +548,11 @@ class DeviceDiscoveryStepTest {
                 isTcpValidating = false,
                 tcpValidationSuccess = false,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - Failure indicator should be displayed
@@ -559,17 +564,18 @@ class DeviceDiscoveryStepTest {
     fun tcpErrorMessage_displaysCorrectly() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.TCP_WIFI,
                 tcpHost = "10.0.0.1",
                 tcpValidationError = UiMessage.Raw("Connection timeout. Please check the IP address and ensure the device is online."),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - Error message should be displayed
@@ -582,18 +588,19 @@ class DeviceDiscoveryStepTest {
     fun manualEntryForm_showsOnButtonClick() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = listOf(unpairedBleDevice),
                 showManualEntry = false,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.showManualEntry() } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the manual entry button
@@ -611,6 +618,7 @@ class DeviceDiscoveryStepTest {
     fun manualEntryForm_showsValidationError() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
@@ -618,11 +626,11 @@ class DeviceDiscoveryStepTest {
                 manualDeviceName = "X",
                 manualDeviceNameError = UiMessage.Raw("Device name must be at least 3 characters"),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - error message should be displayed
@@ -633,6 +641,7 @@ class DeviceDiscoveryStepTest {
     fun manualEntryForm_showsWarningForNonRNodeName() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
@@ -640,11 +649,11 @@ class DeviceDiscoveryStepTest {
                 manualDeviceName = "MyDevice",
                 manualDeviceNameWarning = UiMessage.Raw("This doesn't look like a typical RNode name (e.g., 'RNode 1234')"),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - warning message should be displayed
@@ -655,18 +664,19 @@ class DeviceDiscoveryStepTest {
     fun bluetoothTypeChips_updateOnSelection() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 showManualEntry = true,
                 manualBluetoothType = BluetoothType.CLASSIC,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.updateManualBluetoothType(any()) } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the BLE chip
@@ -684,18 +694,19 @@ class DeviceDiscoveryStepTest {
     fun cancelManualEntry_hidesForm() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 showManualEntry = true,
                 manualDeviceName = "RNode 1234",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.hideManualEntry() } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the cancel button
@@ -715,16 +726,17 @@ class DeviceDiscoveryStepTest {
     fun unknownTypeDeviceCard_showsTypeSelectorOnClick() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = listOf(unknownTypeDevice),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the device card - this should already be tested in the existing test
@@ -738,17 +750,18 @@ class DeviceDiscoveryStepTest {
     fun typeSelector_bleChip_setsDeviceType() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = listOf(unknownTypeDevice),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.setDeviceType(any(), any()) } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // First click to show type selector
@@ -769,17 +782,18 @@ class DeviceDiscoveryStepTest {
     fun typeSelector_classicChip_setsDeviceType() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = listOf(unknownTypeDevice),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.setDeviceType(any(), any()) } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // First click to show type selector
@@ -800,17 +814,18 @@ class DeviceDiscoveryStepTest {
     fun associatingState_showsProgressIndicator() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = listOf(pairedBleDevice),
                 isAssociating = true,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - progress indicator should be present
@@ -823,17 +838,18 @@ class DeviceDiscoveryStepTest {
     fun pairingInProgress_showsSpinnerOnPairButton() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = listOf(unpairedBleDevice),
                 isPairingInProgress = true,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - spinner should be shown instead of Pair button text
@@ -847,6 +863,7 @@ class DeviceDiscoveryStepTest {
     fun editMode_showsCurrentDeviceSection() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
@@ -854,11 +871,11 @@ class DeviceDiscoveryStepTest {
                 selectedDevice = pairedBleDevice,
                 discoveredDevices = listOf(unpairedBleDevice),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - current device section should be displayed
@@ -871,6 +888,7 @@ class DeviceDiscoveryStepTest {
     fun editMode_allowsSelectingDifferentAddressWithSameName() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val sameNameOther =
             pairedBleDevice.copy(
                 address = "AA:BB:CC:DD:EE:99",
@@ -883,11 +901,11 @@ class DeviceDiscoveryStepTest {
                 selectedDevice = pairedBleDevice,
                 discoveredDevices = listOf(sameNameOther, pairedBleDevice),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - the current card and explicit same-name alternative are both visible.
@@ -900,6 +918,7 @@ class DeviceDiscoveryStepTest {
     fun usbPairingMode_showsPairingCard_withPinDisplay() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.USB_SERIAL,
@@ -907,11 +926,11 @@ class DeviceDiscoveryStepTest {
                 usbBluetoothPin = "1234",
                 usbPairingStatus = UiMessage.Raw("Enter this PIN when prompted"),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - PIN label and value should be displayed
@@ -923,18 +942,19 @@ class DeviceDiscoveryStepTest {
     fun usbPairingMode_exitButton_callsExitPairingMode() {
         // Given - test in Bluetooth tab where the same card is also used
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 isUsbPairingMode = true,
                 usbBluetoothPin = "5678",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.exitUsbBluetoothPairingMode() } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click exit button (use assertExists since button may be below viewport fold)
@@ -959,6 +979,7 @@ class DeviceDiscoveryStepTest {
     fun usbPairingMode_showsManualPinEntry_whenNoPin() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.USB_SERIAL,
@@ -967,11 +988,11 @@ class DeviceDiscoveryStepTest {
                 manualPinInput = "",
                 usbPairingStatus = UiMessage.Raw("Enter the PIN shown on your RNode's display"),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - manual entry section should be shown
@@ -982,17 +1003,18 @@ class DeviceDiscoveryStepTest {
     fun usbPairingMode_showsStatusMessage() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.USB_SERIAL,
                 isUsbPairingMode = true,
                 usbPairingStatus = UiMessage.Raw("Scanning for RNode..."),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then
@@ -1003,17 +1025,18 @@ class DeviceDiscoveryStepTest {
     fun bluetoothTab_pairViaUsb_button_startsUsbAssistedPairing() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = emptyList(),
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.startUsbAssistedPairing() } just Runs
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Click the "Pair via USB" button
@@ -1031,17 +1054,18 @@ class DeviceDiscoveryStepTest {
     fun bluetoothTab_showsUsbPairingCard_whenPairingModeActive() {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 isUsbPairingMode = true,
                 usbBluetoothPin = "9876",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
 
         // When
         composeTestRule.setContent {
-            DeviceDiscoveryStep(viewModel = mockViewModel)
+            DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - should show pairing card with PIN
@@ -1065,12 +1089,13 @@ class DeviceDiscoveryStepTest {
     fun connectionChip_selectingUsb_asksTheViewModelToSwitchTransport() {
         // Given - the TCP form is showing, and transport state belongs to the view model
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state = RNodeWizardState(connectionType = RNodeConnectionType.TCP_WIFI)
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.setConnectionType(any()) } just Runs
 
         // When
-        composeTestRule.setContent { DeviceDiscoveryStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel) }
         composeTestRule.onNodeWithText("USB").performClick()
 
         // Then - the chip reports the choice; it does not change the screen by itself
@@ -1083,12 +1108,13 @@ class DeviceDiscoveryStepTest {
         // Given - Bluetooth transport entered without the runtime permissions
         denyBluetoothPermissions()
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state = RNodeWizardState(connectionType = RNodeConnectionType.BLUETOOTH)
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.startDeviceScan() } just Runs
 
         // When
-        composeTestRule.setContent { DeviceDiscoveryStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel) }
         composeTestRule.waitForIdle()
 
         // Then - the user is told why Bluetooth is wanted before any system prompt, and nothing
@@ -1102,16 +1128,17 @@ class DeviceDiscoveryStepTest {
         // Given - the same transport with the permissions already held: nothing to explain
         grantBluetoothPermissions()
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns true
         val state =
             RNodeWizardState(
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 isScanning = true,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.startDeviceScan() } just Runs
 
         // When
-        composeTestRule.setContent { DeviceDiscoveryStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel) }
         composeTestRule.waitForIdle()
 
         // Then
@@ -1124,8 +1151,9 @@ class DeviceDiscoveryStepTest {
         // Given - the disclosure summoned by entering Bluetooth mode unpermitted
         denyBluetoothPermissions()
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state = RNodeWizardState(connectionType = RNodeConnectionType.BLUETOOTH)
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.startDeviceScan() } just Runs
         val launches = RecordingActivityResultRegistry()
 
@@ -1134,7 +1162,7 @@ class DeviceDiscoveryStepTest {
                 LocalActivityResultRegistryOwner provides
                     RecordingActivityResultRegistryOwner(launches),
             ) {
-                DeviceDiscoveryStep(viewModel = mockViewModel)
+                DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
             }
         }
         composeTestRule.waitForIdle()
@@ -1162,8 +1190,9 @@ class DeviceDiscoveryStepTest {
         // Given - the same disclosure, and a user who declines it
         denyBluetoothPermissions()
         val mockViewModel = mockk<RNodeWizardViewModel>()
+        every { mockViewModel.blePermissionsGranted() } returns false
         val state = RNodeWizardState(connectionType = RNodeConnectionType.BLUETOOTH)
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.startDeviceScan() } just Runs
         val launches = RecordingActivityResultRegistry()
 
@@ -1172,7 +1201,7 @@ class DeviceDiscoveryStepTest {
                 LocalActivityResultRegistryOwner provides
                     RecordingActivityResultRegistryOwner(launches),
             ) {
-                DeviceDiscoveryStep(viewModel = mockViewModel)
+                DeviceDiscoveryStep(state = lastRenderedState, actions = mockViewModel)
             }
         }
         composeTestRule.waitForIdle()

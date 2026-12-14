@@ -55,6 +55,8 @@ import org.junit.rules.RuleChain
  * class per file so CI's filename-based test-shard discovery selects them.
  */
 abstract class PyxisUpdaterScreenReachabilityFixture {
+    private var lastRenderedState = PyxisUpdaterUiState()
+
     protected val registerActivityRule = RegisterComponentActivityRule()
     protected val composeRule: ComposeContentTestRule = createComposeRule()
 
@@ -66,7 +68,7 @@ abstract class PyxisUpdaterScreenReachabilityFixture {
         wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
     ) {
         val viewModel = mockk<PyxisUpdaterViewModel>()
-        every { viewModel.state } returns MutableStateFlow(READY_STATE)
+        lastRenderedState = READY_STATE
         every { viewModel.canFlash() } returns true
         composeRule.setContent {
             MaterialTheme {
@@ -74,7 +76,8 @@ abstract class PyxisUpdaterScreenReachabilityFixture {
                     wrapper {
                         PyxisUpdaterScreen(
                             onNavigateBack = {},
-                            viewModel = viewModel,
+                            state = lastRenderedState,
+                    actions = viewModel,
                         )
                     }
                 }

@@ -34,7 +34,6 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +50,7 @@ import network.columba.app.data.model.CommunitySlot
 import network.columba.app.data.model.CommunitySlots
 import network.columba.app.data.model.FrequencySlotCalculator
 import network.columba.app.data.model.RNodeRegionalPreset
-import network.columba.app.viewmodel.RNodeWizardViewModel
+import network.columba.app.viewmodel.RNodeWizardState
 
 /**
  * Step 4: Frequency Slot Selection
@@ -60,15 +59,17 @@ import network.columba.app.viewmodel.RNodeWizardViewModel
  * spectrum bar showing the frequency band and slot positions.
  */
 @Composable
-fun FrequencySlotStep(viewModel: RNodeWizardViewModel) {
-    val state by viewModel.state.collectAsState()
+fun FrequencySlotStep(
+    state: RNodeWizardState,
+    actions: RNodeWizardActions,
+) {
     val region = state.selectedFrequencyRegion ?: return
     val bandwidth = state.selectedModemPreset.bandwidth
 
-    val numSlots = viewModel.getNumSlots()
-    val currentFreq = viewModel.getFrequencyForSlot(state.selectedSlot)
-    val meshtasticSlots = viewModel.getCommunitySlots()
-    val popularPresets = viewModel.getPopularPresetsForRegion()
+    val numSlots = actions.getNumSlots()
+    val currentFreq = actions.getFrequencyForSlot(state.selectedSlot)
+    val meshtasticSlots = actions.getCommunitySlots()
+    val popularPresets = actions.getPopularPresetsForRegion()
 
     // Check if current slot overlaps with Meshtastic
     val isMeshtasticSlot = CommunitySlots.isMeshtasticSlot(region.id, state.selectedSlot)
@@ -168,7 +169,7 @@ fun FrequencySlotStep(viewModel: RNodeWizardViewModel) {
             selectedSlot = state.selectedSlot,
             customFrequency = state.customFrequency,
             meshtasticSlots = meshtasticSlots,
-            onSlotSelected = { viewModel.selectSlot(it) },
+            onSlotSelected = { actions.selectSlot(it) },
         )
 
         Spacer(Modifier.height(8.dp))
@@ -204,7 +205,7 @@ fun FrequencySlotStep(viewModel: RNodeWizardViewModel) {
         SlotPicker(
             slot = state.selectedSlot,
             maxSlot = numSlots - 1,
-            onSlotChange = { viewModel.selectSlot(it) },
+            onSlotChange = { actions.selectSlot(it) },
         )
 
         Spacer(Modifier.height(24.dp))
@@ -244,10 +245,10 @@ fun FrequencySlotStep(viewModel: RNodeWizardViewModel) {
                     onSelect = {
                         if (presetSlot != null) {
                             // Frequency aligns with a slot - use slot selection
-                            viewModel.selectSlot(presetSlot)
+                            actions.selectSlot(presetSlot)
                         } else {
                             // Frequency doesn't align - use direct frequency selection
-                            viewModel.selectPresetFrequency(preset)
+                            actions.selectPresetFrequency(preset)
                         }
                     },
                 )
@@ -279,7 +280,7 @@ fun FrequencySlotStep(viewModel: RNodeWizardViewModel) {
                 MeshtasticSlotCard(
                     slot = slot,
                     isSelected = state.selectedSlot == slot.slot,
-                    frequency = viewModel.getFrequencyForSlot(slot.slot),
+                    frequency = actions.getFrequencyForSlot(slot.slot),
                 )
                 Spacer(Modifier.height(8.dp))
             }

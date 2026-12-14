@@ -18,29 +18,11 @@ import kotlinx.coroutines.withContext
 import network.columba.app.MainActivity
 import network.columba.app.R
 import network.columba.app.rns.host.flasher.FlashText
+import network.columba.app.ui.screens.flasher.PyxisActions
 import network.columba.app.rns.host.flasher.PyxisFirmwarePackage
 import network.columba.app.rns.host.flasher.RNodeFlasher
 import network.columba.app.rns.host.usb.UsbDeviceInfo
 import javax.inject.Inject
-
-data class PyxisUpdaterUiState(
-    val connectedDevices: List<UsbDeviceInfo> = emptyList(),
-    val selectedDevice: UsbDeviceInfo? = null,
-    val isRefreshingDevices: Boolean = false,
-    val permissionPending: Boolean = false,
-    val permissionError: String? = null,
-    val packageUri: Uri? = null,
-    val packageName: String? = null,
-    val packageVersion: String? = null,
-    val firmwareSize: Int? = null,
-    val packageError: String? = null,
-    val isLoadingPackage: Boolean = false,
-    val isFlashing: Boolean = false,
-    val flashProgress: Int = 0,
-    val flashMessage: FlashText? = null,
-    val flashSucceeded: Boolean = false,
-    val flashError: FlashText? = null,
-)
 
 internal class PyxisPackageLoadGuard {
     private var generation = 0L
@@ -55,7 +37,8 @@ class PyxisUpdaterViewModel
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
-    ) : ViewModel() {
+    ) : ViewModel(),
+    PyxisActions {
         private val flasher = RNodeFlasher(context)
         private val _state = MutableStateFlow(PyxisUpdaterUiState())
         val state: StateFlow<PyxisUpdaterUiState> = _state.asStateFlow()
@@ -111,7 +94,7 @@ class PyxisUpdaterViewModel
             }
         }
 
-        fun refreshDevices() {
+        override fun refreshDevices() {
             _state.update { it.copy(isRefreshingDevices = true, permissionError = null) }
             viewModelScope.launch {
                 val devices = runCatching { flasher.getConnectedDevices() }.getOrElse { error ->
@@ -151,7 +134,7 @@ class PyxisUpdaterViewModel
             }
         }
 
-        fun selectDeviceById(deviceId: Int) {
+        override fun selectDeviceById(deviceId: Int) {
             requestedDeviceId = deviceId
             val connected = _state.value.connectedDevices.find { it.deviceId == deviceId }
             if (connected != null) {
@@ -162,7 +145,7 @@ class PyxisUpdaterViewModel
             }
         }
 
-        fun selectDevice(device: UsbDeviceInfo) {
+        override fun selectDevice(device: UsbDeviceInfo) {
             requestedDeviceId = null
             _state.update { it.copy(selectedDevice = device, permissionError = null) }
             if (flasher.hasPermission(device.deviceId)) return
@@ -178,7 +161,7 @@ class PyxisUpdaterViewModel
             }
         }
 
-        fun loadPackage(uri: Uri) {
+        override fun loadPackage(uri: Uri) {
             if (_state.value.isFlashing) return
             packageLoadJob?.cancel()
             val loadToken = packageLoadGuard.next()
@@ -230,7 +213,7 @@ class PyxisUpdaterViewModel
             }
         }
 
-        fun canFlash(): Boolean {
+        override fun canFlash(): Boolean {
             val current = _state.value
             val device = current.selectedDevice ?: return false
             return validatedPackage != null &&
@@ -241,7 +224,7 @@ class PyxisUpdaterViewModel
                 flasher.hasPermission(device.deviceId)
         }
 
-        fun startFlash() {
+        override fun startFlash() {
             val device = _state.value.selectedDevice ?: return
             val firmwarePackage = validatedPackage ?: return
             if (!canFlash()) return
@@ -273,7 +256,7 @@ class PyxisUpdaterViewModel
             }
         }
 
-        fun clearFlashError() {
+        override fun clearFlashError() {
             _state.update { it.copy(flashError = null) }
         }
 

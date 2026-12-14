@@ -50,6 +50,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp")
 class FrequencySlotStepLandscapeTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -59,14 +61,11 @@ class FrequencySlotStepLandscapeTest {
     @Test
     fun shortLandscape_pickerControlsAndLastRowStayReachable() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        lastRenderedState = RNodeWizardState(
                     selectedFrequencyRegion = region,
                     selectedModemPreset = ModemPreset.LONG_FAST,
                     selectedSlot = SLOT,
-                ),
-            )
+                )
         every { viewModel.getNumSlots() } returns NUM_SLOTS
         every { viewModel.getFrequencyForSlot(any()) } answers {
             FrequencySlotCalculator.calculateFrequency(region, BANDWIDTH, firstArg())
@@ -76,7 +75,7 @@ class FrequencySlotStepLandscapeTest {
 
         composeRule.setContent {
             MaterialTheme {
-                FrequencySlotStep(viewModel = viewModel)
+                FrequencySlotStep(state = lastRenderedState, actions = viewModel)
             }
         }
         composeRule.waitForIdle()

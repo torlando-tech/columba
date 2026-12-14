@@ -35,6 +35,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReviewConfigStepFontScaleTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -44,8 +46,7 @@ class ReviewConfigStepFontScaleTest {
     @Test
     fun largeFont_keepsAdvancedButtonAndToggleReachable() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(RNodeWizardState(showAdvancedSettings = true))
+        lastRenderedState = RNodeWizardState(showAdvancedSettings = true)
         every { viewModel.isTcpMode() } returns false
         every { viewModel.isUsbMode() } returns false
         every { viewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -56,7 +57,7 @@ class ReviewConfigStepFontScaleTest {
         composeRule.setContent {
             WithFontScale(2f) {
                 withWindowHeightDp(800) {
-                    ReviewConfigStep(viewModel = viewModel)
+                    ReviewConfigStep(state = lastRenderedState, actions = viewModel)
                 }
             }
         }

@@ -56,6 +56,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class FrequencySlotStepTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -109,7 +111,7 @@ class FrequencySlotStepTest {
         numSlots: Int = NUM_SLOTS,
     ): RNodeWizardViewModel {
         val mock = mockk<RNodeWizardViewModel>()
-        every { mock.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mock.getNumSlots() } returns numSlots
         every { mock.getFrequencyForSlot(any()) } answers {
             FrequencySlotCalculator.calculateFrequency(region, BANDWIDTH, firstArg())
@@ -138,7 +140,7 @@ class FrequencySlotStepTest {
             )
         composeRule.setContent {
             MaterialTheme {
-                FrequencySlotStep(viewModel = viewModel)
+                FrequencySlotStep(state = lastRenderedState, actions = viewModel)
             }
         }
         composeRule.waitForIdle()
@@ -263,7 +265,7 @@ class FrequencySlotStepTest {
         viewModel = stubViewModel(state = RNodeWizardState(selectedFrequencyRegion = null))
         composeRule.setContent {
             MaterialTheme {
-                FrequencySlotStep(viewModel = viewModel)
+                FrequencySlotStep(state = lastRenderedState, actions = viewModel)
             }
         }
         composeRule.waitForIdle()

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import network.columba.app.R
 import network.columba.app.rns.host.R as RnsHostR
+import network.columba.app.ui.screens.flasher.FlasherActions
 import network.columba.app.rns.host.flasher.FlashText
 import network.columba.app.rns.host.flasher.FirmwarePackage
 import network.columba.app.rns.host.flasher.FirmwareSource
@@ -25,84 +26,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Result of a flash operation.
- */
-sealed class FlashResult {
-    data class Success(
-        val deviceInfo: RNodeDeviceInfo?,
-    ) : FlashResult()
-
-    data class Failure(
-        val error: FlashText,
-    ) : FlashResult()
-
-    data object Cancelled : FlashResult()
-}
-
-/**
- * State for the RNode flasher wizard UI.
- */
-@androidx.compose.runtime.Immutable
-data class FlasherUiState(
-    // Wizard navigation
-    val currentStep: FlasherStep = FlasherStep.DEVICE_SELECTION,
-    // Step 1: Device Selection
-    val connectedDevices: List<UsbDeviceInfo> = emptyList(),
-    val selectedDevice: UsbDeviceInfo? = null,
-    val isRefreshingDevices: Boolean = false,
-    val permissionPending: Boolean = false,
-    val permissionError: UiMessage? = null,
-    // Step 2: Device Detection
-    val isDetecting: Boolean = false,
-    val detectedInfo: RNodeDeviceInfo? = null,
-    val detectionError: FlashText? = null,
-    val useManualBoardSelection: Boolean = false,
-    // Step 3: Firmware Selection
-    val availableFirmwareSources: List<FirmwareSource>? = null, // null = still loading
-    val selectedFirmwareSource: FirmwareSource = FirmwareSource.Official,
-    val customFirmwareUri: Uri? = null,
-    val customFirmwareUrl: String = "",
-    val selectedBoard: RNodeBoard? = null,
-    val selectedBand: FrequencyBand = FrequencyBand.BAND_868_915,
-    val bandExplicitlySelected: Boolean = false, // User must click a band chip
-    val availableFirmware: List<FirmwarePackage> = emptyList(),
-    val selectedFirmware: FirmwarePackage? = null,
-    val availableVersions: List<String> = emptyList(),
-    val selectedVersion: String? = null,
-    val isDownloadingFirmware: Boolean = false,
-    val downloadProgress: Int = 0,
-    val downloadError: UiMessage? = null,
-    // Step 4: Flash Progress
-    val flashProgress: Int = 0,
-    val flashMessage: FlashText? = null,
-    val isFlashing: Boolean = false,
-    val showCancelConfirmation: Boolean = false,
-    // Step 4b: Waiting for manual reset (ESP32-S3 native USB)
-    val needsManualReset: Boolean = false,
-    val resetMessage: FlashText? = null,
-    // Step 4c: Provisioning
-    val isProvisioning: Boolean = false,
-    val provisioningMessage: FlashText? = null,
-    // Step 4d: TNC Configuration (microReticulum)
-    val tncConfigOnly: Boolean = false, // standalone config mode (no flashing)
-    val tncSelectedRegion: network.columba.app.data.model.FrequencyRegion? = null,
-    val tncSelectedPreset: network.columba.app.data.model.ModemPreset = network.columba.app.data.model.ModemPreset.DEFAULT,
-    val tncFrequencyMhz: String = "868.0",
-    val tncBandwidthKhz: String = "125",
-    val tncSpreadingFactor: String = "8",
-    val tncCodingRate: String = "5",
-    val tncTxPower: String = "17",
-    val tncConfiguring: Boolean = false,
-    val tncConfigError: FlashText? = null,
-    val tncConfigComplete: Boolean = false, // signals standalone config finished
-    // Step 5: Complete
-    val flashResult: FlashResult? = null,
-    // General state
-    val isLoading: Boolean = false,
-    val error: FlashText? = null,
-)
-
-/**
  * ViewModel for the RNode Flasher wizard.
  *
  * Manages the multi-step firmware flashing workflow:
@@ -118,7 +41,8 @@ class FlasherViewModel
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
-    ) : ViewModel() {
+    ) : ViewModel(),
+    FlasherActions {
         companion object {
             private const val TAG = "Columba:FlasherVM"
         }
@@ -152,7 +76,7 @@ class FlasherViewModel
          * When enabled, selecting a device will skip the detection step and go
          * directly to firmware selection with manual board selection.
          */
-        fun enableSkipDetectionMode() {
+        override fun enableSkipDetectionMode() {
             Log.d(TAG, "Skip detection mode enabled (for bootloader flashing)")
             skipDetectionMode = true
             // Disable USB auto-navigation when bootloader mode is active
@@ -165,7 +89,7 @@ class FlasherViewModel
          * Selecting a device will skip detection and firmware selection,
          * going directly to TNC configuration.
          */
-        fun enableTncConfigOnlyMode() {
+        override fun enableTncConfigOnlyMode() {
             Log.d(TAG, "TNC config only mode enabled")
             tncConfigOnlyMode = true
             _state.update { it.copy(tncConfigOnly = true) }
@@ -283,7 +207,7 @@ class FlasherViewModel
 
         // ==================== Step 1: Device Selection ====================
 
-        fun refreshDevices() {
+        override fun refreshDevices() {
             _state.update { it.copy(isRefreshingDevices = true, permissionError = null) }
             viewModelScope.launch {
                 try {
@@ -307,7 +231,7 @@ class FlasherViewModel
             }
         }
 
-        fun selectDevice(device: UsbDeviceInfo) {
+        override fun selectDevice(device: UsbDeviceInfo) {
             _state.update { it.copy(selectedDevice = device, permissionError = null) }
 
             // Check permission and request if needed
@@ -325,12 +249,13 @@ class FlasherViewModel
             }
         }
 
-        fun canProceedFromDeviceSelection(): Boolean {
+        override fun canProceedFromDeviceSelection(): Boolean {
             val currentState = _state.value
-            return currentState.selectedDevice != null &&
+            val selectedDevice = currentState.selectedDevice
+            return selectedDevice != null &&
                 !currentState.permissionPending &&
                 currentState.permissionError == null &&
-                flasher.hasPermission(currentState.selectedDevice.deviceId)
+                flasher.hasPermission(selectedDevice.deviceId)
         }
 
         // ==================== Step 2: Device Detection ====================
@@ -390,13 +315,13 @@ class FlasherViewModel
             }
         }
 
-        fun enableManualBoardSelection() {
+        override fun enableManualBoardSelection() {
             _state.update { it.copy(useManualBoardSelection = true, detectionError = null) }
             // Navigate directly to firmware selection step
             goToFirmwareSelection()
         }
 
-        fun canProceedFromDetection(): Boolean {
+        override fun canProceedFromDetection(): Boolean {
             val currentState = _state.value
             // Can proceed if device detected OR manual board selection is enabled
             // (board will be selected in the firmware selection step)
@@ -424,18 +349,18 @@ class FlasherViewModel
             }
         }
 
-        fun selectFirmwareSource(source: FirmwareSource) {
+        override fun selectFirmwareSource(source: FirmwareSource) {
             tncHelper.selectFirmwareSource(source)
             if (source != FirmwareSource.Custom) {
                 loadAvailableFirmware()
             }
         }
 
-        fun setCustomFirmwareUri(uri: Uri) = tncHelper.setCustomFirmware(uri = uri)
+        override fun setCustomFirmwareUri(uri: Uri) = tncHelper.setCustomFirmware(uri = uri)
 
-        fun setCustomFirmwareUrl(url: String) = tncHelper.setCustomFirmware(url = url)
+        override fun setCustomFirmwareUrl(url: String) = tncHelper.setCustomFirmware(url = url)
 
-        fun selectBoard(board: RNodeBoard) {
+        override fun selectBoard(board: RNodeBoard) {
             _state.update {
                 it.copy(
                     selectedBoard = board,
@@ -447,7 +372,7 @@ class FlasherViewModel
             loadAvailableFirmware()
         }
 
-        fun selectFrequencyBand(band: FrequencyBand) {
+        override fun selectFrequencyBand(band: FrequencyBand) {
             _state.update {
                 it.copy(
                     selectedBand = band,
@@ -459,7 +384,7 @@ class FlasherViewModel
             loadAvailableFirmware()
         }
 
-        fun selectFirmware(firmware: FirmwarePackage) {
+        override fun selectFirmware(firmware: FirmwarePackage) {
             _state.update {
                 it.copy(
                     selectedFirmware = firmware,
@@ -536,7 +461,7 @@ class FlasherViewModel
             }
         }
 
-        fun downloadFirmware(version: String) {
+        override fun downloadFirmware(version: String) {
             val board = _state.value.selectedBoard ?: return
             val band = _state.value.selectedBand
 
@@ -565,7 +490,7 @@ class FlasherViewModel
             }
         }
 
-        fun canProceedFromFirmwareSelection(): Boolean {
+        override fun canProceedFromFirmwareSelection(): Boolean {
             val currentState = _state.value
             if (currentState.selectedBoard == null ||
                 !currentState.bandExplicitlySelected ||
@@ -653,15 +578,15 @@ class FlasherViewModel
             }
         }
 
-        fun showCancelConfirmation() {
+        override fun showCancelConfirmation() {
             _state.update { it.copy(showCancelConfirmation = true) }
         }
 
-        fun hideCancelConfirmation() {
+        override fun hideCancelConfirmation() {
             _state.update { it.copy(showCancelConfirmation = false) }
         }
 
-        fun cancelFlash() {
+        override fun cancelFlash() {
             Log.w(TAG, "User cancelled flash operation")
             // Note: Actual cancellation depends on flasher implementation
             // For safety, we transition to complete with cancelled state
@@ -680,7 +605,7 @@ class FlasherViewModel
          * Called by the user after they have manually reset the device.
          * This triggers the provisioning step for the freshly flashed firmware.
          */
-        fun onDeviceReset() {
+        override fun onDeviceReset() {
             val device = _state.value.selectedDevice ?: return
             val board = _state.value.selectedBoard ?: return
 
@@ -707,7 +632,7 @@ class FlasherViewModel
          * Skip flashing and go directly to provisioning.
          * Useful for testing or when flashing was already done externally.
          */
-        fun provisionOnly() {
+        override fun provisionOnly() {
             val device = _state.value.selectedDevice ?: return
             val board = _state.value.selectedBoard ?: return
             val firmware = _state.value.selectedFirmware
@@ -734,21 +659,21 @@ class FlasherViewModel
 
         // ==================== Step 4d: TNC Configuration ====================
 
-        fun selectTncRegion(region: network.columba.app.data.model.FrequencyRegion) = tncHelper.selectTncRegion(region)
+        override fun selectTncRegion(region: network.columba.app.data.model.FrequencyRegion) = tncHelper.selectTncRegion(region)
 
-        fun selectTncPreset(preset: network.columba.app.data.model.ModemPreset) = tncHelper.selectTncPreset(preset)
+        override fun selectTncPreset(preset: network.columba.app.data.model.ModemPreset) = tncHelper.selectTncPreset(preset)
 
-        fun updateTncFrequency(value: String) = tncHelper.updateTncFrequency(value)
+        override fun updateTncFrequency(value: String) = tncHelper.updateTncFrequency(value)
 
-        fun updateTncBandwidth(value: String) = tncHelper.updateTncBandwidth(value)
+        override fun updateTncBandwidth(value: String) = tncHelper.updateTncBandwidth(value)
 
-        fun updateTncSpreadingFactor(value: String) = tncHelper.updateTncSpreadingFactor(value)
+        override fun updateTncSpreadingFactor(value: String) = tncHelper.updateTncSpreadingFactor(value)
 
-        fun updateTncCodingRate(value: String) = tncHelper.updateTncCodingRate(value)
+        override fun updateTncCodingRate(value: String) = tncHelper.updateTncCodingRate(value)
 
-        fun updateTncTxPower(value: String) = tncHelper.updateTncTxPower(value)
+        override fun updateTncTxPower(value: String) = tncHelper.updateTncTxPower(value)
 
-        fun applyTncConfiguration() {
+        override fun applyTncConfiguration() {
             val device = _state.value.selectedDevice ?: return
             val freqHz = ((_state.value.tncFrequencyMhz.toDoubleOrNull() ?: 868.0) * 1_000_000).toLong()
             val band = if (freqHz < 500_000_000L) FrequencyBand.BAND_433 else FrequencyBand.BAND_868_915
@@ -757,11 +682,11 @@ class FlasherViewModel
             }
         }
 
-        fun skipTncConfiguration() = tncHelper.skipTncConfiguration()
+        override fun skipTncConfiguration() = tncHelper.skipTncConfiguration()
 
         // ==================== Step 5: Complete ====================
 
-        fun flashAnother() {
+        override fun flashAnother() {
             // Reset skip detection mode
             skipDetectionMode = false
             network.columba.app.MainActivity.bootloaderFlashModeActive = false
@@ -782,7 +707,7 @@ class FlasherViewModel
 
         // ==================== Navigation Helpers ====================
 
-        fun goToNextStep() {
+        override fun goToNextStep() {
             val currentState = _state.value
             when (currentState.currentStep) {
                 FlasherStep.DEVICE_SELECTION -> {
@@ -821,7 +746,7 @@ class FlasherViewModel
             }
         }
 
-        fun goToPreviousStep() {
+        override fun goToPreviousStep() {
             val currentState = _state.value
             when (currentState.currentStep) {
                 FlasherStep.DEVICE_SELECTION -> {
@@ -845,7 +770,7 @@ class FlasherViewModel
             }
         }
 
-        fun canGoBack(): Boolean {
+        override fun canGoBack(): Boolean {
             val currentState = _state.value
             return when (currentState.currentStep) {
                 FlasherStep.DEVICE_SELECTION -> false
@@ -857,7 +782,7 @@ class FlasherViewModel
             }
         }
 
-        fun clearError() {
+        override fun clearError() {
             _state.update { it.copy(error = null) }
         }
     }

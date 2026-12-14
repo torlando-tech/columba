@@ -2,7 +2,7 @@ package network.columba.app.data.model
 
 import android.bluetooth.BluetoothDevice
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 import java.util.Locale
 
 /**

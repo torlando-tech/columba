@@ -16,6 +16,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.BluetoothType
@@ -42,6 +43,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ReviewConfigStepTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -92,7 +95,7 @@ class ReviewConfigStepTest {
                 connectionType = RNodeConnectionType.TCP_WIFI,
                 tcpHost = "10.0.0.1",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns true
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("10.0.0.1")
@@ -102,7 +105,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - WiFi icon should be displayed
@@ -119,7 +122,7 @@ class ReviewConfigStepTest {
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 selectedDevice = testDevice,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -129,7 +132,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - Bluetooth type should be displayed
@@ -146,7 +149,7 @@ class ReviewConfigStepTest {
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 selectedDevice = testDevice,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -156,7 +159,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - device name should be displayed
@@ -176,7 +179,7 @@ class ReviewConfigStepTest {
                 selectedModemPreset = ModemPreset.LONG_FAST,
                 selectedSlot = 20,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -187,7 +190,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - frequency region card should be displayed
@@ -207,7 +210,7 @@ class ReviewConfigStepTest {
                 isCustomMode = true,
                 selectedFrequencyRegion = testFrequencyRegion,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -217,7 +220,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - frequency region card should NOT be displayed
@@ -237,7 +240,7 @@ class ReviewConfigStepTest {
                 selectedModemPreset = ModemPreset.LONG_FAST,
                 selectedSlot = 1,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -248,7 +251,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - duty cycle warning should be displayed (scroll to ensure visible)
@@ -266,7 +269,7 @@ class ReviewConfigStepTest {
                 selectedDevice = testDevice,
                 showAdvancedSettings = false,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -277,7 +280,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Scroll to and click the Advanced Settings button
@@ -299,7 +302,7 @@ class ReviewConfigStepTest {
                 showAdvancedSettings = true,
                 interfaceMode = "full",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -309,7 +312,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Scroll to and click on the interface mode dropdown
@@ -338,7 +341,7 @@ class ReviewConfigStepTest {
                 showAdvancedSettings = true,
                 interfaceMode = "full",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -348,7 +351,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - the shared selector shows a per-mode explanation beneath the field,
@@ -370,7 +373,7 @@ class ReviewConfigStepTest {
                 showAdvancedSettings = true,
                 interfaceMode = "pointtopoint",
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -380,7 +383,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - an imported mode outside InterfaceMode is shown verbatim (matching what
@@ -404,7 +407,7 @@ class ReviewConfigStepTest {
             RNodeWizardState(
                 connectionType = RNodeConnectionType.USB_SERIAL,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns true
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("/dev/ttyUSB0")
@@ -414,7 +417,7 @@ class ReviewConfigStepTest {
 
         // When
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // Then - the USB header replaces the Device/Connection ones
@@ -427,7 +430,7 @@ class ReviewConfigStepTest {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
         val stateFlow = MutableStateFlow(RNodeWizardState())
-        every { mockViewModel.state } returns stateFlow
+        lastRenderedState = stateFlow.value
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -436,7 +439,7 @@ class ReviewConfigStepTest {
         every { mockViewModel.getRegionLimits() } returns null
 
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = stateFlow.collectAsState().value, actions = mockViewModel)
         }
 
         // When - validation fails after the step is on screen
@@ -454,7 +457,7 @@ class ReviewConfigStepTest {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
         val stateFlow = MutableStateFlow(RNodeWizardState(showAdvancedSettings = true))
-        every { mockViewModel.state } returns stateFlow
+        lastRenderedState = stateFlow.value
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -463,7 +466,7 @@ class ReviewConfigStepTest {
         every { mockViewModel.getRegionLimits() } returns null
 
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = stateFlow.collectAsState().value, actions = mockViewModel)
         }
 
         // When
@@ -485,7 +488,7 @@ class ReviewConfigStepTest {
         // Given
         val mockViewModel = mockk<RNodeWizardViewModel>()
         val stateFlow = MutableStateFlow(RNodeWizardState())
-        every { mockViewModel.state } returns stateFlow
+        lastRenderedState = stateFlow.value
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -495,7 +498,7 @@ class ReviewConfigStepTest {
         every { mockViewModel.updateInterfaceName(any()) } just Runs
 
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = stateFlow.collectAsState().value, actions = mockViewModel)
         }
 
         // When
@@ -517,7 +520,7 @@ class ReviewConfigStepTest {
                 showAdvancedSettings = true,
                 enableFramebuffer = true,
             )
-        every { mockViewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { mockViewModel.isTcpMode() } returns false
         every { mockViewModel.isUsbMode() } returns false
         every { mockViewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -527,7 +530,7 @@ class ReviewConfigStepTest {
         every { mockViewModel.updateEnableFramebuffer(any()) } just Runs
 
         composeTestRule.setContent {
-            ReviewConfigStep(viewModel = mockViewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = mockViewModel)
         }
 
         // When

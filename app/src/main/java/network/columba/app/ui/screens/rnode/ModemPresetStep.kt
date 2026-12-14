@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.data.model.ModemPreset
+import network.columba.app.viewmodel.RNodeWizardState
 
 /**
  * Step 3: Modem Preset Selection
@@ -41,10 +43,10 @@ import network.columba.app.data.model.ModemPreset
  */
 @Composable
 fun ModemPresetStep(
-    selectedModemPreset: ModemPreset,
-    presets: List<ModemPreset>,
-    onSelectModemPreset: (ModemPreset) -> Unit,
+    state: RNodeWizardState,
+    actions: RNodeWizardActions,
 ) {
+    val presets = actions.getModemPresets()
 
     Column(
         modifier =
@@ -79,8 +81,8 @@ fun ModemPresetStep(
             ) { preset ->
                 ModemPresetCard(
                     preset = preset,
-                    isSelected = selectedModemPreset == preset,
-                    onClick = { onSelectModemPreset(preset) },
+                    isSelected = state.selectedModemPreset == preset,
+                    onClick = { actions.selectModemPreset(preset) },
                 )
             }
         }

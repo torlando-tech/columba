@@ -21,17 +21,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.WizardBottomBar
-import network.columba.app.viewmodel.RNodeWizardViewModel
+import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.viewmodel.WizardStep
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,14 +49,14 @@ fun RNodeWizardScreen(
     transportMode: Boolean = false,
     onNavigateBack: () -> Unit,
     onComplete: () -> Unit,
-    viewModel: RNodeWizardViewModel = hiltViewModel(),
+    state: RNodeWizardState,
+    actions: RNodeWizardActions,
 ) {
-    val state by viewModel.state.collectAsState()
 
     // Enable transport mode if requested
     LaunchedEffect(transportMode) {
         if (transportMode) {
-            viewModel.enableTransportMode()
+            actions.enableTransportMode()
         }
     }
 
@@ -67,14 +65,14 @@ fun RNodeWizardScreen(
         if (state.currentStep == WizardStep.DEVICE_DISCOVERY) {
             onNavigateBack()
         } else {
-            viewModel.goToPreviousStep()
+            actions.goToPreviousStep()
         }
     }
 
     // Load existing config if editing
     LaunchedEffect(editingInterfaceId, repairPairing) {
         if (editingInterfaceId != null && editingInterfaceId >= 0) {
-            viewModel.loadExistingConfig(editingInterfaceId, repairPairing)
+            actions.loadExistingConfig(editingInterfaceId, repairPairing)
         }
     }
 
@@ -110,7 +108,7 @@ fun RNodeWizardScreen(
             preselectedUsbProductId != null &&
             preselectedUsbDeviceName != null
         ) {
-            viewModel.preselectUsbDevice(
+            actions.preselectUsbDevice(
                 deviceId = preselectedUsbDeviceId,
                 vendorId = preselectedUsbVendorId,
                 productId = preselectedUsbProductId,
@@ -129,7 +127,7 @@ fun RNodeWizardScreen(
                 preselectedLoraCr,
             ).isNotEmpty()
         if (hasLoraParams) {
-            viewModel.setInitialRadioParams(
+            actions.setInitialRadioParams(
                 frequency = preselectedLoraFrequency,
                 bandwidth = preselectedLoraBandwidth,
                 spreadingFactor = preselectedLoraSf,
@@ -141,7 +139,7 @@ fun RNodeWizardScreen(
     // Handle save success
     LaunchedEffect(state.saveSuccess) {
         if (state.saveSuccess) {
-            viewModel.consumeSaveSuccess()
+            actions.consumeSaveSuccess()
             onComplete()
         }
     }
@@ -173,7 +171,7 @@ fun RNodeWizardScreen(
                             if (state.currentStep == WizardStep.DEVICE_DISCOVERY) {
                                 onNavigateBack()
                             } else {
-                                viewModel.goToPreviousStep()
+                                actions.goToPreviousStep()
                             }
                         },
                     ) {
@@ -199,17 +197,17 @@ fun RNodeWizardScreen(
                             }
                         else -> stringResource(R.string.rnode_wizard_btn_next)
                     },
-                canProceed = viewModel.canProceed(),
+                canProceed = actions.canProceed(),
                 isSaving = state.isSaving || state.transportConfiguring,
                 onButtonClick = {
                     if (state.currentStep == WizardStep.REVIEW_CONFIGURE) {
                         if (state.transportMode) {
-                            viewModel.applyTransportMode()
+                            actions.applyTransportMode()
                         } else {
-                            viewModel.saveConfiguration()
+                            actions.saveConfiguration()
                         }
                     } else {
-                        viewModel.goToNextStep()
+                        actions.goToNextStep()
                     }
                 },
                 modifier = Modifier.navigationBarsPadding(),
@@ -232,15 +230,11 @@ fun RNodeWizardScreen(
             label = "wizard_step",
         ) { step ->
             when (step) {
-                WizardStep.DEVICE_DISCOVERY -> DeviceDiscoveryStep(viewModel)
-                WizardStep.REGION_SELECTION -> RegionSelectionStep(viewModel)
-                WizardStep.MODEM_PRESET -> ModemPresetStep(
-                    selectedModemPreset = state.selectedModemPreset,
-                    presets = viewModel.getModemPresets(),
-                    onSelectModemPreset = viewModel::selectModemPreset,
-                )
-                WizardStep.FREQUENCY_SLOT -> FrequencySlotStep(viewModel)
-                WizardStep.REVIEW_CONFIGURE -> ReviewConfigStep(viewModel)
+                WizardStep.DEVICE_DISCOVERY -> DeviceDiscoveryStep(state, actions)
+                WizardStep.REGION_SELECTION -> RegionSelectionStep(state, actions)
+                WizardStep.MODEM_PRESET -> ModemPresetStep(state, actions)
+                WizardStep.FREQUENCY_SLOT -> FrequencySlotStep(state, actions)
+                WizardStep.REVIEW_CONFIGURE -> ReviewConfigStep(state, actions)
             }
         }
     }
@@ -248,11 +242,11 @@ fun RNodeWizardScreen(
     // Error dialog
     state.saveError?.let { error ->
         ScrollableAlertDialog(
-            onDismissRequest = { viewModel.clearSaveError() },
+            onDismissRequest = { actions.clearSaveError() },
             title = { Text(stringResource(R.string.rnode_wizard_dialog_error_title)) },
             text = { Text(error.resolve(LocalContext.current)) },
             confirmButton = {
-                TextButton(onClick = { viewModel.clearSaveError() }) {
+                TextButton(onClick = { actions.clearSaveError() }) {
                     Text(stringResource(R.string.rnode_wizard_ok))
                 }
             },
@@ -262,11 +256,11 @@ fun RNodeWizardScreen(
     // Transport config error dialog
     state.transportConfigError?.let { error ->
         ScrollableAlertDialog(
-            onDismissRequest = { viewModel.clearTransportConfigError() },
+            onDismissRequest = { actions.clearTransportConfigError() },
             title = { Text(stringResource(R.string.rnode_wizard_transport_failed_title)) },
             text = { Text(error.resolve(LocalContext.current)) },
             confirmButton = {
-                TextButton(onClick = { viewModel.clearTransportConfigError() }) {
+                TextButton(onClick = { actions.clearTransportConfigError() }) {
                     Text(stringResource(R.string.rnode_wizard_ok))
                 }
             },

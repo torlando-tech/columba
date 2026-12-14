@@ -51,6 +51,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class DeviceDiscoveryStepSemanticsTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -89,6 +91,7 @@ class DeviceDiscoveryStepSemanticsTest {
                 isScanning = true,
                 discoveredDevices = emptyList(),
             ),
+            granted = true,
         )
 
         val tree = stepTree()
@@ -114,6 +117,7 @@ class DeviceDiscoveryStepSemanticsTest {
                 connectionType = RNodeConnectionType.BLUETOOTH,
                 discoveredDevices = listOf(UNPAIRED_DEVICE, PAIRED_DEVICE),
             ),
+            granted = true,
         )
 
         val tree = stepTree()
@@ -167,11 +171,15 @@ class DeviceDiscoveryStepSemanticsTest {
 
     // ========== Helpers ==========
 
-    private fun render(state: RNodeWizardState) {
+    private fun render(
+        state: RNodeWizardState,
+        granted: Boolean = false,
+    ) {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        every { viewModel.blePermissionsGranted() } returns granted
+        lastRenderedState = state
         every { viewModel.startDeviceScan() } just Runs
-        composeTestRule.setContent { DeviceDiscoveryStep(viewModel = viewModel) }
+        composeTestRule.setContent { DeviceDiscoveryStep(state = lastRenderedState, actions = viewModel) }
         composeTestRule.waitForIdle()
     }
 

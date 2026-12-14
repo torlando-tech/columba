@@ -34,7 +34,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,15 +44,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.data.model.FrequencySlotCalculator
+import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.ui.components.IfacConfigCard
 import network.columba.app.ui.components.InterfaceModeSelector
 import network.columba.app.ui.components.NetworkRestrictionSelector
-import network.columba.app.viewmodel.RNodeWizardViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
-    val state by viewModel.state.collectAsState()
+fun ReviewConfigStep(
+    state: RNodeWizardState,
+    actions: RNodeWizardActions,
+) {
 
     Column(
         modifier =
@@ -64,8 +65,8 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                 .verticalScroll(rememberScrollState()),
     ) {
         // Device summary
-        val isTcpMode = viewModel.isTcpMode()
-        val isUsbMode = viewModel.isUsbMode()
+        val isTcpMode = actions.isTcpMode()
+        val isUsbMode = actions.isUsbMode()
         Card(
             colors =
                 CardDefaults.cardColors(
@@ -98,12 +99,12 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                     )
                     Text(
-                        viewModel.getEffectiveDeviceName().resolve(LocalContext.current),
+                        actions.getEffectiveDeviceName().resolve(LocalContext.current),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        viewModel.getConnectionTypeString().resolve(LocalContext.current),
+                        actions.getConnectionTypeString().resolve(LocalContext.current),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                     )
@@ -117,7 +118,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
         if (!state.transportMode) {
             OutlinedTextField(
                 value = state.interfaceName,
-                onValueChange = { viewModel.updateInterfaceName(it) },
+                onValueChange = { actions.updateInterfaceName(it) },
                 label = { Text(stringResource(R.string.rnode_wizard_interface_name)) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -254,7 +255,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
 
             // Frequency slot summary
             state.selectedFrequencyRegion?.let { region ->
-                val frequency = viewModel.getFrequencyForSlot(state.selectedSlot)
+                val frequency = actions.getFrequencyForSlot(state.selectedSlot)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -325,7 +326,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
 
         // Advanced settings (expandable)
         OutlinedButton(
-            onClick = { viewModel.toggleAdvancedSettings() },
+            onClick = { actions.toggleAdvancedSettings() },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
@@ -337,7 +338,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
         }
 
         // Region limits for validation hints
-        val regionLimits = viewModel.getRegionLimits()
+        val regionLimits = actions.getRegionLimits()
 
         AnimatedVisibility(visible = state.showAdvancedSettings) {
             Column {
@@ -360,7 +361,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                 ) {
                     OutlinedTextField(
                         value = state.frequency,
-                        onValueChange = { viewModel.updateFrequency(it) },
+                        onValueChange = { actions.updateFrequency(it) },
                         label = { Text(stringResource(R.string.rnode_wizard_frequency_hz)) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -385,7 +386,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                     )
                     OutlinedTextField(
                         value = state.bandwidth,
-                        onValueChange = { viewModel.updateBandwidth(it) },
+                        onValueChange = { actions.updateBandwidth(it) },
                         label = { Text(stringResource(R.string.rnode_wizard_bandwidth_hz)) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -405,7 +406,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                 ) {
                     OutlinedTextField(
                         value = state.spreadingFactor,
-                        onValueChange = { viewModel.updateSpreadingFactor(it) },
+                        onValueChange = { actions.updateSpreadingFactor(it) },
                         label = { Text("SF") },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -416,7 +417,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                     )
                     OutlinedTextField(
                         value = state.codingRate,
-                        onValueChange = { viewModel.updateCodingRate(it) },
+                        onValueChange = { actions.updateCodingRate(it) },
                         label = { Text("CR") },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -427,7 +428,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                     )
                     OutlinedTextField(
                         value = state.txPower,
-                        onValueChange = { viewModel.updateTxPower(it) },
+                        onValueChange = { actions.updateTxPower(it) },
                         label = { Text("TX (dBm)") },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
@@ -468,7 +469,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                     ) {
                         OutlinedTextField(
                             value = state.stAlock,
-                            onValueChange = { viewModel.updateStAlock(it) },
+                            onValueChange = { actions.updateStAlock(it) },
                             label = { Text(stringResource(R.string.rnode_wizard_short_term)) },
                             placeholder = { Text(airtimePlaceholder) },
                             modifier = Modifier.weight(1f),
@@ -479,7 +480,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                         )
                         OutlinedTextField(
                             value = state.ltAlock,
-                            onValueChange = { viewModel.updateLtAlock(it) },
+                            onValueChange = { actions.updateLtAlock(it) },
                             label = { Text(stringResource(R.string.rnode_wizard_long_term)) },
                             placeholder = { Text(airtimePlaceholder) },
                             modifier = Modifier.weight(1f),
@@ -512,7 +513,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                     // Interface mode selector
                     InterfaceModeSelector(
                         selectedMode = state.interfaceMode,
-                        onModeChange = { viewModel.updateInterfaceMode(it) },
+                        onModeChange = { actions.updateInterfaceMode(it) },
                     )
 
                     Spacer(Modifier.height(16.dp))
@@ -523,7 +524,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                     Column {
                         NetworkRestrictionSelector(
                             selectedRestriction = state.networkRestriction,
-                            onRestrictionChange = { viewModel.updateNetworkRestriction(it) },
+                            onRestrictionChange = { actions.updateNetworkRestriction(it) },
                         )
                         if (!isTcpMode) {
                             Text(
@@ -543,9 +544,9 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                         networkName = state.networkName,
                         passphrase = state.passphrase,
                         passphraseVisible = state.passphraseVisible,
-                        onNetworkNameChange = { viewModel.updateNetworkName(it) },
-                        onPassphraseChange = { viewModel.updatePassphrase(it) },
-                        onPassphraseVisibilityToggle = { viewModel.togglePassphraseVisible() },
+                        onNetworkNameChange = { actions.updateNetworkName(it) },
+                        onPassphraseChange = { actions.updatePassphrase(it) },
+                        onPassphraseVisibilityToggle = { actions.togglePassphraseVisible() },
                         description =
                             stringResource(R.string.rnode_wizard_ifac_desc),
                     )
@@ -572,7 +573,7 @@ fun ReviewConfigStep(viewModel: RNodeWizardViewModel) {
                         Spacer(Modifier.width(16.dp))
                         Switch(
                             checked = state.enableFramebuffer,
-                            onCheckedChange = { viewModel.updateEnableFramebuffer(it) },
+                            onCheckedChange = { actions.updateEnableFramebuffer(it) },
                         )
                     }
                 }

@@ -11,13 +11,13 @@ import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.viewmodel.PyxisUpdaterUiState
 import network.columba.app.R
 import network.columba.app.rns.host.flasher.FlashText
 import network.columba.app.rns.host.usb.UsbDeviceInfo
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.withWindowHeightDp
-import network.columba.app.viewmodel.PyxisUpdaterUiState
 import network.columba.app.viewmodel.PyxisUpdaterViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,6 +57,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class PyxisUpdaterScreenSemanticsTest {
+    private var lastRenderedState = PyxisUpdaterUiState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -389,7 +391,7 @@ class PyxisUpdaterScreenSemanticsTest {
     ) {
         val viewModel =
             mockk<PyxisUpdaterViewModel>().apply {
-                every { this@apply.state } returns MutableStateFlow(state)
+                lastRenderedState = state
                 every { this@apply.canFlash() } returns canFlash
             }
         if (!settleToIdle) {
@@ -400,7 +402,8 @@ class PyxisUpdaterScreenSemanticsTest {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
                     PyxisUpdaterScreen(
                         onNavigateBack = {},
-                        viewModel = viewModel,
+                        state = lastRenderedState,
+                    actions = viewModel,
                     )
                 }
             }

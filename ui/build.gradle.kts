@@ -9,6 +9,12 @@ android {
 
     defaultConfig {
         minSdk = 24
+        // :rns-host declares the `rnsImpl` dimension (kotlinBackend/pythonBackend source
+        // sets that differ only in Hilt backend wiring, not public API). :ui is
+        // flavorless; pin the dimension so :ui can compile against :rns-host's
+        // flasher/USB value types (FlasherUiState, FlasherActions, flasher steps).
+        // The main source-set API is identical across both :rns-host flavors.
+        missingDimensionStrategy("rnsImpl", "kotlinBackend")
     }
 
     testOptions {
@@ -83,6 +89,8 @@ dependencies {
         exclude(group = "androidx.fragment", module = "fragment")
     }
     implementation(project(":micron")) // MicronDocument/Parser: NomadNet browser types + MicronPageContent
+    // Copied from :app — FlasherUiState/PyxisUpdaterUiState reference rns-host flasher/USB types.
+    implementation(project(":rns-host"))
     implementation(libs.compose.activity)
     implementation("androidx.biometric:biometric:1.4.0")
     implementation(libs.core.ktx)

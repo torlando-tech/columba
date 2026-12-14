@@ -28,6 +28,8 @@ import org.junit.rules.RuleChain
  * test-shard discovery selects them.
  */
 abstract class RNodeWizardScreenReachabilityFixture {
+    protected var lastRenderedState = RNodeWizardState()
+
     protected val registerActivityRule = RegisterComponentActivityRule()
     protected val composeRule: ComposeContentTestRule = createComposeRule()
 
@@ -37,7 +39,8 @@ abstract class RNodeWizardScreenReachabilityFixture {
     /** A discovery-step ViewModel double pinned to `canProceed = true` so the action is live. */
     protected fun discoveryViewModel(): RNodeWizardViewModel {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(RNodeWizardState())
+        every { viewModel.blePermissionsGranted() } returns false
+        lastRenderedState = RNodeWizardState()
         every { viewModel.canProceed() } returns true
         every { viewModel.goToNextStep() } just Runs
         return viewModel

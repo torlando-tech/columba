@@ -42,6 +42,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ReviewConfigStepSemanticsTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -151,7 +153,7 @@ class ReviewConfigStepSemanticsTest {
         isUsb: Boolean = false,
     ) {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { viewModel.isTcpMode() } returns false
         every { viewModel.isUsbMode() } returns isUsb
         every { viewModel.getEffectiveDeviceName() } returns UiMessage.Raw(DEVICE_NAME)
@@ -168,7 +170,7 @@ class ReviewConfigStepSemanticsTest {
         every { viewModel.getRegionLimits() } returns null
         every { viewModel.getFrequencyForSlot(any()) } returns 914_875_000
         composeRule.setContent {
-            ReviewConfigStep(viewModel = viewModel)
+            ReviewConfigStep(state = lastRenderedState, actions = viewModel)
         }
         composeRule.waitForIdle()
     }

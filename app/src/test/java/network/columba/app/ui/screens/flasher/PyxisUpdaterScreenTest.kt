@@ -30,12 +30,13 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.viewmodel.PyxisUpdaterUiState
 import network.columba.app.R
 import network.columba.app.rns.host.flasher.FlashText
 import network.columba.app.rns.host.usb.UsbDeviceInfo
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.PyxisUpdaterUiState
 import network.columba.app.viewmodel.PyxisUpdaterViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,6 +75,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class PyxisUpdaterScreenTest {
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -389,7 +391,6 @@ class PyxisUpdaterScreenTest {
         settleToIdle: Boolean = true,
     ) {
         stateFlow.value = state
-        every { viewModel.state } returns stateFlow
         every { viewModel.canFlash() } returns canFlash
         every { viewModel.loadPackage(any()) } just Runs
         every { viewModel.selectDeviceById(any()) } just Runs
@@ -406,7 +407,8 @@ class PyxisUpdaterScreenTest {
                     onNavigateBack = onNavigateBack,
                     initialPackageUri = initialPackageUri,
                     initialDeviceId = initialDeviceId,
-                    viewModel = viewModel,
+                    state = stateFlow.collectAsState().value,
+                    actions = viewModel,
                 )
             }
         }

@@ -19,6 +19,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import io.mockk.every
 import io.mockk.mockk
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.rns.host.flasher.FirmwareSource
@@ -63,6 +64,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp", application = Application::class)
 class RNodeFlasherScreenTest {
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -435,7 +437,8 @@ class RNodeFlasherScreenTest {
                     skipDetection = skipDetection,
                     tncConfigOnly = tncConfigOnly,
                     preselectedUsbDeviceId = preselectedUsbDeviceId,
-                    viewModel = viewModel,
+                    state = stateFlow.collectAsState().value,
+                    actions = viewModel,
                 )
             }
         }
@@ -449,7 +452,6 @@ class RNodeFlasherScreenTest {
     private fun stubViewModel() {
         calls.clear()
         queries.clear()
-        every { viewModel.state } returns stateFlow
         every { viewModel.canGoBack() } answers {
             queries += "canGoBack"
             goBackAllows

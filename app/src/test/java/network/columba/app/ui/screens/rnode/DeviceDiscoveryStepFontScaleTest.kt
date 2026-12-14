@@ -60,6 +60,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp", application = Application::class)
 class DeviceDiscoveryStepFontScaleTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -71,11 +73,10 @@ class DeviceDiscoveryStepFontScaleTest {
     @Test
     fun transportChoiceAndPrimaryActionReachable_atFontScale2() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(RNodeWizardState(connectionType = RNodeConnectionType.TCP_WIFI))
+        lastRenderedState = RNodeWizardState(connectionType = RNodeConnectionType.TCP_WIFI)
         every { viewModel.startDeviceScan() } just Runs
         composeTestRule.setContent {
-            WithFontScale(FONT_SCALE) { WizardFrame(viewModel) }
+            WithFontScale(FONT_SCALE) { WizardFrame(lastRenderedState, viewModel) }
         }
         composeTestRule.waitForIdle()
 

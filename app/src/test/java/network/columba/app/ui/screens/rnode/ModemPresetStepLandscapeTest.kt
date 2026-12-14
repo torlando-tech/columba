@@ -6,11 +6,15 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.ModemPreset
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.RNodeWizardState
+import network.columba.app.viewmodel.RNodeWizardViewModel
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -32,6 +36,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ModemPresetStepLandscapeTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -40,14 +46,13 @@ class ModemPresetStepLandscapeTest {
 
     @Test
     fun shortLandscape_keepsPresetListScrollableToLastRow() {
+        val viewModel = mockk<RNodeWizardViewModel>()
+        lastRenderedState = RNodeWizardState()
+        every { viewModel.getModemPresets() } returns ModemPreset.entries
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
-                    ModemPresetStep(
-                        selectedModemPreset = RNodeWizardState().selectedModemPreset,
-                        presets = ModemPreset.entries,
-                        onSelectModemPreset = {},
-                    )
+                    ModemPresetStep(state = lastRenderedState, actions = viewModel)
                 }
             }
         }

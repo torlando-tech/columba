@@ -30,7 +30,8 @@ class RNodeWizardScreenFontScaleTest : RNodeWizardScreenReachabilityFixture() {
                         RNodeWizardScreen(
                             onNavigateBack = {},
                             onComplete = {},
-                            viewModel = discoveryViewModel(),
+                            actions = discoveryViewModel(),
+                            state = lastRenderedState,
                         )
                     }
                 }

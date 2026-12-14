@@ -10,7 +10,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import network.columba.app.ui.components.WizardBottomBar
-import network.columba.app.viewmodel.RNodeWizardViewModel
+import network.columba.app.viewmodel.RNodeWizardState
 
 /**
  * The frame [RNodeWizardScreen] gives the wizard's steps, for use by tests that render a step on
@@ -25,7 +25,8 @@ import network.columba.app.viewmodel.RNodeWizardViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WizardFrame(
-    viewModel: RNodeWizardViewModel,
+    state: RNodeWizardState,
+    actions: RNodeWizardActions,
 ) {
     Scaffold(
         topBar = {
@@ -48,7 +49,7 @@ fun WizardFrame(
                     .fillMaxSize()
                     .padding(innerPadding),
         ) {
-            DeviceDiscoveryStep(viewModel = viewModel)
+            DeviceDiscoveryStep(state = state, actions = actions)
         }
     }
 }

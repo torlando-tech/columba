@@ -47,6 +47,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RegionSelectionStepSemanticsTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -192,13 +194,13 @@ class RegionSelectionStepSemanticsTest {
 
     private fun render(state: RNodeWizardState) {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         every { viewModel.getFrequencyRegions() } returns REGIONS
         every { viewModel.getFilteredCountries() } returns COUNTRIES
         every { viewModel.getPresetsForSelectedCountry() } returns US_PRESETS
         composeRule.setContent {
             MaterialTheme {
-                RegionSelectionStep(viewModel = viewModel)
+                RegionSelectionStep(state = lastRenderedState, actions = viewModel)
             }
         }
         composeRule.waitForIdle()

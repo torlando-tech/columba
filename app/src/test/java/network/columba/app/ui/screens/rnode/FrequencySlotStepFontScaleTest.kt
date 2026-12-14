@@ -51,6 +51,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class FrequencySlotStepFontScaleTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -60,14 +62,11 @@ class FrequencySlotStepFontScaleTest {
     @Test
     fun fontScale2_pickerControlsAndLastRowStayReachable() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(
-                RNodeWizardState(
+        lastRenderedState = RNodeWizardState(
                     selectedFrequencyRegion = region,
                     selectedModemPreset = ModemPreset.LONG_FAST,
                     selectedSlot = SLOT,
-                ),
-            )
+                )
         every { viewModel.getNumSlots() } returns NUM_SLOTS
         every { viewModel.getFrequencyForSlot(any()) } answers {
             FrequencySlotCalculator.calculateFrequency(region, BANDWIDTH, firstArg())
@@ -78,7 +77,7 @@ class FrequencySlotStepFontScaleTest {
         composeRule.setContent {
             WithFontScale(2f) {
                 MaterialTheme {
-                    FrequencySlotStep(viewModel = viewModel)
+                    FrequencySlotStep(state = lastRenderedState, actions = viewModel)
                 }
             }
         }

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import network.columba.app.viewmodel.FlasherUiState
 import network.columba.app.rns.host.flasher.RNodeBoard
 import network.columba.app.rns.host.flasher.RNodeDeviceInfo
 import network.columba.app.rns.host.flasher.RNodeMcu
@@ -66,6 +67,7 @@ import org.robolectric.annotation.Config
     qualifiers = "w411dp-h891dp-xhdpi",
 )
 class DeviceDetectionStepTest {
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 

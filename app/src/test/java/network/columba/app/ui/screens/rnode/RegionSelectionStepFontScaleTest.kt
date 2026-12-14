@@ -35,6 +35,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RegionSelectionStepFontScaleTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -44,8 +46,7 @@ class RegionSelectionStepFontScaleTest {
     @Test
     fun largeFont_keepsPrimaryCardAndLastRowReachable() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(RNodeWizardState(showPopularPresets = true))
+        lastRenderedState = RNodeWizardState(showPopularPresets = true)
         every { viewModel.getFrequencyRegions() } returns
             RegionSelectionStepSemanticsTest.REGIONS
         every { viewModel.getFilteredCountries() } returns
@@ -55,7 +56,7 @@ class RegionSelectionStepFontScaleTest {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
-                        RegionSelectionStep(viewModel = viewModel)
+                        RegionSelectionStep(state = lastRenderedState, actions = viewModel)
                     }
                 }
             }

@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w640dp-h400dp-xhdpi", application = Application::class)
 class RNodeFlasherScreenLandscapeTest {
+    private var lastRenderedState = FlasherUiState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -75,11 +77,11 @@ class RNodeFlasherScreenLandscapeTest {
 
     private fun renderInShortWindow() {
         val viewModel = mockk<FlasherViewModel>()
-        every { viewModel.state } returns MutableStateFlow(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION))
+        lastRenderedState = FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION)
         every { viewModel.canProceedFromDeviceSelection() } returns true
         composeTestRule.setContent {
             withPhoneWindow(WINDOW_WIDTH_DP, WINDOW_HEIGHT_DP) {
-                RNodeFlasherScreen(onNavigateBack = {}, onComplete = {}, viewModel = viewModel)
+                RNodeFlasherScreen(onNavigateBack = {}, onComplete = {}, state = lastRenderedState, actions = viewModel)
             }
         }
         composeTestRule.waitForIdle()

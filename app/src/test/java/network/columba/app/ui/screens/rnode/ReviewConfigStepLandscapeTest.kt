@@ -37,6 +37,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReviewConfigStepLandscapeTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -46,8 +48,7 @@ class ReviewConfigStepLandscapeTest {
     @Test
     fun shortLandscape_keepsPageScrollableToToggle() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(RNodeWizardState(showAdvancedSettings = true))
+        lastRenderedState = RNodeWizardState(showAdvancedSettings = true)
         every { viewModel.isTcpMode() } returns false
         every { viewModel.isUsbMode() } returns false
         every { viewModel.getEffectiveDeviceName() } returns UiMessage.Raw("RNode 1234")
@@ -57,7 +58,7 @@ class ReviewConfigStepLandscapeTest {
         every { viewModel.getRegionLimits() } returns null
         composeRule.setContent {
             withWindowHeightDp(320) {
-                ReviewConfigStep(viewModel = viewModel)
+                ReviewConfigStep(state = lastRenderedState, actions = viewModel)
             }
         }
         composeRule.waitForIdle()

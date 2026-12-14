@@ -32,7 +32,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -43,8 +42,8 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.data.model.FrequencyRegion
 import network.columba.app.data.model.RNodeRegionalPreset
+import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.ui.components.CustomSettingsCard
-import network.columba.app.viewmodel.RNodeWizardViewModel
 
 /**
  * Step 2: Region/Frequency Selection
@@ -53,13 +52,15 @@ import network.columba.app.viewmodel.RNodeWizardViewModel
  * with a collapsible section for popular local presets at the bottom.
  */
 @Composable
-fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
-    val state by viewModel.state.collectAsState()
+fun RegionSelectionStep(
+    state: RNodeWizardState,
+    actions: RNodeWizardActions,
+) {
 
     // For popular presets section
     val filteredCountries =
         remember(state.searchQuery) {
-            viewModel.getFilteredCountries()
+            actions.getFilteredCountries()
         }
 
     Column(
@@ -89,13 +90,13 @@ fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
         ) {
             // Frequency Region Cards
             items(
-                items = viewModel.getFrequencyRegions(),
+                items = actions.getFrequencyRegions(),
                 key = { it.id },
             ) { region ->
                 FrequencyRegionCard(
                     region = region,
                     isSelected = state.selectedFrequencyRegion?.id == region.id,
-                    onClick = { viewModel.selectFrequencyRegion(region) },
+                    onClick = { actions.selectFrequencyRegion(region) },
                 )
             }
 
@@ -105,7 +106,7 @@ fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
                     title = stringResource(R.string.rnode_wizard_custom_title),
                     description = stringResource(R.string.rnode_wizard_custom_desc),
                     isSelected = state.isCustomMode,
-                    onClick = { viewModel.enableCustomMode() },
+                    onClick = { actions.enableCustomMode() },
                 )
             }
 
@@ -120,7 +121,7 @@ fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
             item {
                 PopularPresetsHeader(
                     expanded = state.showPopularPresets,
-                    onToggle = { viewModel.togglePopularPresets() },
+                    onToggle = { actions.togglePopularPresets() },
                 )
             }
 
@@ -132,7 +133,7 @@ fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
                     item {
                         OutlinedTextField(
                             value = state.searchQuery,
-                            onValueChange = { viewModel.updateSearchQuery(it) },
+                            onValueChange = { actions.updateSearchQuery(it) },
                             label = { Text(stringResource(R.string.rnode_wizard_search_countries)) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
@@ -148,7 +149,7 @@ fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
                     ) { country ->
                         CountryCard(
                             countryName = country,
-                            onClick = { viewModel.selectCountry(country) },
+                            onClick = { actions.selectCountry(country) },
                         )
                     }
                 } else {
@@ -157,7 +158,7 @@ fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(onClick = { viewModel.selectCountry(null) }) {
+                            IconButton(onClick = { actions.selectCountry(null) }) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(R.string.rnode_wizard_back_to_countries),
@@ -179,13 +180,13 @@ fun RegionSelectionStep(viewModel: RNodeWizardViewModel) {
 
                     // Presets for selected country
                     items(
-                        items = viewModel.getPresetsForSelectedCountry(),
+                        items = actions.getPresetsForSelectedCountry(),
                         key = { it.id },
                     ) { preset ->
                         PopularPresetCard(
                             preset = preset,
                             isSelected = state.selectedPreset?.id == preset.id,
-                            onSelect = { viewModel.selectPreset(preset) },
+                            onSelect = { actions.selectPreset(preset) },
                         )
                     }
                 }

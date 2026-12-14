@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.screens.flasher.components.FlasherStepIndicator
@@ -48,7 +46,7 @@ import network.columba.app.ui.screens.flasher.steps.TncConfigurationStep
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
 import network.columba.app.viewmodel.FlasherStep
-import network.columba.app.viewmodel.FlasherViewModel
+import network.columba.app.viewmodel.FlasherUiState
 
 /**
  * Main RNode Flasher screen with multi-step wizard.
@@ -73,31 +71,31 @@ fun RNodeFlasherScreen(
     skipDetection: Boolean = false,
     tncConfigOnly: Boolean = false,
     preselectedUsbDeviceId: Int? = null,
-    viewModel: FlasherViewModel = hiltViewModel(),
+    state: FlasherUiState,
+    actions: FlasherActions,
 ) {
     val context = LocalContext.current
-    val state by viewModel.state.collectAsState()
     var showExitConfirmation by remember { mutableStateOf(false) }
 
     // File picker for custom firmware ZIP
     val pickFileLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) {
-                viewModel.setCustomFirmwareUri(uri)
+                actions.setCustomFirmwareUri(uri)
             }
         }
 
     // Handle skip detection mode (for bootloader flashing)
     androidx.compose.runtime.LaunchedEffect(skipDetection) {
         if (skipDetection) {
-            viewModel.enableSkipDetectionMode()
+            actions.enableSkipDetectionMode()
         }
     }
 
     // Handle TNC config only mode (standalone transport configuration)
     androidx.compose.runtime.LaunchedEffect(tncConfigOnly) {
         if (tncConfigOnly) {
-            viewModel.enableTncConfigOnlyMode()
+            actions.enableTncConfigOnlyMode()
         }
     }
 
@@ -113,7 +111,7 @@ fun RNodeFlasherScreen(
         if (preselectedUsbDeviceId != null && state.selectedDevice == null) {
             val device = state.connectedDevices.find { it.deviceId == preselectedUsbDeviceId }
             if (device != null) {
-                viewModel.selectDevice(device)
+                actions.selectDevice(device)
             }
         }
     }
@@ -124,15 +122,15 @@ fun RNodeFlasherScreen(
             FlasherStep.DEVICE_SELECTION -> onNavigateBack()
             FlasherStep.FLASH_PROGRESS -> {
                 // Can't back out during flashing - show cancel confirmation
-                viewModel.showCancelConfirmation()
+                actions.showCancelConfirmation()
             }
             FlasherStep.COMPLETE -> {
                 // Can exit from complete screen
                 onNavigateBack()
             }
             else -> {
-                if (viewModel.canGoBack()) {
-                    viewModel.goToPreviousStep()
+                if (actions.canGoBack()) {
+                    actions.goToPreviousStep()
                 } else {
                     onNavigateBack()
                 }
@@ -178,8 +176,8 @@ fun RNodeFlasherScreen(
                                 onClick = {
                                     if (state.currentStep == FlasherStep.DEVICE_SELECTION) {
                                         onNavigateBack()
-                                    } else if (viewModel.canGoBack()) {
-                                        viewModel.goToPreviousStep()
+                                    } else if (actions.canGoBack()) {
+                                        actions.goToPreviousStep()
                                     } else {
                                         onNavigateBack()
                                     }
@@ -205,13 +203,13 @@ fun RNodeFlasherScreen(
                     currentStep = state.currentStep,
                     canProceed =
                         when (state.currentStep) {
-                            FlasherStep.DEVICE_SELECTION -> viewModel.canProceedFromDeviceSelection()
-                            FlasherStep.DEVICE_DETECTION -> viewModel.canProceedFromDetection()
-                            FlasherStep.FIRMWARE_SELECTION -> viewModel.canProceedFromFirmwareSelection()
+                            FlasherStep.DEVICE_SELECTION -> actions.canProceedFromDeviceSelection()
+                            FlasherStep.DEVICE_DETECTION -> actions.canProceedFromDetection()
+                            FlasherStep.FIRMWARE_SELECTION -> actions.canProceedFromFirmwareSelection()
                             else -> false
                         },
                     isLoading = state.isLoading || state.isDetecting || state.isDownloadingFirmware,
-                    onNext = { viewModel.goToNextStep() },
+                    onNext = { actions.goToNextStep() },
                     modifier = Modifier.navigationBarsPadding(),
                 )
             }
@@ -264,8 +262,8 @@ fun RNodeFlasherScreen(
                             isRefreshing = state.isRefreshingDevices,
                             permissionPending = state.permissionPending,
                             permissionError = state.permissionError,
-                            onDeviceSelected = { viewModel.selectDevice(it) },
-                            onRefresh = { viewModel.refreshDevices() },
+                            onDeviceSelected = { actions.selectDevice(it) },
+                            onRefresh = { actions.refreshDevices() },
                         )
 
                     FlasherStep.DEVICE_DETECTION ->
@@ -274,7 +272,7 @@ fun RNodeFlasherScreen(
                             detectedInfo = state.detectedInfo,
                             detectionError = state.detectionError?.asString(),
                             detectionMessage = state.flashMessage?.asString() ?: "",
-                            onManualSelection = { viewModel.enableManualBoardSelection() },
+                            onManualSelection = { actions.enableManualBoardSelection() },
                         )
 
                     FlasherStep.FIRMWARE_SELECTION ->
@@ -294,18 +292,18 @@ fun RNodeFlasherScreen(
                             downloadProgress = state.downloadProgress,
                             downloadError = state.downloadError,
                             useManualSelection = state.useManualBoardSelection,
-                            onFirmwareSourceSelected = { viewModel.selectFirmwareSource(it) },
-                            onCustomUrlChanged = { viewModel.setCustomFirmwareUrl(it) },
+                            onFirmwareSourceSelected = { actions.selectFirmwareSource(it) },
+                            onCustomUrlChanged = { actions.setCustomFirmwareUrl(it) },
                             onPickFile = {
                                 if (!pickFileLauncher.launchSafely("*/*")) {
                                     context.showNoFileManagerToast()
                                 }
                             },
-                            onBoardSelected = { viewModel.selectBoard(it) },
-                            onBandSelected = { viewModel.selectFrequencyBand(it) },
-                            onFirmwareSelected = { viewModel.selectFirmware(it) },
-                            onDownloadFirmware = { viewModel.downloadFirmware(it) },
-                            onProvisionOnly = { viewModel.provisionOnly() },
+                            onBoardSelected = { actions.selectBoard(it) },
+                            onBandSelected = { actions.selectFrequencyBand(it) },
+                            onFirmwareSelected = { actions.selectFirmware(it) },
+                            onDownloadFirmware = { actions.downloadFirmware(it) },
+                            onProvisionOnly = { actions.provisionOnly() },
                         )
 
                     FlasherStep.FLASH_PROGRESS ->
@@ -313,12 +311,12 @@ fun RNodeFlasherScreen(
                             progress = state.flashProgress,
                             message = state.flashMessage?.asString() ?: "",
                             showCancelConfirmation = state.showCancelConfirmation,
-                            onShowCancelConfirmation = { viewModel.showCancelConfirmation() },
-                            onHideCancelConfirmation = { viewModel.hideCancelConfirmation() },
-                            onCancelFlash = { viewModel.cancelFlash() },
+                            onShowCancelConfirmation = { actions.showCancelConfirmation() },
+                            onHideCancelConfirmation = { actions.hideCancelConfirmation() },
+                            onCancelFlash = { actions.cancelFlash() },
                             needsManualReset = state.needsManualReset,
                             isProvisioning = state.isProvisioning,
-                            onDeviceReset = { viewModel.onDeviceReset() },
+                            onDeviceReset = { actions.onDeviceReset() },
                         )
 
                     FlasherStep.TNC_CONFIGURATION ->
@@ -333,19 +331,19 @@ fun RNodeFlasherScreen(
                             isStandaloneConfig = state.tncConfigOnly,
                             selectedRegion = state.tncSelectedRegion,
                             selectedPreset = state.tncSelectedPreset,
-                            onRegionSelected = { viewModel.selectTncRegion(it) },
-                            onPresetSelected = { viewModel.selectTncPreset(it) },
-                            onFrequencyChanged = { viewModel.updateTncFrequency(it) },
-                            onBandwidthChanged = { viewModel.updateTncBandwidth(it) },
-                            onSpreadingFactorChanged = { viewModel.updateTncSpreadingFactor(it) },
-                            onCodingRateChanged = { viewModel.updateTncCodingRate(it) },
-                            onTxPowerChanged = { viewModel.updateTncTxPower(it) },
-                            onApply = { viewModel.applyTncConfiguration() },
+                            onRegionSelected = { actions.selectTncRegion(it) },
+                            onPresetSelected = { actions.selectTncPreset(it) },
+                            onFrequencyChanged = { actions.updateTncFrequency(it) },
+                            onBandwidthChanged = { actions.updateTncBandwidth(it) },
+                            onSpreadingFactorChanged = { actions.updateTncSpreadingFactor(it) },
+                            onCodingRateChanged = { actions.updateTncCodingRate(it) },
+                            onTxPowerChanged = { actions.updateTncTxPower(it) },
+                            onApply = { actions.applyTncConfiguration() },
                             onSkip = {
                                 if (tncConfigOnly) {
                                     onNavigateBack()
                                 } else {
-                                    viewModel.skipTncConfiguration()
+                                    actions.skipTncConfiguration()
                                 }
                             },
                         )
@@ -353,7 +351,7 @@ fun RNodeFlasherScreen(
                     FlasherStep.COMPLETE ->
                         FlashCompleteStep(
                             result = state.flashResult,
-                            onFlashAnother = { viewModel.flashAnother() },
+                            onFlashAnother = { actions.flashAnother() },
                             onConfigureRNode = onNavigateToRNodeWizard,
                             onDone = onComplete,
                         )
@@ -365,11 +363,11 @@ fun RNodeFlasherScreen(
     // Error dialog
     state.error?.let { error ->
         ScrollableAlertDialog(
-            onDismissRequest = { viewModel.clearError() },
+            onDismissRequest = { actions.clearError() },
             title = { Text(stringResource(R.string.flasher_dialog_error_title)) },
             text = { Text(error.asString()) },
             confirmButton = {
-                TextButton(onClick = { viewModel.clearError() }) {
+                TextButton(onClick = { actions.clearError() }) {
                     Text(stringResource(R.string.flasher_ok))
                 }
             },

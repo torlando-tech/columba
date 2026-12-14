@@ -53,6 +53,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w800dp-h400dp", sdk = [34], application = Application::class)
 class DeviceDiscoveryStepLandscapeTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -64,10 +66,9 @@ class DeviceDiscoveryStepLandscapeTest {
     @Test
     fun transportChoiceReachable_inShortLandscape() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(RNodeWizardState(connectionType = RNodeConnectionType.TCP_WIFI))
+        lastRenderedState = RNodeWizardState(connectionType = RNodeConnectionType.TCP_WIFI)
         every { viewModel.startDeviceScan() } just Runs
-        composeTestRule.setContent { WizardFrame(viewModel) }
+        composeTestRule.setContent { WizardFrame(lastRenderedState, viewModel) }
         composeTestRule.waitForIdle()
 
         assertWithinWindow(composeTestRule.onNodeWithText("Connection Method"))

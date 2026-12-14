@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h947dp-xhdpi", application = Application::class)
 class RNodeFlasherScreenFontScaleTest {
+    private var lastRenderedState = FlasherUiState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -80,12 +82,12 @@ class RNodeFlasherScreenFontScaleTest {
 
     private fun renderAtLargeFont() {
         val viewModel = mockk<FlasherViewModel>()
-        every { viewModel.state } returns MutableStateFlow(FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION))
+        lastRenderedState = FlasherUiState(currentStep = FlasherStep.DEVICE_SELECTION)
         every { viewModel.canProceedFromDeviceSelection() } returns true
         composeTestRule.setContent {
             withPhoneWindow(WINDOW_WIDTH_DP, WINDOW_HEIGHT_DP) {
                 WithFontScale(FONT_SCALE) {
-                    RNodeFlasherScreen(onNavigateBack = {}, onComplete = {}, viewModel = viewModel)
+                    RNodeFlasherScreen(onNavigateBack = {}, onComplete = {}, state = lastRenderedState, actions = viewModel)
                 }
             }
         }

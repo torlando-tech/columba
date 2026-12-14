@@ -50,7 +50,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,18 +64,17 @@ import network.columba.app.R
 import network.columba.app.data.model.BluetoothType
 import network.columba.app.data.model.DiscoveredRNode
 import network.columba.app.data.model.DiscoveredUsbDevice
-import network.columba.app.rns.host.ble.util.BlePermissionManager
 import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.viewmodel.RNodeConnectionType
 import network.columba.app.viewmodel.RNodeWizardState
-import network.columba.app.viewmodel.RNodeWizardViewModel
 import network.columba.app.viewmodel.UiMessage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
-    val state by viewModel.state.collectAsState()
-    val context = LocalContext.current
+fun DeviceDiscoveryStep(
+    state: RNodeWizardState,
+    actions: RNodeWizardActions,
+) {
     var showPermissionSheet by remember { mutableStateOf(false) }
     val permissionSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -86,7 +84,7 @@ fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
             contract = ActivityResultContracts.RequestMultiplePermissions(),
         ) { permissions ->
             if (permissions.values.all { it }) {
-                viewModel.startDeviceScan()
+                actions.startDeviceScan()
             }
         }
 
@@ -96,7 +94,7 @@ fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
             contract = ActivityResultContracts.StartIntentSenderForResult(),
         ) { result ->
             if (result.resultCode != Activity.RESULT_OK) {
-                viewModel.onAssociationCancelled()
+                actions.onAssociationCancelled()
             }
             // If RESULT_OK, the CDM callback onAssociationCreated will handle the selection
         }
@@ -106,15 +104,15 @@ fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
         state.pendingAssociationIntent?.let { intentSender ->
             val request = IntentSenderRequest.Builder(intentSender).build()
             associationLauncher.launch(request)
-            viewModel.onAssociationIntentLaunched()
+            actions.onAssociationIntentLaunched()
         }
     }
 
     // Auto-start scan when entering this step in Bluetooth mode
     LaunchedEffect(state.connectionType) {
         if (state.connectionType == RNodeConnectionType.BLUETOOTH) {
-            if (BlePermissionManager.hasAllPermissions(context)) {
-                viewModel.startDeviceScan()
+            if (actions.blePermissionsGranted()) {
+                actions.startDeviceScan()
             } else {
                 // Show the Bluetooth/location disclosure before the system prompt.
                 showPermissionSheet = true
@@ -142,7 +140,7 @@ fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
             ) {
                 FilterChip(
                     selected = state.connectionType == RNodeConnectionType.BLUETOOTH,
-                    onClick = { viewModel.setConnectionType(RNodeConnectionType.BLUETOOTH) },
+                    onClick = { actions.setConnectionType(RNodeConnectionType.BLUETOOTH) },
                     label = { Text(stringResource(R.string.rnode_wizard_conn_bt)) },
                     leadingIcon = {
                         Icon(Icons.Default.Bluetooth, contentDescription = null, Modifier.size(18.dp))
@@ -150,7 +148,7 @@ fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
                 )
                 FilterChip(
                     selected = state.connectionType == RNodeConnectionType.TCP_WIFI,
-                    onClick = { viewModel.setConnectionType(RNodeConnectionType.TCP_WIFI) },
+                    onClick = { actions.setConnectionType(RNodeConnectionType.TCP_WIFI) },
                     label = { Text(stringResource(R.string.rnode_wizard_conn_tcp)) },
                     leadingIcon = {
                         Icon(Icons.Default.Wifi, contentDescription = null, Modifier.size(18.dp))
@@ -158,7 +156,7 @@ fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
                 )
                 FilterChip(
                     selected = state.connectionType == RNodeConnectionType.USB_SERIAL,
-                    onClick = { viewModel.setConnectionType(RNodeConnectionType.USB_SERIAL) },
+                    onClick = { actions.setConnectionType(RNodeConnectionType.USB_SERIAL) },
                     label = { Text("USB") },
                     leadingIcon = {
                         Icon(Icons.Default.Usb, contentDescription = null, Modifier.size(18.dp))
@@ -176,19 +174,19 @@ fun DeviceDiscoveryStep(viewModel: RNodeWizardViewModel) {
                     isValidating = state.isTcpValidating,
                     validationSuccess = state.tcpValidationSuccess,
                     validationError = state.tcpValidationError,
-                    onHostChange = { viewModel.updateTcpHost(it) },
-                    onTestConnection = { viewModel.validateTcpConnection() },
+                    onHostChange = { actions.updateTcpHost(it) },
+                    onTestConnection = { actions.validateTcpConnection() },
                 )
             }
             RNodeConnectionType.BLUETOOTH -> {
                 BluetoothDeviceDiscovery(
-                    viewModel = viewModel,
+                    actions = actions,
                     state = state,
                 )
             }
             RNodeConnectionType.USB_SERIAL -> {
                 UsbDeviceDiscovery(
-                    viewModel = viewModel,
+                    actions = actions,
                     state = state,
                 )
             }
@@ -329,7 +327,7 @@ private fun TcpConnectionForm(
 
 @Composable
 private fun BluetoothDeviceDiscovery(
-    viewModel: RNodeWizardViewModel,
+    actions: RNodeWizardActions,
     state: RNodeWizardState,
 ) {
     Column {
@@ -442,11 +440,11 @@ private fun BluetoothDeviceDiscovery(
                         horizontalArrangement = Arrangement.End,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        TextButton(onClick = { viewModel.clearPairingError() }) {
+                        TextButton(onClick = { actions.clearPairingError() }) {
                             Text(stringResource(R.string.rnode_wizard_dismiss))
                         }
                         Spacer(Modifier.width(8.dp))
-                        Button(onClick = { viewModel.retryPairing() }) {
+                        Button(onClick = { actions.retryPairing() }) {
                             Text(stringResource(R.string.rnode_wizard_retry))
                         }
                     }
@@ -497,7 +495,7 @@ private fun BluetoothDeviceDiscovery(
         if (state.isUsbPairingMode) {
             UsbBluetoothPairingCard(
                 state = state,
-                viewModel = viewModel,
+                actions = actions,
             )
             Spacer(Modifier.height(16.dp))
         }
@@ -541,7 +539,7 @@ private fun BluetoothDeviceDiscovery(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = { viewModel.cancelReconnectScan() }) {
+                        TextButton(onClick = { actions.cancelReconnectScan() }) {
                             Text(stringResource(R.string.rnode_wizard_cancel))
                         }
                     }
@@ -569,7 +567,7 @@ private fun BluetoothDeviceDiscovery(
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { viewModel.clearAssociationError() }) {
+                    TextButton(onClick = { actions.clearAssociationError() }) {
                         Text(stringResource(R.string.rnode_wizard_dismiss))
                     }
                 }
@@ -592,7 +590,7 @@ private fun BluetoothDeviceDiscovery(
                 isSelected = true,
                 onSelect = { },
                 onPair = { },
-                onSetType = { viewModel.setDeviceType(currentDevice, it) },
+                onSetType = { actions.setDeviceType(currentDevice, it) },
                 isPairingInProgress = false,
             )
             Spacer(Modifier.height(16.dp))
@@ -631,13 +629,13 @@ private fun BluetoothDeviceDiscovery(
                     isSelected = state.selectedDevice?.address == device.address,
                     onSelect = {
                         // Use CompanionDeviceManager for official association on Android 12+
-                        viewModel.requestDeviceAssociation(device) {
+                        actions.requestDeviceAssociation(device) {
                             // Fallback for older Android - direct selection
-                            viewModel.selectDevice(device)
+                            actions.selectDevice(device)
                         }
                     },
-                    onPair = { viewModel.initiateBluetoothPairing(device) },
-                    onSetType = { viewModel.setDeviceType(device, it) },
+                    onPair = { actions.initiateBluetoothPairing(device) },
+                    onSetType = { actions.setDeviceType(device, it) },
                     isPairingInProgress = state.isPairingInProgress,
                     isAssociating = state.isAssociating,
                 )
@@ -647,7 +645,7 @@ private fun BluetoothDeviceDiscovery(
                 // Manual entry option
                 item {
                     OutlinedCard(
-                        onClick = { viewModel.showManualEntry() },
+                        onClick = { actions.showManualEntry() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -690,7 +688,7 @@ private fun BluetoothDeviceDiscovery(
 
                 item {
                     OutlinedCard(
-                        onClick = { viewModel.startUsbAssistedPairing() },
+                        onClick = { actions.startUsbAssistedPairing() },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !state.isUsbAssistedPairingActive,
                     ) {
@@ -731,7 +729,7 @@ private fun BluetoothDeviceDiscovery(
                 item {
                     Spacer(Modifier.height(16.dp))
                     OutlinedButton(
-                        onClick = { viewModel.startDeviceScan() },
+                        onClick = { actions.startDeviceScan() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
@@ -754,7 +752,7 @@ private fun BluetoothDeviceDiscovery(
 
                 OutlinedTextField(
                     value = state.manualDeviceName,
-                    onValueChange = { viewModel.updateManualDeviceName(it) },
+                    onValueChange = { actions.updateManualDeviceName(it) },
                     label = { Text(stringResource(R.string.rnode_wizard_bt_device_name)) },
                     placeholder = { Text(stringResource(R.string.rnode_wizard_bt_device_name_placeholder)) },
                     modifier = Modifier.fillMaxWidth(),
@@ -796,7 +794,7 @@ private fun BluetoothDeviceDiscovery(
                 ) {
                     FilterChip(
                         selected = state.manualBluetoothType == BluetoothType.CLASSIC,
-                        onClick = { viewModel.updateManualBluetoothType(BluetoothType.CLASSIC) },
+                        onClick = { actions.updateManualBluetoothType(BluetoothType.CLASSIC) },
                         label = { Text(stringResource(R.string.rnode_wizard_conn_bt_classic)) },
                         leadingIcon =
                             if (state.manualBluetoothType == BluetoothType.CLASSIC) {
@@ -807,7 +805,7 @@ private fun BluetoothDeviceDiscovery(
                     )
                     FilterChip(
                         selected = state.manualBluetoothType == BluetoothType.BLE,
-                        onClick = { viewModel.updateManualBluetoothType(BluetoothType.BLE) },
+                        onClick = { actions.updateManualBluetoothType(BluetoothType.BLE) },
                         label = { Text(stringResource(R.string.rnode_wizard_conn_bt_le)) },
                         leadingIcon =
                             if (state.manualBluetoothType == BluetoothType.BLE) {
@@ -828,7 +826,7 @@ private fun BluetoothDeviceDiscovery(
 
                 Spacer(Modifier.height(8.dp))
 
-                TextButton(onClick = { viewModel.hideManualEntry() }) {
+                TextButton(onClick = { actions.hideManualEntry() }) {
                     Text(stringResource(R.string.rnode_wizard_cancel_manual_entry))
                 }
             }
@@ -1083,7 +1081,7 @@ private fun BluetoothDeviceCard(
 
 @Composable
 private fun UsbDeviceDiscovery(
-    viewModel: RNodeWizardViewModel,
+    actions: RNodeWizardActions,
     state: RNodeWizardState,
 ) {
     Column {
@@ -1132,7 +1130,7 @@ private fun UsbDeviceDiscovery(
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { viewModel.clearUsbError() }) {
+                    TextButton(onClick = { actions.clearUsbError() }) {
                         Text(stringResource(R.string.rnode_wizard_dismiss))
                     }
                 }
@@ -1142,7 +1140,7 @@ private fun UsbDeviceDiscovery(
 
         // Bluetooth pairing mode card (shared with Bluetooth tab's "Pair via USB")
         if (state.isUsbPairingMode) {
-            UsbBluetoothPairingCard(state = state, viewModel = viewModel)
+            UsbBluetoothPairingCard(state = state, actions = actions)
             Spacer(Modifier.height(16.dp))
         }
 
@@ -1158,7 +1156,7 @@ private fun UsbDeviceDiscovery(
                 UsbDeviceCard(
                     device = device,
                     isSelected = state.selectedUsbDevice?.deviceId == device.deviceId,
-                    onSelect = { viewModel.selectUsbDevice(device) },
+                    onSelect = { actions.selectUsbDevice(device) },
                     isRequestingPermission = state.isRequestingUsbPermission,
                 )
             }
@@ -1168,7 +1166,7 @@ private fun UsbDeviceDiscovery(
                 item {
                     Spacer(Modifier.height(8.dp))
                     OutlinedCard(
-                        onClick = { viewModel.enterUsbBluetoothPairingMode() },
+                        onClick = { actions.enterUsbBluetoothPairingMode() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -1202,7 +1200,7 @@ private fun UsbDeviceDiscovery(
                 item {
                     Spacer(Modifier.height(16.dp))
                     OutlinedButton(
-                        onClick = { viewModel.scanUsbDevices() },
+                        onClick = { actions.scanUsbDevices() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
@@ -1364,7 +1362,7 @@ private fun UsbDeviceCard(
 @Composable
 private fun UsbBluetoothPairingCard(
     state: RNodeWizardState,
-    viewModel: RNodeWizardViewModel,
+    actions: RNodeWizardActions,
 ) {
     Card(
         colors =
@@ -1384,7 +1382,8 @@ private fun UsbBluetoothPairingCard(
             )
             Spacer(Modifier.height(8.dp))
 
-            if (state.usbBluetoothPin != null) {
+            val usbBluetoothPin = state.usbBluetoothPin
+            if (usbBluetoothPin != null) {
                 Text(
                     stringResource(R.string.rnode_wizard_pin_code_label),
                     style = MaterialTheme.typography.bodyMedium,
@@ -1392,7 +1391,7 @@ private fun UsbBluetoothPairingCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    state.usbBluetoothPin,
+                    usbBluetoothPin,
                     style = MaterialTheme.typography.displayMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -1434,7 +1433,7 @@ private fun UsbBluetoothPairingCard(
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = state.manualPinInput,
-                    onValueChange = { viewModel.updateManualPinInput(it) },
+                    onValueChange = { actions.updateManualPinInput(it) },
                     label = { Text(stringResource(R.string.rnode_wizard_pin_code)) },
                     placeholder = { Text("000000") },
                     singleLine = true,
@@ -1453,11 +1452,11 @@ private fun UsbBluetoothPairingCard(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(onClick = { viewModel.cancelManualPinEntry() }) {
+                    OutlinedButton(onClick = { actions.cancelManualPinEntry() }) {
                         Text(stringResource(R.string.rnode_wizard_cancel))
                     }
                     Button(
-                        onClick = { viewModel.submitManualPin() },
+                        onClick = { actions.submitManualPin() },
                         enabled = state.manualPinInput.length == 6,
                     ) {
                         Text(stringResource(R.string.rnode_wizard_submit))
@@ -1481,7 +1480,7 @@ private fun UsbBluetoothPairingCard(
             }
 
             Spacer(Modifier.height(16.dp))
-            Button(onClick = { viewModel.exitUsbBluetoothPairingMode() }) {
+            Button(onClick = { actions.exitUsbBluetoothPairingMode() }) {
                 Text(stringResource(R.string.rnode_wizard_exit_pairing))
             }
         }

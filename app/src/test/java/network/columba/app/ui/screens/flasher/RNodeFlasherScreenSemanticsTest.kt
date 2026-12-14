@@ -48,6 +48,8 @@ import java.io.File
 @Config(sdk = [34], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RNodeFlasherScreenSemanticsTest {
+    private var lastRenderedState = FlasherUiState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -126,7 +128,7 @@ class RNodeFlasherScreenSemanticsTest {
 
     private fun render(viewModel: FlasherViewModel) {
         composeTestRule.setContent {
-            RNodeFlasherScreen(onNavigateBack = {}, onComplete = {}, viewModel = viewModel)
+            RNodeFlasherScreen(onNavigateBack = {}, onComplete = {}, state = lastRenderedState, actions = viewModel)
         }
         composeTestRule.waitForIdle()
     }
@@ -141,7 +143,7 @@ class RNodeFlasherScreenSemanticsTest {
         canProceed: Boolean = false,
     ): FlasherViewModel {
         val viewModel = mockk<FlasherViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        lastRenderedState = state
         when (state.currentStep) {
             FlasherStep.DEVICE_SELECTION -> every { viewModel.canProceedFromDeviceSelection() } returns canProceed
             FlasherStep.DEVICE_DETECTION -> every { viewModel.canProceedFromDetection() } returns canProceed

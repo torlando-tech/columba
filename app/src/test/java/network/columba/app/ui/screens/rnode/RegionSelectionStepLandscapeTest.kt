@@ -35,6 +35,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RegionSelectionStepLandscapeTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -44,8 +46,7 @@ class RegionSelectionStepLandscapeTest {
     @Test
     fun shortLandscape_keepsRegionListScrollableToLastRow() {
         val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(RNodeWizardState(showPopularPresets = true))
+        lastRenderedState = RNodeWizardState(showPopularPresets = true)
         every { viewModel.getFrequencyRegions() } returns
             RegionSelectionStepSemanticsTest.REGIONS
         every { viewModel.getFilteredCountries() } returns
@@ -54,7 +55,7 @@ class RegionSelectionStepLandscapeTest {
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
-                    RegionSelectionStep(viewModel = viewModel)
+                    RegionSelectionStep(state = lastRenderedState, actions = viewModel)
                 }
             }
         }

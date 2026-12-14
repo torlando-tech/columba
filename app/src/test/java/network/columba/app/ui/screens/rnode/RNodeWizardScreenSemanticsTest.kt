@@ -6,6 +6,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.mockk
+import androidx.compose.runtime.collectAsState
+import network.columba.app.viewmodel.RNodeWizardState
 import network.columba.app.data.model.FrequencyRegions
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.service.InterfaceConfigManager
@@ -40,6 +42,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RNodeWizardScreenSemanticsTest {
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -149,7 +152,8 @@ class RNodeWizardScreenSemanticsTest {
                 RNodeWizardScreen(
                     onNavigateBack = {},
                     onComplete = {},
-                    viewModel = viewModel,
+                    state = viewModel.state.collectAsState().value,
+                    actions = viewModel,
                 )
             }
         }

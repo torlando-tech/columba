@@ -32,7 +32,8 @@ class RNodeWizardScreenLandscapeTest : RNodeWizardScreenReachabilityFixture() {
                     RNodeWizardScreen(
                         onNavigateBack = {},
                         onComplete = {},
-                        viewModel = discoveryViewModel(),
+                        actions = discoveryViewModel(),
+                        state = lastRenderedState,
                     )
                 }
             }

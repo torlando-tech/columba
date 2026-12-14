@@ -99,6 +99,11 @@ dependencies {
     implementation(libs.zxing.core)
     // Copied from :app — ExportCredentialPrompt (migration/export device-credential gate).
     implementation("androidx.biometric:biometric:1.4.0")
+    // Copied from :app — QrScannerScreen's CameraX preview and analysis pipeline.
+    implementation(libs.cameraX.core)
+    implementation(libs.cameraX.camera2)
+    implementation(libs.cameraX.lifecycle)
+    implementation(libs.cameraX.view)
     // Copied from :app — MarkdownMessageText renders markdown via mikepenz renderer.
     implementation(libs.markdown.renderer.m3)
     implementation(libs.markdown.renderer.code)

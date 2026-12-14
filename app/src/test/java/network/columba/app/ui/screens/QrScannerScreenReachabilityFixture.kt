@@ -9,9 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.mockk
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.viewmodel.ContactsViewModel
 import org.junit.Rule
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowActivity
@@ -50,9 +48,15 @@ abstract class QrScannerScreenReachabilityFixture {
 
     protected fun res(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
-    protected fun strictContactsViewModel(): ContactsViewModel = mockk<ContactsViewModel>()
+    /**
+     * The screen takes its CAMERA state as a parameter since the :ui move; the shadow grant
+     * is kept so the in-screen permission launcher's runtime context matches the parameter.
+     */
+    protected var cameraPermissionGranted: Boolean = false
+        private set
 
     protected fun setCameraPermission(granted: Boolean) {
+        cameraPermissionGranted = granted
         val application = ApplicationProvider.getApplicationContext<Application>()
         if (granted) {
             shadowOf(application).grantPermissions(Manifest.permission.CAMERA)

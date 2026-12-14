@@ -8,7 +8,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.core.content.res.ResourcesCompat
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.MaterialDesignIcons
 
 /**

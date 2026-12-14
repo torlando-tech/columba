@@ -177,6 +177,7 @@ import network.columba.app.util.SystemInfo
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
+import network.columba.app.util.CameraPermissionManager
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.viewmodel.IdentityManagerViewModel
@@ -2841,7 +2842,14 @@ fun ColumbaNavigation(
 
                             appComposable(AppDestination.QR_SCANNER) {
                                 val contactsViewModel: ContactsViewModel = hiltViewModel()
+                                val qrContext = LocalContext.current
                                 QrScannerScreen(
+                                    grantedCameraPermission =
+                                        CameraPermissionManager.hasPermission(qrContext),
+                                    permissionRationaleRes = CameraPermissionManager.getPermissionRationale(),
+                                    decodeQrPayload = contactsViewModel::decodeQrCode,
+                                    checkContactExists = contactsViewModel::checkContactExists,
+                                    addContactFromQrCode = contactsViewModel::addContactFromQrCode,
                                     onBackClick = { navController.popBackStack() },
                                     onQrScanned = { qrData ->
                                         // Contact addition now handled by confirmation dialog
@@ -2855,7 +2863,6 @@ fun ColumbaNavigation(
                                         val encodedName = Uri.encode(peerName)
                                         navController.navigate("messaging/$encodedHash/$encodedName")
                                     },
-                                    contactsViewModel = contactsViewModel,
                                 )
                             }
 

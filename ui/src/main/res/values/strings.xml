@@ -2509,4 +2509,7 @@
 
     <string name="page_image_invalid_url">Invalid image URL</string>
     <string name="nomadnet_status_requesting_page">Requesting page...</string>
+    <string name="settings_crash_optin_title">Help improve Columba?</string>
+    <string name="settings_crash_optin_enable">Enable</string>
+    <string name="settings_crash_optin_not_now">Not now</string>
 </resources>

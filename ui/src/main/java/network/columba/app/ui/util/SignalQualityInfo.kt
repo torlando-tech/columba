@@ -9,7 +9,7 @@ import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.SignalCellularConnectedNoInternet0Bar
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import network.columba.app.R
+import network.columba.app.ui.R
 import java.util.Locale
 
 // Color constants for signal quality indicators

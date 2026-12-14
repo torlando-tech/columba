@@ -12,7 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow

@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.BleConnectionInfo
 import network.columba.app.data.model.ConnectionType
 import network.columba.app.test.BleTestFixtures

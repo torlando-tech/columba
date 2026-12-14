@@ -45,7 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.RNodeBatteryIndicator
 import network.columba.app.viewmodel.InterfaceStatsState
 import network.columba.app.util.InterfaceFormattingUtils

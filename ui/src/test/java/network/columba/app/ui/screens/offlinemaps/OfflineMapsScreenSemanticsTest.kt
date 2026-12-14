@@ -9,7 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows

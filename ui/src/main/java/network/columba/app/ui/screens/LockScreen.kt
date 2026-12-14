@@ -38,7 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.viewmodel.IdentityProtection
 

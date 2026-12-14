@@ -13,7 +13,7 @@ import androidx.compose.ui.test.performClick
 import io.mockk.every
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.InterfaceStatsTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.withWindowHeightDp

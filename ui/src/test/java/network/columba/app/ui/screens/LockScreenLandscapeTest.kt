@@ -7,11 +7,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.IdentityProtection
@@ -23,14 +21,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Layer C (font scale) for [LockScreen]: the overlay is one centered column, so at font
- * scale 2 the password affordances are the content that gets pushed. The password field and
- * the unlock action must stay reachable (scrolling allowed) and land inside the window the
- * user actually has — a lock screen whose unlock control is off-frame is a device lockout.
+ * Layer C (short landscape) for [LockScreen]: rendered in a wide but short window, the
+ * centered lock column must still expose the unlock action inside the frame — a user in
+ * this orientation must be able to unlock (scrolling allowed) or the device is a lockout.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
-class LockScreenFontScaleTest {
+@Config(
+    sdk = [34],
+    application = Application::class,
+    qualifiers = "w800dp-h400dp",
+)
+class LockScreenLandscapeTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -41,18 +42,16 @@ class LockScreenFontScaleTest {
         androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
     @Test
-    fun unlockAffordancesStayReachableAtFontScale2() {
+    fun unlockActionReachableInShortLandscape() {
 
         composeRule.setContent {
             MaterialTheme {
-                WithFontScale(FONT_SCALE) {
-                    withWindowHeightDp(800) {
-                        LockScreen(
+                withWindowHeightDp(SHORT_WINDOW_DP) {
+                    LockScreen(
                             protection = IdentityProtection.PROTECTED,
                             onRefreshProtection = {},
                             unlockWithPassword = { false },
                         )
-                    }
                 }
             }
         }
@@ -67,6 +66,6 @@ class LockScreenFontScaleTest {
     }
 
     private companion object {
-        const val FONT_SCALE = 2f
+        const val SHORT_WINDOW_DP = 400
     }
 }

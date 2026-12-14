@@ -7,7 +7,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.ConnectionType
 import network.columba.app.rns.host.ble.util.BlePermissionManager
 import network.columba.app.test.BleTestFixtures

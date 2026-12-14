@@ -78,6 +78,7 @@ dependencies {
         exclude(group = "androidx.fragment", module = "fragment")
     }
     implementation(libs.compose.activity)
+    implementation("androidx.biometric:biometric:1.4.0")
     implementation(libs.core.ktx)
     // Copied from :app — MessagingScreen's paging list, Coil image loading, and lifecycle collectAsStateWithLifecycle.
     implementation(libs.paging.compose)

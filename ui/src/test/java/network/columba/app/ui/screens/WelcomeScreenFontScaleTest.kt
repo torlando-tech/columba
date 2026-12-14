@@ -5,7 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.screens.WelcomeScreenFixtures.namedForm

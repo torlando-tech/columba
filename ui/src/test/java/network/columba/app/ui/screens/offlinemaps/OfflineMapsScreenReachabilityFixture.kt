@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale

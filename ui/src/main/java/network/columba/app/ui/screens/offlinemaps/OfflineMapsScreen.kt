@@ -60,7 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.OfflineMapsState

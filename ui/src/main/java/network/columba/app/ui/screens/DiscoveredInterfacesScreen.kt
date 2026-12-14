@@ -89,7 +89,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.rns.api.model.InterfaceMode
 import network.columba.app.ui.components.LocalCapabilities

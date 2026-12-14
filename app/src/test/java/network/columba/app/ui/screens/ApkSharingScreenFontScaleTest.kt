@@ -9,15 +9,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import network.columba.app.R
+import network.columba.app.test.ApkSharingSeam
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.ApkSharingState
-import network.columba.app.viewmodel.ApkSharingViewModel
 import network.columba.app.viewmodel.SharingMode
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -54,25 +51,25 @@ class ApkSharingScreenFontScaleTest {
 
     @Test
     fun fontScale2_shareActionAndLastInstructionStayReachable() {
-        val viewModel =
-            mockk<ApkSharingViewModel>().apply {
-                every { state } returns
-                    MutableStateFlow(
-                        ApkSharingState(
-                            isServerRunning = true,
-                            downloadUrl = "http://192.168.1.100:8080",
-                            apkSizeBytes = 15_728_640,
-                            sharingMode = SharingMode.WIFI,
-                        ),
-                    )
-                every { createShareIntent() } returns null
-            }
+        val seam =
+            ApkSharingSeam(
+                ApkSharingState(
+                    isServerRunning = true,
+                    downloadUrl = "http://192.168.1.100:8080",
+                    apkSizeBytes = 15_728_640,
+                    sharingMode = SharingMode.WIFI,
+                ),
+            )
 
         composeTestRule.setContent {
             WithFontScale(2f) {
                 ApkSharingScreen(
                     onNavigateBack = {},
-                    viewModel = viewModel,
+                    state = seam.state,
+                    getRequiredHotspotPermissions = { emptyList() },
+                    createShareIntent = { null },
+                    onStartHotspotSharing = {},
+                    onHotspotPermissionGranted = {},
                 )
             }
         }

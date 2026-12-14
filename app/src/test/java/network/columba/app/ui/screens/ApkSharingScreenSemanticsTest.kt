@@ -5,15 +5,12 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
+import network.columba.app.test.ApkSharingSeam
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.ApkSharingState
-import network.columba.app.viewmodel.ApkSharingViewModel
 import network.columba.app.viewmodel.SharingMode
 import network.columba.app.viewmodel.UiMessage
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,15 +66,15 @@ class ApkSharingScreenSemanticsTest {
         ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 
     private fun render(state: ApkSharingState, qrCount: Int = 0) {
-        val viewModel =
-            mockk<ApkSharingViewModel>().apply {
-                every { this@apply.state } returns MutableStateFlow(state)
-                every { createShareIntent() } returns null
-            }
+        val seam = ApkSharingSeam(state)
         composeTestRule.setContent {
             ApkSharingScreen(
                 onNavigateBack = {},
-                viewModel = viewModel,
+                state = seam.state,
+                getRequiredHotspotPermissions = { emptyList() },
+                createShareIntent = { null },
+                onStartHotspotSharing = {},
+                onHotspotPermissionGranted = {},
             )
         }
         composeTestRule.waitForIdle()

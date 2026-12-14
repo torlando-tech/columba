@@ -63,7 +63,7 @@ class QrScannerScreenSemanticsTest {
         setCameraPermission(granted = false)
         composeRule.setContent { QrScannerScreen(
                 grantedCameraPermission = cameraPermissionGranted,
-                permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
                 addContactFromQrCode = { _, _ -> },
@@ -92,7 +92,7 @@ class QrScannerScreenSemanticsTest {
         setCameraPermission(granted = false)
         composeRule.setContent { QrScannerScreen(
                 grantedCameraPermission = cameraPermissionGranted,
-                permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
                 addContactFromQrCode = { _, _ -> },
@@ -128,7 +128,7 @@ class QrScannerScreenSemanticsTest {
         setCameraPermission(granted = true)
         composeRule.setContent { QrScannerScreen(
                 grantedCameraPermission = cameraPermissionGranted,
-                permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
                 addContactFromQrCode = { _, _ -> },

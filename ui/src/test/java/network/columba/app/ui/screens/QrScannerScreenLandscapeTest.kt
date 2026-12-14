@@ -48,7 +48,7 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
             QrScannerScreen(
                 onBackClick = { backClicks++ },
                 grantedCameraPermission = cameraPermissionGranted,
-            permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+            permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
             decodeQrPayload = { null },
             checkContactExists = { null },
             addContactFromQrCode = { _, _ -> },
@@ -83,7 +83,7 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
         setCameraPermission(granted = true)
         composeRule.setContent { QrScannerScreen(
                 grantedCameraPermission = cameraPermissionGranted,
-                permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
                 addContactFromQrCode = { _, _ -> },
@@ -103,7 +103,7 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
         setCameraPermission(granted = false)
         composeRule.setContent { QrScannerScreen(
                 grantedCameraPermission = cameraPermissionGranted,
-                permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
                 addContactFromQrCode = { _, _ -> },

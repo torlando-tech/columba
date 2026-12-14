@@ -180,6 +180,7 @@ import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.util.CameraPermissionManager
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
+import network.columba.app.viewmodel.ApkSharingViewModel
 import network.columba.app.viewmodel.IdentityManagerViewModel
 import network.columba.app.viewmodel.ManagedIdentity
 import network.columba.app.viewmodel.MigrationViewModel
@@ -2801,8 +2802,17 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.APK_SHARING) {
+                                val apkSharingViewModel: ApkSharingViewModel = hiltViewModel()
+                                val apkSharingState by
+                                    apkSharingViewModel.state.collectAsStateWithLifecycle()
                                 ApkSharingScreen(
                                     onNavigateBack = { navController.popBackStack() },
+                                    state = apkSharingState,
+                                    getRequiredHotspotPermissions =
+                                        apkSharingViewModel::getRequiredHotspotPermissions,
+                                    createShareIntent = apkSharingViewModel::createShareIntent,
+                                    onStartHotspotSharing = apkSharingViewModel::startHotspotSharing,
+                                    onHotspotPermissionGranted = apkSharingViewModel::onHotspotPermissionGranted,
                                 )
                             }
 

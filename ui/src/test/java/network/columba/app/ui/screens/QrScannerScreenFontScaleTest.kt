@@ -49,7 +49,7 @@ class QrScannerScreenFontScaleTest : QrScannerScreenReachabilityFixture() {
                 QrScannerScreen(
                     onBackClick = { backClicks++ },
                     grantedCameraPermission = cameraPermissionGranted,
-                permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
                 addContactFromQrCode = { _, _ -> },
@@ -111,7 +111,7 @@ class QrScannerScreenFontScaleTest : QrScannerScreenReachabilityFixture() {
                 QrScannerScreen(
                     onBackClick = { backClicks++ },
                     grantedCameraPermission = cameraPermissionGranted,
-                permissionRationaleRes = network.columba.app.R.string.camera_permission_rationale,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
                 decodeQrPayload = { null },
                 checkContactExists = { null },
                 addContactFromQrCode = { _, _ -> },

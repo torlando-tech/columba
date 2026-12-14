@@ -40,7 +40,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +51,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.service.LocalHotspotManager
 import network.columba.app.ui.components.LocationPermissionBottomSheet
 import network.columba.app.ui.components.QrCodeImage
-import network.columba.app.viewmodel.ApkSharingViewModel
 import network.columba.app.viewmodel.SharingMode
 import network.columba.app.viewmodel.UiMessage
 
@@ -73,9 +70,12 @@ import network.columba.app.viewmodel.UiMessage
 @Composable
 fun ApkSharingScreen(
     onNavigateBack: () -> Unit,
-    viewModel: ApkSharingViewModel = hiltViewModel(),
+    state: ApkSharingState,
+    getRequiredHotspotPermissions: () -> List<String>,
+    createShareIntent: () -> Intent?,
+    onStartHotspotSharing: () -> Unit,
+    onHotspotPermissionGranted: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val chooserTitle = stringResource(R.string.settings_share_columba_apk)
     var showLocationDisclosure by remember { mutableStateOf(false) }
@@ -87,14 +87,14 @@ fun ApkSharingScreen(
             ActivityResultContracts.RequestMultiplePermissions(),
         ) { grants ->
             if (grants.values.all { it }) {
-                viewModel.onHotspotPermissionGranted()
+                onHotspotPermissionGranted()
             }
         }
 
     // On Android 11-12, hotspot creation requires location permission even though
     // Columba does not read location for this feature. Disclose that before requesting.
     val requestHotspotPermissions = {
-        val permissions = viewModel.getRequiredHotspotPermissions()
+        val permissions = getRequiredHotspotPermissions()
         if (permissions.contains(Manifest.permission.ACCESS_FINE_LOCATION) ||
             permissions.contains(Manifest.permission.ACCESS_COARSE_LOCATION)
         ) {
@@ -147,10 +147,10 @@ fun ApkSharingScreen(
                 needsHotspotPermission = state.needsHotspotPermission,
                 isHotspotStarting = state.isHotspotStarting,
                 onStartHotspot = {
-                    if (viewModel.getRequiredHotspotPermissions().isNotEmpty()) {
+                    if (getRequiredHotspotPermissions().isNotEmpty()) {
                         requestHotspotPermissions()
                     } else {
-                        viewModel.startHotspotSharing()
+                        onStartHotspotSharing()
                     }
                 },
                 onRequestPermissions = { requestHotspotPermissions() },
@@ -161,7 +161,7 @@ fun ApkSharingScreen(
             // Alternative sharing section
             AlternativeSharingSection(
                 onShareViaIntent = {
-                    val intent = viewModel.createShareIntent()
+                    val intent = createShareIntent()
                     if (intent != null) {
                         context.startActivity(
                             Intent.createChooser(intent, chooserTitle),
@@ -179,7 +179,7 @@ fun ApkSharingScreen(
             onDismiss = { showLocationDisclosure = false },
             onRequestPermissions = {
                 showLocationDisclosure = false
-                permissionLauncher.launch(viewModel.getRequiredHotspotPermissions())
+                permissionLauncher.launch(getRequiredHotspotPermissions())
             },
             sheetState = locationPermissionSheetState,
             rationale = R.string.location_hotspot_rationale,

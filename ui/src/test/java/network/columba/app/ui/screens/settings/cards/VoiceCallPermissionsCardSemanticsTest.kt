@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.snapshotTree
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.theme.ColumbaTheme
@@ -321,7 +321,6 @@ class VoiceCallPermissionsCardSemanticsTest {
         private const val GOLDEN_WINDOW_HEIGHT_DP = 1600
 
         /** `VoiceCallPermissionsCard.kt:79` — the first poll's delay. */
-        private const val INITIAL_POLL_DELAY_MS = 600L
 
         /** The semantics role `CircularProgressIndicator` publishes in the spinner branch. */
         private const val PROGRESS_ROLE = "ProgressBar"

@@ -88,3 +88,9 @@ class EmptyAnnounceStateTest {
         composeRule.mountInPane { EmptyAnnounceState(modifier = Modifier.fillMaxSize()) }
     }
 }
+
+// MIGRATED-COPY of ui/src/test/java/network/columba/app/ui/screens/NewCallHashEntryScreenHarness.kt
+// (top-level resText helper); the harness moved to :ui with the NewCallHashEntryScreen family,
+// but sibling :app screen tests still reach this helper. Dedupe in the cleanup wave.
+internal fun resText(id: Int): String =
+    ApplicationProvider.getApplicationContext<Application>().getString(id)

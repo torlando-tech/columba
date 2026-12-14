@@ -155,11 +155,18 @@ class IncomingCallScreenSemanticsTest {
 
     /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
     private fun snapshotFile(name: String): File {
-        var dir = File("").absoluteFile
+        // Module-aware, mirroring AddContactConfirmationDialogSemanticsTest: the
+        // task's working dir is the module when run from :ui, the repo root otherwise.
+        val cwd = File("").absoluteFile
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
+            .map { File(cwd, it) }
+            .firstOrNull { it.isDirectory }
+            ?.let { return File(it, "$name.txt") }
+        var dir = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     private companion object {

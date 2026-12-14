@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
@@ -525,7 +525,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
 
     companion object {
         /** `VoiceCallPermissionsCard.kt:79` — the first poll's delay, advanced before any measuring. */
-        private const val INITIAL_POLL_DELAY_MS = 600L
 
         /** Microphone, overlay, full-screen: the action count the denied state must render. */
         private const val PERMISSION_ACTION_COUNT = 3

@@ -13,7 +13,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.snapshotTree
 import network.columba.app.ui.theme.ColumbaTheme
 import org.junit.Assert.assertEquals

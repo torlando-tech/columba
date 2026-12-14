@@ -15,13 +15,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.NewCallInputMode
 import network.columba.app.viewmodel.NewCallInvalidReason
 import network.columba.app.viewmodel.NewCallLookupState
-import network.columba.app.viewmodel.NewCallViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule

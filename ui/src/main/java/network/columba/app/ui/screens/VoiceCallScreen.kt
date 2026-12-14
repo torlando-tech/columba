@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.CallAudioRoute
 import network.columba.app.ui.components.CallAudioRouteSheet
 import network.columba.app.ui.components.CallProfileSheet

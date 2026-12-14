@@ -40,11 +40,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.viewmodel.NewCallInputMode
 import network.columba.app.viewmodel.NewCallInvalidReason
 import network.columba.app.viewmodel.NewCallLookupState
-import network.columba.app.viewmodel.NewCallViewModel
 
 /**
  * Hash-entry screen for the "New call" flow.

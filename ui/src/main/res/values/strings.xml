@@ -1542,4 +1542,66 @@
     <string name="tcp_wizard_title_review">Review Settings</string>
     <string name="tcp_wizard_tor">Connect via Tor (Orbot)</string>
     <string name="tcp_wizard_tor_desc">Route through SOCKS5 proxy. Required for .onion addresses. Orbot must be installed and connected.</string>
+
+
+    <string name="call_audio_control">Audio</string>
+
+    <string name="call_audio_control_content_description">Choose audio output</string>
+
+
+    <string name="call_end_call">End Call</string>
+
+    <string name="call_end_call_content_description">End call</string>
+
+    <string name="call_hold_talk_multiline">HOLD\nTO TALK</string>
+
+    <string name="call_hold_to_talk">Hold to talk</string>
+
+    <string name="call_mute">Mute</string>
+
+    <string name="call_profile_control">Audio</string>
+
+    <string name="call_profile_control_content_description">Audio profile</string>
+
+    <string name="call_status_call_ended">Call Ended</string>
+
+    <string name="call_status_call_rejected">Call Rejected</string>
+
+    <string name="call_status_calling_long">Calling...</string>
+
+    <string name="call_status_connecting_long">Connecting...</string>
+
+    <string name="call_status_line_busy">Line Busy</string>
+
+    <string name="call_status_ringing_long">Ringing...</string>
+
+    <string name="call_talking">TALKING</string>
+
+    <string name="call_unmute">Unmute</string>
+
+    <string name="settings_voice_all_granted">All permissions granted. Incoming voice calls will show a full-screen call screen.</string>
+
+    <string name="settings_voice_calls_disabled">Incoming voice calls are currently disabled. Outgoing calls still work.</string>
+
+    <string name="settings_voice_desc_fullscreen">Required on Android 14+ to launch the call screen from a notification.</string>
+
+    <string name="settings_voice_desc_microphone">Required to capture audio during voice calls.</string>
+
+    <string name="settings_voice_desc_overlay">Required to show the call screen when the app is in the background.</string>
+
+    <string name="settings_voice_granted">Granted</string>
+
+    <string name="settings_voice_missing_permissions">Some permissions are missing. Without them, voice calls may not work correctly.</string>
+
+    <string name="settings_voice_not_granted">Not granted</string>
+
+    <string name="settings_voice_open_settings">Open Settings</string>
+
+    <string name="settings_voice_perm_fullscreen">Full-screen notifications</string>
+
+    <string name="settings_voice_perm_microphone">Microphone</string>
+
+    <string name="settings_voice_perm_overlay">Display over other apps</string>
+
+    <string name="settings_voice_title">Voice Call Permissions</string>
 </resources>

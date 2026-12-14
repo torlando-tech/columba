@@ -135,7 +135,7 @@ class ServerSelectionStepSemanticsTest : ServerSelectionStepHarnessRig() {
         servers: List<TcpCommunityServer>,
     ) {
         stubStepSeams(servers)
-        stateFlow.value = state
+        viewModel.state.value = state
         renderStep()
     }
 

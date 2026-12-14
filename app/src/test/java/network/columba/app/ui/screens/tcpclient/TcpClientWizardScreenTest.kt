@@ -12,18 +12,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
+import network.columba.app.test.RecordingTcpClientWizardViewModel
+import network.columba.app.test.RecordedCall
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
+import network.columba.app.test.wizardScreen
 import network.columba.app.viewmodel.TcpClientWizardStep
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,34 +46,24 @@ class TcpClientWizardScreenTest {
 
     @Test
     fun saveSuccess_isConsumedBeforeCompletionNavigation() {
-        val state =
-            MutableStateFlow(
+        val mockViewModel =
+            RecordingTcpClientWizardViewModel(
                 TcpClientWizardTestFixtures.reviewConfigureState().copy(saveSuccess = true),
             )
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
         var completionCount = 0
-        var completionWasConsumed = false
-        every { mockViewModel.state } returns state
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.consumeSaveSuccess() } answers {
-            completionWasConsumed = true
-            state.value = state.value.copy(saveSuccess = false)
-        }
 
         composeTestRule.setContent {
-            TcpClientWizardScreen(
-                onNavigateBack = {},
+            mockViewModel.wizardScreen(
                 onComplete = {
-                    assertTrue(completionWasConsumed)
+                    assertTrue(mockViewModel.calls.map(RecordedCall::name).contains("consumeSaveSuccess"))
                     completionCount++
                 },
-                viewModel = mockViewModel,
             )
         }
         composeTestRule.waitForIdle()
 
         assertEquals(1, completionCount)
-        verify(exactly = 1) { mockViewModel.consumeSaveSuccess() }
+        assertEquals(listOf("consumeSaveSuccess"), mockViewModel.calls.map(RecordedCall::name))
     }
 
     // ========== TopAppBar Title Tests ==========
@@ -86,21 +71,16 @@ class TcpClientWizardScreenTest {
     @Test
     fun serverSelectionStep_displaysChooseServerTitle() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns false
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
+        mockViewModel.proceeds = false
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then - "Choose Server" appears in TopAppBar and in step header
@@ -110,20 +90,15 @@ class TcpClientWizardScreenTest {
     @Test
     fun reviewConfigureStep_displaysReviewSettingsTitle() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then
@@ -136,19 +111,14 @@ class TcpClientWizardScreenTest {
     fun backButton_onFirstStep_callsNavigateBack() {
         // Given
         var backClicked = false
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns false
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
+        mockViewModel.proceeds = false
+        
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = { backClicked = true },
-                onComplete = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -162,20 +132,14 @@ class TcpClientWizardScreenTest {
     @Test
     fun backButton_onSecondStep_callsPreviousStep() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.goToPreviousStep() } just Runs
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
+                
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // When
@@ -186,25 +150,21 @@ class TcpClientWizardScreenTest {
 
         // Then
         assertTrue("Back button click should succeed", result.isSuccess)
-        verify { mockViewModel.goToPreviousStep() }
+        assertTrue(mockViewModel.calls.any { it.name == "goToPreviousStep" })
     }
 
     @Test
     fun systemBack_onFirstStep_matchesToolbarBack() {
         var backClicked = false
         lateinit var backDispatcher: OnBackPressedDispatcher
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(TcpClientWizardTestFixtures.serverSelectionState())
-        every { mockViewModel.canProceed() } returns false
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-
+        val mockViewModel =
+            RecordingTcpClientWizardViewModel(TcpClientWizardTestFixtures.serverSelectionState())
+        mockViewModel.proceeds = false
+        
         composeTestRule.setContent {
             backDispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = { backClicked = true },
-                onComplete = {},
-                viewModel = mockViewModel,
             )
         }
 
@@ -217,29 +177,20 @@ class TcpClientWizardScreenTest {
     @Test
     fun systemBack_onSecondStep_matchesToolbarBack() {
         lateinit var backDispatcher: OnBackPressedDispatcher
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        val state = MutableStateFlow(TcpClientWizardTestFixtures.reviewConfigureState())
-        every { mockViewModel.state } returns state
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.goToPreviousStep() } answers {
-            state.value = state.value.copy(currentStep = TcpClientWizardStep.SERVER_SELECTION)
-        }
+        val mockViewModel =
+            RecordingTcpClientWizardViewModel(TcpClientWizardTestFixtures.reviewConfigureState())
 
         composeTestRule.setContent {
             backDispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         composeTestRule.runOnUiThread { backDispatcher.onBackPressed() }
         composeTestRule.waitForIdle()
 
-        assertEquals(TcpClientWizardStep.SERVER_SELECTION, state.value.currentStep)
-        verify(exactly = 1) { mockViewModel.goToPreviousStep() }
+        assertEquals(listOf("goToPreviousStep"), mockViewModel.calls.map(RecordedCall::name))
     }
 
     // ========== BottomBar Button Tests ==========
@@ -247,23 +198,17 @@ class TcpClientWizardScreenTest {
     @Test
     fun serverSelectionStep_showsNextButton() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(
                     selectedServer = TcpClientWizardTestFixtures.testServer,
                 ),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-
+        )
+                
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then
@@ -273,20 +218,15 @@ class TcpClientWizardScreenTest {
     @Test
     fun reviewConfigureStep_showsSaveButton() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then
@@ -296,23 +236,16 @@ class TcpClientWizardScreenTest {
     @Test
     fun nextButton_click_goesToNextStep() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(
                     selectedServer = TcpClientWizardTestFixtures.testServer,
                 ),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.goToNextStep() } just Runs
-
+        )
+                        
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // When
@@ -323,26 +256,20 @@ class TcpClientWizardScreenTest {
 
         // Then
         assertTrue("Next button click should succeed", result.isSuccess)
-        verify { mockViewModel.goToNextStep() }
+        assertTrue(mockViewModel.calls.any { it.name == "goToNextStep" })
     }
 
     @Test
     fun saveButton_click_callsSaveConfiguration() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.saveConfiguration() } just Runs
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
+                
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // When
@@ -353,28 +280,23 @@ class TcpClientWizardScreenTest {
 
         // Then
         assertTrue("Save button click should succeed", result.isSuccess)
-        verify { mockViewModel.saveConfiguration() }
+        assertTrue(mockViewModel.calls.any { it.name == "saveConfiguration" })
     }
 
     @Test
     fun nextButton_disabled_whenCannotProceed() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
         // No server selected
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns false
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
+        mockViewModel.proceeds = false
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then
@@ -386,20 +308,15 @@ class TcpClientWizardScreenTest {
     @Test
     fun saveError_displaysErrorDialog() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.errorState("Connection failed"),
-            )
-        every { mockViewModel.canProceed() } returns true
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.errorState("Connection failed"),
+        )
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then
@@ -410,20 +327,14 @@ class TcpClientWizardScreenTest {
     @Test
     fun errorDialog_okButton_clearsError() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.errorState("Connection failed"),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.clearSaveError() } just Runs
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.errorState("Connection failed"),
+        )
+                
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // When
@@ -434,7 +345,7 @@ class TcpClientWizardScreenTest {
 
         // Then
         assertTrue("OK button click should succeed", result.isSuccess)
-        verify { mockViewModel.clearSaveError() }
+        assertTrue(mockViewModel.calls.any { it.name == "clearSaveError" })
     }
 
     // ========== Saving State Tests ==========
@@ -442,20 +353,15 @@ class TcpClientWizardScreenTest {
     @Test
     fun savingState_buttonShowsLoadingIndicator() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.savingState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.savingState(),
+        )
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then - Button should be disabled during save
@@ -468,29 +374,23 @@ class TcpClientWizardScreenTest {
     fun interfaceIdSupplied_loadsExistingInterfaceOnce() {
         // Given
         val loadedIds = mutableListOf<Long>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns false
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg<Long>() }
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
+        mockViewModel.proceeds = false
+                
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
                 onComplete = {},
-                interfaceId = 7L,
-                viewModel = mockViewModel,
-            )
+                interfaceId = 7L,            )
         }
         composeTestRule.waitForIdle()
 
         // Then - the shell forwards the id it was launched with, exactly once, and stays on step 1
-        assertEquals(listOf(7L), loadedIds)
-        verify(exactly = 1) { mockViewModel.loadExistingInterface(7L) }
+        assertEquals(listOf("loadExistingInterface"), mockViewModel.calls.map(RecordedCall::name))
+        assertEquals(listOf(7L), mockViewModel.calls.single().args)
         composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
     }
 
@@ -498,63 +398,46 @@ class TcpClientWizardScreenTest {
     fun interfaceIdAbsent_loadsNothing() {
         // Given
         val loadedIds = mutableListOf<Long>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns false
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg<Long>() }
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
+        mockViewModel.proceeds = false
+                
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
         composeTestRule.waitForIdle()
 
         // Then - a fresh wizard must not go looking for an interface to edit
-        assertTrue("expected no loadExistingInterface call, got $loadedIds", loadedIds.isEmpty())
+        assertTrue("expected no loadExistingInterface call, got ${mockViewModel.calls}", mockViewModel.calls.isEmpty())
         composeTestRule.onNodeWithText("Next").assertIsNotEnabled()
     }
 
     @Test
     fun discoveredHostWithoutPortOrName_seedsTheDocumentedDefaults() {
         // Given
-        val portSlot = slot<Int>()
-        val nameSlot = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        // Literal `null`s here: an IFAC pair the screen never received must stay absent, and a call
-        // that carries one simply does not match this stub.
-        every {
-            mockViewModel.setInitialValues("192.0.2.7", capture(portSlot), capture(nameSlot), null, null)
-        } just Runs
-
-        // When - launched from a discovery row that published a host and nothing else
+        val mockViewModel =
+            RecordingTcpClientWizardViewModel(TcpClientWizardTestFixtures.serverSelectionState())
+                        // When - launched from a discovery row that published a host and nothing else
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
                 onComplete = {},
-                initialHost = "192.0.2.7",
-                viewModel = mockViewModel,
-            )
+                initialHost = "192.0.2.7",            )
         }
         composeTestRule.waitForIdle()
 
         // Then - the documented fallbacks: the default RNS TCP port and the default interface name,
         // not a zero port or an empty name the user would only notice after saving.
-        assertEquals(4242, portSlot.captured)
-        assertEquals(resText(R.string.tcp_wizard_default_name), nameSlot.captured)
+        val call = mockViewModel.calls.single()
+        assertEquals("setInitialValues", call.name)
+        assertEquals(4242, call.args[1])
+        assertEquals(resText(R.string.tcp_wizard_default_name), call.args[2])
+        // Literal `null`s: an IFAC pair the screen never received must stay absent.
+        assertEquals(listOf(null, null), call.args.subList(3, 5))
         composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
     }
 
@@ -562,37 +445,22 @@ class TcpClientWizardScreenTest {
     fun discoveredInterfaceAnnouncement_passesHostPortNameAndIfacThrough() {
         // Given
         val calls = mutableListOf<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        // The full announced tuple, literal: if the shell dropped the IFAC pair or applied a default
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
+                        // The full announced tuple, literal: if the shell dropped the IFAC pair or applied a default
         // port, nothing matches this stub and MockK fails the test with the call it actually saw.
-        every {
-            mockViewModel.setInitialValues(
-                "rnode.example.net",
-                4401,
-                "Field RNode",
-                "columba-net",
-                "s3cret-passphrase",
-            )
-        } answers { calls += "setInitialValues" }
-
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
                 onComplete = {},
                 initialHost = "rnode.example.net",
                 initialPort = 4401,
                 initialName = "Field RNode",
                 initialIfacNetname = "columba-net",
-                initialIfacNetkey = "s3cret-passphrase",
-                viewModel = mockViewModel,
-            )
+                initialIfacNetkey = "s3cret-passphrase",            )
         }
         composeTestRule.waitForIdle()
 
@@ -600,7 +468,12 @@ class TcpClientWizardScreenTest {
         // silently break the remote side's handshake, and a default-applied port would be a wrong port.
         // Nothing else can match the exact tuple stubbed above, so the only entry in this list is a call
         // that carried every announced value: a dropped IFAC field or a default-applied port never lands.
-        assertEquals(listOf("setInitialValues"), calls)
+        val call = mockViewModel.calls.single()
+        assertEquals("setInitialValues", call.name)
+        assertEquals(
+            listOf("rnode.example.net", 4401, "Field RNode", "columba-net", "s3cret-passphrase"),
+            call.args,
+        )
         composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
     }
 
@@ -609,33 +482,23 @@ class TcpClientWizardScreenTest {
         // Given - both entry modes supplied: editing an existing interface must win
         val loadedIds = mutableListOf<Long>()
         val seededHosts = mutableListOf<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        every { mockViewModel.loadExistingInterface(any()) } answers { loadedIds += firstArg<Long>() }
-        every {
-            mockViewModel.setInitialValues(any(), any(), any(), null, null)
-        } answers { seededHosts += firstArg<String>() }
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
+                                
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
                 onComplete = {},
                 interfaceId = 3L,
-                initialHost = "192.0.2.7",
-                viewModel = mockViewModel,
-            )
+                initialHost = "192.0.2.7",            )
         }
         composeTestRule.waitForIdle()
 
         // Then
-        assertEquals(listOf(3L), loadedIds)
-        assertTrue("discovered host must not seed values while editing: $seededHosts", seededHosts.isEmpty())
+        assertEquals(listOf("loadExistingInterface"), mockViewModel.calls.map(RecordedCall::name))
+        assertEquals(listOf(3L), mockViewModel.calls.single().args)
         composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
     }
 
@@ -645,24 +508,19 @@ class TcpClientWizardScreenTest {
     fun reviewConfigureStep_replacesServerSelectionBody() {
         // Given - one composition that starts on step 1, so a body left behind by the switch is visible:
         // the title alone can move while the old step stays on screen.
-        val stateFlow = MutableStateFlow(TcpClientWizardTestFixtures.serverSelectionState())
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns stateFlow
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel =
+            RecordingTcpClientWizardViewModel(TcpClientWizardTestFixtures.serverSelectionState())
 
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // When - step 1 really is what the user sees, and then the shell advances the way the bottom bar's
         // Next makes the ViewModel advance it
         composeTestRule.onAllNodesWithText("Choose Server").assertCountEquals(2)
-        stateFlow.value = TcpClientWizardTestFixtures.reviewConfigureState()
+        mockViewModel.state.value = TcpClientWizardTestFixtures.reviewConfigureState()
         composeTestRule.waitForIdle()
 
         // Then - step 2's chrome is on screen and step 1's body is gone, not merely behind it
@@ -676,22 +534,17 @@ class TcpClientWizardScreenTest {
     @Test
     fun saveErrorAsResource_rendersResolvedTextNotTheMessageObject() {
         // Given - a ViewModel cannot build strings, so it emits a resource id; the render site resolves it
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.errorState("unused-raw-detail").copy(
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.errorState("unused-raw-detail").copy(
                     saveError = UiMessage.Text(R.string.tcp_wizard_bootstrap_desc),
                 ),
-            )
-        every { mockViewModel.canProceed() } returns true
-
+        )
+        
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = {},
-                viewModel = mockViewModel,
-            )
+                onComplete = {},            )
         }
 
         // Then
@@ -707,27 +560,21 @@ class TcpClientWizardScreenTest {
     fun noSaveSuccess_consumesNothingAndCompletesNothing() {
         // Given
         var completionCount = 0
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.canProceed() } returns true
-        every { mockViewModel.consumeSaveSuccess() } just Runs
-
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
+                
         // When
         composeTestRule.setContent {
-            TcpClientWizardScreen(
+            mockViewModel.wizardScreen(
                 onNavigateBack = {},
-                onComplete = { completionCount++ },
-                viewModel = mockViewModel,
-            )
+                onComplete = { completionCount++ },            )
         }
         composeTestRule.waitForIdle()
 
         // Then - the completion effect is guarded by the one-shot flag, not by arriving on this screen
         assertEquals(0, completionCount)
-        verify(exactly = 0) { mockViewModel.consumeSaveSuccess() }
+        assertTrue(mockViewModel.calls.none { it.name == "consumeSaveSuccess" })
         composeTestRule.onNodeWithText("Save").assertIsDisplayed()
     }
 

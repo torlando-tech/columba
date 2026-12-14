@@ -23,8 +23,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -43,7 +41,7 @@ import network.columba.app.ui.components.NetworkRestrictionSelector
 import network.columba.app.util.validation.InputValidator
 import network.columba.app.util.validation.ValidationResult
 import network.columba.app.util.validation.messageResource
-import network.columba.app.viewmodel.TcpClientWizardViewModel
+import network.columba.app.viewmodel.TcpClientWizardState
 
 /** How long to follow the fixed-MTU card's expansion before settling the scroll. */
 private const val FIXED_MTU_REVEAL_TIMEOUT_MS = 600L
@@ -55,8 +53,23 @@ private const val FIXED_MTU_REVEAL_TIMEOUT_MS = 600L
  * interface name, host, and port.
  */
 @Composable
-fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
-    val state by viewModel.state.collectAsState()
+fun ReviewConfigureStep(
+    state: TcpClientWizardState,
+    onInterfaceNameChange: (String) -> Unit,
+    onTargetHostChange: (String) -> Unit,
+    onTargetPortChange: (String) -> Unit,
+    onNetworkNameChange: (String) -> Unit,
+    onPassphraseChange: (String) -> Unit,
+    onPassphraseVisibilityToggle: () -> Unit,
+    onNetworkRestrictionChange: (String) -> Unit,
+    onInterfaceModeChange: (String) -> Unit,
+    onBootstrapOnlyToggle: (Boolean) -> Unit,
+    onSocksProxyToggle: (Boolean) -> Unit,
+    onSocksProxyHostChange: (String) -> Unit,
+    onSocksProxyPortChange: (String) -> Unit,
+    onKissFramingToggle: (Boolean) -> Unit,
+    onFixedMtuChange: (String) -> Unit,
+) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
@@ -119,7 +132,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
         // Interface name
         OutlinedTextField(
             value = state.interfaceName,
-            onValueChange = { viewModel.updateInterfaceName(it) },
+            onValueChange = onInterfaceNameChange,
             label = { Text(stringResource(R.string.tcp_wizard_interface_name)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
@@ -130,7 +143,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
         // Target host
         OutlinedTextField(
             value = state.targetHost,
-            onValueChange = { viewModel.updateTargetHost(it) },
+            onValueChange = onTargetHostChange,
             label = { Text(stringResource(R.string.tcp_wizard_target_host)) },
             placeholder = { Text(stringResource(R.string.tcp_wizard_target_host_placeholder)) },
             modifier = Modifier.fillMaxWidth(),
@@ -142,7 +155,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
         // Target port
         OutlinedTextField(
             value = state.targetPort,
-            onValueChange = { viewModel.updateTargetPort(it) },
+            onValueChange = onTargetPortChange,
             label = { Text(stringResource(R.string.tcp_wizard_target_port)) },
             placeholder = { Text("4242") },
             modifier = Modifier.fillMaxWidth(),
@@ -158,9 +171,9 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
             networkName = state.networkName,
             passphrase = state.passphrase,
             passphraseVisible = state.passphraseVisible,
-            onNetworkNameChange = { viewModel.setNetworkName(it) },
-            onPassphraseChange = { viewModel.setPassphrase(it) },
-            onPassphraseVisibilityToggle = { viewModel.togglePassphraseVisibility() },
+            onNetworkNameChange = onNetworkNameChange,
+            onPassphraseChange = onPassphraseChange,
+            onPassphraseVisibilityToggle = onPassphraseVisibilityToggle,
         )
 
         Spacer(Modifier.height(16.dp))
@@ -176,7 +189,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
             Column(modifier = Modifier.padding(16.dp)) {
                 NetworkRestrictionSelector(
                     selectedRestriction = state.networkRestriction,
-                    onRestrictionChange = { viewModel.updateNetworkRestriction(it) },
+                    onRestrictionChange = onNetworkRestrictionChange,
                 )
             }
         }
@@ -194,7 +207,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
             Column(modifier = Modifier.padding(16.dp)) {
                 InterfaceModeSelector(
                     selectedMode = state.interfaceMode,
-                    onModeChange = { viewModel.updateInterfaceMode(it) },
+                    onModeChange = onInterfaceModeChange,
                 )
             }
         }
@@ -230,7 +243,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                 Spacer(Modifier.width(16.dp))
                 Switch(
                     checked = state.bootstrapOnly,
-                    onCheckedChange = { viewModel.toggleBootstrapOnly(it) },
+                    onCheckedChange = onBootstrapOnlyToggle,
                 )
             }
         }
@@ -267,7 +280,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                     Spacer(Modifier.width(16.dp))
                     Switch(
                         checked = state.socksProxyEnabled,
-                        onCheckedChange = { viewModel.toggleSocksProxy(it) },
+                        onCheckedChange = onSocksProxyToggle,
                     )
                 }
 
@@ -278,7 +291,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                     ) {
                         OutlinedTextField(
                             value = state.socksProxyHost,
-                            onValueChange = { viewModel.updateSocksProxyHost(it) },
+                            onValueChange = onSocksProxyHostChange,
                             label = { Text(stringResource(R.string.tcp_wizard_socks_host)) },
                             placeholder = { Text("127.0.0.1") },
                             modifier = Modifier.fillMaxWidth(),
@@ -287,7 +300,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = state.socksProxyPort,
-                            onValueChange = { viewModel.updateSocksProxyPort(it) },
+                            onValueChange = onSocksProxyPortChange,
                             label = { Text(stringResource(R.string.tcp_wizard_socks_port)) },
                             placeholder = { Text("9050") },
                             modifier = Modifier.fillMaxWidth(),
@@ -321,7 +334,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                                 // (not in a state effect) keeps the scroll tied
                                 // to the user's toggle, not to screen loads.
                                 onValueChange = { enabled ->
-                                    viewModel.toggleKissFraming(enabled)
+                                    onKissFramingToggle(enabled)
                                     if (enabled) revealFixedMtuField()
                                 },
                             ).padding(16.dp),
@@ -361,7 +374,7 @@ fun ReviewConfigureStep(viewModel: TcpClientWizardViewModel) {
                     ) {
                         OutlinedTextField(
                             value = state.fixedMtu,
-                            onValueChange = { viewModel.updateFixedMtu(it) },
+                            onValueChange = onFixedMtuChange,
                             label = { Text(stringResource(R.string.tcp_wizard_fixed_mtu)) },
                             placeholder = { Text("500") },
                             modifier = Modifier.fillMaxWidth(),

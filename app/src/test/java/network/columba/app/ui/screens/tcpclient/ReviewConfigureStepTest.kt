@@ -23,15 +23,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.R
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
-import network.columba.app.viewmodel.TcpClientWizardViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.slot
-import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.test.reviewConfigureStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,15 +56,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_displaysServerLabel() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then
@@ -79,17 +72,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_selectedServer_displaysServerName() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(
-                    selectedServer = TcpClientWizardTestFixtures.testServer,
-                ),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState( selectedServer = TcpClientWizardTestFixtures.testServer, ),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - Server name appears in summary card and may also appear in interface name field
@@ -99,15 +88,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_customMode_displaysCustomServerText() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.customModeReviewState(),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.customModeReviewState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then
@@ -119,15 +106,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_displaysInterfaceNameField() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then
@@ -137,15 +122,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_displaysTargetHostField() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then
@@ -155,15 +138,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_displaysTargetPortField() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then
@@ -175,15 +156,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_kissDisabled_hidesFixedMtuField() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - fixed_mtu only applies to KISS-framed modem links
@@ -193,18 +172,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_kissEnabled_showsFixedMtuField() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(
-                    kissFraming = true,
-                    fixedMtu = "500",
-                ),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState( kissFraming = true, fixedMtu = "500", ),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - the field sits below the fold in the scrollable form
@@ -215,15 +189,15 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_enablingKissFraming_scrollsToRevealFixedMtuField() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        val state = MutableStateFlow(TcpClientWizardTestFixtures.reviewConfigureState())
-        every { mockViewModel.state } returns state
-        every { mockViewModel.toggleKissFraming(any()) } answers {
-            state.value = state.value.copy(kissFraming = true)
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
+        mockViewModel.onRecord("toggleKissFraming") { state ->
+            state.copy(kissFraming = true)
         }
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When - the toggle sits below the fold; enabling it must scroll the
@@ -243,18 +217,13 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_invalidFixedMtu_showsRangeError() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(
-                    kissFraming = true,
-                    fixedMtu = "100",
-                ),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState( kissFraming = true, fixedMtu = "100", ),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - RNS would abort interface load for fixed_mtu < 500
@@ -267,24 +236,19 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_onFixedMtuChange_callsViewModel() {
         // Given
-        val capturedMtu = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(kissFraming = true),
-            )
-        every { mockViewModel.updateFixedMtu(capture(capturedMtu)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(kissFraming = true),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Fixed MTU (bytes)").performTextInput("500")
 
         // Then
-        assertTrue(capturedMtu.isCaptured)
-        assertEquals("500", capturedMtu.captured)
+        assertEquals("500", mockViewModel.calls.single { it.name == "updateFixedMtu" }.args.single())
     }
 
     // ========== Input Callback Tests ==========
@@ -292,88 +256,73 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_onInterfaceNameChange_callsViewModel() {
         // Given
-        val capturedName = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(interfaceName = ""),
-            )
-        every { mockViewModel.updateInterfaceName(capture(capturedName)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(interfaceName = ""),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Interface Name").performTextInput("New Name")
 
         // Then
-        assertTrue(capturedName.isCaptured)
-        assertEquals("New Name", capturedName.captured)
+        assertEquals(
+            "New Name",
+            mockViewModel.calls.single { it.name == "updateInterfaceName" }.args.single(),
+        )
     }
 
     @Test
     fun reviewStep_onTargetHostChange_callsViewModel() {
         // Given
-        val capturedHost = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.customModeReviewState(targetHost = ""),
-            )
-        every { mockViewModel.updateTargetHost(capture(capturedHost)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.customModeReviewState(targetHost = ""),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Target Host").performTextInput("new.host.com")
 
         // Then
-        assertTrue(capturedHost.isCaptured)
-        assertEquals("new.host.com", capturedHost.captured)
+        assertEquals(
+            "new.host.com",
+            mockViewModel.calls.single { it.name == "updateTargetHost" }.args.single(),
+        )
     }
 
     @Test
     fun reviewStep_onTargetPortChange_callsViewModel() {
         // Given
-        val capturedPort = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.customModeReviewState(targetPort = ""),
-            )
-        every { mockViewModel.updateTargetPort(capture(capturedPort)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.customModeReviewState(targetPort = ""),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Target Port").performTextInput("5000")
 
         // Then
-        assertTrue(capturedPort.isCaptured)
-        assertEquals("5000", capturedPort.captured)
+        assertEquals("5000", mockViewModel.calls.single { it.name == "updateTargetPort" }.args.single())
     }
 
     @Test
     fun reviewStep_displaysCurrentFieldValues() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(
-                    interfaceName = "My Interface",
-                    targetHost = "my.host.com",
-                    targetPort = "9999",
-                ),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState( interfaceName = "My Interface", targetHost = "my.host.com", targetPort = "9999", ),
+        )
 
         // When
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - Values are displayed in the text fields
@@ -387,58 +336,48 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_onNetworkNameChange_callsViewModel() {
         // Given
-        val capturedName = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState().copy(networkName = ""),
-            )
-        every { mockViewModel.setNetworkName(capture(capturedName)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState().copy(networkName = ""),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Network Name").performScrollTo().performTextInput("lab net")
 
         // Then
-        assertEquals("lab net", capturedName.captured)
+        assertEquals("lab net", mockViewModel.calls.single { it.name == "setNetworkName" }.args.single())
     }
 
     @Test
     fun reviewStep_onPassphraseChange_callsViewModel() {
         // Given
-        val capturedPassphrase = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState().copy(passphrase = ""),
-            )
-        every { mockViewModel.setPassphrase(capture(capturedPassphrase)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState().copy(passphrase = ""),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Passphrase").performScrollTo().performTextInput("hunter2")
 
         // Then
-        assertEquals("hunter2", capturedPassphrase.captured)
+        assertEquals("hunter2", mockViewModel.calls.single { it.name == "setPassphrase" }.args.single())
     }
 
     @Test
     fun reviewStep_hiddenPassphrase_keepsTheSecretOutOfTheTree() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState().copy(passphrase = "hunter2"),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState().copy(passphrase = "hunter2"),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - what masking means here, measured: the field renders bullets where the secret would be.
@@ -452,16 +391,12 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_revealedPassphrase_showsTheValueAndTheHideAction() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures
-                    .reviewConfigureState()
-                    .copy(passphrase = "hunter2", passphraseVisible = true),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures .reviewConfigureState() .copy(passphrase = "hunter2", passphraseVisible = true),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then
@@ -474,27 +409,22 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_tappingRevealAction_routesOnceThroughViewModel() {
         // Given - the callback is the only thing that can flip visibility, so route the state through it
-        var revealCalls = 0
-        val state =
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState().copy(passphrase = "hunter2"),
-            )
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns state
-        every { mockViewModel.togglePassphraseVisibility() } answers {
-            revealCalls++
-            state.value = state.value.copy(passphraseVisible = !state.value.passphraseVisible)
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState().copy(passphrase = "hunter2"),
+        )
+        mockViewModel.onRecord("togglePassphraseVisibility") { state ->
+            state.copy(passphraseVisible = !state.passphraseVisible)
         }
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithContentDescription("Show passphrase").performScrollTo().performClick()
 
         // Then - one tap, one callback, and the step re-renders from the new state
-        assertEquals(1, revealCalls)
+        assertEquals(1, mockViewModel.calls.count { it.name == "togglePassphraseVisibility" })
         composeTestRule.onNodeWithText("hunter2", substring = false).assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Hide passphrase").assertIsDisplayed()
     }
@@ -504,14 +434,12 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_restrictionFromState_marksThatSegmentSelected() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState().copy(networkRestriction = "wifi_only"),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState().copy(networkRestriction = "wifi_only"),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - the checked state is published as selection, not only as colour
@@ -523,23 +451,19 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_onRestrictionChange_callsViewModelWithTheStoredValue() {
         // Given
-        val captured = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.updateNetworkRestriction(capture(captured)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When - the segment label reads 'Wi-Fi only', but the value handed back is the on-disk form
         composeTestRule.onNodeWithText("Wi-Fi only").performScrollTo().performClick()
 
         // Then
-        assertEquals("wifi_only", captured.captured)
+        assertEquals("wifi_only", mockViewModel.calls.single { it.name == "updateNetworkRestriction" }.args.single())
     }
 
     // ========== Interface mode ==========
@@ -547,14 +471,12 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_modeFromState_showsLabelAndExplanation() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState().copy(interfaceMode = "gateway"),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState().copy(interfaceMode = "gateway"),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - the enum value 'gateway' renders as its label plus that mode's explanation line
@@ -571,16 +493,12 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_choosingModeFromDropdown_callsViewModelWithTheEnumValue() {
         // Given
-        val captured = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.updateInterfaceMode(capture(captured)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When - the anchor is opened by its label, since the displayed value is a menu item once open
@@ -591,7 +509,7 @@ class ReviewConfigureStepTest {
             .performClick()
 
         // Then
-        assertEquals("gateway", captured.captured)
+        assertEquals("gateway", mockViewModel.calls.single { it.name == "updateInterfaceMode" }.args.single())
     }
 
     // ========== Bootstrap / Tor switches ==========
@@ -599,14 +517,12 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_bootstrapFromState_switchIsOn() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState().copy(bootstrapOnly = true),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState().copy(bootstrapOnly = true),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then - and the Tor switch, which shares the card layout, stays off
@@ -617,36 +533,30 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_onBootstrapToggle_callsViewModel() {
         // Given
-        val captured = slot<Boolean>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
-        every { mockViewModel.toggleBootstrapOnly(capture(captured)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         switchOnRow("Bootstrap Interface").performClick()
 
         // Then - off -> on
-        assertEquals(true, captured.captured)
+        assertEquals(true, mockViewModel.calls.single { it.name == "toggleBootstrapOnly" }.args.single())
     }
 
     @Test
     fun reviewStep_torSwitchDefaultIsOff() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState(),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then
@@ -657,20 +567,17 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_enablingTor_routesThroughViewModelAndRevealsSocksFields() {
         // Given - the SOCKS block only exists in the tree once the state says so
-        val state =
-            MutableStateFlow(
-                TcpClientWizardTestFixtures
-                    .reviewConfigureState()
-                    .copy(socksProxyHost = "10.0.0.9", socksProxyPort = "9150"),
-            )
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns state
-        every { mockViewModel.toggleSocksProxy(any()) } answers {
-            state.value = state.value.copy(socksProxyEnabled = firstArg())
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures
+                .reviewConfigureState()
+                .copy(socksProxyHost = "10.0.0.9", socksProxyPort = "9150"),
+        )
+        mockViewModel.onRecord("toggleSocksProxy") { state, enabled ->
+            state.copy(socksProxyEnabled = enabled as Boolean)
         }
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When - no explicit scroll between the tap and the assertion below
@@ -692,73 +599,55 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_disablingTor_reportsFalse() {
         // Given
-        val captured = slot<Boolean>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures
-                    .reviewConfigureState()
-                    .copy(socksProxyEnabled = true),
-            )
-        every { mockViewModel.toggleSocksProxy(capture(captured)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures .reviewConfigureState() .copy(socksProxyEnabled = true),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         switchOnRow("Connect via Tor (Orbot)").performClick()
 
         // Then
-        assertEquals(false, captured.captured)
+        assertEquals(false, mockViewModel.calls.single { it.name == "toggleSocksProxy" }.args.single())
     }
 
     @Test
     fun reviewStep_onSocksHostChange_callsViewModel() {
         // Given
-        val captured = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures
-                    .reviewConfigureState()
-                    .copy(socksProxyEnabled = true, socksProxyHost = ""),
-            )
-        every { mockViewModel.updateSocksProxyHost(capture(captured)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures .reviewConfigureState() .copy(socksProxyEnabled = true, socksProxyHost = ""),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("SOCKS5 Proxy Host").performScrollTo().performTextInput("orbot.local")
 
         // Then
-        assertEquals("orbot.local", captured.captured)
+        assertEquals("orbot.local", mockViewModel.calls.single { it.name == "updateSocksProxyHost" }.args.single())
     }
 
     @Test
     fun reviewStep_onSocksPortChange_callsViewModel() {
         // Given
-        val captured = slot<String>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures
-                    .reviewConfigureState()
-                    .copy(socksProxyEnabled = true, socksProxyPort = ""),
-            )
-        every { mockViewModel.updateSocksProxyPort(capture(captured)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures .reviewConfigureState() .copy(socksProxyEnabled = true, socksProxyPort = ""),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
         composeTestRule.onNodeWithText("SOCKS5 Proxy Port").performScrollTo().performTextInput("9150")
 
         // Then
-        assertEquals("9150", captured.captured)
+        assertEquals("9150", mockViewModel.calls.single { it.name == "updateSocksProxyPort" }.args.single())
     }
 
     // ========== KISS framing guarded paths ==========
@@ -766,19 +655,12 @@ class ReviewConfigureStepTest {
     @Test
     fun reviewStep_disablingKissFraming_reportsFalse() {
         // Given - the row, not the switch, owns the toggle (`ReviewConfigureStep.kt:317-327`)
-        val captured = slot<Boolean>()
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(
-                    kissFraming = true,
-                    fixedMtu = "500",
-                ),
-            )
-        every { mockViewModel.toggleKissFraming(capture(captured)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState( kissFraming = true, fixedMtu = "500", ),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // When
@@ -786,7 +668,7 @@ class ReviewConfigureStepTest {
 
         // Then - a row whose state is on must report the turn-off, and the field stays until the
         // ViewModel actually clears the flag
-        assertEquals(false, captured.captured)
+        assertEquals(false, mockViewModel.calls.single { it.name == "toggleKissFraming" }.args.single())
         composeTestRule.onNodeWithText("Fixed MTU (bytes)").performScrollTo().assertIsDisplayed()
     }
 
@@ -795,17 +677,12 @@ class ReviewConfigureStepTest {
         // Given - blank means "let Reticulum choose", so only a typed value can be invalid. The hint is
         // resolved from the resource, the way the layer-A golden records it, rather than retyped here.
         val hint = resText(R.string.tcp_wizard_fixed_mtu_hint)
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.reviewConfigureState(
-                    kissFraming = true,
-                    fixedMtu = "",
-                ),
-            )
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.reviewConfigureState( kissFraming = true, fixedMtu = "", ),
+        )
 
         composeTestRule.setContent {
-            ReviewConfigureStep(viewModel = mockViewModel)
+            mockViewModel.reviewConfigureStep()
         }
 
         // Then

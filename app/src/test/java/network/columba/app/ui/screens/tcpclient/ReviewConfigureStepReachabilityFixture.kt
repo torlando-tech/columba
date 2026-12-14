@@ -44,18 +44,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.TcpClientWizardTestFixtures
+import network.columba.app.test.reviewConfigureStep
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.ui.components.WizardBottomBar
 import network.columba.app.viewmodel.TcpClientWizardState
 import network.columba.app.viewmodel.TcpClientWizardStep
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -196,11 +194,11 @@ abstract class ReviewConfigureStepReachabilityFixture {
                 VisibleWindow(windowWidthDp) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Box(modifier = Modifier.weight(1f)) {
-                            ReviewConfigureStep(viewModel = upperViewModel)
+                            upperViewModel.reviewConfigureStep()
                         }
                         Box(modifier = Modifier.weight(1f)) {
                             WithFontScale(2f) {
-                                ReviewConfigureStep(viewModel = lowerViewModel)
+                                lowerViewModel.reviewConfigureStep()
                             }
                         }
                     }
@@ -731,7 +729,7 @@ abstract class ReviewConfigureStepReachabilityFixture {
      * taller than the user's.
      */
     @Composable
-    private fun WizardHost(viewModel: TcpClientWizardViewModel) {
+    private fun WizardHost(viewModel: RecordingTcpClientWizardViewModel) {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -759,7 +757,7 @@ abstract class ReviewConfigureStepReachabilityFixture {
             },
         ) { paddingValues ->
             Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                ReviewConfigureStep(viewModel = viewModel)
+                viewModel.reviewConfigureStep()
             }
         }
     }
@@ -783,11 +781,8 @@ abstract class ReviewConfigureStepReachabilityFixture {
     }
 
     /** Strict seam: the step may only read state. Every callback stays unstubbed, so a tap would throw. */
-    private fun strictViewModel(state: TcpClientWizardState): TcpClientWizardViewModel {
-        val viewModel = mockk<TcpClientWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        return viewModel
-    }
+    private fun strictViewModel(state: TcpClientWizardState): RecordingTcpClientWizardViewModel =
+        RecordingTcpClientWizardViewModel(state)
 
     /** The deepest layout the step can take: proxy and KISS blocks open, MTU blank so the hint row tails it. */
     private fun deepestState(): TcpClientWizardState =

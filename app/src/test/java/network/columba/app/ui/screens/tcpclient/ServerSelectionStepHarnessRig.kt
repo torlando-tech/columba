@@ -23,15 +23,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.TcpCommunityServer
 import network.columba.app.test.HARNESS_WINDOW_TAG
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.serverSelectionStep
 import network.columba.app.test.TcpClientWizardTestFixtures
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertHarnessWindowFitsViewport
@@ -39,7 +36,6 @@ import network.columba.app.test.withPhoneWindow
 import network.columba.app.ui.components.WizardBottomBar
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.viewmodel.TcpClientWizardStep
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -82,21 +78,15 @@ abstract class ServerSelectionStepHarnessRig {
      */
     protected open val renderHostChrome: Boolean = true
 
-    protected val viewModel: TcpClientWizardViewModel = mockk()
-
-    /** The step's state: mutable so a test can push a new state through the same seam after rendering. */
-    protected val stateFlow = MutableStateFlow(TcpClientWizardTestFixtures.serverSelectionState())
+    protected val viewModel: RecordingTcpClientWizardViewModel =
+        RecordingTcpClientWizardViewModel(TcpClientWizardTestFixtures.serverSelectionState())
 
     /**
-     * Stub exactly the four members `ServerSelectionStep.kt` touches, and nothing else: reading anything
-     * else off this mock throws, which is how a step that grew a new dependency fails instead of silently
-     * rendering a default.
+     * Pin exactly the two inputs `ServerSelectionStep.kt` renders from, and nothing else: a step that grew
+     * a new state-driven branch renders it here instead of silently falling back to a default.
      */
     protected fun stubStepSeams(servers: List<TcpCommunityServer>) {
-        every { viewModel.state } returns stateFlow
-        every { viewModel.getCommunityServers() } returns servers
-        every { viewModel.selectServer(any()) } just Runs
-        every { viewModel.enableCustomMode() } just Runs
+        viewModel.communityServers = servers
     }
 
     /**
@@ -107,9 +97,9 @@ abstract class ServerSelectionStepHarnessRig {
         composeRule.setContent {
             HarnessWindow {
                 if (renderHostChrome) {
-                    wrapper { WizardChrome { ServerSelectionStep(viewModel = viewModel) } }
+                    wrapper { WizardChrome { viewModel.serverSelectionStep() } }
                 } else {
-                    wrapper { ServerSelectionStep(viewModel = viewModel) }
+                    wrapper { viewModel.serverSelectionStep() }
                 }
             }
         }
@@ -127,9 +117,9 @@ abstract class ServerSelectionStepHarnessRig {
             HarnessWindow {
                 WizardChrome {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) { ServerSelectionStep(viewModel = viewModel) }
+                        Box(modifier = Modifier.weight(1f)) { viewModel.serverSelectionStep() }
                         Box(modifier = Modifier.weight(1f)) {
-                            WithFontScale(scale) { ServerSelectionStep(viewModel = viewModel) }
+                            WithFontScale(scale) { viewModel.serverSelectionStep() }
                         }
                     }
                 }

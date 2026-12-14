@@ -159,6 +159,7 @@ import network.columba.app.util.InterfaceReconnectSignal
 import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
+import network.columba.app.viewmodel.TcpClientWizardViewModel
 import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
@@ -2071,7 +2072,11 @@ fun ColumbaNavigation(
                                 val name = backStackEntry.arguments?.getString("name") ?: ""
                                 val ifacNetname = backStackEntry.arguments?.getString("ifacNetname") ?: ""
                                 val ifacNetkey = backStackEntry.arguments?.getString("ifacNetkey") ?: ""
+                                val tcpWizardViewModel: TcpClientWizardViewModel = hiltViewModel()
+                                val tcpWizardState by tcpWizardViewModel.state.collectAsState()
                                 TcpClientWizardScreen(
+                                    state = tcpWizardState,
+                                    communityServers = tcpWizardViewModel.getCommunityServers(),
                                     onNavigateBack = { navController.popBackStack() },
                                     onComplete = {
                                         navController.completeCurrentFlow(AppDestination.TCP_CLIENT_WIZARD)
@@ -2082,6 +2087,30 @@ fun ColumbaNavigation(
                                     initialName = name.ifEmpty { null },
                                     initialIfacNetname = ifacNetname.ifEmpty { null },
                                     initialIfacNetkey = ifacNetkey.ifEmpty { null },
+                                    onLoadExistingInterface = tcpWizardViewModel::loadExistingInterface,
+                                    onSetInitialValues = tcpWizardViewModel::setInitialValues,
+                                    onGoToPreviousStep = tcpWizardViewModel::goToPreviousStep,
+                                    onGoToNextStep = tcpWizardViewModel::goToNextStep,
+                                    onSaveConfiguration = tcpWizardViewModel::saveConfiguration,
+                                    onConsumeSaveSuccess = tcpWizardViewModel::consumeSaveSuccess,
+                                    onClearSaveError = tcpWizardViewModel::clearSaveError,
+                                    canProceed = tcpWizardViewModel::canProceed,
+                                    onSelectServer = tcpWizardViewModel::selectServer,
+                                    onEnableCustomMode = tcpWizardViewModel::enableCustomMode,
+                                    onInterfaceNameChange = tcpWizardViewModel::updateInterfaceName,
+                                    onTargetHostChange = tcpWizardViewModel::updateTargetHost,
+                                    onTargetPortChange = tcpWizardViewModel::updateTargetPort,
+                                    onNetworkNameChange = tcpWizardViewModel::setNetworkName,
+                                    onPassphraseChange = tcpWizardViewModel::setPassphrase,
+                                    onPassphraseVisibilityToggle = tcpWizardViewModel::togglePassphraseVisibility,
+                                    onNetworkRestrictionChange = tcpWizardViewModel::updateNetworkRestriction,
+                                    onInterfaceModeChange = tcpWizardViewModel::updateInterfaceMode,
+                                    onBootstrapOnlyToggle = tcpWizardViewModel::toggleBootstrapOnly,
+                                    onSocksProxyToggle = tcpWizardViewModel::toggleSocksProxy,
+                                    onSocksProxyHostChange = tcpWizardViewModel::updateSocksProxyHost,
+                                    onSocksProxyPortChange = tcpWizardViewModel::updateSocksProxyPort,
+                                    onKissFramingToggle = tcpWizardViewModel::toggleKissFraming,
+                                    onFixedMtuChange = tcpWizardViewModel::updateFixedMtu,
                                 )
                             }
 

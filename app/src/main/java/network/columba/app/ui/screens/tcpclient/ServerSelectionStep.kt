@@ -20,8 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -30,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.data.model.TcpCommunityServer
 import network.columba.app.R
 import network.columba.app.ui.components.CustomSettingsCard
-import network.columba.app.viewmodel.TcpClientWizardViewModel
+import network.columba.app.viewmodel.TcpClientWizardState
 
 /**
  * Step 1: Server Selection
@@ -39,8 +37,12 @@ import network.columba.app.viewmodel.TcpClientWizardViewModel
  * with an option to enter custom server details.
  */
 @Composable
-fun ServerSelectionStep(viewModel: TcpClientWizardViewModel) {
-    val state by viewModel.state.collectAsState()
+fun ServerSelectionStep(
+    state: TcpClientWizardState,
+    servers: List<TcpCommunityServer>,
+    onSelectServer: (TcpCommunityServer) -> Unit,
+    onEnableCustomMode: () -> Unit,
+) {
 
     Column(
         modifier =
@@ -73,19 +75,19 @@ fun ServerSelectionStep(viewModel: TcpClientWizardViewModel) {
                     title = stringResource(R.string.tcp_wizard_custom),
                     description = stringResource(R.string.tcp_wizard_custom_desc),
                     isSelected = state.isCustomMode,
-                    onClick = { viewModel.enableCustomMode() },
+                    onClick = onEnableCustomMode,
                 )
             }
 
             // Community server cards
             items(
-                items = viewModel.getCommunityServers(),
+                items = servers,
                 key = { "${it.host}:${it.port}" },
             ) { server ->
                 ServerCard(
                     server = server,
                     isSelected = state.selectedServer == server,
-                    onClick = { viewModel.selectServer(server) },
+                    onClick = { onSelectServer(server) },
                 )
             }
 

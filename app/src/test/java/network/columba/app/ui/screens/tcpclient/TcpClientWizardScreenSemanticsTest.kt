@@ -3,15 +3,13 @@ package network.columba.app.ui.screens.tcpclient
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.TcpClientWizardTestFixtures
+import network.columba.app.test.wizardScreen
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.TcpClientWizardState
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -134,19 +132,13 @@ class TcpClientWizardScreenSemanticsTest {
         state: TcpClientWizardState,
         canProceed: Boolean,
     ) {
-        val viewModel = mockk<TcpClientWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.canProceed() } returns canProceed
-        every { viewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val viewModel =
+            RecordingTcpClientWizardViewModel(state).apply { proceeds = canProceed }
 
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
-                    TcpClientWizardScreen(
-                        onNavigateBack = {},
-                        onComplete = {},
-                        viewModel = viewModel,
-                    )
+                    viewModel.wizardScreen()
                 }
             }
         }

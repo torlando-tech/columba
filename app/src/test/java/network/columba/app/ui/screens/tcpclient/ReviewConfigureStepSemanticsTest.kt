@@ -4,14 +4,13 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.TcpClientWizardTestFixtures
+import network.columba.app.test.reviewConfigureStep
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.TcpClientWizardState
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -166,11 +165,10 @@ class ReviewConfigureStepSemanticsTest {
     }
 
     private fun render(state: TcpClientWizardState) {
-        val viewModel = mockk<TcpClientWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        val viewModel = RecordingTcpClientWizardViewModel(state)
         composeRule.setContent {
             MaterialTheme {
-                ReviewConfigureStep(viewModel = viewModel)
+                viewModel.reviewConfigureStep()
             }
         }
         composeRule.waitForIdle()

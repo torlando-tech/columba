@@ -1,4 +1,3 @@
-// MIGRATED-COPY of app/src/test/java/network/columba/app/test/RecordingActivityResultRegistry.kt; dedupe in cleanup wave
 package network.columba.app.test
 
 import androidx.activity.result.ActivityResultRegistry

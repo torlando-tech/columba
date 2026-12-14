@@ -54,8 +54,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // :data / :rns-api (now :ui dependencies with the map/misc move) declare
-        // core library desugaring in their AAR metadata.
+        // :data / :rns-api / :rns-host (dependencies since the map/misc and
+        // flasher moves) declare core library desugaring in their AAR metadata.
         isCoreLibraryDesugaringEnabled = true
     }
 

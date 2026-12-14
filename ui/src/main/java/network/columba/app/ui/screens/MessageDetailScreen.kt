@@ -272,7 +272,7 @@ fun MessageDetailScreen(
 
 /** The detail view distinguishes an unavailable key from a failed signature check. */
 @Composable
-fun MessageSignatureInfoCard(status: SignatureStatus) {
+internal fun MessageSignatureInfoCard(status: SignatureStatus) {
     when (status) {
         SignatureStatus.VERIFIED ->
             MessageInfoCard(

@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.WizardBottomBar
 import network.columba.app.data.model.TcpCommunityServer
 import network.columba.app.viewmodel.TcpClientWizardState

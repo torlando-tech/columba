@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.ui.components.IfacConfigCard
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.InterfaceModeSelector
 import network.columba.app.ui.components.NetworkRestrictionSelector
 import network.columba.app.util.validation.InputValidator

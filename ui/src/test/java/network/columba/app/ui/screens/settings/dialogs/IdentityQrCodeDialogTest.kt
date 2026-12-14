@@ -15,7 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.ColumbaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals

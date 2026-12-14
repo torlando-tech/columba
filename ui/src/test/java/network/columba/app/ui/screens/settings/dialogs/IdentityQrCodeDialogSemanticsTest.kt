@@ -5,7 +5,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
@@ -329,13 +329,20 @@ class IdentityQrCodeDialogSemanticsTest {
         return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
     }
 
-    /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
-    private fun snapshotFile(name: String): File {
-        var dir = File("").absoluteFile
+    /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */
+    private fun snapshotFile(name: String): File = File(semanticsDir(), "$name.txt")
+
+    private fun semanticsDir(): File {
+        val cwd = File("").absoluteFile
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
+            .map { File(cwd, it) }
+            .firstOrNull { it.isDirectory }
+            ?.let { return it }
+        var dir = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private fun resText(id: Int): String =

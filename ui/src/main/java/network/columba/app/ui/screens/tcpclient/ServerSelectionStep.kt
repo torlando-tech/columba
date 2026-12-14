@@ -26,7 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import network.columba.app.data.model.TcpCommunityServer
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.CustomSettingsCard
 import network.columba.app.viewmodel.TcpClientWizardState
 

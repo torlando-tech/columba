@@ -54,6 +54,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -73,6 +74,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = { navigatedBack = true },
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -95,6 +97,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -113,6 +116,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -136,6 +140,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -157,6 +162,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -185,6 +191,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -210,6 +217,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -236,6 +244,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -262,6 +271,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -289,6 +299,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -317,6 +328,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -340,6 +352,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -359,6 +372,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -379,6 +393,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -408,6 +423,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = { navigatedBack = true },
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -441,6 +457,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -480,6 +497,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -505,6 +523,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -522,13 +541,14 @@ class ApkSharingScreenTest {
             createMockViewModel(
                 ApkSharingState(errorMessage = UiMessage.Raw("No WiFi connection detected.")),
             ).apply {
-                permissions = emptyList()
+                permissions = emptyArray()
                 }
 
         composeTestRule.setContent {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -550,13 +570,14 @@ class ApkSharingScreenTest {
             createMockViewModel(
                 ApkSharingState(errorMessage = UiMessage.Raw("No WiFi connection detected.")),
             ).apply {
-                permissions = listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
             }
 
         composeTestRule.setContent {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -577,13 +598,14 @@ class ApkSharingScreenTest {
     fun `permission card grant button runs the same disclosure path`() {
         val viewModel =
             createMockViewModel(ApkSharingState(needsHotspotPermission = true)).apply {
-                permissions = listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
             }
 
         composeTestRule.setContent {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,
@@ -615,6 +637,7 @@ class ApkSharingScreenTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = viewModel.state,
+                hotspotSupported = true,
                 getRequiredHotspotPermissions = viewModel::requiredPermissions,
                 createShareIntent = viewModel::createIntent,
                 onStartHotspotSharing = viewModel::startHotspot,

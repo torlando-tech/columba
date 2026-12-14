@@ -177,6 +177,7 @@ import network.columba.app.util.SystemInfo
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
+import network.columba.app.service.LocalHotspotManager
 import network.columba.app.util.CameraPermissionManager
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
@@ -2808,6 +2809,7 @@ fun ColumbaNavigation(
                                 ApkSharingScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     state = apkSharingState,
+                                    hotspotSupported = LocalHotspotManager.isSupported(),
                                     getRequiredHotspotPermissions =
                                         apkSharingViewModel::getRequiredHotspotPermissions,
                                     createShareIntent = apkSharingViewModel::createShareIntent,

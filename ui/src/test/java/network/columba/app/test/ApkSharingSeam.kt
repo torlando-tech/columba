@@ -11,13 +11,13 @@ import network.columba.app.viewmodel.ApkSharingState
 class ApkSharingSeam(
     val state: ApkSharingState = ApkSharingState(),
 ) {
-    var permissions: List<String> = emptyList()
+    var permissions: Array<String> = emptyArray()
     var shareIntentToReturn: Intent? = null
     var startHotspotCalls = 0
     var permissionGrantedCalls = 0
     var permissionQueries = 0
 
-    fun requiredPermissions(): List<String> {
+    fun requiredPermissions(): Array<String> {
         permissionQueries++
         return permissions
     }

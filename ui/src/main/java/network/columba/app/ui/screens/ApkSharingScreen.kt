@@ -52,9 +52,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
-import network.columba.app.service.LocalHotspotManager
 import network.columba.app.ui.components.LocationPermissionBottomSheet
 import network.columba.app.ui.components.QrCodeImage
+import network.columba.app.viewmodel.ApkSharingState
 import network.columba.app.viewmodel.SharingMode
 import network.columba.app.viewmodel.UiMessage
 
@@ -71,7 +71,8 @@ import network.columba.app.viewmodel.UiMessage
 fun ApkSharingScreen(
     onNavigateBack: () -> Unit,
     state: ApkSharingState,
-    getRequiredHotspotPermissions: () -> List<String>,
+    hotspotSupported: Boolean,
+    getRequiredHotspotPermissions: () -> Array<String>,
     createShareIntent: () -> Intent?,
     onStartHotspotSharing: () -> Unit,
     onHotspotPermissionGranted: () -> Unit,
@@ -95,8 +96,8 @@ fun ApkSharingScreen(
     // Columba does not read location for this feature. Disclose that before requesting.
     val requestHotspotPermissions = {
         val permissions = getRequiredHotspotPermissions()
-        if (permissions.contains(Manifest.permission.ACCESS_FINE_LOCATION) ||
-            permissions.contains(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Manifest.permission.ACCESS_FINE_LOCATION in permissions ||
+            Manifest.permission.ACCESS_COARSE_LOCATION in permissions
         ) {
             showLocationDisclosure = true
         } else {
@@ -146,6 +147,7 @@ fun ApkSharingScreen(
                 hotspotPassword = state.hotspotPassword,
                 needsHotspotPermission = state.needsHotspotPermission,
                 isHotspotStarting = state.isHotspotStarting,
+                hotspotSupported = hotspotSupported,
                 onStartHotspot = {
                     if (getRequiredHotspotPermissions().isNotEmpty()) {
                         requestHotspotPermissions()
@@ -200,6 +202,7 @@ private fun SharingSection(
     hotspotPassword: String?,
     needsHotspotPermission: Boolean,
     isHotspotStarting: Boolean,
+    hotspotSupported: Boolean,
     onStartHotspot: () -> Unit,
     onRequestPermissions: () -> Unit,
 ) {
@@ -252,7 +255,7 @@ private fun SharingSection(
                 ErrorCard(errorMessage.resolve(context))
 
                 // Offer hotspot as fallback when WiFi isn't available
-                if (LocalHotspotManager.isSupported() && sharingMode == null) {
+                if (hotspotSupported && sharingMode == null) {
                     HotspotFallbackSection(onStartHotspot = onStartHotspot)
                 }
             }

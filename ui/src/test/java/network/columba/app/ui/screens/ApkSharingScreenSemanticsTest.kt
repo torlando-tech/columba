@@ -71,7 +71,8 @@ class ApkSharingScreenSemanticsTest {
             ApkSharingScreen(
                 onNavigateBack = {},
                 state = seam.state,
-                getRequiredHotspotPermissions = { emptyList() },
+                hotspotSupported = true,
+                getRequiredHotspotPermissions = { emptyArray() },
                 createShareIntent = { null },
                 onStartHotspotSharing = {},
                 onHotspotPermissionGranted = {},

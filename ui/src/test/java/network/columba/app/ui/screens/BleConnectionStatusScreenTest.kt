@@ -1233,5 +1233,3 @@ class BleConnectionStatusScreenTest {
     }
 }
 
-private const val ACTION_ENABLE_BLUETOOTH = "network.columba.test.ACTION_ENABLE_BLUETOOTH"
-private const val ACTION_BLUETOOTH_SETTINGS = "network.columba.test.ACTION_BLUETOOTH_SETTINGS"

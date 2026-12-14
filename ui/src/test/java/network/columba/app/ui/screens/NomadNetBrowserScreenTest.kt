@@ -186,12 +186,15 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
     @Test
     fun browserScreen_closeSiteMenuItem_invokesTheCloseSiteActionOnce() {
         stubCachedPage()
-        renderBrowser(onCloseSite = { })
+        var closeSiteDismissals = 0
+        renderBrowser(onCloseSite = { closeSiteDismissals++ })
 
         clickAction(resText(R.string.nomadnet_menu_cd))
         clickMenuAction(resText(R.string.nomadnet_close_site))
 
         assertEquals(1, closeSiteCalls.size)
+        // the menu action must also dismiss the site UI, not only run the action
+        assertEquals("onCloseSite must fire exactly once", 1, closeSiteDismissals)
         // Back at the empty browser: the title is showing again, no address bar.
         composeTestRule.onNodeWithText(resText(R.string.nomadnet_browser_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText(INDEX_URL).assertDoesNotExist()

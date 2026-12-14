@@ -43,7 +43,7 @@ import java.io.File
  * Trees are single-window (`onAllNodes(isRoot())[0]`): the lock overlay hosts no dialog or sheet.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts` to
- * rewrite the files under `app/src/test/resources/semantics/` instead of asserting; compare runs must
+ * rewrite the files under `ui/src/test/resources/semantics/` instead of asserting; compare runs must
  * omit the flag entirely (finding: `-PrecordTexts=false` still records).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -119,7 +119,7 @@ class LockScreenSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     @Test

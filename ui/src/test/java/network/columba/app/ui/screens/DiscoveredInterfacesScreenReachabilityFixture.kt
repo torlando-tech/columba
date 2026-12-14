@@ -17,7 +17,6 @@ import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.DiscoveredInterfacesState
-import network.columba.app.viewmodel.DiscoveredInterfacesViewModel
 import org.junit.Rule
 import org.junit.rules.RuleChain
 

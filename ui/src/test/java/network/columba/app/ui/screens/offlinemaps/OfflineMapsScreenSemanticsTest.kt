@@ -55,7 +55,7 @@ import java.io.File
  * (`.scratch/ui-extraction-harness/findings/robolectric-verticalscroll-scroll-execution.md`).
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts`
- * to rewrite the files under `app/src/test/resources/semantics/` instead of asserting — and omit
+ * to rewrite the files under `ui/src/test/resources/semantics/` instead of asserting — and omit
  * the flag entirely for the compare run that certifies them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -324,7 +324,7 @@ class OfflineMapsScreenSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     companion object {

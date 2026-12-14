@@ -18,7 +18,6 @@ import network.columba.app.test.InterfaceStatsTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.InterfaceStatsState
-import network.columba.app.viewmodel.InterfaceStatsViewModel
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

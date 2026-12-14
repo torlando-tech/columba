@@ -28,7 +28,7 @@ import java.io.File
  * USB-permission surface, and an interface type the screen refuses to offer an editor for.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts` to
- * rewrite the files under `app/src/test/resources/semantics/` instead of asserting against them.
+ * rewrite the files under `ui/src/test/resources/semantics/` instead of asserting against them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -256,6 +256,6 @@ class InterfaceStatsScreenSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 }

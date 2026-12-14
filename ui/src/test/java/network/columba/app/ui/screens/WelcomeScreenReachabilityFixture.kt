@@ -22,7 +22,6 @@ import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.ui.screens.WelcomeScreenFixtures.namedForm
 import network.columba.app.ui.screens.WelcomeScreenFixtures.resText
-import network.columba.app.ui.screens.WelcomeScreenFixtures.strictViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -81,8 +80,6 @@ abstract class WelcomeScreenReachabilityFixture {
      * be loose enough in the smaller to hide a row the smaller window can see.
      */
     protected abstract val maxTailBelowLastRowDp: Dp
-
-    protected fun namedFormViewModel() = strictViewModel(namedForm)
 
     protected fun assertBrandingVisibleUnscrolled() {
         assertWithinWindow(composeRule.onNodeWithText(resText(R.string.welcome_title), substring = false))

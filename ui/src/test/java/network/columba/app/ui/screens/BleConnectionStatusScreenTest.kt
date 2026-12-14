@@ -9,7 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.ui.R
 import network.columba.app.data.model.ConnectionType
-import network.columba.app.rns.host.ble.util.BlePermissionManager
+import android.Manifest
 import network.columba.app.test.BleTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.waitForNodeWithTag
@@ -1197,8 +1197,14 @@ class BleConnectionStatusScreenTest {
 
     /** Robolectric denies runtime permissions by default; grant what the BLE flow checks. */
     private fun grantBluetoothPermissions() {
+        // BlePermissionManager.getRequiredPermissions() inlined (:ui tests cannot see :rns-host);
+        // S+ branch — Robolectric runs at SDK 34
         shadowOf(ApplicationProvider.getApplicationContext<Application>())
-            .grantPermissions(*BlePermissionManager.getRequiredPermissions().toTypedArray())
+            .grantPermissions(
+                android.Manifest.permission.BLUETOOTH_SCAN,
+                android.Manifest.permission.BLUETOOTH_CONNECT,
+                android.Manifest.permission.BLUETOOTH_ADVERTISE,
+            )
     }
 
     /**

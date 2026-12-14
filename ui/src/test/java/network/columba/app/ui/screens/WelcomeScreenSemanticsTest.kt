@@ -17,7 +17,6 @@ import network.columba.app.ui.screens.WelcomeScreenFixtures.namedForm
 import network.columba.app.ui.screens.WelcomeScreenFixtures.rejectedForm
 import network.columba.app.ui.screens.WelcomeScreenFixtures.resText
 import network.columba.app.ui.screens.WelcomeScreenFixtures.savingForm
-import network.columba.app.ui.screens.WelcomeScreenFixtures.strictViewModel
 import network.columba.app.ui.screens.onboarding.OnboardingState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,7 +51,7 @@ import java.io.File
  * carries the true `VerticalScrollAxisRange`.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts` to
- * rewrite the files under `app/src/test/resources/semantics/` instead of asserting; compare runs must
+ * rewrite the files under `ui/src/test/resources/semantics/` instead of asserting; compare runs must
  * omit the flag entirely (plan §7.0, vacuous-compare hazard).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -277,6 +276,6 @@ class WelcomeScreenSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 }

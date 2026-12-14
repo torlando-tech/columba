@@ -2,13 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.ui.screens.onboarding.OnboardingState
-import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.UiMessage
 
 /**
@@ -16,7 +10,7 @@ import network.columba.app.viewmodel.UiMessage
  * goldens, the interaction contract and the reachability variants all characterize the same four
  * states of the first-launch form instead of three hand-copied approximations.
  *
- * The seam is a strict-mocked [OnboardingViewModel] — nothing relaxed. That is deliberate and it is
+ * The seam is a state-recorder — nothing relaxed. That is deliberate and it is
  * the one place this screen's contract lives: `WelcomeScreen` does not navigate by itself, it hands
  * its own `onOnboardingComplete` lambda to `completeOnboarding` / `skipOnboarding` and lets the
  * ViewModel decide. A relaxed mock would answer every unexpected call silently, so a screen that
@@ -48,15 +42,6 @@ object WelcomeScreenFixtures {
     /** The very first frame, before the persisted onboarding flag has been read. */
     val loadingForm: OnboardingState = OnboardingState()
 
-    /** Strict mock: the state flow plus the three calls this screen makes, and nothing else. */
-    fun strictViewModel(state: OnboardingState): OnboardingViewModel {
-        val viewModel = mockk<OnboardingViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.updateDisplayName(any()) } just Runs
-        every { viewModel.completeOnboarding(any()) } just Runs
-        every { viewModel.skipOnboarding(any()) } just Runs
-        return viewModel
-    }
 
     /** Screen text, read from the resources the screen itself reads. */
     fun resText(

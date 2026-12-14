@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,12 +36,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import network.columba.app.R
 import network.columba.app.ui.components.PasswordTextField
-import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.IdentityProtection
 
 /**
@@ -57,11 +54,15 @@ import network.columba.app.viewmodel.IdentityProtection
  */
 @Composable
 fun LockScreen(
-    viewModel: AppUnlockViewModel = hiltViewModel(),
+    // ---- state (collected from the :app ViewModel at the call site) ----
+    protection: IdentityProtection = IdentityProtection.LOADING,
+    // ---- actions (call site forwards to the AppUnlockViewModel) ----
+    onRefreshProtection: () -> Unit = {},
+    onCredentialUnlocked: () -> Unit = {},
+    unlockWithPassword: suspend (CharArray) -> Boolean = { false },
     onRecover: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val protection by viewModel.protection.collectAsState()
 
     var password by remember { mutableStateOf("") }
     var wrongPassword by remember { mutableStateOf(false) }
@@ -76,7 +77,7 @@ fun LockScreen(
     // previous lock engagement and may have changed while the app was unlocked
     // (password removed, active identity switched).
     LaunchedEffect(Unit) {
-        viewModel.refreshProtection()
+        onRefreshProtection()
     }
 
     // Re-check credential availability whenever the activity resumes: the user
@@ -105,7 +106,7 @@ fun LockScreen(
         if (protection != IdentityProtection.NOT_PROTECTED) return@LaunchedEffect
         val activity = context as? FragmentActivity ?: return@LaunchedEffect
         if (!canUseCredential) return@LaunchedEffect
-        showCredentialUnlockPrompt(activity) { viewModel.onCredentialUnlocked() }
+        showCredentialUnlockPrompt(activity, onSuccess = onCredentialUnlocked)
     }
 
     // Verify the supplied password when the Unlock button is pressed.
@@ -114,7 +115,7 @@ fun LockScreen(
         val chars = password.toCharArray()
         isVerifying = true
         try {
-            val ok = viewModel.unlockWithPassword(chars)
+            val ok = unlockWithPassword(chars)
             if (!ok) wrongPassword = true
         } finally {
             chars.fill(' ')

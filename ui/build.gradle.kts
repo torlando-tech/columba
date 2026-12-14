@@ -69,7 +69,14 @@ dependencies {
     implementation(libs.compose.material3.windowsizeclass) // copied from app/build.gradle.kts (LocalWindowSize)
     implementation("androidx.compose.material:material-icons-extended") // copied from app/build.gradle.kts
     implementation(project(":rns-api")) // NetworkStatus for OfflineModeBanner; module dep copied from app/build.gradle.kts
+    implementation(project(":rns-stats")) // InterfaceHistoryPoint + TrafficSpeedChart for InterfaceStatsScreen
     implementation(project(":data"))
+    // LocationCompat (moved from :app util). androidx.fragment is excluded:
+    // :app supplies a newer fragment on the runtime classpath, and the older
+    // fragment POMs are not in gradle/verification-metadata.xml.
+    implementation("com.google.android.gms:play-services-location:21.2.0") {
+        exclude(group = "androidx.fragment", module = "fragment")
+    }
     implementation(libs.compose.activity)
     implementation(libs.core.ktx)
     // Copied from :app — MessagingScreen's paging list, Coil image loading, and lifecycle collectAsStateWithLifecycle.

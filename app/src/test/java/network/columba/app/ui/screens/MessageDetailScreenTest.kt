@@ -2,6 +2,9 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,13 +15,6 @@ import network.columba.app.domain.model.SignatureStatus
 import network.columba.app.test.MessageDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.model.MessageUi
-import network.columba.app.viewmodel.MessageDetailViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.slot
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,27 +40,17 @@ class MessageDetailScreenTest {
 
     val composeTestRule get() = composeRule
 
-    /**
-     * Creates a mock ViewModel with the required stubs.
-     * The message property must be stubbed by the caller.
-     */
-    private fun createMockViewModel(): MessageDetailViewModel =
-        mockk<MessageDetailViewModel>().apply {
-            every { loadMessage(any()) } just Runs
-        }
-
     // ========== Loading State Tests ==========
 
     @Test
     fun `loading state displays loading text`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns MutableStateFlow(null)
+        val message: MessageUi? = null
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -73,14 +59,13 @@ class MessageDetailScreenTest {
 
     @Test
     fun `loading state displays top app bar`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns MutableStateFlow(null)
+        val message: MessageUi? = null
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -91,17 +76,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `top app bar displays correct title`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.deliveredMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.deliveredMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -111,17 +93,14 @@ class MessageDetailScreenTest {
     @Test
     fun `back button invokes callback`() {
         var backClicked = false
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.deliveredMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.deliveredMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = { backClicked = true },
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -134,17 +113,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `timestamp card displays sent label`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.deliveredMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.deliveredMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -156,17 +132,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `status card delivered displays correct text`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.deliveredMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.deliveredMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -181,17 +154,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `status card failed displays correct text`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.failedMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.failedMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -204,17 +174,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `status card pending displays correct text`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.pendingMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.pendingMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -226,17 +193,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `status card sent displays correct text`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.sentMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.sentMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -245,19 +209,16 @@ class MessageDetailScreenTest {
 
     @Test
     fun `status card unknown status displays default sent text`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.createMessageUi(
+        val message =
+            MessageDetailTestFixtures.createMessageUi(
                     MessageDetailTestFixtures.MessageConfig(status = "unknown_status"),
-                ),
             )
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -268,18 +229,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `delivery method card opportunistic displays correct content`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.opportunisticMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.opportunisticMessage()
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -299,18 +257,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `delivery method card direct displays correct content`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.directMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.directMessage()
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -327,18 +282,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `delivery method card propagated displays correct content`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.propagatedMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.propagatedMessage()
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -355,15 +307,12 @@ class MessageDetailScreenTest {
 
     @Test
     fun `delivery method card unknown method displays capitalized text`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.createMessageUi(
+        val message =
+            MessageDetailTestFixtures.createMessageUi(
                     MessageDetailTestFixtures.MessageConfig(
                         status = "delivered",
                         deliveryMethod = "custom_method",
                     ),
-                ),
             )
 
         composeTestRule.setContent {
@@ -371,7 +320,7 @@ class MessageDetailScreenTest {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -385,17 +334,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `delivery method card not displayed when delivery method is null`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.messageWithNoDeliveryMethod(),
-            )
+        val message =
+            MessageDetailTestFixtures.messageWithNoDeliveryMethod()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -407,18 +353,15 @@ class MessageDetailScreenTest {
     @Test
     fun `error details card displayed when status failed and error message exists`() {
         val errorMessage = "Connection timeout after 30 seconds"
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.failedMessage(errorMessage = errorMessage),
-            )
+        val message =
+            MessageDetailTestFixtures.failedMessage(errorMessage = errorMessage)
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -429,17 +372,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `error details card not displayed when status failed but error message is null`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.failedWithoutErrorMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.failedWithoutErrorMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -448,22 +388,19 @@ class MessageDetailScreenTest {
 
     @Test
     fun `error details card not displayed when status failed but error message is blank`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.createMessageUi(
+        val message =
+            MessageDetailTestFixtures.createMessageUi(
                     MessageDetailTestFixtures.MessageConfig(
                         status = "failed",
                         errorMessage = "   ",
                     ),
-                ),
             )
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -472,22 +409,19 @@ class MessageDetailScreenTest {
 
     @Test
     fun `error details card not displayed when status is not failed`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.createMessageUi(
+        val message =
+            MessageDetailTestFixtures.createMessageUi(
                     MessageDetailTestFixtures.MessageConfig(
                         status = "delivered",
                         errorMessage = "Some error",
                     ),
-                ),
             )
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -499,49 +433,39 @@ class MessageDetailScreenTest {
     @Test
     fun `screen calls loadMessage on launch`() {
         val testMessageId = "test-message-id"
-        val capturedMessageId = slot<String>()
-        val mockViewModel =
-            mockk<MessageDetailViewModel>().apply {
-                every { loadMessage(capture(capturedMessageId)) } just Runs
-                every { message } returns MutableStateFlow(null)
-            }
+        var loadedMessageId: String? = null
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = testMessageId,
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = null,
+                onLoadMessage = { loadedMessageId = it },
             )
         }
 
         composeTestRule.waitForIdle()
 
-        assertTrue("loadMessage should have been called", capturedMessageId.isCaptured)
-        assertEquals(testMessageId, capturedMessageId.captured)
+        assertEquals(testMessageId, loadedMessageId)
     }
 
     // ========== State Transition Tests ==========
 
     @Test
     fun `screen updates UI when message state changes`() {
-        val messageFlow =
-            MutableStateFlow<MessageUi?>(
-                MessageDetailTestFixtures.pendingMessage(),
-            )
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns messageFlow
+        var messageFlow by mutableStateOf<MessageUi?>(MessageDetailTestFixtures.pendingMessage())
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = messageFlow,
             )
         }
 
         composeTestRule.onNodeWithText("Pending").assertIsDisplayed()
 
-        messageFlow.value = MessageDetailTestFixtures.deliveredMessage()
+        messageFlow = MessageDetailTestFixtures.deliveredMessage()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Delivered").assertIsDisplayed()
@@ -551,17 +475,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `screen displays correct number of cards for delivered message`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.deliveredMessage(),
-            )
+        val message =
+            MessageDetailTestFixtures.deliveredMessage()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -574,18 +495,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `screen displays correct number of cards for failed message with error`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.failedMessage("Network error"),
-            )
+        val message =
+            MessageDetailTestFixtures.failedMessage("Network error")
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -599,17 +517,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `screen displays correct number of cards for message without delivery method`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.messageWithNoDeliveryMethod(),
-            )
+        val message =
+            MessageDetailTestFixtures.messageWithNoDeliveryMethod()
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -624,18 +539,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `hop count card displays Direct for zero hops`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 0),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 0)
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -647,18 +559,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `hop count card displays singular hop for one hop`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 1),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 1)
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -670,18 +579,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `hop count card displays plural hops for multiple hops`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 3),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 3)
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -693,17 +599,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `hop count card not displayed when hop count is null`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = null),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = null)
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -714,18 +617,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `receiving interface card displays Local Network for AutoInterface`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "AutoInterface"),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "AutoInterface")
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -737,18 +637,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `receiving interface card displays TCP for TCPClient`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "TCPClientInterface"),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "TCPClientInterface")
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -760,18 +657,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `receiving interface card displays Bluetooth for BLE interface`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "AndroidBleInterface"),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "AndroidBleInterface")
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -783,18 +677,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `receiving interface card displays LoRa Radio for RNode`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "RNodeInterface"),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "RNodeInterface")
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -806,18 +697,15 @@ class MessageDetailScreenTest {
 
     @Test
     fun `receiving interface card displays Serial for serial interface`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "SerialInterface"),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = "SerialInterface")
 
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -829,13 +717,10 @@ class MessageDetailScreenTest {
 
     @Test
     fun `receiving interface card displays truncated name for unknown interface`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(
+        val message =
+            MessageDetailTestFixtures.receivedMessage(
                     hopCount = 0,
                     interfaceName = "CustomUnknownInterfaceWithVeryLongName",
-                ),
             )
 
         composeTestRule.setContent {
@@ -843,7 +728,7 @@ class MessageDetailScreenTest {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }
@@ -863,17 +748,14 @@ class MessageDetailScreenTest {
 
     @Test
     fun `receiving interface card not displayed when interface is null`() {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = null),
-            )
+        val message =
+            MessageDetailTestFixtures.receivedMessage(hopCount = 0, interfaceName = null)
 
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = "test-id",
                 onBackClick = {},
-                viewModel = mockViewModel,
+                message = message,
             )
         }
 
@@ -887,14 +769,12 @@ class MessageDetailScreenTest {
     // that the propagation-fetched case relies on. None of this was covered before.
 
     private fun renderMessage(message: network.columba.app.ui.model.MessageUi) {
-        val mockViewModel = createMockViewModel()
-        every { mockViewModel.message } returns MutableStateFlow(message)
         composeTestRule.setContent {
             MaterialTheme {
                 MessageDetailScreen(
                     messageId = "test-id",
                     onBackClick = {},
-                    viewModel = mockViewModel,
+                    message = message,
                 )
             }
         }

@@ -9,18 +9,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.ConnectionType
 import network.columba.app.test.BleTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.BleConnectionsViewModel
 import org.junit.Rule
 import org.junit.rules.RuleChain
 
@@ -41,7 +35,7 @@ abstract class BleConnectionStatusScreenReachabilityFixture {
 
     protected fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
-    protected fun stackedStateViewModel(): BleConnectionsViewModel {
+    protected fun stackedState(): BleConnectionsUiState {
         val connections =
             (0 until 3).map { index ->
                 BleTestFixtures.createBleConnectionInfo(
@@ -51,20 +45,12 @@ abstract class BleConnectionStatusScreenReachabilityFixture {
                     rssi = -50 - index * 10,
                 )
             }
-        val state =
-            BleConnectionsUiState.Success(
-                connections = connections,
-                totalConnections = connections.size,
-                centralConnections = 2,
-                peripheralConnections = 1,
-            )
-        return mockk<BleConnectionsViewModel>().apply {
-            every { this@apply.uiState } returns MutableStateFlow(state)
-            every { refresh() } just Runs
-            every { disconnectPeer(any()) } just Runs
-            every { startPeriodicRefresh() } just Runs
-            every { stopPeriodicRefresh() } just Runs
-        }
+        return BleConnectionsUiState.Success(
+            connections = connections,
+            totalConnections = connections.size,
+            centralConnections = 2,
+            peripheralConnections = 1,
+        )
     }
 
     /**

@@ -9,12 +9,7 @@ import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.ui.theme.ColumbaTheme
-import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.IdentityProtection
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
 import io.mockk.runs
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -60,19 +55,17 @@ class LockScreenSemanticsTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val viewModel = mockk<AppUnlockViewModel>()
 
     private fun resText(id: Int): String =
         ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     private fun render(protection: IdentityProtection) {
-        every { viewModel.protection } returns MutableStateFlow(protection)
-        every { viewModel.refreshProtection() } just runs
-        coEvery { viewModel.unlockWithPassword(any()) } coAnswers { false }
         composeRule.setContent {
             ColumbaTheme {
                 LockScreen(
-                    viewModel = viewModel,
+                    protection = protection,
+                    onRefreshProtection = {},
+                    unlockWithPassword = { false },
                     onRecover = {},
                 )
             }

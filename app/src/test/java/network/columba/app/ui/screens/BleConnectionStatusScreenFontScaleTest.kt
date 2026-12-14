@@ -24,14 +24,14 @@ import org.robolectric.annotation.GraphicsMode
 class BleConnectionStatusScreenFontScaleTest : BleConnectionStatusScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsConnectionStatusReachable() {
-        val viewModel = stackedStateViewModel()
+        val uiState = stackedState()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
                         BleConnectionStatusScreen(
                             onBackClick = {},
-                            viewModel = viewModel,
+                            uiState = uiState,
                         )
                     }
                 }

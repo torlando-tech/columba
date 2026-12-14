@@ -8,18 +8,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import io.mockk.Runs
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
-import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.IdentityProtection
 import org.junit.Rule
 import org.junit.Test
@@ -43,22 +37,21 @@ class LockScreenFontScaleTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val viewModel = mockk<AppUnlockViewModel>()
     private val context: Context =
         androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
     @Test
     fun unlockAffordancesStayReachableAtFontScale2() {
-        val protectionFlow = MutableStateFlow(IdentityProtection.PROTECTED)
-        every { viewModel.protection } returns protectionFlow
-        every { viewModel.refreshProtection() } just Runs
-        coEvery { viewModel.unlockWithPassword(any()) } coAnswers { false }
 
         composeRule.setContent {
             MaterialTheme {
                 WithFontScale(FONT_SCALE) {
                     withWindowHeightDp(800) {
-                        LockScreen(viewModel = viewModel)
+                        LockScreen(
+                            protection = IdentityProtection.PROTECTED,
+                            onRefreshProtection = {},
+                            unlockWithPassword = { false },
+                        )
                     }
                 }
             }

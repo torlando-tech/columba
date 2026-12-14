@@ -47,7 +47,10 @@ object InterfaceStatsTestFixtures {
     /** A live RNode with every optional reading present — the fullest render of the screen. */
     fun rnodeState(enabled: Boolean = true): InterfaceStatsState =
         InterfaceStatsState(
-            interfaceEntity = entity(name = "RNode 1", type = "RNode", enabled = enabled),
+            interfaceId = INTERFACE_ID,
+            interfaceName = "RNode 1",
+            interfaceType = "RNode",
+            interfaceEnabled = enabled,
             isLoading = false,
             isOnline = enabled,
             rssi = -73,
@@ -73,7 +76,10 @@ object InterfaceStatsTestFixtures {
         type: String = EDITABLE_TYPE,
     ): InterfaceStatsState =
         InterfaceStatsState(
-            interfaceEntity = entity(name = "Hub Client", type = type, enabled = enabled),
+            interfaceId = INTERFACE_ID,
+            interfaceName = "Hub Client",
+            interfaceType = type,
+            interfaceEnabled = enabled,
             isLoading = false,
             isOnline = isOnline,
             isConnecting = isConnecting,

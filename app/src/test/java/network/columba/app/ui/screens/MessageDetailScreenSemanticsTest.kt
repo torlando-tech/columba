@@ -7,12 +7,6 @@ import network.columba.app.test.MessageDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.ui.model.MessageUi
-import network.columba.app.viewmodel.MessageDetailViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,14 +76,11 @@ class MessageDetailScreenSemanticsTest {
     }
 
     private fun render(message: MessageUi?) {
-        val viewModel = mockk<MessageDetailViewModel>()
-        every { viewModel.loadMessage(any()) } just Runs
-        every { viewModel.message } returns MutableStateFlow(message)
         composeTestRule.setContent {
             MessageDetailScreen(
                 messageId = MessageDetailTestFixtures.TEST_MESSAGE_ID,
                 onBackClick = {},
-                viewModel = viewModel,
+                message = message,
             )
         }
         composeTestRule.waitForIdle()

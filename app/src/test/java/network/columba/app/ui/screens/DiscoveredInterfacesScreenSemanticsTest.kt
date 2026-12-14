@@ -5,17 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.DiscoveredInterfaceTypeFilter
 import network.columba.app.viewmodel.DiscoveredInterfacesState
-import network.columba.app.viewmodel.DiscoveredInterfacesViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -126,16 +120,13 @@ class DiscoveredInterfacesScreenSemanticsTest {
     }
 
     private fun render(state: DiscoveredInterfacesState) {
-        val viewModel = mockk<DiscoveredInterfacesViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.calculateDistance(any()) } returns null
-        every { viewModel.isAutoconnected(any()) } returns false
-        every { viewModel.setSortMode(any()) } just Runs
-        every { viewModel.setSearchQuery(any()) } just Runs
-        every { viewModel.toggleTypeFilter(any()) } just Runs
-        every { viewModel.toggleIfacOnlyFilter() } just Runs
         composeRule.setContent {
-            DiscoveredInterfacesScreen(onNavigateBack = {}, viewModel = viewModel)
+            DiscoveredInterfacesScreen(
+                onNavigateBack = {},
+                state = state,
+                calculateDistance = { null },
+                isAutoconnected = { false },
+            )
         }
         composeRule.waitForIdle()
     }

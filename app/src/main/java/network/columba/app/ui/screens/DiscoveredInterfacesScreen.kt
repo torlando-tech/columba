@@ -62,7 +62,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,7 +86,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -101,7 +99,8 @@ import network.columba.app.ui.components.SortModeSelector
 import network.columba.app.ui.theme.MaterialDesignIcons
 import network.columba.app.util.LocationCompat
 import network.columba.app.viewmodel.DiscoveredInterfaceTypeFilter
-import network.columba.app.viewmodel.DiscoveredInterfacesViewModel
+import network.columba.app.viewmodel.DiscoveredInterfacesSortMode
+import network.columba.app.viewmodel.DiscoveredInterfacesState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -126,9 +125,25 @@ fun DiscoveredInterfacesScreen(
         spreadingFactor: Int?,
         codingRate: Int?,
     ) -> Unit = { _, _, _, _ -> },
-    viewModel: DiscoveredInterfacesViewModel = hiltViewModel(),
+    // ---- state (collected from the :app ViewModel at the call site) ----
+    state: DiscoveredInterfacesState = DiscoveredInterfacesState(),
+    // ---- actions (call site forwards to the DiscoveredInterfacesViewModel) ----
+    onSetUserLocation: (latitude: Double, longitude: Double) -> Unit = { _, _ -> },
+    onLoadDiscoveredInterfaces: () -> Unit = {},
+    onToggleDiscovery: () -> Unit = {},
+    onSetAutoconnectCount: (Int) -> Unit = {},
+    onSetAutoconnectInterfaceMode: (String?) -> Unit = {},
+    onToggleAutoconnectIfacOnly: () -> Unit = {},
+    onApplyDiscoveryRestart: () -> Unit = {},
+    onSetSortMode: (DiscoveredInterfacesSortMode) -> Unit = {},
+    onSetSearchQuery: (String) -> Unit = {},
+    onToggleTypeFilter: (DiscoveredInterfaceTypeFilter) -> Unit = {},
+    onToggleIfacOnlyFilter: () -> Unit = {},
+    onClearFilters: () -> Unit = {},
+    // Value-returning ViewModel helpers, supplied by the call site.
+    calculateDistance: (DiscoveredInterface) -> Double? = { null },
+    isAutoconnected: (DiscoveredInterface) -> Boolean = { false },
 ) {
-    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
@@ -154,14 +169,14 @@ fun DiscoveredInterfacesScreen(
                         CancellationTokenSource().token,
                     ).addOnSuccessListener { location ->
                         location?.let {
-                            viewModel.setUserLocation(it.latitude, it.longitude)
+                            onSetUserLocation(it.latitude, it.longitude)
                         }
                     }
             } else {
                 // Fallback to platform LocationManager (issue #456)
                 LocationCompat.getCurrentLocation(context) { location ->
                     location?.let {
-                        viewModel.setUserLocation(it.latitude, it.longitude)
+                        onSetUserLocation(it.latitude, it.longitude)
                     }
                 }
             }
@@ -178,7 +193,7 @@ fun DiscoveredInterfacesScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.loadDiscoveredInterfaces() }) {
+                    IconButton(onClick = onLoadDiscoveredInterfaces) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.iface_refresh))
                     }
                 },
@@ -221,11 +236,11 @@ fun DiscoveredInterfacesScreen(
                                 bootstrapInterfaceNames = state.bootstrapInterfaceNames,
                                 isRestarting = state.isRestarting,
                                 pendingRestart = state.pendingDiscoveryRestart,
-                                onToggleDiscovery = { viewModel.toggleDiscovery() },
-                                onAutoconnectCountChange = { viewModel.setAutoconnectCount(it) },
-                                onAutoconnectInterfaceModeChange = { viewModel.setAutoconnectInterfaceMode(it) },
-                                onToggleAutoconnectIfacOnly = { viewModel.toggleAutoconnectIfacOnly() },
-                                onApplyDiscoveryChanges = { viewModel.applyPendingDiscoveryRestart() },
+                                onToggleDiscovery = onToggleDiscovery,
+                                onAutoconnectCountChange = onSetAutoconnectCount,
+                                onAutoconnectInterfaceModeChange = onSetAutoconnectInterfaceMode,
+                                onToggleAutoconnectIfacOnly = onToggleAutoconnectIfacOnly,
+                                onApplyDiscoveryChanges = onApplyDiscoveryRestart,
                             )
                         }
 
@@ -245,7 +260,7 @@ fun DiscoveredInterfacesScreen(
                                 SortModeSelector(
                                     currentMode = state.sortMode,
                                     hasUserLocation = state.userLatitude != null && state.userLongitude != null,
-                                    onModeSelected = { viewModel.setSortMode(it) },
+                                    onModeSelected = onSetSortMode,
                                 )
                             }
 
@@ -253,12 +268,12 @@ fun DiscoveredInterfacesScreen(
                             item {
                                 DiscoveredInterfaceSearchAndFilter(
                                     searchQuery = state.searchQuery,
-                                    onSearchQueryChange = { viewModel.setSearchQuery(it) },
+                                    onSearchQueryChange = onSetSearchQuery,
                                     typeFilters = state.typeFilters,
-                                    onToggleTypeFilter = { viewModel.toggleTypeFilter(it) },
+                                    onToggleTypeFilter = onToggleTypeFilter,
                                     ifacOnly = state.ifacOnly,
-                                    onToggleIfacOnly = { viewModel.toggleIfacOnlyFilter() },
-                                    onClearFilters = { viewModel.clearFilters() },
+                                    onToggleIfacOnly = onToggleIfacOnlyFilter,
+                                    onClearFilters = onClearFilters,
                                     filteredCount = state.interfaces.size,
                                     totalCount = state.originalInterfaces.size,
                                 )
@@ -271,7 +286,7 @@ fun DiscoveredInterfacesScreen(
                                 if (state.originalInterfaces.isEmpty()) {
                                     EmptyDiscoveredCard()
                                 } else {
-                                    NoFilterMatchesCard(onClearFilters = { viewModel.clearFilters() })
+                                    NoFilterMatchesCard(onClearFilters = onClearFilters)
                                 }
                             }
                         } else {
@@ -288,8 +303,8 @@ fun DiscoveredInterfacesScreen(
                                 val reachableHost = iface.reachableOn
                                 DiscoveredInterfaceCard(
                                     iface = iface,
-                                    distanceKm = viewModel.calculateDistance(iface),
-                                    isConnected = viewModel.isAutoconnected(iface),
+                                    distanceKm = calculateDistance(iface),
+                                    isConnected = isAutoconnected(iface),
                                     onAddToConfig = {
                                         if (iface.isTcpInterface && reachableHost != null) {
                                             onNavigateToTcpClientWizard(
@@ -868,7 +883,7 @@ internal fun DiscoveredInterfaceSearchAndFilter(
                     FilterChip(
                         selected = filter in typeFilters,
                         onClick = { onToggleTypeFilter(filter) },
-                        label = { Text(stringResource(filter.labelRes)) },
+                        label = { Text(stringResource(filter.labelResource())) },
                     )
                 }
                 FilterChip(
@@ -1737,3 +1752,17 @@ internal fun formatLoraParamsForClipboard(context: Context, iface: DiscoveredInt
             appendLine(context.getString(R.string.iface_clip_modulation, mod))
         }
     }.trim()
+
+/**
+ * Localized label for a [DiscoveredInterfaceTypeFilter]. Replaces the enum's
+ * former `@StringRes labelRes` so the type filter (part of the screen state)
+ * stays a pure type and can live in :ui.
+ */
+@Composable
+private fun DiscoveredInterfaceTypeFilter.labelResource(): Int =
+    when (this) {
+        DiscoveredInterfaceTypeFilter.TCP -> R.string.discovered_filter_tcp
+        DiscoveredInterfaceTypeFilter.RADIO -> R.string.discovered_filter_radio
+        DiscoveredInterfaceTypeFilter.I2P -> R.string.discovered_filter_i2p
+        DiscoveredInterfaceTypeFilter.OTHER -> R.string.discovered_filter_other
+    }

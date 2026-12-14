@@ -32,15 +32,12 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.OfflineMapsState
-import network.columba.app.viewmodel.OfflineMapsViewModel
 import network.columba.app.viewmodel.UpdateCheckResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -119,8 +116,7 @@ abstract class OfflineMapsScreenReachabilityFixture {
         maxVisibleHeightDp: Float,
         scale: Float,
     ) {
-        val viewModel = mockk<OfflineMapsViewModel>()
-        every { viewModel.state } returns MutableStateFlow(LIST_STATE)
+        val state = LIST_STATE
         composeRule.setContent {
             MaterialTheme {
                 visibleWindow(windowWidthDp) {
@@ -129,7 +125,7 @@ abstract class OfflineMapsScreenReachabilityFixture {
                             onNavigateBack = {},
                             onNavigateToDownload = {},
                             onNavigateToUpdate = {},
-                            viewModel = viewModel,
+                            state = state,
                         )
                     }
                 }

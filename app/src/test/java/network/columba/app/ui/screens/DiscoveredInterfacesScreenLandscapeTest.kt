@@ -18,12 +18,12 @@ import org.robolectric.annotation.Config
 class DiscoveredInterfacesScreenLandscapeTest : DiscoveredInterfacesScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsDiscoveredInterfaceActionsReachable() {
-        val viewModel = populatedViewModel()
+        val uiState = populatedState()
         composeRule.setContent {
             MaterialTheme {
                 DiscoveredInterfacesScreen(
                     onNavigateBack = {},
-                    viewModel = viewModel,
+                    state = uiState,
                 )
             }
         }

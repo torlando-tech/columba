@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
+import network.columba.app.ui.screens.WelcomeScreenFixtures.namedForm
 import network.columba.app.ui.screens.WelcomeScreenFixtures.resText
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,9 +41,8 @@ class WelcomeScreenFontScaleTest : WelcomeScreenReachabilityFixture() {
                 withWindowHeightDp(WINDOW_HEIGHT_DP) {
                     WithFontScale(2f) {
                         WelcomeScreen(
-                            onOnboardingComplete = {},
+                            state = namedForm,
                             onImportData = {},
-                            viewModel = namedFormViewModel(),
                         )
                     }
                 }

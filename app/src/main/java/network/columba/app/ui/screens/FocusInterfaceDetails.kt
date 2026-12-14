@@ -27,7 +27,7 @@ internal fun isValidCoordinate(value: Double?) = value != null && value != 0.0
  * @param hops Hop count (-1 treated as missing)
  */
 @Suppress("LongParameterList")
-internal fun buildFocusInterfaceDetails(
+fun buildFocusInterfaceDetails(
     lat: Double?,
     lon: Double?,
     label: String?,

@@ -190,9 +190,8 @@ class WelcomeScreenSemanticsTest {
         composeRule.setContent {
             MaterialTheme {
                 WelcomeScreen(
-                    onOnboardingComplete = {},
+                    state = state,
                     onImportData = {},
-                    viewModel = strictViewModel(state),
                 )
             }
         }

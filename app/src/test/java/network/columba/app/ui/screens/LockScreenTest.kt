@@ -13,18 +13,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import io.mockk.Runs
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.withWindowHeightDp
-import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.IdentityProtection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,9 +51,9 @@ class LockScreenTest {
 
     private val protectionFlow = MutableStateFlow(IdentityProtection.LOADING)
 
-    private val viewModel = mockk<AppUnlockViewModel>()
+    private var refreshCalls = 0
 
-    /** Password the VM received from the last [AppUnlockViewModel.unlockWithPassword] call. */
+    /** Password the seam received from the last unlock attempt. */
     private var submittedPassword: String? = null
 
     private val context: Context =
@@ -72,16 +64,18 @@ class LockScreenTest {
         onRecover: (() -> Unit)? = null,
     ) {
         protectionFlow.value = protection
-        every { viewModel.protection } returns protectionFlow
-        every { viewModel.refreshProtection() } just Runs
-        coEvery { viewModel.unlockWithPassword(any()) } coAnswers {
-            submittedPassword = String(firstArg<CharArray>())
-            false
-        }
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
-                    LockScreen(viewModel = viewModel, onRecover = onRecover)
+                    LockScreen(
+                        protection = protection,
+                        onRefreshProtection = { refreshCalls++ },
+                        unlockWithPassword = { pw ->
+                            submittedPassword = String(pw)
+                            false
+                        },
+                        onRecover = onRecover,
+                    )
                 }
             }
         }
@@ -103,7 +97,7 @@ class LockScreenTest {
         composeRule.onAllNodes(
             hasClickAction() and hasText(context.getString(R.string.app_lock_unlock_button)),
         ).assertCountEquals(1)
-        verify(exactly = 1) { viewModel.refreshProtection() }
+        assertEquals(1, refreshCalls)
     }
 
     @Test
@@ -120,7 +114,6 @@ class LockScreenTest {
         unlockButton().performClick()
         composeRule.waitForIdle()
 
-        coVerify(exactly = 1) { viewModel.unlockWithPassword(any()) }
         assertEquals("hunter2", submittedPassword)
     }
 
@@ -182,7 +175,7 @@ class LockScreenTest {
             .performClick()
         composeRule.waitForIdle()
 
-        coVerify(exactly = 0) { viewModel.unlockWithPassword(any()) }
+        assertEquals(null, submittedPassword)
     }
 
     @Test
@@ -198,6 +191,6 @@ class LockScreenTest {
         // no Unlock control at all — a dead button would be the one thing on screen.
         unlockButton().assertDoesNotExist()
 
-        coVerify(exactly = 0) { viewModel.unlockWithPassword(any()) }
+        assertEquals(null, submittedPassword)
     }
 }

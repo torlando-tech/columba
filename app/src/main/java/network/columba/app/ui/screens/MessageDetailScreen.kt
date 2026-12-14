@@ -36,8 +36,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,8 +45,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
+import network.columba.app.ui.model.MessageUi
 import network.columba.app.domain.model.SignatureStatus
 import network.columba.app.ui.theme.OnWarningContainer
 import network.columba.app.ui.theme.WarningContainer
@@ -56,7 +54,6 @@ import network.columba.app.ui.util.getInterfaceInfo
 import network.columba.app.ui.util.getRssiInfo
 import network.columba.app.ui.util.getSnrInfo
 import network.columba.app.ui.util.resolvedText
-import network.columba.app.viewmodel.MessageDetailViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,12 +63,13 @@ import java.util.Locale
 fun MessageDetailScreen(
     messageId: String,
     onBackClick: () -> Unit,
-    viewModel: MessageDetailViewModel = hiltViewModel(),
+    // ---- state (collected from the :app ViewModel at the call site) ----
+    message: MessageUi? = null,
+    // ---- actions (call site forwards to the MessageDetailViewModel) ----
+    onLoadMessage: (String) -> Unit = {},
 ) {
-    val message by viewModel.message.collectAsState()
-
     LaunchedEffect(messageId) {
-        viewModel.loadMessage(messageId)
+        onLoadMessage(messageId)
     }
 
     Scaffold(

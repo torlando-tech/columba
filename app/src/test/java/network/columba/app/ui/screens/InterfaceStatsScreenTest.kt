@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -78,21 +79,20 @@ class InterfaceStatsScreenTest {
     @Test
     fun statusSwitchTurnsTheInterfaceOffThroughTheViewModel() {
         val states = MutableStateFlow(InterfaceStatsTestFixtures.rnodeState())
-        val viewModel = InterfaceStatsTestFixtures.viewModel(states)
-        every { viewModel.toggleEnabled() } answers {
-            states.value =
-                states.value.copy(
-                    interfaceEntity = states.value.interfaceEntity?.copy(enabled = false),
-                    isOnline = false,
-                )
-        }
-        setContent(viewModel)
+        var toggles = 0
+        setContent(
+            stateFlow = states,
+            onToggleEnabled = {
+                toggles++
+                states.value = states.value.copy(interfaceEnabled = false, isOnline = false)
+            },
+        )
 
         composeRule.onNodeWithText("ENABLED").assertIsDisplayed()
         composeRule.onNode(isToggleable()).performClick()
         composeRule.waitForIdle()
 
-        verify(exactly = 1) { viewModel.toggleEnabled() }
+        assertEquals(1, toggles)
         composeRule.onNodeWithText("DISABLED").assertIsDisplayed()
         composeRule.onNodeWithText("ENABLED").assertDoesNotExist()
     }
@@ -150,17 +150,20 @@ class InterfaceStatsScreenTest {
                     needsUsbPermission = true,
                 ),
             )
-        val viewModel = InterfaceStatsTestFixtures.viewModel(states)
-        every { viewModel.requestUsbPermission() } answers {
-            states.value = states.value.copy(needsUsbPermission = false)
-        }
-        setContent(viewModel)
+        var requests = 0
+        setContent(
+            stateFlow = states,
+            onRequestUsbPermission = {
+                requests++
+                states.value = states.value.copy(needsUsbPermission = false)
+            },
+        )
 
         composeRule.onNodeWithText("USB permission required").assertIsDisplayed()
         composeRule.onNodeWithText("Grant USB Permission").performClick()
         composeRule.waitForIdle()
 
-        verify(exactly = 1) { viewModel.requestUsbPermission() }
+        assertEquals(1, requests)
         composeRule.onNodeWithText("USB permission required").assertDoesNotExist()
     }
 
@@ -216,7 +219,8 @@ class InterfaceStatsScreenTest {
         windowHeightDp: Int? = null,
     ) {
         setContent(
-            InterfaceStatsTestFixtures.viewModel(state),
+            stateFlow = null,
+            staticState = state,
             onNavigateBack = onNavigateBack,
             onNavigateToEdit = onNavigateToEdit,
             windowHeightDp = windowHeightDp,
@@ -224,17 +228,42 @@ class InterfaceStatsScreenTest {
     }
 
     private fun setContent(
-        viewModel: InterfaceStatsViewModel,
+        stateFlow: MutableStateFlow<InterfaceStatsState>,
         onNavigateBack: () -> Unit = {},
         onNavigateToEdit: (Long, String) -> Unit = { _, _ -> },
+        onToggleEnabled: () -> Unit = {},
+        onRequestUsbPermission: () -> Unit = {},
+        windowHeightDp: Int? = null,
+    ) {
+        setContent(
+            stateFlow = stateFlow,
+            staticState = null,
+            onNavigateBack = onNavigateBack,
+            onNavigateToEdit = onNavigateToEdit,
+            onToggleEnabled = onToggleEnabled,
+            onRequestUsbPermission = onRequestUsbPermission,
+            windowHeightDp = windowHeightDp,
+        )
+    }
+
+    private fun setContent(
+        stateFlow: MutableStateFlow<InterfaceStatsState>?,
+        staticState: InterfaceStatsState?,
+        onNavigateBack: () -> Unit = {},
+        onNavigateToEdit: (Long, String) -> Unit = { _, _ -> },
+        onToggleEnabled: () -> Unit = {},
+        onRequestUsbPermission: () -> Unit = {},
         windowHeightDp: Int? = null,
     ) {
         val screen: @Composable () -> Unit = {
             MaterialTheme {
+                val collected = stateFlow?.collectAsState()?.value
                 InterfaceStatsScreen(
                     onNavigateBack = onNavigateBack,
                     onNavigateToEdit = onNavigateToEdit,
-                    viewModel = viewModel,
+                    state = collected ?: staticState ?: InterfaceStatsState(),
+                    onToggleEnabled = onToggleEnabled,
+                    onRequestUsbPermission = onRequestUsbPermission,
                 )
             }
         }

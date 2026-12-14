@@ -820,7 +820,7 @@ class DiscoveredInterfacesScreenTest {
         )
 
         composeTestRule
-            .onNodeWithText(context.getString(DiscoveredInterfaceTypeFilter.TCP.labelRes))
+            .onNodeWithText(context.getString(R.string.discovered_filter_tcp))
             .performClick()
         composeTestRule
             .onNodeWithText(context.getString(R.string.iface_disc_ifac_only_chip))

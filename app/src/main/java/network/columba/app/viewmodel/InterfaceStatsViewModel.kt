@@ -33,40 +33,11 @@ import tech.torlando.rns.stats.data.HistoryBuffer
 import tech.torlando.rns.stats.data.InterfaceHistoryPoint
 import javax.inject.Inject
 
-/**
- * State for the interface stats screen.
- */
-@androidx.compose.runtime.Immutable
-data class InterfaceStatsState(
-    val interfaceEntity: InterfaceEntity? = null,
-    val isLoading: Boolean = true,
-    val errorMessage: UiMessage? = null,
-    // Runtime status
-    val isOnline: Boolean = false,
-    val isConnecting: Boolean = false,
-    // RNode-specific stats (from live connection)
-    val rssi: Int? = null,
-    val snr: Float? = null,
-    val rnodeBattery: Int? = null,
-    // Traffic stats (from Python/RNS)
-    val rxBytes: Long = 0,
-    val txBytes: Long = 0,
-    val trafficHistory: List<InterfaceHistoryPoint> = emptyList(),
-    // Parsed config fields for display
-    val connectionMode: String? = null,
-    val targetDeviceName: String? = null,
-    val tcpHost: String? = null,
-    val tcpPort: Int? = null,
-    val usbDeviceId: Int? = null,
-    val frequency: Long? = null,
-    val bandwidth: Int? = null,
-    val spreadingFactor: Int? = null,
-    val txPower: Int? = null,
-    val codingRate: Int? = null,
-    val interfaceMode: String? = null,
-    // USB permission state
-    val needsUsbPermission: Boolean = false,
-)
+// InterfaceStatsState moved to :ui (ui/src/main/java/network/columba/app/viewmodel/
+// InterfaceStatsScreenUi.kt); same package, so references here resolve across the
+// module boundary. The Room entity itself cannot cross into :ui, so the state
+// carries the entity's display fields (interfaceId/interfaceName/interfaceType/
+// interfaceEnabled) and the ViewModel keeps the entity in [currentEntity].
 
 /**
  * ViewModel for displaying interface statistics and status.
@@ -126,6 +97,9 @@ class InterfaceStatsViewModel
         val state: StateFlow<InterfaceStatsState> = _state.asStateFlow()
         private val trafficHistory = HistoryBuffer()
 
+        /** The loaded entity, kept :app-side because Room types cannot enter :ui state. */
+        private var currentEntity: InterfaceEntity? = null
+
         // Track when we started showing "connecting" state
         private var connectingStartTime: Long = 0L
         private var hasEverBeenOnline: Boolean = false
@@ -166,9 +140,13 @@ class InterfaceStatsViewModel
                     val entity = interfaceRepository.getInterfaceByIdOnce(interfaceId)
                     if (entity != null) {
                         val parsedConfig = parseConfigJson(entity.configJson, entity.type)
+                        currentEntity = entity
                         _state.update {
                             it.copy(
-                                interfaceEntity = entity,
+                                interfaceId = entity.id,
+                                interfaceName = entity.name,
+                                interfaceType = entity.type,
+                                interfaceEnabled = entity.enabled,
                                 isLoading = false,
                                 connectionMode = parsedConfig.connectionMode,
                                 targetDeviceName = parsedConfig.targetDeviceName,
@@ -208,7 +186,7 @@ class InterfaceStatsViewModel
         }
 
         internal suspend fun refreshStats() {
-            val entity = _state.value.interfaceEntity ?: return
+            val entity = currentEntity ?: return
 
             try {
                 // Get interface online status from the protocol
@@ -391,13 +369,14 @@ class InterfaceStatsViewModel
          * Toggle the enabled state of the interface.
          */
         fun toggleEnabled() {
-            val entity = _state.value.interfaceEntity ?: return
+            val entity = currentEntity ?: return
             viewModelScope.launch {
                 try {
                     val newEnabled = !entity.enabled
                     interfaceRepository.toggleInterfaceEnabled(entity.id, newEnabled)
+                    currentEntity = entity.copy(enabled = newEnabled)
                     _state.update {
-                        it.copy(interfaceEntity = entity.copy(enabled = newEnabled))
+                        it.copy(interfaceEnabled = newEnabled)
                     }
                     Log.d(TAG, "Toggled interface ${entity.name} enabled: $newEnabled")
                 } catch (e: Exception) {

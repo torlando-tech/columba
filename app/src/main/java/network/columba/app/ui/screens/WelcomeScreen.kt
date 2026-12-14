@@ -30,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,9 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
-import network.columba.app.viewmodel.OnboardingViewModel
+import network.columba.app.ui.screens.onboarding.OnboardingState
 
 /**
  * Welcome screen shown on first launch for fresh installs.
@@ -51,11 +49,15 @@ import network.columba.app.viewmodel.OnboardingViewModel
  */
 @Composable
 fun WelcomeScreen(
-    onOnboardingComplete: () -> Unit,
+    // ---- state (collected from the :app ViewModel at the call site) ----
+    state: OnboardingState = OnboardingState(),
+    // ---- actions (call site forwards to the OnboardingViewModel; the continue/
+    // skip callbacks decide when navigation happens, exactly as the ViewModel did) ----
+    onDisplayNameChange: (String) -> Unit = {},
+    onComplete: () -> Unit = {},
+    onSkip: () -> Unit = {},
     onImportData: () -> Unit = {},
-    viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
@@ -142,7 +144,7 @@ fun WelcomeScreen(
 
                         OutlinedTextField(
                             value = state.displayName,
-                            onValueChange = { viewModel.updateDisplayName(it) },
+                            onValueChange = { onDisplayNameChange(it) },
                             label = { Text(stringResource(R.string.welcome_display_name)) },
                             placeholder = { Text(stringResource(R.string.welcome_anonymous_peer)) },
                             singleLine = true,
@@ -155,7 +157,7 @@ fun WelcomeScreen(
                                 KeyboardActions(
                                     onDone = {
                                         focusManager.clearFocus()
-                                        viewModel.completeOnboarding(onOnboardingComplete)
+                                        onComplete()
                                     },
                                 ),
                             isError = state.error != null,
@@ -173,7 +175,7 @@ fun WelcomeScreen(
                 Button(
                     onClick = {
                         focusManager.clearFocus()
-                        viewModel.completeOnboarding(onOnboardingComplete)
+                        onComplete()
                     },
                     modifier =
                         Modifier
@@ -207,7 +209,7 @@ fun WelcomeScreen(
                 TextButton(
                     onClick = {
                         focusManager.clearFocus()
-                        viewModel.skipOnboarding(onOnboardingComplete)
+                        onSkip()
                     },
                     enabled = !state.isSaving,
                 ) {

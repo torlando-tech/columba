@@ -53,9 +53,7 @@ class InterfaceStatsScreenLandscapeTest {
                     InterfaceStatsScreen(
                         onNavigateBack = {},
                         onNavigateToEdit = { _, _ -> },
-                        viewModel = InterfaceStatsTestFixtures.viewModel(
-                            InterfaceStatsTestFixtures.rnodeState(),
-                        ),
+                        state = InterfaceStatsTestFixtures.rnodeState(),
                     )
                 }
             }

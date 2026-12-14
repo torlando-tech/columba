@@ -164,7 +164,10 @@ class InterfaceStatsViewModelTest {
                 val state = awaitItem()
                 assertFalse(state.isLoading)
                 assertNull(state.errorMessage)
-                assertEquals(testRNodeEntity, state.interfaceEntity)
+                assertEquals(testRNodeEntity.id, state.interfaceId)
+                assertEquals(testRNodeEntity.name, state.interfaceName)
+                assertEquals(testRNodeEntity.type, state.interfaceType)
+                assertEquals(testRNodeEntity.enabled, state.interfaceEnabled)
             }
         }
 
@@ -448,8 +451,7 @@ class InterfaceStatsViewModelTest {
 
             // Verify initial state
             assertTrue(
-                viewModel.state.value.interfaceEntity
-                    ?.enabled == true,
+                viewModel.state.value.interfaceEnabled,
             )
 
             // Toggle to disabled
@@ -462,7 +464,7 @@ class InterfaceStatsViewModelTest {
 
             viewModel.state.test {
                 val state = awaitItem()
-                assertFalse(state.interfaceEntity?.enabled == true)
+                assertFalse(state.interfaceEnabled)
             }
         }
 

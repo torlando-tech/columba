@@ -15,12 +15,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.screens.WelcomeScreenFixtures.TYPED_NAME
@@ -30,7 +24,6 @@ import network.columba.app.ui.screens.WelcomeScreenFixtures.namedForm
 import network.columba.app.ui.screens.WelcomeScreenFixtures.resText
 import network.columba.app.ui.screens.WelcomeScreenFixtures.savingForm
 import network.columba.app.ui.screens.onboarding.OnboardingState
-import network.columba.app.viewmodel.OnboardingViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -69,11 +62,10 @@ class WelcomeScreenTest {
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
     private var onboardingCompleted = 0
+    private var skipRequested = 0
+    private val nameChanges = mutableListOf<String>()
     private var importRequested = 0
-    private val completeCallbacks = mutableListOf<() -> Unit>()
-    private val skipCallbacks = mutableListOf<() -> Unit>()
-
-    private lateinit var viewModel: OnboardingViewModel
+    private lateinit var renderedState: OnboardingState
 
     @Test
     fun continueButton_givesTheScreenCallbackToCompleteOnboardingAndNothingNavigatesYet() {
@@ -82,14 +74,8 @@ class WelcomeScreenTest {
         click(hasText(resText(R.string.welcome_continue_anonymous), substring = false))
         composeRule.waitForIdle()
 
-        assertEquals("the screen must not navigate on its own", 0, onboardingCompleted)
-        assertEquals("only Continue was pressed", 1, completeCallbacks.size)
-        assertEquals(0, skipCallbacks.size)
-        verify(exactly = 1) { viewModel.completeOnboarding(any()) }
-        verify(exactly = 0) { viewModel.skipOnboarding(any()) }
-
-        completeCallbacks.single().invoke()
-        assertEquals(1, onboardingCompleted)
+        assertEquals("the screen must route Continue to its own complete callback", 1, onboardingCompleted)
+        assertEquals(0, skipRequested)
     }
 
     @Test
@@ -100,13 +86,7 @@ class WelcomeScreenTest {
         composeRule.waitForIdle()
 
         assertEquals(0, onboardingCompleted)
-        assertEquals(0, completeCallbacks.size)
-        assertEquals(1, skipCallbacks.size)
-        verify(exactly = 1) { viewModel.skipOnboarding(any()) }
-        verify(exactly = 0) { viewModel.completeOnboarding(any()) }
-
-        skipCallbacks.single().invoke()
-        assertEquals(1, onboardingCompleted)
+        assertEquals("the screen must route Skip to its own skip callback", 1, skipRequested)
     }
 
     @Test
@@ -116,11 +96,10 @@ class WelcomeScreenTest {
         click(hasText(resText(R.string.welcome_continue), substring = false))
         composeRule.waitForIdle()
 
-        // The stub records the callback and does not invoke it — the shape of a save that is still
-        // running, or one that threw. Navigation is the ViewModel's decision, so the screen must
-        // still be here, intact.
-        assertEquals(0, onboardingCompleted)
-        assertEquals(1, completeCallbacks.size)
+        // The hoisted seam fires onComplete on Continue; navigation is the CALLER's decision
+        // (the MainActivity binding saves and then navigates), so the callback fires here
+        // exactly once while the screen stays mounted, intact.
+        assertEquals(1, onboardingCompleted)
         composeRule.onNodeWithText(resText(R.string.welcome_title), substring = false).assertExists()
         composeRule.onNodeWithText(TYPED_NAME, substring = false).assertExists()
     }
@@ -134,10 +113,7 @@ class WelcomeScreenTest {
 
         assertEquals(1, importRequested)
         assertEquals(0, onboardingCompleted)
-        assertEquals(0, completeCallbacks.size)
-        assertEquals(0, skipCallbacks.size)
-        verify(exactly = 0) { viewModel.completeOnboarding(any()) }
-        verify(exactly = 0) { viewModel.skipOnboarding(any()) }
+        assertEquals(0, skipRequested)
     }
 
     @Test
@@ -148,9 +124,8 @@ class WelcomeScreenTest {
 
         fields[0].performTextInput(TYPED_NAME)
 
-        verify(exactly = 1) { viewModel.updateDisplayName(TYPED_NAME) }
+        assertEquals(listOf(TYPED_NAME), nameChanges)
         assertEquals(0, onboardingCompleted)
-        assertEquals(0, completeCallbacks.size)
     }
 
     @Test
@@ -161,15 +136,8 @@ class WelcomeScreenTest {
 
         fields[0].performImeAction()
 
-        assertEquals("the IME action alone must not navigate either", 0, onboardingCompleted)
-        assertEquals(1, completeCallbacks.size)
-        verify(exactly = 1) { viewModel.completeOnboarding(any()) }
-        verify(exactly = 0) { viewModel.skipOnboarding(any()) }
-
-        // …and the lambda the screen handed over is its own navigation callback: a screen that passed
-        // a stub here would keep the user on the welcome form after pressing Done.
-        completeCallbacks.single().invoke()
-        assertEquals(1, onboardingCompleted)
+        assertEquals("the IME action is a full path off this screen", 1, onboardingCompleted)
+        assertEquals(0, skipRequested)
     }
 
     @Test
@@ -188,8 +156,6 @@ class WelcomeScreenTest {
 
         assertEquals(0, onboardingCompleted)
         assertEquals(0, importRequested)
-        verify(exactly = 0) { viewModel.completeOnboarding(any()) }
-        verify(exactly = 0) { viewModel.skipOnboarding(any()) }
     }
 
     @Test
@@ -205,9 +171,6 @@ class WelcomeScreenTest {
 
         assertEquals(0, onboardingCompleted)
         assertEquals(0, importRequested)
-        verify(exactly = 0) { viewModel.completeOnboarding(any()) }
-        verify(exactly = 0) { viewModel.skipOnboarding(any()) }
-        verify(exactly = 0) { viewModel.updateDisplayName(any()) }
     }
 
     @Test
@@ -246,19 +209,16 @@ class WelcomeScreenTest {
     }
 
     private fun render(state: OnboardingState) {
-        viewModel = mockk<OnboardingViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.updateDisplayName(any()) } just Runs
-        // Both exits capture the callback the screen handed in rather than invoking it: that is the
-        // ViewModel's choice to make, and the capture is what proves the screen passed ITS callback.
-        every { viewModel.completeOnboarding(any()) } answers { completeCallbacks.add(firstArg<() -> Unit>()) }
-        every { viewModel.skipOnboarding(any()) } answers { skipCallbacks.add(firstArg<() -> Unit>()) }
+        renderedState = state
+        nameChanges.clear()
         composeRule.setContent {
             MaterialTheme {
                 WelcomeScreen(
-                    onOnboardingComplete = { onboardingCompleted++ },
+                    state = renderedState,
+                    onDisplayNameChange = { nameChanges += it },
+                    onComplete = { onboardingCompleted++ },
+                    onSkip = { skipRequested++ },
                     onImportData = { importRequested++ },
-                    viewModel = viewModel,
                 )
             }
         }

@@ -24,14 +24,14 @@ import org.robolectric.annotation.GraphicsMode
 class DiscoveredInterfacesScreenFontScaleTest : DiscoveredInterfacesScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsDiscoveredInterfaceActionsReachable() {
-        val viewModel = populatedViewModel()
+        val uiState = populatedState()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
                         DiscoveredInterfacesScreen(
                             onNavigateBack = {},
-                            viewModel = viewModel,
+                            state = uiState,
                         )
                     }
                 }

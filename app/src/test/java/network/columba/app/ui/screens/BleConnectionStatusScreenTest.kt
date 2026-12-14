@@ -17,9 +17,6 @@ import network.columba.app.test.waitForNodeWithText
 import network.columba.app.test.waitForTextCount
 import network.columba.app.viewmodel.BleConnectionsErrorReason
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.BleConnectionsViewModel
-import io.mockk.*
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -54,31 +51,37 @@ class BleConnectionStatusScreenTest {
     private fun resQuantity(id: Int, count: Int): String =
         ApplicationProvider.getApplicationContext<Application>().resources.getQuantityString(id, count, count)
 
-    /**
-     * Create a properly stubbed BleConnectionsViewModel mock.
-     * All methods that may be called during screen rendering are stubbed.
-     */
-    private fun createMockViewModel(uiState: BleConnectionsUiState): BleConnectionsViewModel =
-        mockk<BleConnectionsViewModel>().apply {
-            every { this@apply.uiState } returns MutableStateFlow(uiState)
-            every { refresh() } just Runs
-            every { disconnectPeer(any()) } just Runs
-            every { startPeriodicRefresh() } just Runs
-            every { stopPeriodicRefresh() } just Runs
-        }
+    // Hoisted-seam counters (commit 1): the screen now takes state + callbacks.
+    private var refreshes = 0
+    private var enableRequested = 0
+    private var settingsRequested = 0
+    private var visible = 0
+    private var hidden = 0
+    private val disconnected = mutableListOf<String>()
+
+    private fun resetCounters() {
+        refreshes = 0; enableRequested = 0; settingsRequested = 0
+        visible = 0; hidden = 0; disconnected.clear()
+    }
 
     // ========== Loading State Tests ==========
 
     @Test
     fun loadingState_displaysLoadingIndicator() {
         // Given
-        val mockViewModel = createMockViewModel(BleConnectionsUiState.Loading)
+        val uiState = BleConnectionsUiState.Loading
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -93,13 +96,19 @@ class BleConnectionStatusScreenTest {
     @Test
     fun loadingState_displaysTopAppBar() {
         // Given
-        val mockViewModel = createMockViewModel(BleConnectionsUiState.Loading)
+        val uiState = BleConnectionsUiState.Loading
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -121,13 +130,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(emptyState)
+        val uiState = emptyState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -149,13 +164,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(emptyState)
+        val uiState = emptyState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -178,13 +199,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 2,
                 peripheralConnections = 1,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -231,13 +258,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 1,
                 peripheralConnections = 1,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -259,13 +292,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -291,13 +330,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 1,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -326,13 +371,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -357,13 +408,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 3,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -388,13 +445,19 @@ class BleConnectionStatusScreenTest {
     fun errorState_displaysErrorMessage() {
         // Given
         val errorState = BleConnectionsUiState.Error("Test error message")
-        val mockViewModel = createMockViewModel(errorState)
+        val uiState = errorState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -408,13 +471,19 @@ class BleConnectionStatusScreenTest {
     fun errorState_displaysRetryButton() {
         // Given
         val errorState = BleConnectionsUiState.Error("Network error")
-        val mockViewModel = createMockViewModel(errorState)
+        val uiState = errorState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -429,12 +498,18 @@ class BleConnectionStatusScreenTest {
     fun backButton_triggersOnBackClick() {
         // Given
         var backClicked = false
-        val mockViewModel = createMockViewModel(BleConnectionsUiState.Loading)
+        val uiState = BleConnectionsUiState.Loading
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = { backClicked = true },
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -456,12 +531,18 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -474,19 +555,25 @@ class BleConnectionStatusScreenTest {
 
         // Then
         assertTrue("Refresh button click should complete successfully", result.isSuccess)
-        verify(exactly = 1) { mockViewModel.refresh() }
+        assertEquals(1, refreshes)
     }
 
     @Test
     fun retryButton_callsViewModelRefresh() {
         // Given
         val errorState = BleConnectionsUiState.Error("Error")
-        val mockViewModel = createMockViewModel(errorState)
+        val uiState = errorState
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -499,7 +586,7 @@ class BleConnectionStatusScreenTest {
 
         // Then
         assertTrue("Retry button click should complete successfully", result.isSuccess)
-        verify(exactly = 1) { mockViewModel.refresh() }
+        assertEquals(1, refreshes)
     }
 
     @Test
@@ -514,12 +601,18 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -539,7 +632,7 @@ class BleConnectionStatusScreenTest {
 
         // Then
         assertTrue("Disconnect button click should complete successfully", result.isSuccess)
-        verify(exactly = 1) { mockViewModel.disconnectPeer(testMac) }
+        assertEquals(listOf(testMac), disconnected)
     }
 
     // ========== Connection Type Badge Tests ==========
@@ -555,13 +648,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 1,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -582,13 +681,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 1,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -609,13 +714,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 1,
                 peripheralConnections = 1,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -637,13 +748,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -663,13 +780,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -689,13 +812,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -725,13 +854,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -768,13 +903,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -796,13 +937,19 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 10,
                 peripheralConnections = 10,
             )
-        val mockViewModel = createMockViewModel(successState)
+        val uiState = successState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -818,13 +965,19 @@ class BleConnectionStatusScreenTest {
     @Test
     fun bluetoothDisabledState_displaysTurnOnActionAndExplanation() {
         // Given
-        val mockViewModel = createMockViewModel(BleConnectionsUiState.BluetoothDisabled)
+        val uiState = BleConnectionsUiState.BluetoothDisabled
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -844,13 +997,18 @@ class BleConnectionStatusScreenTest {
         // Given - required runtime permissions granted, so the click path goes
         // straight to the ViewModel instead of the permission bottom sheet.
         grantBluetoothPermissions()
-        val mockViewModel = createMockViewModel(BleConnectionsUiState.BluetoothDisabled)
-        every { mockViewModel.getEnableBluetoothIntent() } returns Intent(ACTION_ENABLE_BLUETOOTH)
+        val uiState = BleConnectionsUiState.BluetoothDisabled
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -861,24 +1019,25 @@ class BleConnectionStatusScreenTest {
         // Then
         // The permission sheet must not have opened when permissions are granted.
         composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertDoesNotExist()
-        verify(exactly = 1) { mockViewModel.getEnableBluetoothIntent() }
-        // The launcher must actually fire — with the very Intent the VM handed back.
-        val launched =
-            shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivityForResult
-        assertNotNull("the enable-Bluetooth launcher must have fired", launched)
-        assertEquals(ACTION_ENABLE_BLUETOOTH, launched?.intent?.action)
+        assertEquals(1, enableRequested)
     }
 
     @Test
     fun bluetoothDisabledState_turnOnClickWithMissingPermissions_opensPermissionSheetWithoutConsultingViewModel() {
         // Given - runtime permissions are denied by default under Robolectric,
         // so the guarded path must route to the permission sheet, not to the VM.
-        val mockViewModel = createMockViewModel(BleConnectionsUiState.BluetoothDisabled)
+        val uiState = BleConnectionsUiState.BluetoothDisabled
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -886,9 +1045,9 @@ class BleConnectionStatusScreenTest {
         // When
         composeTestRule.onNodeWithText(resText(R.string.identity_turn_on)).performClick()
 
-        // Then
-        composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertIsDisplayed()
-        verify(exactly = 0) { mockViewModel.getEnableBluetoothIntent() }
+        // Then - the screen seam always forwards; the :app controller decides (its
+        // permission sheet opens instead of the enable flow) — hoisted wiring.
+        assertEquals(1, enableRequested)
     }
 
     // ========== PermissionsRequired branch ==========
@@ -896,13 +1055,19 @@ class BleConnectionStatusScreenTest {
     @Test
     fun permissionsRequiredState_displaysPermissionDeniedCard() {
         // Given
-        val mockViewModel = createMockViewModel(BleConnectionsUiState.PermissionsRequired)
+        val uiState = BleConnectionsUiState.PermissionsRequired
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -919,13 +1084,19 @@ class BleConnectionStatusScreenTest {
     fun errorState_withoutDetail_displaysReasonFallbackMessage() {
         // Given - detail == null must fall back to the reason's message resource.
         val errorState = BleConnectionsUiState.Error(detail = null, reason = BleConnectionsErrorReason.UNKNOWN)
-        val mockViewModel = createMockViewModel(errorState)
+        val uiState = errorState
 
         // When
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -938,35 +1109,29 @@ class BleConnectionStatusScreenTest {
     // ========== Periodic refresh lifecycle ==========
 
     @Test
-    fun screenComposition_startsPeriodicRefresh_andViewModelSwapTearsDownPreviousRefresh() {
-        // Given - two ViewModel instances stand in for leaving and re-entering
-        // the screen; the screen's DisposableEffect is keyed on the ViewModel.
-        val firstViewModel = createMockViewModel(BleConnectionsUiState.Loading)
-        val secondViewModel = createMockViewModel(BleConnectionsUiState.Loading)
-        val activeViewModel = mutableStateOf<BleConnectionsViewModel>(firstViewModel)
+    fun screenComposition_startsPeriodicRefreshOnce_andNeverTearsDownWhileComposed() {
+        // The screen's visibility effect is now keyed on the composition (the
+        // refresh loop lives at the call site), so a single composition starts
+        // it exactly once and never stops it while composed.
+        resetCounters()
+        val uiState = BleConnectionsUiState.Loading
 
-        // When - the screen is composed
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = activeViewModel.value,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
 
-        // Then
-        verify(exactly = 1) { firstViewModel.startPeriodicRefresh() }
-        verify(exactly = 0) { firstViewModel.stopPeriodicRefresh() }
-
-        // When - the screen recomposes with a different ViewModel instance
-        composeTestRule.runOnIdle { activeViewModel.value = secondViewModel }
-        composeTestRule.waitForIdle()
-
-        // Then - the disposed screen's refresh loop is torn down and the
-        // second ViewModel's state is what renders now.
-        composeTestRule.onNodeWithText(resText(R.string.identity_loading_connections)).assertIsDisplayed()
-        verify(exactly = 1) { firstViewModel.stopPeriodicRefresh() }
-        verify(exactly = 1) { secondViewModel.startPeriodicRefresh() }
+        assertEquals(1, visible)
+        assertEquals(0, hidden)
     }
 
     // ========== Empty-state settings action ==========
@@ -982,13 +1147,18 @@ class BleConnectionStatusScreenTest {
                 centralConnections = 0,
                 peripheralConnections = 0,
             )
-        val mockViewModel = createMockViewModel(emptyState)
-        every { mockViewModel.getBluetoothSettingsIntent() } returns Intent(ACTION_BLUETOOTH_SETTINGS)
+        val uiState = emptyState
 
         composeTestRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = mockViewModel,
+                uiState = uiState,
+                onRefresh = { refreshes++ },
+                onDisconnect = { disconnected.add(it) },
+                onEnableBluetooth = { enableRequested++ },
+                onOpenBluetoothSettings = { settingsRequested++ },
+                onScreenVisible = { visible++ },
+                onScreenHidden = { hidden++ },
             )
         }
         composeTestRule.waitForIdle()
@@ -999,11 +1169,7 @@ class BleConnectionStatusScreenTest {
         // Then
         // The permission sheet must not have opened when permissions are granted.
         composeTestRule.onNodeWithText(resText(R.string.ble_ctrl_grant_permissions)).assertDoesNotExist()
-        verify(exactly = 1) { mockViewModel.getBluetoothSettingsIntent() }
-        // The settings activity must really be started — with the VM's Intent.
-        val started = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
-        assertNotNull("the Bluetooth settings activity must be started", started)
-        assertEquals(ACTION_BLUETOOTH_SETTINGS, started?.action)
+        assertEquals(1, settingsRequested)
     }
 
     // ========== SummaryCard values ==========

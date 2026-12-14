@@ -184,7 +184,7 @@ class InterfaceStatsScreenSemanticsTest {
                 InterfaceStatsScreen(
                     onNavigateBack = {},
                     onNavigateToEdit = { _, _ -> },
-                    viewModel = InterfaceStatsTestFixtures.viewModel(state),
+                    state = state,
                 )
             }
         }

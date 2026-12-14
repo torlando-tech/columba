@@ -1,8 +1,5 @@
 package network.columba.app.ui.screens
 
-import android.util.Log
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +49,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -65,17 +61,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.data.model.BleConnectionInfo
 import network.columba.app.data.model.ConnectionType
 import network.columba.app.data.model.SignalQuality
-import network.columba.app.ui.components.BluetoothPermissionController
 import network.columba.app.ui.components.PermissionDeniedCard
-import network.columba.app.ui.components.rememberBluetoothPermissionController
+import network.columba.app.viewmodel.BleConnectionsErrorReason
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.BleConnectionsViewModel
-import network.columba.app.viewmodel.messageResource
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -85,39 +77,24 @@ import java.util.Locale
 @Composable
 fun BleConnectionStatusScreen(
     onBackClick: () -> Unit,
-    viewModel: BleConnectionsViewModel = hiltViewModel(),
+    // ---- state (collected from the :app ViewModel at the call site) ----
+    uiState: BleConnectionsUiState = BleConnectionsUiState.Loading,
+    // ---- actions (call site forwards to the BleConnectionsViewModel) ----
+    onRefresh: () -> Unit = {},
+    onDisconnect: (currentMac: String) -> Unit = {},
+    onEnableBluetooth: () -> Unit = {},
+    onOpenBluetoothSettings: () -> Unit = {},
+    // Screen-visibility effects; the call site forwards start/stopPeriodicRefresh.
+    onScreenVisible: () -> Unit = {},
+    onScreenHidden: () -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-
     // Start/stop periodic refresh when screen is visible/hidden
-    DisposableEffect(viewModel) {
-        viewModel.startPeriodicRefresh()
+    DisposableEffect(Unit) {
+        onScreenVisible()
         onDispose {
-            viewModel.stopPeriodicRefresh()
+            onScreenHidden()
         }
     }
-
-    // Bluetooth enable launcher
-    val bluetoothEnableLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartActivityForResult(),
-        ) { result ->
-            // Bluetooth state will be updated automáticamente via flow
-            Log.d("BleConnectionStatus", "Bluetooth enable result: ${result.resultCode}")
-        }
-
-    val btController: BluetoothPermissionController =
-        rememberBluetoothPermissionController(
-            onEnableRequested = { _ ->
-                viewModel.getEnableBluetoothIntent()?.let { intent ->
-                    bluetoothEnableLauncher.launch(intent)
-                }
-            },
-            onOpenSettingsRequested = { ctx ->
-                val intent = viewModel.getBluetoothSettingsIntent()
-                ctx.startActivity(intent)
-            },
-        )
 
     Scaffold(
         topBar = {
@@ -129,7 +106,7 @@ fun BleConnectionStatusScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.refresh() }) {
+                    IconButton(onClick = onRefresh) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.iface_refresh))
                     }
                 },
@@ -191,7 +168,7 @@ fun BleConnectionStatusScreen(
 
                         // Button to enable Bluetooth
                         Button(
-                            onClick = btController.onEnableClick,
+                            onClick = onEnableBluetooth,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Icon(
@@ -269,7 +246,7 @@ fun BleConnectionStatusScreen(
 
                             // Button to open Bluetooth settings
                             OutlinedButton(
-                                onClick = btController.onOpenSettingsClick,
+                                onClick = onOpenBluetoothSettings,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(
@@ -308,7 +285,7 @@ fun BleConnectionStatusScreen(
                         ) { connection ->
                             ConnectionCard(
                                 connection = connection,
-                                onDisconnect = { viewModel.disconnectPeer(connection.currentMac) },
+                                onDisconnect = { onDisconnect(connection.currentMac) },
                             )
                         }
 
@@ -344,11 +321,11 @@ fun BleConnectionStatusScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                         Text(
-                            text = state.detail ?: stringResource(state.reason.messageResource()),
+                            text = state.detail ?: stringResource(bleErrorMessageResource(state.reason)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = { viewModel.refresh() }) {
+                        Button(onClick = onRefresh) {
                             Text(stringResource(R.string.call_history_retry))
                         }
                     }
@@ -733,3 +710,14 @@ private fun formatBytes(bytes: Long): String {
         else -> "$bytes B"
     }
 }
+
+/**
+ * Localized fallback message for a BLE connection error, shown when
+ * [BleConnectionsUiState.Error.detail] is null. Lives with its only consumer
+ * (the resource-ID type cannot enter :ui state).
+ */
+private fun bleErrorMessageResource(reason: BleConnectionsErrorReason): Int =
+    when (reason) {
+        BleConnectionsErrorReason.UNKNOWN -> R.string.error_unknown
+        BleConnectionsErrorReason.REFRESH_FAILED -> R.string.ble_failed_to_refresh
+    }

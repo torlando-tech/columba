@@ -4,11 +4,6 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.BleConnectionInfo
 import network.columba.app.data.model.ConnectionType
@@ -16,7 +11,6 @@ import network.columba.app.test.BleTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.BleConnectionsViewModel
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -181,18 +175,10 @@ class BleConnectionStatusScreenSemanticsTest {
         )
 
     private fun render(state: BleConnectionsUiState) {
-        val viewModel =
-            mockk<BleConnectionsViewModel>().apply {
-                every { this@apply.uiState } returns MutableStateFlow(state)
-                every { refresh() } just Runs
-                every { disconnectPeer(any()) } just Runs
-                every { startPeriodicRefresh() } just Runs
-                every { stopPeriodicRefresh() } just Runs
-            }
         composeRule.setContent {
             BleConnectionStatusScreen(
                 onBackClick = {},
-                viewModel = viewModel,
+                uiState = state,
             )
         }
         composeRule.waitForIdle()

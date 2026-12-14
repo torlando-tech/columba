@@ -36,7 +36,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,11 +45,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.RNodeBatteryIndicator
+import network.columba.app.viewmodel.InterfaceStatsState
 import network.columba.app.util.InterfaceFormattingUtils
-import network.columba.app.viewmodel.InterfaceStatsViewModel
 import tech.torlando.rns.stats.ui.TrafficSpeedChart
 import java.util.Locale
 
@@ -62,19 +60,22 @@ import java.util.Locale
 fun InterfaceStatsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToEdit: (Long, String) -> Unit,
-    viewModel: InterfaceStatsViewModel = hiltViewModel(),
+    // ---- state (collected from the :app ViewModel at the call site) ----
+    state: InterfaceStatsState = InterfaceStatsState(),
+    // ---- actions (call site forwards to the InterfaceStatsViewModel) ----
+    onToggleEnabled: () -> Unit = {},
+    onRequestUsbPermission: () -> Unit = {},
 ) {
-    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
 
     SideEffect {
-        Log.d("InterfaceStatsScreen", "🖥️ InterfaceStatsScreen COMPOSING - interface: ${state.interfaceEntity?.name}")
+        Log.d("InterfaceStatsScreen", "🖥️ InterfaceStatsScreen COMPOSING - interface: ${state.interfaceName}")
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(state.interfaceEntity?.name ?: stringResource(R.string.iface_stats_title)) },
+                title = { Text(state.interfaceName ?: stringResource(R.string.iface_stats_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back))
@@ -106,17 +107,17 @@ fun InterfaceStatsScreen(
                         onBack = onNavigateBack,
                     )
                 }
-                state.interfaceEntity != null -> {
+                state.interfaceId != null -> {
                     StatsContent(
                         state = state,
-                        onToggleEnabled = { viewModel.toggleEnabled() },
+                        onToggleEnabled = onToggleEnabled,
                         onEdit = {
                             onNavigateToEdit(
-                                state.interfaceEntity!!.id,
-                                state.interfaceEntity!!.type,
+                                state.interfaceId!!,
+                                state.interfaceType!!,
                             )
                         },
-                        onRequestUsbPermission = { viewModel.requestUsbPermission() },
+                        onRequestUsbPermission = onRequestUsbPermission,
                     )
                 }
             }
@@ -151,13 +152,13 @@ private fun ErrorContent(
 
 @Composable
 private fun StatsContent(
-    state: network.columba.app.viewmodel.InterfaceStatsState,
+    state: InterfaceStatsState,
     onToggleEnabled: () -> Unit,
     onEdit: () -> Unit,
     onRequestUsbPermission: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
-    val interfaceType = state.interfaceEntity?.type
+    val interfaceType = state.interfaceType
 
     // Interfaces that support editing
     val supportsEdit = interfaceType in listOf("TCPClient", "TCPServer", "RNode")
@@ -172,7 +173,7 @@ private fun StatsContent(
     ) {
         // Status Card
         StatusCard(
-            isEnabled = state.interfaceEntity?.enabled ?: false,
+            isEnabled = state.interfaceEnabled,
             isOnline = state.isOnline,
             isConnecting = state.isConnecting,
             needsUsbPermission = state.needsUsbPermission,
@@ -182,9 +183,9 @@ private fun StatsContent(
         )
 
         // Connection Card
-        state.interfaceEntity?.let { entity ->
+        state.interfaceType?.let { interfaceType ->
             ConnectionCard(
-                interfaceType = entity.type,
+                interfaceType = interfaceType,
                 connectionMode = state.connectionMode,
                 targetDeviceName = state.targetDeviceName,
                 tcpHost = state.tcpHost,

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.test.withWindowHeightDp
+import network.columba.app.ui.screens.WelcomeScreenFixtures.namedForm
 import network.columba.app.ui.screens.WelcomeScreenFixtures.resText
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,9 +40,8 @@ class WelcomeScreenLandscapeTest : WelcomeScreenReachabilityFixture() {
             MaterialTheme {
                 withWindowHeightDp(SHORT_WINDOW_DP) {
                     WelcomeScreen(
-                        onOnboardingComplete = {},
+                        state = namedForm,
                         onImportData = {},
-                        viewModel = namedFormViewModel(),
                     )
                 }
             }

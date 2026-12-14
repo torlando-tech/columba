@@ -39,23 +39,16 @@ abstract class DiscoveredInterfacesScreenReachabilityFixture {
 
     protected fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
-    protected fun populatedViewModel(): DiscoveredInterfacesViewModel {
-        val state =
-            DiscoveredInterfacesState(
-                isLoading = false,
-                interfaces = listOf(radioInterface, tcpInterface),
-                originalInterfaces = listOf(radioInterface, tcpInterface),
-                availableCount = 2,
-                isDiscoveryEnabled = true,
-                discoverInterfacesEnabled = true,
-                autoconnectCount = 2,
-            )
-        return mockk<DiscoveredInterfacesViewModel>().apply {
-            every { this@apply.state } returns MutableStateFlow(state)
-            every { calculateDistance(any()) } returns null
-            every { isAutoconnected(any()) } returns false
-        }
-    }
+    protected fun populatedState(): DiscoveredInterfacesState =
+        DiscoveredInterfacesState(
+            isLoading = false,
+            interfaces = listOf(radioInterface, tcpInterface),
+            originalInterfaces = listOf(radioInterface, tcpInterface),
+            availableCount = 2,
+            isDiscoveryEnabled = true,
+            discoverInterfacesEnabled = true,
+            autoconnectCount = 2,
+        )
 
     protected fun assertReachability() {
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)))

@@ -9,15 +9,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.OfflineMapsState
-import network.columba.app.viewmodel.OfflineMapsViewModel
 import network.columba.app.viewmodel.UpdateCheckResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -236,8 +233,6 @@ class OfflineMapsScreenSemanticsTest {
     }
 
     private fun renderScreen(state: OfflineMapsState) {
-        val viewModel = mockk<OfflineMapsViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
@@ -245,7 +240,7 @@ class OfflineMapsScreenSemanticsTest {
                         onNavigateBack = {},
                         onNavigateToDownload = {},
                         onNavigateToUpdate = {},
-                        viewModel = viewModel,
+                        state = state,
                     )
                 }
             }

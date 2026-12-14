@@ -13,12 +13,6 @@ import network.columba.app.test.MessageDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.viewmodel.MessageDetailViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -50,11 +44,8 @@ class MessageDetailScreenFontScaleTest {
     val composeTestRule get() = composeRule
 
     private fun renderRichReceived() {
-        val viewModel = mockk<MessageDetailViewModel>()
-        every { viewModel.loadMessage(any()) } just Runs
-        every { viewModel.message } returns
-            MutableStateFlow(
-                MessageDetailTestFixtures.createMessageUi(
+        val message =
+            MessageDetailTestFixtures.createMessageUi(
                     MessageDetailTestFixtures.MessageConfig(
                         isFromMe = false,
                         status = "received",
@@ -66,14 +57,14 @@ class MessageDetailScreenFontScaleTest {
                         receivedRssi = -65,
                         receivedSnr = 2.5f,
                     ),
-                ),
             )
+
         composeTestRule.setContent {
             WithFontScale(2f) {
                 MessageDetailScreen(
                     messageId = MessageDetailTestFixtures.TEST_MESSAGE_ID,
                     onBackClick = {},
-                    viewModel = viewModel,
+                    message = message,
                 )
             }
         }

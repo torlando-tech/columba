@@ -48,7 +48,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,12 +59,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.data.repository.OfflineMapRegion
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.viewmodel.OfflineMapsViewModel
+import network.columba.app.viewmodel.OfflineMapsState
 import network.columba.app.viewmodel.UpdateCheckResult
 import network.columba.app.util.launchSafely
 import java.text.SimpleDateFormat
@@ -78,10 +76,18 @@ fun OfflineMapsScreen(
     onNavigateBack: () -> Unit = {},
     onNavigateToDownload: () -> Unit = {},
     onNavigateToUpdate: (Long) -> Unit = {},
-    viewModel: OfflineMapsViewModel = hiltViewModel(),
+    // ---- state (collected from the :app ViewModel at the call site) ----
+    state: OfflineMapsState = OfflineMapsState(),
+    // ---- actions (call site forwards to the OfflineMapsViewModel) ----
+    onImportMbtilesFile: (Uri) -> Unit = {},
+    onClearError: () -> Unit = {},
+    onClearImportSuccess: () -> Unit = {},
+    onDeleteRegion: (OfflineMapRegion) -> Unit = {},
+    onCheckForUpdates: (OfflineMapRegion) -> Unit = {},
+    onSetDefaultRegion: (Long) -> Unit = {},
+    onClearDefaultRegion: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Surfaces the "no file manager" snackbar from the import action
@@ -92,14 +98,14 @@ fun OfflineMapsScreen(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument(),
         ) { uri: Uri? ->
-            uri?.let { viewModel.importMbtilesFile(it) }
+            uri?.let { onImportMbtilesFile(it) }
         }
 
     // Show error in snackbar
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { error ->
             snackbarHostState.showSnackbar(error.resolve(context))
-            viewModel.clearError()
+            onClearError()
         }
     }
 
@@ -107,7 +113,7 @@ fun OfflineMapsScreen(
     LaunchedEffect(state.importSuccessMessage) {
         state.importSuccessMessage?.let { message ->
             snackbarHostState.showSnackbar(message.resolve(context))
-            viewModel.clearImportSuccess()
+            onClearImportSuccess()
         }
     }
 
@@ -205,18 +211,18 @@ fun OfflineMapsScreen(
                 ) { region ->
                     OfflineMapRegionCard(
                         region = region,
-                        onDelete = { viewModel.deleteRegion(region) },
+                        onDelete = { onDeleteRegion(region) },
                         isDeleting = state.isDeleting,
                         updateCheckResult = state.updateCheckResults[region.id],
-                        onCheckForUpdates = { viewModel.checkForUpdates(region) },
+                        onCheckForUpdates = { onCheckForUpdates(region) },
                         onUpdateNow = {
                             onNavigateToUpdate(region.id)
                         },
                         onToggleDefault = {
                             if (region.isDefault) {
-                                viewModel.clearDefaultRegion()
+                                onClearDefaultRegion()
                             } else {
-                                viewModel.setDefaultRegion(region.id)
+                                onSetDefaultRegion(region.id)
                             }
                         },
                     )
@@ -472,7 +478,7 @@ fun OfflineMapRegionCard(
                                         tint = MaterialTheme.colorScheme.error,
                                     )
                                     Text(
-                                        text = updateCheckResult.error.resolve(context),
+                                        text = updateCheckResult.error?.resolve(context) ?: "",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error,
                                     )

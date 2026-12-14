@@ -16,17 +16,8 @@ import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.security.AppLockController
 import javax.inject.Inject
 
-/** Whether the active identity's key needs its password to decrypt. */
-enum class IdentityProtection {
-    /** Not yet read — the lock screen must not offer any unlock path yet. */
-    LOADING,
-
-    /** Key is device-only encrypted: device credential alone can unlock it. */
-    NOT_PROTECTED,
-
-    /** Key is password-wrapped: only the identity password can decrypt it. */
-    PROTECTED,
-}
+// IdentityProtection moved to :ui (ui/src/main/java/network/columba/app/viewmodel/AppUnlockScreenUi.kt);
+// same package, so references here resolve across the module boundary.
 
 /**
  * Backing VM for the lock screen: exposes whether the active identity needs its

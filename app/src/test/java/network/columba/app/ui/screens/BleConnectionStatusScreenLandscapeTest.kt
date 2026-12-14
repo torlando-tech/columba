@@ -24,13 +24,13 @@ import org.robolectric.annotation.Config
 class BleConnectionStatusScreenLandscapeTest : BleConnectionStatusScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsConnectionStatusReachable() {
-        val viewModel = stackedStateViewModel()
+        val uiState = stackedState()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
                     BleConnectionStatusScreen(
                         onBackClick = {},
-                        viewModel = viewModel,
+                        uiState = uiState,
                     )
                 }
             }

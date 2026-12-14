@@ -10,7 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.AnnounceStreamTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule

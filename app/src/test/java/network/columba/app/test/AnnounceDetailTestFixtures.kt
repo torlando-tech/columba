@@ -1,3 +1,4 @@
+// MIGRATED-COPY of ui/src/test/java/network/columba/app/test/AnnounceDetailTestFixtures.kt; dedupe in cleanup wave
 package network.columba.app.test
 
 import network.columba.app.data.repository.Announce

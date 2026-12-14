@@ -184,6 +184,7 @@ object AnnounceStreamTestFixtures {
  * Recorded state + callbacks for the announce-stream screen seam. See
  * [AnnounceStreamTestFixtures.announceStreamStub] for the 1:1 mirror rationale.
  */
+@Suppress("detekt:LongParameterList")
 class AnnounceStreamStub(
     val announces: Flow<PagingData<Announce>>,
     val reachableCount: Int,

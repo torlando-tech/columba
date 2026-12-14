@@ -66,7 +66,7 @@ import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.data.repository.Announce
@@ -879,12 +879,6 @@ private fun hasVisibleAnnounce(
     return false
 }
 
-private fun formatHash(hash: ByteArray): String {
-    // Take first 8 bytes and format as hex
-    return hash.take(8).joinToString("") { byte ->
-        "%02x".format(byte)
-    }
-}
 
 @Composable
 fun DeleteAnnounceDialog(

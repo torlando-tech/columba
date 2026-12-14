@@ -68,7 +68,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.AnnounceInterfaceSighting
 import network.columba.app.data.repository.Announce
 import network.columba.app.ui.components.NodeTypeBadge

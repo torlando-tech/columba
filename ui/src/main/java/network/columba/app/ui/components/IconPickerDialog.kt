@@ -55,7 +55,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.MaterialDesignIcons
 
 /**

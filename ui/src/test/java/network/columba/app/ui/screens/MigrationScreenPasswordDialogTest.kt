@@ -9,10 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.MigrationUiState
-import network.columba.app.viewmodel.MigrationViewModel
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify

@@ -65,7 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.PermissionChecker
 import kotlinx.coroutines.launch
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.ui.util.runExportCredentialPrompt

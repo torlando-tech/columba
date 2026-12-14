@@ -115,6 +115,7 @@ import network.columba.app.rns.host.ReticulumService
 import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.components.LocalWindowSize
+import network.columba.app.ui.components.rememberBluetoothPermissionController
 import network.columba.app.ui.components.OfflineModeBanner
 import network.columba.app.ui.screens.AnnounceDetailScreen
 import network.columba.app.ui.screens.AnnounceFilterScreen
@@ -1445,6 +1446,26 @@ fun ColumbaNavigation(
         val testResult by debugViewModel.testAnnounceResult.collectAsState()
         val isRestarting by debugViewModel.isRestarting.collectAsState()
         val bleConnectionsState by bleConnectionsViewModel.uiState.collectAsState()
+        // The Bluetooth permission controller stays :app-resident (it needs
+        // :rns-host's BlePermissionManager); the moved IdentityScreen consumes
+        // its two outcomes as plain callbacks.
+        val btEnableLauncher =
+            rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                // Bluetooth state will be updated automatically via flow
+                Log.d("IdentityScreen", "Bluetooth enable result: ${result.resultCode}")
+            }
+        val btController = rememberBluetoothPermissionController(
+            onEnableRequested = { _ ->
+                bleConnectionsViewModel.getEnableBluetoothIntent()?.let { intent ->
+                    btEnableLauncher.launch(intent)
+                }
+            },
+            onOpenSettingsRequested = { ctx ->
+                ctx.startActivity(bleConnectionsViewModel.getBluetoothSettingsIntent())
+            },
+        )
         IdentityScreen(
             onBackClick = onBackClick,
             debugInfo = debugInfo,
@@ -1460,8 +1481,8 @@ fun ColumbaNavigation(
             onCreateTestAnnounce = debugViewModel::createTestAnnounce,
             onClearTestResult = debugViewModel::clearTestResult,
             onFindInterfaceId = { debugViewModel.findInterfaceIdByName(it) },
-            onGetEnableBluetoothIntent = bleConnectionsViewModel::getEnableBluetoothIntent,
-            onGetBluetoothSettingsIntent = bleConnectionsViewModel::getBluetoothSettingsIntent,
+            onEnableBluetooth = btController.onEnableClick,
+            onOpenBluetoothSettings = btController.onOpenSettingsClick,
             onNavigateToBleStatus = {
                 navController.navigate("ble_connection_status")
             },
@@ -2592,9 +2613,6 @@ fun ColumbaNavigation(
                                     )
                                 MyIdentityScreen(
                                     onNavigateBack = { navController.popBackStack() },
-                                    onNavigateToIdentityManager = {
-                                        navController.navigate("identity_manager")
-                                    },
                                     state = myIdentityState,
                                     onSaveDisplayName = settingsViewModel::updateDisplayName,
                                     onSaveIconAppearance = settingsViewModel::updateIconAppearance,

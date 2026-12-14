@@ -9,11 +9,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.migration.ExportResult
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.MigrationUiState
 import org.junit.Rule
 import org.junit.Test
@@ -24,21 +24,20 @@ import org.robolectric.annotation.Config
 
 /**
  * Layer C of the UI extraction harness for [MigrationScreen]
- * (`.scratch/ui-extraction-harness/plan-harness.md` §1, §5): in a short landscape window
- * (320dp tall) the back action must stay inside the visible frame and the import card's
- * `Select Migration File` button — the last content row, sitting under the export stats, the
- * attachment checkbox and the export button — must stay reachable through the screen's scroll
- * container.
+ * (`.scratch/ui-extraction-harness/plan-harness.md` §1, §5): at the largest font scale the
+ * screen must stay operable — the back action is never pushed off-screen and the last content
+ * row (the `Select Migration File` button closing the import card, below the stats, the
+ * checkbox and the export button) is reachable through the screen's scroll container.
  *
- * At 320dp of height only the top of the export card fits the fold; the whole point of this
- * class is that the scroll range below the fold still exists. A layout change that drops the
- * screen's `verticalScroll` or caps its height keeps Layers A and B green (they render at the
- * default viewport) while the primary import action becomes permanently unopenable in
- * landscape.
+ * Layers A and B run at the default viewport, where this screen's two cards fit without
+ * scrolling; they cannot see a layout change that eats the remaining scroll range. At
+ * `fontScale 2f` every text line grows, so a lost `verticalScroll` or a spurious fixed-height
+ * constraint makes the import card's action permanently unreachable while Layers A and B stay
+ * green.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp")
-class MigrationScreenLandscapeTest {
+@Config(sdk = [34], application = Application::class)
+class MigrationScreenFontScaleTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -53,11 +52,11 @@ class MigrationScreenLandscapeTest {
             .getString(id, *args)
 
     @Test
-    fun shortLandscape_backActionAndLastContentRowStayReachable() {
+    fun fontScale2_backActionAndLastContentRowStayReachable() {
         // Loaded screen: the six export-preview count rows must be present so the reachability
         // contract covers the loaded layout, not the loading spinner.
         composeTestRule.setContent {
-            withWindowHeightDp(320) {
+            WithFontScale(2f) {
                 MigrationScreen(
                     onNavigateBack = {},
                     uiState = MigrationUiState.Idle,

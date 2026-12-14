@@ -64,11 +64,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.SignalQuality
-import network.columba.app.ui.components.BluetoothPermissionController
 import network.columba.app.ui.components.ServiceRestartBanner
-import network.columba.app.ui.components.rememberBluetoothPermissionController
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import network.columba.app.viewmodel.BleConnectionsUiState
@@ -103,8 +101,11 @@ fun IdentityScreen(
     onCreateTestAnnounce: () -> Unit = {},
     onClearTestResult: () -> Unit = {},
     onFindInterfaceId: suspend (String) -> Long? = { null },
-    onGetEnableBluetoothIntent: () -> Intent? = { null },
-    onGetBluetoothSettingsIntent: () -> Intent? = { null },
+    // The Bluetooth permission controller stays :app-resident (it needs
+    // `:rns-host`'s BlePermissionManager); the screen consumes its two
+    // outcomes as plain callbacks.
+    onEnableBluetooth: () -> Unit = {},
+    onOpenBluetoothSettings: () -> Unit = {},
     onNavigateToBleStatus: () -> Unit = {},
     onNavigateToInterfaceStats: (Long) -> Unit = {},
     onNavigateToInterfaceManagement: () -> Unit = {},
@@ -121,27 +122,6 @@ fun IdentityScreen(
         onRefreshDebugInfo()
     }
 
-    // Bluetooth enable launcher
-    val bluetoothEnableLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartActivityForResult(),
-        ) { result ->
-            // Bluetooth state will be updated automatically via flow
-            Log.d("IdentityScreen", "Bluetooth enable result: ${result.resultCode}")
-        }
-
-    val btController: BluetoothPermissionController =
-        rememberBluetoothPermissionController(
-            onEnableRequested = { _ ->
-                onGetEnableBluetoothIntent()?.let { intent ->
-                    bluetoothEnableLauncher.launch(intent)
-                }
-            },
-            onOpenSettingsRequested = { ctx ->
-                val intent = onGetBluetoothSettingsIntent()
-                ctx.startActivity(intent)
-            },
-        )
 
     Scaffold(
         topBar = {
@@ -178,8 +158,8 @@ fun IdentityScreen(
             BleConnectionsCard(
                 uiState = bleConnectionsState,
                 onViewDetails = onNavigateToBleStatus,
-                onEnableBluetooth = btController.onEnableClick,
-                onOpenBluetoothSettings = btController.onOpenSettingsClick,
+                onEnableBluetooth = onEnableBluetooth,
+                onOpenBluetoothSettings = onOpenBluetoothSettings,
                 isSharedInstance = isSharedInstance,
                 sharedInstanceOnline = sharedInstanceOnline,
             )

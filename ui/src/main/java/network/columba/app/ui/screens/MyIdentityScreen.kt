@@ -73,7 +73,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.IconPickerDialog
 import network.columba.app.ui.components.Identicon
 import network.columba.app.ui.components.ProfileIcon
@@ -95,7 +95,6 @@ import network.columba.app.viewmodel.MyIdentityState
 @Composable
 fun MyIdentityScreen(
     onNavigateBack: () -> Unit,
-    onNavigateToIdentityManager: () -> Unit = {},
     // Precomputed state: the ViewModels stay :app-resident and are collected at
     // the navigation call site (plan §2 commit 1 — state+callbacks seam).
     state: MyIdentityState,
@@ -206,7 +205,7 @@ fun MyIdentityScreen(
                 identityHash = identityHash,
                 destinationHash = destinationHash,
                 publicKey = publicKey,
-            )
+                )
 
             // Bottom spacing for navigation bar
             Spacer(modifier = Modifier.height(100.dp))
@@ -220,7 +219,6 @@ fun MyIdentityScreen(
             identityHash = identityHash,
             destinationHash = destinationHash,
             qrCodeData = qrCodeData,
-            publicKey = publicKey,
             onDismiss = { showQrDialog = false },
         )
     }
@@ -894,7 +892,6 @@ private fun IdentityQrCodeDialog(
     identityHash: String?,
     destinationHash: String?,
     qrCodeData: String?,
-    publicKey: ByteArray?,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current

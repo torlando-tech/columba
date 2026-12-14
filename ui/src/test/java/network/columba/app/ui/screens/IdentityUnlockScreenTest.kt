@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.IdentityUnlockTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.IdentityUnlockUiState

@@ -324,8 +324,6 @@ class IdentityScreenTest {
         val recorder =
             render(
                 bleUiState = BleConnectionsUiState.BluetoothDisabled,
-                enableIntent = Intent("test:enable-bluetooth"),
-                settingsIntent = Intent("test:bluetooth-settings"),
             )
 
         composeTestRule.onNodeWithText("Bluetooth is turned off").assertIsDisplayed()
@@ -341,8 +339,6 @@ class IdentityScreenTest {
         grantBluetoothPermissions()
         val recorder =
             render(
-                enableIntent = Intent("test:enable-bluetooth"),
-                settingsIntent = Intent("test:bluetooth-settings"),
             )
 
         // Only the empty-connection branch offers the settings shortcut, so pin the state first.
@@ -397,8 +393,6 @@ class IdentityScreenTest {
         onNavigateToInterfaceStats: (Long) -> Unit = {},
         onNavigateToInterfaceManagement: () -> Unit = {},
         findInterfaceId: suspend (String) -> Long? = { 42L },
-        enableIntent: Intent? = null,
-        settingsIntent: Intent? = null,
     ): Recorder {
         val recorder = Recorder()
         composeTestRule.setContent {
@@ -419,14 +413,8 @@ class IdentityScreenTest {
                     recorder.findIdCalls++
                     findInterfaceId(it)
                 },
-                onGetEnableBluetoothIntent = {
-                    recorder.enableIntent++
-                    enableIntent
-                },
-                onGetBluetoothSettingsIntent = {
-                    recorder.settingsIntent++
-                    settingsIntent
-                },
+                onEnableBluetooth = { recorder.enableIntent++ },
+                onOpenBluetoothSettings = { recorder.settingsIntent++ },
                 onNavigateToBleStatus = onNavigateToBleStatus,
                 onNavigateToInterfaceStats = onNavigateToInterfaceStats,
                 onNavigateToInterfaceManagement = onNavigateToInterfaceManagement,

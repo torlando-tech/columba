@@ -4,7 +4,7 @@ package network.columba.app.ui.screens
  * Check if a coordinate value is valid (non-null and non-zero).
  * Used for validating latitude/longitude from navigation arguments.
  */
-internal fun isValidCoordinate(value: Double?) = value != null && value != 0.0
+fun isValidCoordinate(value: Double?) = value != null && value != 0.0
 
 /**
  * Build a FocusInterfaceDetails from navigation arguments.

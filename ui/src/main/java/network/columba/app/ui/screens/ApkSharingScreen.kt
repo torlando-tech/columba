@@ -51,7 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.service.LocalHotspotManager
 import network.columba.app.ui.components.LocationPermissionBottomSheet
 import network.columba.app.ui.components.QrCodeImage

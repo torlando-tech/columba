@@ -93,7 +93,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import network.columba.app.R
@@ -102,15 +101,17 @@ import network.columba.app.nomadnet.NomadNetSavedSites
 import network.columba.app.nomadnet.NomadNetShortcutPinner
 import network.columba.app.nomadnet.NomadNetShortcutSpec
 import network.columba.app.nomadnet.NomadNetShortcuts
+import network.columba.app.nomadnet.PageImageState
+import network.columba.app.nomadnet.PartialManager
 import network.columba.app.nomadnet.buildNomadNetPersistPath
 import network.columba.app.ui.components.MicronPageContent
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
-import network.columba.app.viewmodel.NomadNetBrowserViewModel
-import network.columba.app.viewmodel.NomadNetBrowserViewModel.BrowserState
-import network.columba.app.viewmodel.NomadNetBrowserViewModel.NavigationEvent
-import network.columba.app.viewmodel.NomadNetBrowserViewModel.RenderingMode
-import network.columba.app.viewmodel.NomadNetSitesViewModel
+import network.columba.app.viewmodel.BrowserState
+import kotlinx.coroutines.flow.Flow
+import network.columba.app.viewmodel.DownloadState
+import network.columba.app.viewmodel.NavigationEvent
+import network.columba.app.viewmodel.RenderingMode
+import network.columba.app.viewmodel.UiMessage
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -126,28 +127,55 @@ fun NomadNetBrowserScreen(
     onBackClick: () -> Unit,
     onCloseSite: (() -> Unit)? = null,
     onOpenConversation: (String) -> Unit = {},
-    viewModel: NomadNetBrowserViewModel = hiltViewModel(),
-    autoIdentifyViewModel: NomadNetAutoIdentifyViewModel = hiltViewModel(),
-    sitesViewModel: NomadNetSitesViewModel = hiltViewModel(),
+    // ---- state (collected from the :app ViewModels at the call site) ----
+    browserState: BrowserState,
+    formFields: Map<String, String>,
+    renderingMode: RenderingMode,
+    isIdentified: Boolean,
+    identifyInProgress: Boolean,
+    identifyError: UiMessage?,
+    /** Destination hashes opted into "Always identify to this node". */
+    autoIdentifyNodes: Set<String>,
+    imageLoadingMode: ImageLoadingMode,
+    isPullRefreshing: Boolean,
+    /** Key set of the saved-pages store, driving the bookmark icon. */
+    savedPageKeys: Set<String>,
+    canGoBack: Boolean,
+    downloadState: DownloadState,
+    /** Per-partial render state (loading/loaded/error + document). */
+    partialStates: Map<String, PartialManager.PartialState>,
+    /** Per-image render state (gates the bulk image menu items via its size). */
+    imageStates: Map<String, PageImageState>,
+    /** The browser ViewModel's navigation events (lxmf@ links). */
+    navigationEvents: Flow<NavigationEvent>,
+    // ---- actions (the call site forwards to the ViewModels) ----
+    onLoadPage: (nodeHash: String, path: String, restoreSession: Boolean, requestData: String?) -> Unit,
+    onGoBack: () -> Boolean,
+    onRefresh: () -> Unit,
+    onCancelLoading: () -> Unit,
+    onRetry: () -> Unit,
+    onNavigateToUrl: (String) -> Unit,
+    onNavigateToLink: (destination: String, fieldNames: List<String>) -> Unit,
+    onUpdateField: (name: String, value: String) -> Unit,
+    onRetryPageImage: (String) -> Unit,
+    onIdentifyToNode: () -> Unit,
+    onClearIdentifyError: () -> Unit,
+    onSetAutoIdentifyForNode: (nodeHash: String, enabled: Boolean) -> Unit,
+    onSetRenderingMode: (RenderingMode) -> Unit,
+    onSetImageLoadingMode: (ImageLoadingMode) -> Unit,
+    onLoadPageImages: (forceReload: Boolean) -> Unit,
+    onClearImageCache: () -> Unit,
+    onCloseSiteAction: () -> Unit,
+    onClearDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onToggleSaved: (nodeHash: String, persistPath: String, label: String?, requestData: String?) -> Unit,
+    /** Pin a launcher shortcut for a page; false when the launcher cannot pin. */
+    onPinShortcut: (NomadNetShortcutSpec) -> Boolean,
 ) {
-    val browserState by viewModel.browserState.collectAsState()
-    val formFields by viewModel.formFields.collectAsState()
-    val renderingMode by viewModel.renderingMode.collectAsState()
-    val isIdentified by viewModel.isIdentified.collectAsState()
-    val identifyInProgress by viewModel.identifyInProgress.collectAsState()
-    val identifyError by viewModel.identifyError.collectAsState()
-    val autoIdentifyNodes by autoIdentifyViewModel.autoIdentifyNodes.collectAsState()
-    val partialStates by viewModel.partialStates.collectAsState()
-    val imageStates by viewModel.imageStates.collectAsState()
-    val imageLoadingMode by viewModel.imageLoadingMode.collectAsState()
-    val isPullRefreshing by viewModel.isPullRefreshing.collectAsState()
-    val savedPageKeys by sitesViewModel.savedKeys.collectAsState()
-    val canGoBack by viewModel.canGoBack.collectAsState()
-    val downloadState by viewModel.downloadState.collectAsState()
     var showMenu by remember { mutableStateOf(false) }
     var showIdentifyConfirm by remember { mutableStateOf(false) }
     val currentPage =
-        (browserState as? NomadNetBrowserViewModel.BrowserState.PageLoaded)
+        (browserState as? BrowserState.PageLoaded)
             ?.let { "${it.nodeHash}:${it.path}" }
     var zoomScale by remember(currentPage) { mutableFloatStateOf(1f) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -169,7 +197,7 @@ fun NomadNetBrowserScreen(
     // navigation and honours the site's freshness directive.
     LaunchedEffect(destinationHash, initialPath, restoreSession, initialRequestData) {
         if (browserState is BrowserState.Initial && destinationHash.isNotEmpty()) {
-            viewModel.loadPage(destinationHash, initialPath, restoreSession, initialRequestData)
+            onLoadPage(destinationHash, initialPath, restoreSession, initialRequestData)
         }
     }
 
@@ -184,8 +212,8 @@ fun NomadNetBrowserScreen(
     }
 
     // Collect navigation events (e.g., lxmf@ links)
-    LaunchedEffect(Unit) {
-        viewModel.navigationEvent.collect { event ->
+    LaunchedEffect(navigationEvents) {
+        navigationEvents.collect { event ->
             when (event) {
                 is NavigationEvent.OpenConversation -> onOpenConversation(event.destinationHash)
             }
@@ -196,7 +224,7 @@ fun NomadNetBrowserScreen(
     LaunchedEffect(identifyError) {
         identifyError?.let {
             snackbarHostState.showSnackbar(it.resolve(context))
-            viewModel.clearIdentifyError()
+            onClearIdentifyError()
         }
     }
 
@@ -206,7 +234,7 @@ fun NomadNetBrowserScreen(
             isEditingUrl = false
             focusManager.clearFocus()
         } else {
-            viewModel.goBack()
+            onGoBack()
         }
     }
 
@@ -214,15 +242,15 @@ fun NomadNetBrowserScreen(
     if (downloadState.isActive || downloadState.filePath != null || downloadState.error != null) {
         NomadNetDownloadDialog(
             downloadState = downloadState,
-            onDismiss = { viewModel.clearDownload() },
-            onCancel = { viewModel.cancelDownload() },
+            onDismiss = { onClearDownload() },
+            onCancel = { onCancelDownload() },
             onOpen = { path ->
                 openDownloadedFile(context, path)
-                viewModel.clearDownload()
+                onClearDownload()
             },
             onShare = { path ->
                 shareDownloadedFile(context, path)
-                viewModel.clearDownload()
+                onClearDownload()
             },
         )
     }
@@ -284,7 +312,7 @@ fun NomadNetBrowserScreen(
                             checked = autoIdentifyOn,
                             onCheckedChange = { newValue ->
                                 if (loadedNodeHash.isNotEmpty()) {
-                                    autoIdentifyViewModel.setAutoIdentifyForNode(loadedNodeHash, newValue)
+                                    onSetAutoIdentifyForNode(loadedNodeHash, newValue)
                                     coroutineScope.launch {
                                         snackbarHostState.showSnackbar(
                                             if (newValue) autoIdentifyEnabledMsg else autoIdentifyDisabledMsg,
@@ -306,7 +334,7 @@ fun NomadNetBrowserScreen(
                             // toggle above; re-persisting it from here with the
                             // (possibly stale) snapshot raced a just-made
                             // toggle-off and could restore the node.
-                            viewModel.identifyToNode()
+                            onIdentifyToNode()
                         }
                     },
                 ) {
@@ -364,7 +392,7 @@ fun NomadNetBrowserScreen(
                             keyboardActions =
                                 KeyboardActions(
                                     onGo = {
-                                        viewModel.navigateToUrl(urlFieldValue.text)
+                                        onNavigateToUrl(urlFieldValue.text)
                                         isEditingUrl = false
                                         focusManager.clearFocus()
                                     },
@@ -419,7 +447,7 @@ fun NomadNetBrowserScreen(
                         if (isEditingUrl) {
                             isEditingUrl = false
                             focusManager.clearFocus()
-                        } else if (!viewModel.goBack()) {
+                        } else if (!onGoBack()) {
                             onBackClick()
                         }
                     }) {
@@ -442,13 +470,13 @@ fun NomadNetBrowserScreen(
                             ) in savedPageKeys
                         IconButton(
                             onClick = {
-                                sitesViewModel.toggleSaved(
-                                    nodeHash = loadedForBookmark.nodeHash,
-                                    persistPath = bookmarkPath,
-                                    label = NomadNetShortcuts.pageTitle(loadedForBookmark.document),
+                                onToggleSaved(
+                                    loadedForBookmark.nodeHash,
+                                    bookmarkPath,
+                                    NomadNetShortcuts.pageTitle(loadedForBookmark.document),
                                     // Form-result pages record the request that
                                     // produced them, so reopening replays it.
-                                    requestData = loadedForBookmark.requestData,
+                                    loadedForBookmark.requestData,
                                 )
                             },
                         ) {
@@ -491,7 +519,7 @@ fun NomadNetBrowserScreen(
                                     },
                             )
                         }
-                        IconButton(onClick = { viewModel.refresh() }) {
+                        IconButton(onClick = { onRefresh() }) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.nomadnet_refresh_cd))
                         }
                     }
@@ -535,7 +563,7 @@ fun NomadNetBrowserScreen(
                                 )
                                 NomadNetAddToHomeScreenMenuItem(
                                     page = loadedPage,
-                                    onAddToHomeScreen = { spec -> NomadNetShortcutPinner.requestPin(context, spec) },
+                                    onAddToHomeScreen = { spec -> onPinShortcut(spec) },
                                     onUnsupportedLauncher = {
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar(
@@ -567,7 +595,7 @@ fun NomadNetBrowserScreen(
                                         )
                                     },
                                     onClick = {
-                                        viewModel.setRenderingMode(mode)
+                                        onSetRenderingMode(mode)
                                         showMenu = false
                                     },
                                 )
@@ -596,7 +624,7 @@ fun NomadNetBrowserScreen(
                                         )
                                     },
                                     onClick = {
-                                        viewModel.setImageLoadingMode(mode)
+                                        onSetImageLoadingMode(mode)
                                         showMenu = false
                                     },
                                 )
@@ -607,13 +635,12 @@ fun NomadNetBrowserScreen(
                             // Visible only in manual mode (auto/always load on
                             // their own; never blocks even explicit loads).
                             if (imageLoadingMode == ImageLoadingMode.MANUAL) {
-                                val hasPageImages = imageStates.isNotEmpty()
-                                if (hasPageImages) {
+                                if (imageStates.isNotEmpty()) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.nomadnet_load_all_images)) },
                                         leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
                                         onClick = {
-                                            viewModel.loadPageImages(forceReload = false)
+                                            onLoadPageImages(false)
                                             showMenu = false
                                         },
                                     )
@@ -621,7 +648,7 @@ fun NomadNetBrowserScreen(
                                         text = { Text(stringResource(R.string.nomadnet_reload_all_images)) },
                                         leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                         onClick = {
-                                            viewModel.loadPageImages(forceReload = true)
+                                            onLoadPageImages(true)
                                             showMenu = false
                                         },
                                     )
@@ -631,7 +658,7 @@ fun NomadNetBrowserScreen(
                                 text = { Text(stringResource(R.string.nomadnet_clear_image_cache)) },
                                 leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
                                 onClick = {
-                                    viewModel.clearImageCache()
+                                    onClearImageCache()
                                     showMenu = false
                                 },
                             )
@@ -644,7 +671,7 @@ fun NomadNetBrowserScreen(
                                     // binding. The caller decides navigation: the
                                     // standalone browser pops, the tab home stays
                                     // put and swaps to the address prompt.
-                                    viewModel.closeSite()
+                                    onCloseSiteAction()
                                     if (onCloseSite != null) onCloseSite() else onBackClick()
                                 },
                             )
@@ -686,7 +713,7 @@ fun NomadNetBrowserScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(16.dp))
-                    TextButton(onClick = { viewModel.cancelLoading() }) {
+                    TextButton(onClick = { onCancelLoading() }) {
                         Text(stringResource(R.string.cancel))
                     }
                 }
@@ -703,7 +730,7 @@ fun NomadNetBrowserScreen(
 
                 PullToRefreshBox(
                     isRefreshing = isPullRefreshing,
-                    onRefresh = { viewModel.refresh() },
+                    onRefresh = { onRefresh() },
                     // Keyboard and bottom-bar clearance is owned by MainActivity's
                     // NavHost inset (max(ime, navClearance)); no screen-local
                     // imePadding or clearance band here.
@@ -780,16 +807,16 @@ fun NomadNetBrowserScreen(
                                     formFields = formFields,
                                     renderingMode = renderingMode,
                                     onLinkClick = { destination, fieldNames ->
-                                        viewModel.navigateToLink(destination, fieldNames)
+                                        onNavigateToLink(destination, fieldNames)
                                     },
                                     onFieldUpdate = { name, value ->
-                                        viewModel.updateField(name, value)
+                                        onUpdateField(name, value)
                                     },
                                     minLineWidth = viewportLineWidth,
                                     partialStates = partialStates,
                                     imageStates = imageStates,
-                                    onImageTapToLoad = { key -> viewModel.retryPageImage(key) },
-                                    onImageReload = { key -> viewModel.retryPageImage(key) },
+                                    onImageTapToLoad = { key -> onRetryPageImage(key) },
+                                    onImageReload = { key -> onRetryPageImage(key) },
                                     onCopyImageLink = { url -> clipboardManager.setText(AnnotatedString(url)) },
                                 )
                             }
@@ -816,15 +843,15 @@ fun NomadNetBrowserScreen(
                                     formFields = formFields,
                                     renderingMode = renderingMode,
                                     onLinkClick = { destination, fieldNames ->
-                                        viewModel.navigateToLink(destination, fieldNames)
+                                        onNavigateToLink(destination, fieldNames)
                                     },
                                     onFieldUpdate = { name, value ->
-                                        viewModel.updateField(name, value)
+                                        onUpdateField(name, value)
                                     },
                                     partialStates = partialStates,
                                     imageStates = imageStates,
-                                    onImageTapToLoad = { key -> viewModel.retryPageImage(key) },
-                                    onImageReload = { key -> viewModel.retryPageImage(key) },
+                                    onImageTapToLoad = { key -> onRetryPageImage(key) },
+                                    onImageReload = { key -> onRetryPageImage(key) },
                                     onCopyImageLink = { url -> clipboardManager.setText(AnnotatedString(url)) },
                                     lineIndexOffset = index,
                                 )
@@ -856,7 +883,7 @@ fun NomadNetBrowserScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = { viewModel.retry() }) {
+                    Button(onClick = { onRetry() }) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.nomadnet_retry))
@@ -869,7 +896,7 @@ fun NomadNetBrowserScreen(
 
 @Composable
 private fun NomadNetDownloadDialog(
-    downloadState: NomadNetBrowserViewModel.DownloadState,
+    downloadState: DownloadState,
     onDismiss: () -> Unit,
     onCancel: () -> Unit,
     onOpen: (String) -> Unit,

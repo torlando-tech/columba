@@ -21,7 +21,7 @@ import network.columba.app.micron.MicronElement
 import network.columba.app.micron.MicronLine
 import network.columba.app.micron.MicronStyle
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.NomadNetBrowserViewModel.RenderingMode
+import network.columba.app.viewmodel.RenderingMode
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

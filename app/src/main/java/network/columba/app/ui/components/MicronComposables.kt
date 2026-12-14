@@ -60,7 +60,7 @@ import network.columba.app.micron.MicronLine
 import network.columba.app.micron.MicronStyle
 import network.columba.app.nomadnet.PartialManager
 import network.columba.app.ui.screens.toBrowsableUri
-import network.columba.app.viewmodel.NomadNetBrowserViewModel.RenderingMode
+import network.columba.app.viewmodel.RenderingMode
 
 /** JetBrains Mono NL — block elements (▄ █ etc.) have the same advance width as ASCII. */
 private val JetBrainsMonoFamily = FontFamily(Font(R.font.jetbrains_mono_nl_regular))

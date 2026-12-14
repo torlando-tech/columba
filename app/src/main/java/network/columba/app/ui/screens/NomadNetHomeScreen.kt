@@ -56,18 +56,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.nomadnet.DEFAULT_PAGE_PATH
 import network.columba.app.nomadnet.NomadNetAddressTarget
 import network.columba.app.nomadnet.NomadNetSavedSite
-import network.columba.app.nomadnet.NomadNetShortcutPinner
+import network.columba.app.nomadnet.NomadNetShortcutSpec
 import network.columba.app.nomadnet.NomadNetShortcuts
 import network.columba.app.nomadnet.parseNomadNetAddress
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.viewmodel.NomadNetNodeSummary
-import network.columba.app.viewmodel.NomadNetSitesViewModel
 
 /**
  * The NomadNet tab home: an address field, the page the user last had open
@@ -84,9 +83,16 @@ fun NomadNetHomeScreen(
     onOpenPage: (nodeHash: String, path: String, requestData: String?) -> Unit,
     onContinuePage: (nodeHash: String, path: String) -> Unit,
     onOpenConversation: (String) -> Unit,
-    viewModel: NomadNetSitesViewModel = hiltViewModel(),
+    savedSites: List<NomadNetSavedSite>,
+    /** Display name/icon lookup for a node hash; the caller owns the data source. */
+    nodeSummary: (String) -> Flow<NomadNetNodeSummary?>,
+    onRemoveSaved: (NomadNetSavedSite) -> Unit,
+    onRestoreSaved: (NomadNetSavedSite) -> Unit,
+    /** Pin a launcher shortcut for a page; false when the launcher cannot pin. */
+    onPinShortcut: (NomadNetShortcutSpec) -> Boolean,
+    /** Identicon seed bytes for a node hash (the pinner's pure byte derivation). */
+    identiconBytes: (String) -> ByteArray,
 ) {
-    val savedSites by viewModel.savedSites.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -100,14 +106,14 @@ fun NomadNetHomeScreen(
                 pageTitle = site.label,
                 requestData = site.requestData,
             )
-        if (!NomadNetShortcutPinner.requestPin(context, spec)) {
+        if (!onPinShortcut(spec)) {
             coroutineScope.launch {
                 snackbarHostState.showSnackbar(context.getString(R.string.nomadnet_add_to_home_screen_unsupported))
             }
         }
     }
     val removeSite: (NomadNetSavedSite) -> Unit = { site ->
-        viewModel.removeSaved(site)
+        onRemoveSaved(site)
         coroutineScope.launch {
             val result =
                 snackbarHostState.showSnackbar(
@@ -117,7 +123,7 @@ fun NomadNetHomeScreen(
                     // out of it is undoing the removal.
                     withDismissAction = true,
                 )
-            if (result == SnackbarResult.ActionPerformed) viewModel.restoreSaved(site)
+            if (result == SnackbarResult.ActionPerformed) onRestoreSaved(site)
         }
     }
 
@@ -155,7 +161,8 @@ fun NomadNetHomeScreen(
                     ContinueRow(
                         nodeHash = lastPageNodeHash,
                         path = lastPagePath ?: DEFAULT_PAGE_PATH,
-                        viewModel = viewModel,
+                        nodeSummary = nodeSummary,
+                        identiconBytes = identiconBytes,
                         onClick = { onContinuePage(lastPageNodeHash, lastPagePath ?: DEFAULT_PAGE_PATH) },
                     )
                 }
@@ -177,7 +184,8 @@ fun NomadNetHomeScreen(
                 items(savedSites, key = { site -> site.key }) { site ->
                     SavedSiteRow(
                         site = site,
-                        viewModel = viewModel,
+                        nodeSummary = nodeSummary,
+                        identiconBytes = identiconBytes,
                         onClick = { onOpenPage(site.nodeHash, site.persistPath, site.requestData) },
                         onPinToHomeScreen = { pinToHomeScreen(site) },
                         onRemove = { removeSite(site) },
@@ -307,16 +315,18 @@ private fun SectionTitle(
 private fun ContinueRow(
     nodeHash: String,
     path: String,
-    viewModel: NomadNetSitesViewModel,
+    nodeSummary: (String) -> Flow<NomadNetNodeSummary?>,
+    identiconBytes: (String) -> ByteArray,
     onClick: () -> Unit,
 ) {
-    val summaryFlow = remember(nodeHash) { viewModel.nodeSummary(nodeHash) }
+    val summaryFlow = remember(nodeHash) { nodeSummary(nodeHash) }
     val summary by summaryFlow.collectAsState(initial = null)
     NodeRow(
         nodeHash = nodeHash,
         headline = summary?.displayName ?: shortHash(nodeHash),
         supporting = path.substringBefore('`'),
         summary = summary,
+        identiconBytes = identiconBytes,
         trailing = {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -332,14 +342,16 @@ private fun ContinueRow(
 @Composable
 private fun SavedSiteRow(
     site: NomadNetSavedSite,
-    viewModel: NomadNetSitesViewModel,
+    nodeSummary: (String) -> Flow<NomadNetNodeSummary?>,
     onClick: () -> Unit,
+    identiconBytes: (String) -> ByteArray,
     onPinToHomeScreen: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val summaryFlow = remember(site.nodeHash) { viewModel.nodeSummary(site.nodeHash) }
+    val summaryFlow = remember(site.nodeHash) { nodeSummary(site.nodeHash) }
     val summary by summaryFlow.collectAsState(initial = null)
     var menuOpen by remember { mutableStateOf(false) }
+    // Identicon seeds are pure; remember per node so the row's icon is stable.
     val supporting =
         listOfNotNull(site.label, site.persistPath.substringBefore('`'))
             .distinct()
@@ -351,6 +363,7 @@ private fun SavedSiteRow(
             headline = summary?.displayName ?: shortHash(site.nodeHash),
             supporting = supporting,
             summary = summary,
+            identiconBytes = identiconBytes,
             trailing = {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
@@ -413,6 +426,7 @@ private fun NodeRow(
     headline: String,
     supporting: String,
     summary: NomadNetNodeSummary?,
+    identiconBytes: (String) -> ByteArray,
     trailing: @Composable () -> Unit,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
@@ -430,7 +444,7 @@ private fun NodeRow(
             foregroundColor = summary?.iconForegroundColor,
             backgroundColor = summary?.iconBackgroundColor,
             size = 40.dp,
-            fallbackHash = remember(nodeHash) { NomadNetShortcutPinner.identiconBytes(nodeHash) },
+            fallbackHash = remember(nodeHash) { identiconBytes(nodeHash) },
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {

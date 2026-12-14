@@ -15,20 +15,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.core.content.pm.ShortcutManagerCompat
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.mockkStatic
-import io.mockk.unmockkStatic
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import network.columba.app.nomadnet.DEFAULT_PAGE_PATH
 import network.columba.app.nomadnet.NomadNetSavedSite
+import network.columba.app.nomadnet.NomadNetShortcutSpec
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.NomadNetSitesViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -58,7 +49,8 @@ class NomadNetHomeScreenTest {
 
     private var opened = 0
     private var pinned = 0
-    private var removed = 0
+    private var menuRemoved = 0
+    private val pinShortcutCalls = mutableListOf<NomadNetShortcutSpec>()
 
     @Test
     fun menuListsOpenAddToHomeScreenAndRemove() {
@@ -77,7 +69,7 @@ class NomadNetHomeScreenTest {
 
         assertEquals(1, opened)
         assertEquals(0, pinned)
-        assertEquals(0, removed)
+        assertEquals(0, menuRemoved)
     }
 
     @Test
@@ -88,7 +80,7 @@ class NomadNetHomeScreenTest {
 
         assertEquals(0, opened)
         assertEquals(1, pinned)
-        assertEquals(0, removed)
+        assertEquals(0, menuRemoved)
     }
 
     @Test
@@ -99,7 +91,7 @@ class NomadNetHomeScreenTest {
 
         assertEquals(0, opened)
         assertEquals(0, pinned)
-        assertEquals(1, removed)
+        assertEquals(1, menuRemoved)
     }
 
     // ---- Screen-level contract (issue 090) -------------------------------------------------
@@ -115,7 +107,7 @@ class NomadNetHomeScreenTest {
 
     @Test
     fun keyboardGoOnATypedPageAddressOpensThatPage() {
-        renderHome(sitesViewModel(savedSites = emptyList()))
+        renderHome()
 
         // The parser lowercases page hashes for lookup, so the input is deliberately mixed.
         composeRule.onNode(hasSetTextAction()).performTextInput(NODE_PAGE.uppercase() + ":/page/forum/index.mu")
@@ -127,7 +119,7 @@ class NomadNetHomeScreenTest {
 
     @Test
     fun goOnABlankAddressOpensNothing() {
-        renderHome(sitesViewModel(savedSites = emptyList()))
+        renderHome()
 
         composeRule.onNodeWithContentDescription("Go").performClick()
 
@@ -140,7 +132,7 @@ class NomadNetHomeScreenTest {
 
     @Test
     fun goOnAnLxmfAddressOpensTheConversationInsteadOfAPage() {
-        renderHome(sitesViewModel(savedSites = emptyList()))
+        renderHome()
 
         composeRule.onNode(hasSetTextAction()).performTextInput("lxmf@$NODE_PAGE")
         composeRule.onNodeWithContentDescription("Go").performClick()
@@ -152,7 +144,7 @@ class NomadNetHomeScreenTest {
     @Test
     fun tappingTheContinueRowOpensTheLastPageAndSuppliesTheDefaultPath() {
         renderHome(
-            viewModel = sitesViewModel(savedSites = emptyList()),
+            savedSites = emptyList(),
             lastPageNodeHash = NODE_PAGE,
             lastPagePath = null,
         )
@@ -169,7 +161,7 @@ class NomadNetHomeScreenTest {
 
     @Test
     fun tappingASavedRowReopensItWithTheRequestDataItWasSavedWith() {
-        renderHome(sitesViewModel(savedSites = listOf(SITE_HOME)))
+        renderHome(savedSites = listOf(SITE_HOME))
 
         composeRule.onNodeWithText("Home Page · /page/index.mu").assertIsDisplayed()
         composeRule.onNodeWithText(SHORT_HOME).performClick()
@@ -180,7 +172,7 @@ class NomadNetHomeScreenTest {
 
     @Test
     fun longPressingASavedRowOpensItsMenu() {
-        renderHome(sitesViewModel(savedSites = listOf(SITE_HOME)))
+        renderHome(savedSites = listOf(SITE_HOME))
 
         composeRule.onNodeWithText(SHORT_HOME).performTouchInput { longClick() }
 
@@ -191,58 +183,47 @@ class NomadNetHomeScreenTest {
 
     @Test
     fun removingASavedSiteRemovesItAtOnceAndUndoPutsItBack() {
-        val viewModel = sitesViewModel(savedSites = listOf(SITE_HOME))
-        renderHome(viewModel)
+        renderHome(savedSites = listOf(SITE_HOME))
 
         composeRule.onNodeWithContentDescription("Menu").performClick()
         composeRule.onNodeWithText("Remove").performClick()
 
-        verify(exactly = 1) { viewModel.removeSaved(SITE_HOME) }
+        assertEquals(listOf(SITE_HOME), removed)
         composeRule.onNodeWithText("Removed from saved sites").assertIsDisplayed()
         // The menu is the row's own state: an action must dismiss it.
         composeRule.onNodeWithText("Add to home screen").assertDoesNotExist()
-        verify(exactly = 0) { viewModel.restoreSaved(any()) }
+        assertTrue(restored.isEmpty())
 
         composeRule.onNodeWithText("Undo").performClick()
 
-        verify(exactly = 1) { viewModel.restoreSaved(SITE_HOME) }
+        assertEquals(listOf(SITE_HOME), restored)
         composeRule.onNodeWithText("Removed from saved sites").assertDoesNotExist()
     }
 
     @Test
     fun pinningFromTheRowMenuReportsALauncherThatCannotPin() {
-        renderHome(sitesViewModel(savedSites = listOf(SITE_HOME)))
+        renderHome(savedSites = listOf(SITE_HOME))
 
-        // Robolectric's shortcut manager reports that pinning IS supported, so the unsupported
-        // answer is forced at that system boundary — the same seam
+        // The unsupported answer is forced at the pin boundary the caller owns — the same seam
         // NomadNetShortcutPinnerTest fakes. What is characterized here is the screen's own
         // contract: tell the user instead of failing silently.
-        mockkStatic(ShortcutManagerCompat::class)
-        try {
-            every { ShortcutManagerCompat.isRequestPinShortcutSupported(any()) } returns false
+        pinShortcutAnswer = { false }
 
-            composeRule.onNodeWithContentDescription("Menu").performClick()
-            composeRule.onNodeWithText("Add to home screen").performClick()
+        composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onNodeWithText("Add to home screen").performClick()
 
-            composeRule.onNodeWithText("Your launcher does not support home screen shortcuts").assertIsDisplayed()
-            composeRule.onNodeWithText("Open").assertDoesNotExist()
-        } finally {
-            unmockkStatic(ShortcutManagerCompat::class)
-        }
+        composeRule.onNodeWithText("Your launcher does not support home screen shortcuts").assertIsDisplayed()
+        composeRule.onNodeWithText("Open").assertDoesNotExist()
     }
 
-    /** Strict mock of the screen's only seam: the two reads and the two writes it makes. */
-    private fun sitesViewModel(savedSites: List<NomadNetSavedSite>): NomadNetSitesViewModel {
-        val viewModel = mockk<NomadNetSitesViewModel>()
-        every { viewModel.savedSites } returns MutableStateFlow(savedSites)
-        every { viewModel.nodeSummary(any()) } returns flowOf(null)
-        every { viewModel.removeSaved(any()) } just Runs
-        every { viewModel.restoreSaved(any()) } just Runs
-        return viewModel
-    }
+
+    /** The screen takes state + callbacks only; the rig owns both. */
+    private var pinShortcutAnswer: (NomadNetShortcutSpec) -> Boolean = { true }
+    private val removed = mutableListOf<NomadNetSavedSite>()
+    private val restored = mutableListOf<NomadNetSavedSite>()
 
     private fun renderHome(
-        viewModel: NomadNetSitesViewModel,
+        savedSites: List<NomadNetSavedSite> = emptyList(),
         lastPageNodeHash: String? = null,
         lastPagePath: String? = null,
     ) {
@@ -251,10 +232,18 @@ class NomadNetHomeScreenTest {
                 NomadNetHomeScreen(
                     lastPageNodeHash = lastPageNodeHash,
                     lastPagePath = lastPagePath,
+                    savedSites = savedSites,
+                    nodeSummary = { flowOf(null) },
+                    onRemoveSaved = { removed += it },
+                    onRestoreSaved = { restored += it },
+                    onPinShortcut = { spec ->
+                        pinShortcutCalls += spec
+                        pinShortcutAnswer(spec)
+                    },
+                    identiconBytes = { b -> b.take(8).map { it.code.toByte() }.toByteArray() },
                     onOpenPage = { hash, path, requestData -> pageOpens += Triple(hash, path, requestData) },
                     onContinuePage = { hash, path -> continueOpens += hash to path },
                     onOpenConversation = { hash -> conversationsOpened += hash },
-                    viewModel = viewModel,
                 )
             }
         }
@@ -268,7 +257,7 @@ class NomadNetHomeScreenTest {
             NomadNetSavedSiteMenu(
                 onOpen = { opened++ },
                 onPinToHomeScreen = { pinned++ },
-                onRemove = { removed++ },
+                onRemove = { menuRemoved++ },
             )
         }
     }

@@ -31,14 +31,7 @@ class NomadNetHomeScreenLandscapeTest : NomadNetHomeScreenReachabilityFixture() 
             MaterialTheme {
                 withWindowHeightDp(SHORT_WINDOW_DP) {
                     NavHostOwnerInset {
-                        NomadNetHomeScreen(
-                            lastPageNodeHash = NODE_CONTINUE,
-                            lastPagePath = "/page/forum/thread.mu",
-                            onOpenPage = { _, _, _ -> },
-                            onContinuePage = { _, _ -> },
-                            onOpenConversation = {},
-                            viewModel = stubViewModel(),
-                        )
+                        HomeScreenUnderFold()
                     }
                 }
             }

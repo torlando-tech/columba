@@ -5,24 +5,6 @@ import network.columba.app.viewmodel.UiMessage
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Image loading modes, mirroring upstream NomadNet's
- * `[textui] image_loading` (config values lowercase in config, never/manual/
- * auto/always, default auto).
- */
-enum class ImageLoadingMode {
-    NEVER,
-    MANUAL,
-    AUTO,
-    ALWAYS,
-    ;
-
-    companion object {
-        fun fromName(name: String?): ImageLoadingMode =
-            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: AUTO
-    }
-}
-
-/**
  * Auto-mode gate, upstream parity (Browser.py `should_load_images`, commit
  * 0db7d4b): load automatically only when the link RTT is under
  * [AUTO_RTT_LIMIT_S] seconds AND the expected data rate exceeds

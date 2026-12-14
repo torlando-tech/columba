@@ -8,7 +8,7 @@ import network.columba.app.micron.MicronElement
 import network.columba.app.micron.MicronParser
 import network.columba.app.nomadnet.PageImageState
 import network.columba.app.nomadnet.PageImageStatus
-import network.columba.app.viewmodel.NomadNetBrowserViewModel.RenderingMode
+import network.columba.app.viewmodel.RenderingMode
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test

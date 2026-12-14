@@ -4,16 +4,12 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import network.columba.app.nomadnet.NomadNetSavedSite
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.NomadNetNodeSummary
-import network.columba.app.viewmodel.NomadNetSitesViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,9 +22,8 @@ import java.io.File
 
 /**
  * Layer A for [NomadNetHomeScreen] (`.scratch/ui-extraction-harness/plan-harness.md` §1,
- * issue 090): the merged accessibility tree of the real tab home over a strict-mocked
- * [NomadNetSitesViewModel] (the screen's only seam; `viewModel` is a default
- * `hiltViewModel()` parameter, so the production composable is rendered untouched).
+ * issue 090): the merged accessibility tree of the real tab home over the rig's state holders
+ * (the screen takes state + callbacks only; the production composable is rendered untouched).
  *
  * Three states, chosen to cover the branches the home is made of:
  *  - empty tab: no last page, no saved pages → the address field with its placeholder and
@@ -145,19 +140,21 @@ class NomadNetHomeScreenSemanticsTest {
         savedSites: List<NomadNetSavedSite>,
         summaries: Map<String, NomadNetNodeSummary?> = emptyMap(),
     ) {
-        val viewModel = mockk<NomadNetSitesViewModel>()
-        every { viewModel.savedSites } returns MutableStateFlow(savedSites)
-        every { viewModel.nodeSummary(any()) } answers { flowOf(summaries[firstArg()]) }
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
                     NomadNetHomeScreen(
                         lastPageNodeHash = lastPageNodeHash,
                         lastPagePath = lastPagePath,
+                        savedSites = savedSites,
+                        nodeSummary = { hash -> flowOf(summaries[hash]) },
+                        onRemoveSaved = {},
+                        onRestoreSaved = {},
+                        onPinShortcut = { true },
+                        identiconBytes = { hash -> hash.take(8).map { it.code.toByte() }.toByteArray() },
                         onOpenPage = { _, _, _ -> },
                         onContinuePage = { _, _ -> },
                         onOpenConversation = {},
-                        viewModel = viewModel,
                     )
                 }
             }

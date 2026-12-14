@@ -4,16 +4,17 @@ import android.app.Application
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
-import io.mockk.coEvery
 import network.columba.app.R
 import network.columba.app.test.snapshotAllWindows
+import network.columba.app.viewmodel.BrowserState
+import network.columba.app.viewmodel.RenderingMode
+import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.io.IOException
 
 /**
  * Layer A of the UI extraction harness for [NomadNetBrowserScreen]
@@ -60,7 +61,11 @@ class NomadNetBrowserScreenSemanticsTest : NomadNetBrowserScreenHarness() {
 
     @Test
     fun loadingPage_recordsStatusAndCancelAction() {
-        // Cache miss, request parked on the rig's gate: the screen stays in Loading.
+        // The request is in flight (the rig's state holder is parked in Loading): the screen
+        // stays in Loading.
+        stubCachedPage(source = "")
+        browserStateFlow.value =
+            BrowserState.Loading(UiMessage.Text(R.string.nomadnet_status_requesting_page))
         renderBrowser(settleToIdle = false)
 
         awaitNode(hasText(resText(R.string.nomadnet_status_requesting_page)), "loading status text")
@@ -72,7 +77,9 @@ class NomadNetBrowserScreenSemanticsTest : NomadNetBrowserScreenHarness() {
 
     @Test
     fun failedPage_recordsErrorAndRetry() {
-        stubFailingFetch()
+        // The fetch failed with a transport error the ViewModel surfaces raw.
+        stubCachedPage(source = "")
+        browserStateFlow.value = BrowserState.Error(UiMessage.Raw("no route to node"))
         renderBrowser(settleToIdle = false)
 
         awaitNode(hasText(resText(R.string.nomadnet_failed_to_load_page)), "load-failure heading")
@@ -112,8 +119,10 @@ class NomadNetBrowserScreenSemanticsTest : NomadNetBrowserScreenHarness() {
         renderBrowser()
         clickAction(resText(R.string.nomadnet_identify_cd))
         clickText(resText(R.string.nomadnet_identify_button))
-        // The backend reports the link already identified, so no page refresh follows.
-        identifyGate.complete(Result.success(true))
+        // The backend reports the link already identified, so no page refresh follows; the
+        // identify action becomes the manage entry point.
+        isIdentifiedFlow.value = true
+        composeRule.waitForIdle()
 
         val manageAction =
             awaitNode(
@@ -135,17 +144,13 @@ class NomadNetBrowserScreenSemanticsTest : NomadNetBrowserScreenHarness() {
         renderBrowser()
         clickAction(resText(R.string.nomadnet_menu_cd))
         clickText(resText(R.string.nomadnet_rendering_proportional_wrap))
+        // The rig's mode holder IS the persisted setting: the body re-renders wrapped.
+        assertEquals(RenderingMode.PROPORTIONAL_WRAP, renderingModeFlow.value)
 
         assertGolden(
             name = "NomadNetBrowserScreen-wrapRenderingMode",
             state = "same index page in Proportional (wrap) mode: body is a LazyColumn, menu closed, radio moved",
         )
-    }
-
-    /** The rig parks page fetches; this one answers with a plain transport failure. */
-    private fun stubFailingFetch() {
-        io.mockk.coEvery { protocol.requestNomadnetPage(any(), any(), any(), any()) } returns
-            Result.failure(IOException("no route to node"))
     }
 
     private fun assertGolden(

@@ -32,14 +32,7 @@ class NomadNetHomeScreenFontScaleTest : NomadNetHomeScreenReachabilityFixture() 
             MaterialTheme {
                 WithFontScale(2f) {
                     NavHostOwnerInset {
-                        NomadNetHomeScreen(
-                            lastPageNodeHash = NODE_CONTINUE,
-                            lastPagePath = "/page/forum/thread.mu",
-                            onOpenPage = { _, _, _ -> },
-                            onContinuePage = { _, _ -> },
-                            onOpenConversation = {},
-                            viewModel = stubViewModel(),
-                        )
+                        HomeScreenUnderFold()
                     }
                 }
             }

@@ -3,6 +3,8 @@ package network.columba.app.ui.screens
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,31 +21,24 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
 import io.mockk.clearAllMocks
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import network.columba.app.R
-import network.columba.app.data.repository.AnnounceRepository
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.nomadnet.NomadNetImageCache
-import network.columba.app.nomadnet.NomadNetPageCache
+import network.columba.app.micron.MicronParser
+import network.columba.app.nomadnet.ImageLoadingMode
 import network.columba.app.nomadnet.NomadNetSavedSite
-import network.columba.app.repository.SettingsRepository
-import network.columba.app.rns.api.RnsCore
-import network.columba.app.rns.api.RnsNomadnet
-import network.columba.app.rns.api.model.NetworkStatus
-import network.columba.app.rns.api.model.NomadnetPageResult
+import network.columba.app.nomadnet.NomadNetShortcutSpec
+import network.columba.app.nomadnet.PageImageState
+import network.columba.app.nomadnet.PartialManager
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
-import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
-import network.columba.app.viewmodel.NomadNetBrowserViewModel
-import network.columba.app.viewmodel.NomadNetSitesViewModel
+import network.columba.app.viewmodel.BrowserState
+import network.columba.app.viewmodel.DownloadState
+import network.columba.app.viewmodel.NavigationEvent
+import network.columba.app.viewmodel.RenderingMode
+import network.columba.app.viewmodel.UiMessage
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -59,18 +54,18 @@ import org.robolectric.Shadows.shadowOf
  * name ends in `Test.kt`, so anything here would compile and never run. Each harness layer is
  * its own `Test` class extending this rig.
  *
- * The screen takes all three ViewModels as default parameters, so the rig builds the REAL
- * [NomadNetBrowserViewModel], [NomadNetAutoIdentifyViewModel] and [NomadNetSitesViewModel]
- * and fakes only the boundary the ViewModel tests already fake — [RnsNomadnet],
- * [NomadNetPageCache], [NomadNetImageCache], [SettingsRepository], [RnsCore] plus the two
- * repositories [NomadNetSitesViewModel] takes but this screen never reaches. Nothing inside
- * the UI is stubbed, so every interaction assertion lands on a production boundary call
- * (`requestNomadnetPage`, `clearSession`, `toggleNomadNetSavedSite`, …) rather than on a
- * mocked ViewModel method — the screen and its ViewModel wiring are characterized together.
+ * The screen takes state + callbacks only (its ViewModels stay :app-resident and are wired at
+ * the navigation call site), so the rig drives the hoisted state parameters with
+ * `MutableStateFlow`-backed holders and records every action callback. Nothing inside the UI is
+ * stubbed, so every interaction assertion lands on a recorded production action (`onGoBack`,
+ * `onToggleSaved`, `onPinShortcut`, …) — the screen's rendering and callback contract is what is
+ * characterized here. ViewModel-internal behavior (page history, session snapshots, repository
+ * writes) is covered by `NomadNetBrowserViewModelTest`, which stays in :app with the ViewModel.
  *
- * All mocks are strict. The block in [setUpBoundary] is the complete set of boundary calls the
- * reachable screen paths make; an unstubbed call fails the test instead of answering with a
- * default.
+ * The rendered state is real: a page is a real `MicronDocument` parsed from the same sources the
+ * pre-extraction harness served through the page cache, so semantics goldens are unchanged.
+ *
+ * All state holders are flows; mutate `.value` mid-test and the recomposition follows.
  */
 abstract class NomadNetBrowserScreenHarness {
     protected val registerActivityRule = RegisterComponentActivityRule()
@@ -79,112 +74,99 @@ abstract class NomadNetBrowserScreenHarness {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    protected lateinit var protocol: RnsNomadnet
-    protected lateinit var pageCache: NomadNetPageCache
-    protected lateinit var imageCache: NomadNetImageCache
-    protected lateinit var settingsRepository: SettingsRepository
-    protected lateinit var rnsCore: RnsCore
-    protected lateinit var viewModel: NomadNetBrowserViewModel
-    protected lateinit var autoIdentifyViewModel: NomadNetAutoIdentifyViewModel
-    protected lateinit var sitesViewModel: NomadNetSitesViewModel
+    // ---- state (mutate `.value`, also mid-test) ----
+    val browserStateFlow = MutableStateFlow<BrowserState>(BrowserState.Initial)
+    val formFieldsFlow = MutableStateFlow<Map<String, String>>(emptyMap())
+    val renderingModeFlow = MutableStateFlow(RenderingMode.MONOSPACE_SCROLL)
+    val isIdentifiedFlow = MutableStateFlow(false)
+    val identifyInProgressFlow = MutableStateFlow(false)
+    val identifyErrorFlow = MutableStateFlow<UiMessage?>(null)
+    val autoIdentifyNodesFlow = MutableStateFlow<Set<String>>(emptySet())
+    val partialStatesFlow = MutableStateFlow<Map<String, PartialManager.PartialState>>(emptyMap())
+    val imageStatesFlow = MutableStateFlow<Map<String, PageImageState>>(emptyMap())
+    val imageLoadingModeFlow = MutableStateFlow(ImageLoadingMode.AUTO)
+    val isPullRefreshingFlow = MutableStateFlow(false)
+    val savedPageKeysFlow = MutableStateFlow<Set<String>>(emptySet())
+    val canGoBackFlow = MutableStateFlow(false)
+    val downloadStateFlow = MutableStateFlow(DownloadState())
+    private val navigationEventsList = MutableStateFlow<List<NavigationEvent>>(emptyList())
+
+    /** The navigation-event flow the screen collects; set [navigationEventsList].value mid-test. */
+    val navigationEvents: kotlinx.coroutines.flow.Flow<NavigationEvent> =
+        navigationEventsList
+            .map { it.lastOrNull() }
+            .filterNotNull()
+
+    // ---- recorded actions ----
+    val loadPageCalls = mutableListOf<Triple<String, Pair<String, String>, Pair<Boolean, String?>>>()
+    val goBackCalls = mutableListOf<Unit>()
+    val refreshCalls = mutableListOf<Unit>()
+    val cancelLoadingCalls = mutableListOf<Unit>()
+    val retryCalls = mutableListOf<Unit>()
+    val navigateToUrlCalls = mutableListOf<String>()
+    val navigateToLinkCalls = mutableListOf<Pair<String, List<String>>>()
+    val updateFieldCalls = mutableListOf<Pair<String, String>>()
+    val retryPageImageCalls = mutableListOf<String>()
+    val identifyToNodeCalls = mutableListOf<Unit>()
+    val clearIdentifyErrorCalls = mutableListOf<Unit>()
+    val setAutoIdentifyCalls = mutableListOf<Pair<String, Boolean>>()
+    val setRenderingModeCalls = mutableListOf<RenderingMode>()
+    val setImageLoadingModeCalls = mutableListOf<ImageLoadingMode>()
+    val loadPageImagesCalls = mutableListOf<Boolean>()
+    val clearImageCacheCalls = mutableListOf<Unit>()
+    val closeSiteCalls = mutableListOf<Unit>()
+    val clearDownloadCalls = mutableListOf<Unit>()
+    val cancelDownloadCalls = mutableListOf<Unit>()
+    val toggleSavedCalls = mutableListOf<ToggleSavedCall>()
+    val pinShortcutCalls = mutableListOf<NomadNetShortcutSpec>()
 
     /**
-     * The node set behind the identify dialog's "Always identify to this node" toggle. Setting
-     * it is also how a test makes the browser treat the node as identified: the ViewModel marks
-     * every flagged node identified as its page loads, exactly as on device.
+     * What the back action reports for in-page history. Tests override it (and read
+     * [goBackCalls]) to pin that Back drives in-page history before leaving the screen.
      */
-    protected lateinit var autoIdentifyNodesFlow: MutableStateFlow<Set<String>>
-
-    /** Saved pages behind the sites VM; drives the top-bar bookmark icon's state. */
-    protected lateinit var savedSitesFlow: MutableStateFlow<List<NomadNetSavedSite>>
+    var goBackAnswer: () -> Boolean = { false }
 
     /**
-     * A page request parked here keeps the screen in `Loading` (or the identify action in
-     * progress) without a timer. [tearDownRig] cancels it so no IO coroutine outlives the test;
-     * a test that wants a fetch to land completes it and waits for the resulting state.
+     * What pinning reports. Tests override it to pin the unsupported-launcher path;
+     * [pinShortcutCalls] records every spec regardless.
      */
-    protected val pageFetchGate = CompletableDeferred<Result<NomadnetPageResult>>()
-    protected val identifyGate = CompletableDeferred<Result<Boolean>>()
+    var pinShortcutAnswer: (NomadNetShortcutSpec) -> Boolean = { true }
 
     @Before
-    fun setUpBoundary() {
-        protocol = mockk()
-        pageCache = mockk()
-        imageCache = mockk()
-        settingsRepository = mockk()
-        rnsCore = mockk()
-        autoIdentifyNodesFlow = MutableStateFlow(emptySet())
-        savedSitesFlow = MutableStateFlow(emptyList())
-
-        every { rnsCore.networkStatus } returns MutableStateFlow(NetworkStatus.READY)
-        every { protocol.nomadnetRequestStatusFlow } returns MutableStateFlow("idle")
-        every { protocol.nomadnetDownloadProgressFlow } returns MutableStateFlow(0f)
-        coEvery { protocol.cancelNomadnetPageRequest() } just Runs
-        coEvery { protocol.getNomadnetRequestStatus() } returns ""
-        coEvery { protocol.getNomadnetLinkStats(any()) } returns null
-        coEvery { protocol.getNomadnetDownloadProgress() } returns 0f
-        coEvery { protocol.setIdentifyOnConnectNodes(any()) } just Runs
-        coEvery { protocol.requestNomadnetPage(any(), any(), any(), any()) } coAnswers { pageFetchGate.await() }
-        coEvery { protocol.identifyNomadnetLink(any()) } coAnswers { identifyGate.await() }
-
-        every { pageCache.get(any(), any()) } returns null
-        every { pageCache.put(any(), any(), any(), any()) } just Runs
-        every { pageCache.putSession(any(), any(), any(), any(), any(), any()) } just Runs
-        every { pageCache.putSessionSnapshot(any()) } just Runs
-        every { pageCache.getSessionSnapshot(any(), any()) } returns null
-        every { pageCache.clearSession() } just Runs
-
-        every { imageCache.clear() } just Runs
-        every { imageCache.get(any()) } returns null
-
-        every { settingsRepository.nomadNetRenderingModeFlow } returns flowOf(null)
-        every { settingsRepository.nomadNetImageLoadingModeFlow } returns flowOf(null)
-        every { settingsRepository.nomadNetAutoIdentifyNodesFlow } returns autoIdentifyNodesFlow
-        every { settingsRepository.nomadNetSavedSitesFlow } returns savedSitesFlow
-        coEvery { settingsRepository.saveNomadNetRenderingMode(any()) } just Runs
-        coEvery { settingsRepository.saveNomadNetImageLoadingMode(any()) } just Runs
-        coEvery { settingsRepository.saveNomadNetLastNodeHash(any(), any(), any()) } just Runs
-        coEvery { settingsRepository.clearNomadNetLastNodeHash() } just Runs
-        coEvery { settingsRepository.setNomadNetAutoIdentifyNode(any(), any()) } just Runs
-        coEvery { settingsRepository.toggleNomadNetSavedSite(any(), any(), any(), any()) } returns true
-
-        viewModel = NomadNetBrowserViewModel(protocol, pageCache, imageCache, settingsRepository, rnsCore)
-        autoIdentifyViewModel = NomadNetAutoIdentifyViewModel(settingsRepository)
-        sitesViewModel =
-            NomadNetSitesViewModel(
-                settingsRepository,
-                mockk<ContactRepository>(),
-                mockk<AnnounceRepository>(),
-            )
+    fun setUpRig() {
+        // In-page history is the canGoBack holder: the screen asks it before leaving.
+        goBackAnswer = { canGoBackFlow.value }
+        pinShortcutAnswer = { true }
     }
 
     @After
     fun tearDownRig() {
-        // Release anything parked on a gate before dropping the mocks it references.
-        pageFetchGate.cancel()
-        identifyGate.cancel()
         clearAllMocks()
     }
 
     protected fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
-    /** Serve [source] for exactly this node + path, so a load of it completes without the network. */
+    /** Serve [source] for exactly this node + path, so the composed frame is the loaded page. */
     protected fun stubCachedPage(
         path: String = INDEX_PATH,
         source: String = PAGE_SOURCE,
     ) {
-        every { pageCache.get(NODE_HASH, path) } returns source
+        browserStateFlow.value =
+            BrowserState.PageLoaded(
+                document = MicronParser.parse(source),
+                path = path,
+                nodeHash = NODE_HASH,
+                fieldTokens = emptyList(),
+                requestData = null,
+            )
     }
 
     /**
-     * Render the real production composable over the rig's real ViewModels.
+     * Render the production composable over the rig's state flows and recorded actions.
      *
      * [settleToIdle] must be `false` for any state containing an indeterminate progress
      * indicator (plan §2.1 note 5): its infinite animation means `waitForIdle()` never settles.
      * One frame composes the state, and [awaitNode] drives further frames.
-     *
-     * The rig always opens the node's index path without session restore: [stubCachedPage]
-     * serves that page from the faked cache, so the first composed frame is already the page.
      */
     protected fun renderBrowser(
         destinationHash: String = NODE_HASH,
@@ -207,9 +189,77 @@ abstract class NomadNetBrowserScreenHarness {
                     onBackClick = onBackClick,
                     onCloseSite = onCloseSite,
                     onOpenConversation = onOpenConversation,
-                    viewModel = viewModel,
-                    autoIdentifyViewModel = autoIdentifyViewModel,
-                    sitesViewModel = sitesViewModel,
+                    browserState = browserStateFlow.collectAsState().value,
+                    formFields = formFieldsFlow.collectAsState().value,
+                    renderingMode = renderingModeFlow.collectAsState().value,
+                    isIdentified = isIdentifiedFlow.collectAsState().value,
+                    identifyInProgress = identifyInProgressFlow.collectAsState().value,
+                    identifyError = identifyErrorFlow.collectAsState().value,
+                    autoIdentifyNodes = autoIdentifyNodesFlow.collectAsState().value,
+                    partialStates = partialStatesFlow.collectAsState().value,
+                    imageStates = imageStatesFlow.collectAsState().value,
+                    navigationEvents = navigationEvents,
+                    imageLoadingMode = imageLoadingModeFlow.collectAsState().value,
+                    isPullRefreshing = isPullRefreshingFlow.collectAsState().value,
+                    savedPageKeys = savedPageKeysFlow.collectAsState().value,
+                    canGoBack = canGoBackFlow.collectAsState().value,
+                    downloadState = downloadStateFlow.collectAsState().value,
+                    onLoadPage = { hash, path, restore, requestData ->
+                        loadPageCalls += Triple(hash, path to "", restore to requestData)
+                    },
+                    onGoBack = {
+                        goBackCalls += Unit
+                        goBackAnswer()
+                    },
+                    onRefresh = { refreshCalls += Unit },
+                    onCancelLoading = { cancelLoadingCalls += Unit },
+                    onRetry = { retryCalls += Unit },
+                    onNavigateToUrl = { navigateToUrlCalls += it },
+                    onNavigateToLink = { destination, fieldNames ->
+                        navigateToLinkCalls += destination to fieldNames
+                        // An lxmf destination never reaches the page loader: the ViewModel
+                        // answers with a conversation navigation event instead.
+                        if (destination.startsWith("lxmf@")) {
+                            navigationEventsList.value += NavigationEvent.OpenConversation(destination.removePrefix("lxmf@"))
+                        }
+                    },
+                    onUpdateField = { name, value ->
+                        updateFieldCalls += name to value
+                        // A form field write must be observable to later link taps, exactly as
+                        // the ViewModel's formFields map is: model the write here.
+                        formFieldsFlow.value = formFieldsFlow.value + (name to value)
+                    },
+                    onRetryPageImage = { retryPageImageCalls += it },
+                    onIdentifyToNode = { identifyToNodeCalls += Unit },
+                    onClearIdentifyError = { clearIdentifyErrorCalls += Unit },
+                    onSetAutoIdentifyForNode = { hash, enabled -> setAutoIdentifyCalls += hash to enabled },
+                    onSetRenderingMode = { mode ->
+                        setRenderingModeCalls += mode
+                        // The mode must drive the body the user sees immediately.
+                        renderingModeFlow.value = mode
+                    },
+                    onSetImageLoadingMode = { mode ->
+                        setImageLoadingModeCalls += mode
+                        imageLoadingModeFlow.value = mode
+                    },
+                    onLoadPageImages = { loadPageImagesCalls += it },
+                    onClearImageCache = { clearImageCacheCalls += Unit },
+                    onCloseSiteAction = {
+                        closeSiteCalls += Unit
+                        // The ViewModel clears the session and the last-node binding; the state
+                        // the screen is handed is the empty prompt again.
+                        browserStateFlow.value = BrowserState.Initial
+                        canGoBackFlow.value = false
+                    },
+                    onClearDownload = { clearDownloadCalls += Unit },
+                    onCancelDownload = { cancelDownloadCalls += Unit },
+                    onToggleSaved = { hash, persistPath, label, requestData ->
+                        toggleSavedCalls += ToggleSavedCall(hash, persistPath, label, requestData)
+                    },
+                    onPinShortcut = { spec ->
+                        pinShortcutCalls += spec
+                        pinShortcutAnswer(spec)
+                    },
                 )
             }
         }
@@ -354,6 +404,14 @@ abstract class NomadNetBrowserScreenHarness {
             ?: 0f
 
     companion object {
+        /** One bookmark toggle: the four arguments the screen passes through. */
+        data class ToggleSavedCall(
+            val nodeHash: String,
+            val persistPath: String,
+            val label: String?,
+            val requestData: String?,
+        )
+
         const val NODE_HASH = "0d1ddfcc8a820d2fe2fe1d4c895e18fc"
         const val INDEX_PATH = "/page/index.mu"
         const val ABOUT_PATH = "/page/about.mu"

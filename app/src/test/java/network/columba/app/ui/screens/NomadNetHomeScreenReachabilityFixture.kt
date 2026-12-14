@@ -22,14 +22,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import network.columba.app.nomadnet.NomadNetSavedSite
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.viewmodel.NomadNetSitesViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -70,12 +66,25 @@ abstract class NomadNetHomeScreenReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    /** Strict mock: the two reads the home makes, nothing relaxed. */
-    protected fun stubViewModel(): NomadNetSitesViewModel {
-        val viewModel = mockk<NomadNetSitesViewModel>()
-        every { viewModel.savedSites } returns MutableStateFlow(listOf(SITE_THREAD, SITE_HOME))
-        every { viewModel.nodeSummary(any()) } returns flowOf(null)
-        return viewModel
+    /**
+     * The screen fully parameterized in the shape where the fold bites: a Continue row plus two
+     * saved pages, none announcing a name. Subclasses wrap it (font scale, window shape).
+     */
+    @Composable
+    protected fun HomeScreenUnderFold() {
+        NomadNetHomeScreen(
+            lastPageNodeHash = NODE_CONTINUE,
+            lastPagePath = "/page/forum/thread.mu",
+            savedSites = listOf(SITE_THREAD, SITE_HOME),
+            nodeSummary = { flowOf(null) },
+            onRemoveSaved = {},
+            onRestoreSaved = {},
+            onPinShortcut = { true },
+            identiconBytes = { hash -> hash.take(8).map { it.code.toByte() }.toByteArray() },
+            onOpenPage = { _, _, _ -> },
+            onContinuePage = { _, _ -> },
+            onOpenConversation = {},
+        )
     }
 
     /**

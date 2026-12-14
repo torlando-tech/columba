@@ -106,6 +106,7 @@ import network.columba.app.navigation.navigateToTab
 import network.columba.app.navigation.openNomadNetPage
 import network.columba.app.navigation.shouldPresentIncomingCall
 import network.columba.app.navigation.NavTab
+import network.columba.app.BuildConfig
 import network.columba.app.notifications.CallNotificationHelper
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
@@ -1855,6 +1856,10 @@ fun ColumbaNavigation(
                             appComposable(AppDestination.SETTINGS) {
                                 DoubleBackToExitHandler(Screen.Settings.route)
                                 val context = androidx.compose.ui.platform.LocalContext.current
+                                val callNotificationHelper =
+                                    androidx.compose.runtime.remember {
+                                        CallNotificationHelper(context.applicationContext)
+                                    }
                                 val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
                                 val debugViewModel: DebugViewModel = hiltViewModel()
                                 val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsState()
@@ -1907,6 +1912,15 @@ fun ColumbaNavigation(
                                     telemetryCollectorMessages = telemetryCollectorMessages,
                                     sharedInstanceAccessEvents = sharedInstanceAccessEvents,
                                     identityShareTextProvider = { debugViewModel.generateShareText(it) },
+                                    crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
+                                    onCheckOverlayPermission = { callNotificationHelper.canDrawOverlays() },
+                                    onCheckFullScreenPermission = { callNotificationHelper.canUseFullScreenIntent() },
+                                    onOpenOverlaySettings = {
+                                        context.startActivity(callNotificationHelper.getOverlayPermissionSettingsIntent())
+                                    },
+                                    onOpenFullScreenSettings = {
+                                        callNotificationHelper.getFullScreenIntentSettingsIntent()?.let { context.startActivity(it) }
+                                    },
                                     onSetBlockUnknownSenders = settingsViewModel::setBlockUnknownSenders,
                                     onSetAllowCallsFromContactsOnly = settingsViewModel::setAllowCallsFromContactsOnly,
                                     onSetNotificationPrivacyLevel = settingsViewModel::setNotificationPrivacyLevel,
@@ -1955,6 +1969,13 @@ fun ColumbaNavigation(
                                     onSetThreadsEnabled = settingsViewModel::setThreadsEnabled,
                                     onSetAnnounceFilterEnabled = settingsViewModel::setAnnounceFilterEnabled,
                                     onSetAutoStartOnBoot = settingsViewModel::setAutoStartOnBoot,
+                                    copyrightYear = BuildConfig.COPYRIGHT_YEAR,
+                                    onCanAuthenticateWithCredential = {
+                                        androidx.biometric.BiometricManager.from(context).canAuthenticate(
+                                            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                                androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                                        ) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                                    },
                                     onCheckForUpdates = settingsViewModel::checkForUpdates,
                                     onSetIncludePrereleaseUpdates = settingsViewModel::setIncludePrereleaseUpdates,
                                     onToggleCardExpanded = settingsViewModel::toggleCardExpanded,

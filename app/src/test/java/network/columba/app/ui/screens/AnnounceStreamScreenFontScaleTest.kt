@@ -79,14 +79,14 @@ class AnnounceStreamScreenFontScaleTest {
     // ========== Helpers ==========
 
     private fun renderAtFontScale(scale: Float) {
-        val viewModel =
-            AnnounceStreamTestFixtures.announceStreamViewModel(
+        val stub =
+            AnnounceStreamTestFixtures.announceStreamStub(
                 reachableCount = LAST_INDEX,
                 announces = AnnounceStreamTestFixtures.announceRange(LAST_INDEX),
             )
         composeTestRule.setContent {
             WithFontScale(scale) {
-                AnnounceStreamScreen(viewModel = viewModel)
+                AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(stub)
             }
         }
         composeTestRule.waitForIdle()

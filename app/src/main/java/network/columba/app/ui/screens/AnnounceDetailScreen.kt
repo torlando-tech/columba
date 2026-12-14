@@ -52,7 +52,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,15 +68,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
+import network.columba.app.data.repository.AnnounceInterfaceSighting
+import network.columba.app.data.repository.Announce
 import network.columba.app.ui.components.NodeTypeBadge
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.getInterfaceInfo
 import network.columba.app.util.formatTimeSince
-import network.columba.app.viewmodel.AnnounceStreamViewModel
-import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -87,33 +85,29 @@ fun AnnounceDetailScreen(
     onStartChat: (destinationHash: String, peerName: String) -> Unit,
     onViewAnnounce: (destinationHash: String) -> Unit,
     onBrowseNode: (destinationHash: String) -> Unit = {},
-    viewModel: AnnounceStreamViewModel = hiltViewModel(),
-    autoIdentifyViewModel: NomadNetAutoIdentifyViewModel = hiltViewModel(),
+    announce: Announce?,
+    isContact: Boolean = false,
+    isMyRelay: Boolean = false,
+    isPreferredRelay: Boolean = false,
+    linkedAnnounces: List<Announce> = emptyList(),
+    interfaceSightings: List<AnnounceInterfaceSighting> = emptyList(),
+    isTransportEnabled: Boolean = false,
+    autoIdentifyNodes: Set<String> = emptySet(),
+    onToggleContact: (destinationHash: String) -> Unit = {},
+    onSetAsMyRelay: (destinationHash: String) -> Unit = {},
+    onAddToPriorityList: (destinationHash: String, nickname: String?) -> Unit = { _, _ -> },
+    onBlockPeer: (
+        destinationHash: String,
+        peerName: String,
+        publicKey: ByteArray?,
+        blackholeEnabled: Boolean,
+    ) -> Unit = { _, _, _, _ -> },
+    onUnsetRelayAndDelete: (destinationHash: String, autoSelectNew: Boolean) -> Unit = { _, _ -> },
+    onSetAutoIdentifyForNode: (nodeHash: String, enabled: Boolean) -> Unit = { _, _ -> },
 ) {
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val autoIdentifyNodes by autoIdentifyViewModel.autoIdentifyNodes.collectAsState()
-
-    // Observe specific announce reactively (not search in list)
-    val announce by viewModel.getAnnounceFlow(destinationHash).collectAsState(initial = null)
-    val interfaceSightingsFlow =
-        remember(destinationHash, viewModel) {
-            viewModel.getRecentInterfaceSightings(destinationHash)
-        }
-    val interfaceSightings by interfaceSightingsFlow.collectAsState(initial = emptyList())
-
-    // Separately observe contact status for star button
-    val isContact by viewModel.isContactFlow(destinationHash).collectAsState(initial = false)
-
-    // Observe if this contact is the current relay
-    val isMyRelay by viewModel.isMyRelayFlow(destinationHash).collectAsState(initial = false)
-
-    // Observe if this node is already in the preferred (priority) relay list
-    val isPreferredRelay by viewModel.isPreferredRelayFlow(destinationHash).collectAsState(initial = false)
-
-    // Cross-linked announces (e.g., telephony <-> messaging for the same identity)
-    val linkedAnnounces by viewModel.getLinkedAnnouncesFlow(destinationHash).collectAsState(initial = emptyList())
 
     // Dialog state for remove confirmation
     var showRemoveDialog by remember { mutableStateOf(false) }
@@ -123,7 +117,6 @@ fun AnnounceDetailScreen(
 
     // Block dialog state
     var showBlockDialog by remember { mutableStateOf(false) }
-    val isTransportEnabled by viewModel.isTransportEnabled.collectAsState(initial = false)
 
     // One-shot snackbar for the auto-identify toggle. [autoIdentifyToggleCount]
     // increments on each user toggle; the effect below skips the initial 0 and
@@ -174,7 +167,7 @@ fun AnnounceDetailScreen(
                                     }
                                 } else {
                                     // Add directly without confirmation
-                                    viewModel.toggleContact(destinationHash)
+                                    onToggleContact(destinationHash)
                                 }
                             },
                         ) {
@@ -300,7 +293,7 @@ fun AnnounceDetailScreen(
                 if (announceNonNull.nodeType == "PROPAGATION_NODE") {
                     Button(
                         onClick = {
-                            viewModel.setAsMyRelay(announceNonNull.destinationHash)
+                            onSetAsMyRelay(announceNonNull.destinationHash)
                         },
                         modifier =
                             Modifier
@@ -335,7 +328,7 @@ fun AnnounceDetailScreen(
                     // transport-aware preferred list without making it the active relay.
                     Button(
                         onClick = {
-                            viewModel.addToPriorityList(announceNonNull.destinationHash, announceNonNull.peerName)
+                            onAddToPriorityList(announceNonNull.destinationHash, announceNonNull.peerName)
                         },
                         modifier =
                             Modifier
@@ -470,7 +463,7 @@ fun AnnounceDetailScreen(
                     AutoIdentifyCard(
                         enabled = destinationHash in autoIdentifyNodes,
                         onToggle = { newValue ->
-                            autoIdentifyViewModel.setAutoIdentifyForNode(destinationHash, newValue)
+                            onSetAutoIdentifyForNode(destinationHash, newValue)
                             autoIdentifyToggleEnabled = newValue
                             autoIdentifyToggleCount++
                         },
@@ -647,7 +640,7 @@ fun AnnounceDetailScreen(
         RemoveContactConfirmationDialog(
             contactName = announce?.peerName ?: stringResource(R.string.announce_this_contact),
             onConfirm = {
-                viewModel.toggleContact(destinationHash)
+                onToggleContact(destinationHash)
                 showRemoveDialog = false
             },
             onDismiss = {
@@ -664,11 +657,11 @@ fun AnnounceDetailScreen(
             onConfirm = { deleteMessages, blackholeEnabled ->
                 val ann = announce
                 if (ann != null) {
-                    viewModel.blockPeer(
-                        destinationHash = ann.destinationHash,
-                        peerName = ann.peerName,
-                        publicKey = ann.publicKey,
-                        blackholeEnabled = blackholeEnabled,
+                    onBlockPeer(
+                        ann.destinationHash,
+                        ann.peerName,
+                        ann.publicKey,
+                        blackholeEnabled,
                     )
                 }
                 showBlockDialog = false
@@ -683,11 +676,11 @@ fun AnnounceDetailScreen(
         UnsetRelayConfirmationDialog(
             relayName = announce?.peerName ?: stringResource(R.string.announce_this_relay),
             onAutoSelect = {
-                viewModel.unsetRelayAndDelete(destinationHash, autoSelectNew = true)
+                onUnsetRelayAndDelete(destinationHash, true)
                 showUnsetRelayDialog = false
             },
             onRemoveOnly = {
-                viewModel.unsetRelayAndDelete(destinationHash, autoSelectNew = false)
+                onUnsetRelayAndDelete(destinationHash, false)
                 showUnsetRelayDialog = false
             },
             onDismiss = {

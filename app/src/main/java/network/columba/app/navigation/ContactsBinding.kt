@@ -9,9 +9,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.paging.compose.collectAsLazyPagingItems
 import network.columba.app.Screen
 import network.columba.app.ui.screens.AnnounceStreamContent
 import network.columba.app.ui.screens.ContactsScreen
+import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.MapViewModel
@@ -50,6 +52,12 @@ internal fun ContactsBinding(
     val isAnnouncing by announceViewModel.isAnnouncing.collectAsState()
     val announceSuccess by announceViewModel.announceSuccess.collectAsState()
     val announceError by announceViewModel.announceError.collectAsState()
+    val announceSelectedNodeTypes by announceViewModel.selectedNodeTypes.collectAsState()
+    val announceShowAudio by announceViewModel.showAudioAnnounces.collectAsState()
+    val announceSelectedInterfaceTypes by announceViewModel.selectedInterfaceTypes.collectAsState()
+    val announceNewCount by announceViewModel.newAnnounceCount.collectAsState()
+    val announceWindowRefreshPending by announceViewModel.windowRefreshPending.collectAsState()
+    val announceRowEdits by announceViewModel.rowEdits.collectAsState()
 
     ContactsScreen(
         onContactClick = { destinationHash, displayName ->
@@ -121,7 +129,21 @@ internal fun ContactsBinding(
         onAssignSharedImages = sharedImageViewModel::assignToDestination,
         networkTab = { filtersExpanded, onExpandFiltersRequest, showSearchFilter, onPeerClick, onStartChatSlot, modifier ->
             AnnounceStreamContent(
-                viewModel = announceViewModel,
+                announces = announceViewModel.announces,
+                searchQuery = announceSearchQuery,
+                onSearchQueryChange = { announceViewModel.searchQuery.value = it },
+                selectedNodeTypes = announceSelectedNodeTypes,
+                showAudioAnnounces = announceShowAudio,
+                selectedInterfaceTypes = announceSelectedInterfaceTypes,
+                onNodeTypesChange = announceViewModel::updateSelectedNodeTypes,
+                onShowAudioChange = announceViewModel::updateShowAudioAnnounces,
+                onInterfaceTypesChange = announceViewModel::updateSelectedInterfaceTypes,
+                newAnnouncesCount = announceNewCount,
+                windowRefreshPending = announceWindowRefreshPending,
+                rowEdits = announceRowEdits,
+                onRefreshAnnounces = announceViewModel::refreshAnnounces,
+                onToggleContact = { hash -> announceViewModel.toggleContact(hash) },
+                onDeleteAnnounce = announceViewModel::deleteAnnounce,
                 filtersExpanded = filtersExpanded,
                 onExpandFiltersRequest = onExpandFiltersRequest,
                 showSearchFilter = showSearchFilter,

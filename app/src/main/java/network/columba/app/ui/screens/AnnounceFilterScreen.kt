@@ -38,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,7 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.AnnounceFilterUiState
 
 /**
  * Announce Filtering detail screen (Settings → Advanced → Filter Options).
@@ -71,10 +70,18 @@ import network.columba.app.viewmodel.SettingsViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnnounceFilterScreen(
-    viewModel: SettingsViewModel,
+    state: AnnounceFilterUiState,
     onNavigateBack: () -> Unit,
+    onSetAnnounceFilterEnabled: (Boolean) -> Unit = {},
+    onSetAnnounceFilterAllowNodes: (Boolean) -> Unit = {},
+    onSetAnnounceFilterAllowCalls: (Boolean) -> Unit = {},
+    onSetAnnounceFilterAllowDiscovery: (Boolean) -> Unit = {},
+    onSetAnnounceFilterWhileHosting: (Boolean) -> Unit = {},
+    onSetAnnounceFilterMaxHops: (Int) -> Unit = {},
+    onAddAnnounceFilterAspect: (aspect: String, onResult: (Boolean) -> Unit) -> Unit = { _, _ -> },
+    onRemoveAnnounceFilterAspect: (aspect: String) -> Unit = {},
+    onRestartService: () -> Unit = {},
 ) {
-    val state by viewModel.state.collectAsState()
     var showHopDialog by rememberSaveable { mutableStateOf(false) }
     var showAddAspectDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -114,7 +121,7 @@ fun AnnounceFilterScreen(
                 title = stringResource(R.string.settings_advanced_filter_title),
                 description = stringResource(R.string.settings_announce_filter_master_description),
                 checked = state.announceFilterEnabled,
-                onCheckedChange = { viewModel.setAnnounceFilterEnabled(it) },
+                onCheckedChange = { onSetAnnounceFilterEnabled(it) },
                 toggleTestTag = "announce_filter_master_toggle",
             )
 
@@ -137,14 +144,14 @@ fun AnnounceFilterScreen(
                 title = stringResource(R.string.settings_announce_filter_nodes),
                 description = stringResource(R.string.settings_announce_filter_nodes_description),
                 checked = state.announceFilterAllowNodes,
-                onCheckedChange = { viewModel.setAnnounceFilterAllowNodes(it) },
+                onCheckedChange = { onSetAnnounceFilterAllowNodes(it) },
                 toggleTestTag = "announce_filter_nodes_toggle",
             )
             SettingToggleRow(
                 title = stringResource(R.string.settings_announce_filter_calls),
                 description = stringResource(R.string.settings_announce_filter_calls_description),
                 checked = state.announceFilterAllowCalls,
-                onCheckedChange = { viewModel.setAnnounceFilterAllowCalls(it) },
+                onCheckedChange = { onSetAnnounceFilterAllowCalls(it) },
                 toggleTestTag = "announce_filter_calls_toggle",
             )
             // While Auto Discovery is on the config builders force this aspect
@@ -160,7 +167,7 @@ fun AnnounceFilterScreen(
                     },
                 ),
                 checked = state.announceFilterAllowDiscovery || state.discoverInterfacesEnabled,
-                onCheckedChange = { viewModel.setAnnounceFilterAllowDiscovery(it) },
+                onCheckedChange = { onSetAnnounceFilterAllowDiscovery(it) },
                 enabled = !state.discoverInterfacesEnabled,
                 toggleTestTag = "announce_filter_discovery_toggle",
             )
@@ -220,7 +227,7 @@ fun AnnounceFilterScreen(
                 title = stringResource(R.string.settings_announce_filter_while_hosting_title),
                 description = stringResource(R.string.settings_announce_filter_while_hosting_description),
                 checked = state.announceFilterWhileHosting,
-                onCheckedChange = { viewModel.setAnnounceFilterWhileHosting(it) },
+                onCheckedChange = { onSetAnnounceFilterWhileHosting(it) },
                 toggleTestTag = "announce_filter_while_hosting_toggle",
             )
 
@@ -242,7 +249,7 @@ fun AnnounceFilterScreen(
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(
-                        onClick = { viewModel.removeAnnounceFilterAspect(aspect) },
+                        onClick = { onRemoveAnnounceFilterAspect(aspect) },
                         modifier = Modifier.testTag("announce_filter_aspect_remove"),
                     ) {
                         Icon(
@@ -279,7 +286,7 @@ fun AnnounceFilterScreen(
             if (state.announceFilterPending) {
                 RestartBar(
                     isRestarting = state.isRestarting,
-                    onRestart = { viewModel.restartService() },
+                    onRestart = onRestartService,
                 )
             }
             Spacer(Modifier.height(24.dp))
@@ -291,7 +298,7 @@ fun AnnounceFilterScreen(
             currentHops = state.announceFilterMaxHops,
             onDismiss = { showHopDialog = false },
             onConfirm = { hops ->
-                viewModel.setAnnounceFilterMaxHops(hops)
+                onSetAnnounceFilterMaxHops(hops)
                 showHopDialog = false
             },
         )
@@ -300,7 +307,7 @@ fun AnnounceFilterScreen(
     if (showAddAspectDialog) {
         AddAspectDialog(
             onDismiss = { showAddAspectDialog = false },
-            onAdd = { aspect, result -> viewModel.addAnnounceFilterAspect(aspect, result) },
+            onAdd = onAddAnnounceFilterAspect,
         )
     }
 }

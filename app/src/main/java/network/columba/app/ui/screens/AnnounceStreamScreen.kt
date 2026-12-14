@@ -61,25 +61,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.paging.compose.LazyPagingItems
+import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import network.columba.app.R
+import network.columba.app.data.model.InterfaceType
+import network.columba.app.rns.api.model.NodeType
 import network.columba.app.data.repository.Announce
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.viewmodel.AnnounceRowEdit
-import network.columba.app.rns.api.model.NodeType
 import network.columba.app.ui.components.AnnounceFilterChips
 import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.ui.components.NodeTypeBadge
 import network.columba.app.ui.components.OtherBadge
+import network.columba.app.viewmodel.AnnounceError
+import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.ui.components.PeerCard
 import network.columba.app.ui.components.SearchFilterSummary
 import network.columba.app.ui.components.SearchNoResultsState
 import network.columba.app.ui.components.SearchableTopAppBar
 import network.columba.app.ui.components.simpleVerticalScrollbar
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.messageResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,34 +90,45 @@ fun AnnounceStreamScreen(
     onPeerClick: (destinationHash: String, peerName: String) -> Unit = { _, _ -> },
     onStartChat: (destinationHash: String, peerName: String) -> Unit = { _, _ -> },
     initialFilterType: String? = null,
-    viewModel: AnnounceStreamViewModel = hiltViewModel(),
+    announces: Flow<PagingData<Announce>>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit = {},
+    selectedNodeTypes: Set<NodeType> = setOf(NodeType.PEER),
+    showAudioAnnounces: Boolean = false,
+    selectedInterfaceTypes: Set<InterfaceType> = emptySet(),
+    onNodeTypesChange: (Set<NodeType>) -> Unit = {},
+    onShowAudioChange: (Boolean) -> Unit = {},
+    onInterfaceTypesChange: (Set<InterfaceType>) -> Unit = {},
+    reachableCount: Int = 0,
+    newAnnouncesCount: Int = 0,
+    windowRefreshPending: Boolean = false,
+    rowEdits: Map<String, AnnounceRowEdit> = emptyMap(),
+    isAnnouncing: Boolean = false,
+    announceSuccess: Boolean = false,
+    announceError: AnnounceError? = null,
+    onTriggerAnnounce: () -> Unit = {},
+    onRefreshAnnounces: () -> Unit = {},
+    onToggleContact: (destinationHash: String) -> Unit = {},
+    onDeleteAnnounce: (destinationHash: String) -> Unit = {},
+    onDeleteAllAnnounces: () -> Unit = {},
 ) {
-    val pagingItems = viewModel.announces.collectAsLazyPagingItems()
-    val reachableCount by viewModel.reachableAnnounceCount.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
+    val pagingItems = announces.collectAsLazyPagingItems()
     var isSearching by remember { mutableStateOf(false) }
 
     // M3: back collapses the search surface first; the live query stays visible
     // through the SearchFilterSummary chip in AnnounceStreamContent.
     BackHandler(enabled = isSearching) { isSearching = false }
-    val selectedNodeTypes by viewModel.selectedNodeTypes.collectAsState()
-    val showAudioAnnounces by viewModel.showAudioAnnounces.collectAsState()
-    val selectedInterfaceTypes by viewModel.selectedInterfaceTypes.collectAsState()
-
     // Apply initial filter if provided (e.g., from relay settings "View All Relays...")
     LaunchedEffect(initialFilterType) {
         if (initialFilterType != null) {
             val nodeType = runCatching { NodeType.valueOf(initialFilterType) }.getOrNull()
             if (nodeType != null) {
-                viewModel.updateSelectedNodeTypes(setOf(nodeType))
+                onNodeTypesChange(setOf(nodeType))
             }
         }
     }
 
     // Announce button state
-    val isAnnouncing by viewModel.isAnnouncing.collectAsState()
-    val announceSuccess by viewModel.announceSuccess.collectAsState()
-    val announceError by viewModel.announceError.collectAsState()
     val context = LocalContext.current
 
     // Context menu state
@@ -146,9 +159,6 @@ fun AnnounceStreamScreen(
 
     // Track announces that arrived after the loaded stream was started. The list is frozen
     // while scrolled (GH #1166); the count drives the "new announces" affordance.
-    val newAnnouncesCount by viewModel.newAnnounceCount.collectAsState()
-    val windowRefreshPending by viewModel.windowRefreshPending.collectAsState()
-    val rowEdits by viewModel.rowEdits.collectAsState()
     val hasVisibleRows = hasVisibleAnnounce(pagingItems, rowEdits)
 
     // Check if we're at the top of the list
@@ -161,7 +171,7 @@ fun AnnounceStreamScreen(
     // Reloading replaces every loaded page, so only do it while the viewport is at the top.
     LaunchedEffect(isAtTop, newAnnouncesCount, windowRefreshPending) {
         if (isAtTop && (newAnnouncesCount > 0 || windowRefreshPending)) {
-            viewModel.refreshAnnounces()
+            onRefreshAnnounces()
         }
     }
 
@@ -193,7 +203,7 @@ fun AnnounceStreamScreen(
                 subtitle = pluralStringResource(R.plurals.announce_nodes_in_range, reachableCount, reachableCount),
                 isSearching = isSearching,
                 searchQuery = searchQuery,
-                onSearchQueryChange = { viewModel.searchQuery.value = it },
+                onSearchQueryChange = onSearchQueryChange,
                 onSearchToggle = { isSearching = !isSearching },
                 searchPlaceholder = stringResource(R.string.search_placeholder_name_or_hash),
                 additionalActions = {
@@ -213,7 +223,7 @@ fun AnnounceStreamScreen(
                     }
                     // Announce button
                     IconButton(
-                        onClick = { viewModel.triggerAnnounce() },
+                        onClick = onTriggerAnnounce,
                         enabled = !isAnnouncing,
                     ) {
                         if (isAnnouncing) {
@@ -282,16 +292,16 @@ fun AnnounceStreamScreen(
                     // off), so itemCount is the number of *loaded* rows, not matches — the
                     // number would grow as the user scrolls.
                     matchCount = null,
-                    onClearSearch = { viewModel.searchQuery.value = "" },
+                    onClearSearch = { onSearchQueryChange("") },
                 )
             }
             AnnounceFilterChips(
                 selectedNodeTypes = selectedNodeTypes,
                 showAudio = showAudioAnnounces,
                 selectedInterfaceTypes = selectedInterfaceTypes,
-                onNodeTypesChange = viewModel::updateSelectedNodeTypes,
-                onShowAudioChange = viewModel::updateShowAudioAnnounces,
-                onInterfaceTypesChange = viewModel::updateSelectedInterfaceTypes,
+                onNodeTypesChange = onNodeTypesChange,
+                onShowAudioChange = onShowAudioChange,
+                onInterfaceTypesChange = onInterfaceTypesChange,
                 expanded = filtersExpanded,
                 onExpandRequest = { filtersExpanded = true },
             )
@@ -313,7 +323,7 @@ fun AnnounceStreamScreen(
                                 SearchNoResultsState(
                                     query = searchQuery.trim(),
                                     titleRes = R.string.search_no_results_title_nodes,
-                                    onClearSearch = { viewModel.searchQuery.value = "" },
+                                    onClearSearch = { onSearchQueryChange("") },
                                     modifier = Modifier.fillParentMaxSize(),
                                 )
                             } else {
@@ -338,7 +348,7 @@ fun AnnounceStreamScreen(
                                             onPeerClick(displayed.destinationHash, displayed.peerName)
                                         },
                                         onFavoriteClick = {
-                                            viewModel.toggleContact(displayed.destinationHash)
+                                            onToggleContact(displayed.destinationHash)
                                         },
                                         onLongPress = {
                                             contextMenuAnnounce = displayed
@@ -353,7 +363,7 @@ fun AnnounceStreamScreen(
                                             onDismiss = { showContextMenu = false },
                                             announce = displayed,
                                             onToggleFavorite = {
-                                                viewModel.toggleContact(displayed.destinationHash)
+                                                onToggleContact(displayed.destinationHash)
                                             },
                                             onStartChat = {
                                                 onStartChat(displayed.destinationHash, displayed.peerName)
@@ -382,7 +392,7 @@ fun AnnounceStreamScreen(
                     NewAnnouncesFab(
                         count = newAnnouncesCount,
                         onClick = {
-                            viewModel.refreshAnnounces()
+                            onRefreshAnnounces()
                             coroutineScope.launch { listState.animateScrollToItem(0) }
                         },
                         modifier =
@@ -401,7 +411,7 @@ fun AnnounceStreamScreen(
         DeleteAnnounceDialog(
             peerName = announceForDelete.peerName,
             onConfirm = {
-                viewModel.deleteAnnounce(announceForDelete.destinationHash)
+                onDeleteAnnounce(announceForDelete.destinationHash)
                 showDeleteDialog = false
                 announceToDelete = null
             },
@@ -416,7 +426,7 @@ fun AnnounceStreamScreen(
     if (showClearAllDialog) {
         ClearAllAnnouncesDialog(
             onConfirm = {
-                viewModel.deleteAllAnnounces()
+                onDeleteAllAnnounces()
                 showClearAllDialog = false
             },
             onDismiss = {
@@ -594,7 +604,21 @@ fun PeerContextMenu(
  */
 @Composable
 fun AnnounceStreamContent(
-    viewModel: AnnounceStreamViewModel = hiltViewModel(),
+    announces: Flow<PagingData<Announce>>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit = {},
+    selectedNodeTypes: Set<NodeType> = setOf(NodeType.PEER),
+    showAudioAnnounces: Boolean = false,
+    selectedInterfaceTypes: Set<InterfaceType> = emptySet(),
+    onNodeTypesChange: (Set<NodeType>) -> Unit = {},
+    onShowAudioChange: (Boolean) -> Unit = {},
+    onInterfaceTypesChange: (Set<InterfaceType>) -> Unit = {},
+    newAnnouncesCount: Int = 0,
+    windowRefreshPending: Boolean = false,
+    rowEdits: Map<String, AnnounceRowEdit> = emptyMap(),
+    onRefreshAnnounces: () -> Unit = {},
+    onToggleContact: (destinationHash: String) -> Unit = {},
+    onDeleteAnnounce: (destinationHash: String) -> Unit = {},
     filtersExpanded: Boolean = true,
     onExpandFiltersRequest: () -> Unit = {},
     onPeerClick: (destinationHash: String, peerName: String) -> Unit = { _, _ -> },
@@ -605,11 +629,7 @@ fun AnnounceStreamContent(
     showSearchFilter: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val pagingItems = viewModel.announces.collectAsLazyPagingItems()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val selectedNodeTypes by viewModel.selectedNodeTypes.collectAsState()
-    val showAudioAnnounces by viewModel.showAudioAnnounces.collectAsState()
-    val selectedInterfaceTypes by viewModel.selectedInterfaceTypes.collectAsState()
+    val pagingItems = announces.collectAsLazyPagingItems()
 
     // Context menu state
     var showContextMenu by remember { mutableStateOf(false) }
@@ -624,9 +644,6 @@ fun AnnounceStreamContent(
 
     // Track announces that arrived after the loaded stream was started. The list is frozen
     // while scrolled (GH #1166); the count drives the "new announces" affordance.
-    val newAnnouncesCount by viewModel.newAnnounceCount.collectAsState()
-    val windowRefreshPending by viewModel.windowRefreshPending.collectAsState()
-    val rowEdits by viewModel.rowEdits.collectAsState()
     val hasVisibleRows = hasVisibleAnnounce(pagingItems, rowEdits)
     val coroutineScope = rememberCoroutineScope()
 
@@ -643,7 +660,7 @@ fun AnnounceStreamContent(
     // Reloading replaces every loaded page, so only do it while the viewport is at the top.
     LaunchedEffect(isAtTop, newAnnouncesCount, windowRefreshPending) {
         if (isAtTop && (newAnnouncesCount > 0 || windowRefreshPending)) {
-            viewModel.refreshAnnounces()
+            onRefreshAnnounces()
         }
     }
 
@@ -662,16 +679,16 @@ fun AnnounceStreamContent(
                 // No count: this list is paged, so itemCount counts *loaded* rows
                 // rather than matches (it would grow as the user scrolls).
                 matchCount = null,
-                onClearSearch = { viewModel.searchQuery.value = "" },
+                onClearSearch = { onSearchQueryChange("") },
             )
         }
         AnnounceFilterChips(
             selectedNodeTypes = selectedNodeTypes,
             showAudio = showAudioAnnounces,
             selectedInterfaceTypes = selectedInterfaceTypes,
-            onNodeTypesChange = viewModel::updateSelectedNodeTypes,
-            onShowAudioChange = viewModel::updateShowAudioAnnounces,
-            onInterfaceTypesChange = viewModel::updateSelectedInterfaceTypes,
+            onNodeTypesChange = onNodeTypesChange,
+            onShowAudioChange = onShowAudioChange,
+            onInterfaceTypesChange = onInterfaceTypesChange,
             expanded = filtersExpanded,
             onExpandRequest = onExpandFiltersRequest,
         )
@@ -696,7 +713,7 @@ fun AnnounceStreamContent(
                             SearchNoResultsState(
                                 query = searchQuery.trim(),
                                 titleRes = R.string.search_no_results_title_nodes,
-                                onClearSearch = { viewModel.searchQuery.value = "" },
+                                onClearSearch = { onSearchQueryChange("") },
                                 modifier = Modifier.fillParentMaxSize(),
                             )
                         }
@@ -724,7 +741,7 @@ fun AnnounceStreamContent(
                                             onPeerClick(displayed.destinationHash, displayed.peerName)
                                         },
                                         onFavoriteClick = {
-                                            viewModel.toggleContact(displayed.destinationHash)
+                                            onToggleContact(displayed.destinationHash)
                                         },
                                         onLongPress = {
                                             contextMenuAnnounce = displayed
@@ -739,7 +756,7 @@ fun AnnounceStreamContent(
                                             onDismiss = { showContextMenu = false },
                                             announce = displayed,
                                             onToggleFavorite = {
-                                                viewModel.toggleContact(displayed.destinationHash)
+                                                onToggleContact(displayed.destinationHash)
                                             },
                                             onStartChat = {
                                                 onStartChat(displayed.destinationHash, displayed.peerName)
@@ -769,7 +786,7 @@ fun AnnounceStreamContent(
                 NewAnnouncesFab(
                     count = newAnnouncesCount,
                     onClick = {
-                        viewModel.refreshAnnounces()
+                        onRefreshAnnounces()
                         coroutineScope.launch { listState.animateScrollToItem(0) }
                     },
                     modifier =
@@ -787,7 +804,7 @@ fun AnnounceStreamContent(
         DeleteAnnounceDialog(
             peerName = announceForDelete.peerName,
             onConfirm = {
-                viewModel.deleteAnnounce(announceForDelete.destinationHash)
+                onDeleteAnnounce(announceForDelete.destinationHash)
                 showDeleteDialog = false
                 announceToDelete = null
             },

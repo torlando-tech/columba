@@ -6,13 +6,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.viewmodel.SettingsState
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.AnnounceFilterUiState
 import org.junit.Rule
 import org.junit.rules.RuleChain
 
@@ -37,11 +33,7 @@ abstract class AnnounceFilterScreenReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    protected fun pinnedStateViewModel(): SettingsViewModel {
-        val viewModel = mockk<SettingsViewModel>()
-        every { viewModel.state } returns MutableStateFlow(SettingsState())
-        return viewModel
-    }
+    protected fun pinnedState(): AnnounceFilterUiState = AnnounceFilterUiState()
 
     /**
      * Navigation action and the first persisted switch must be inside the

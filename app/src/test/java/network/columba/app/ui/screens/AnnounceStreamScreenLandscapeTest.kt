@@ -102,8 +102,8 @@ class AnnounceStreamScreenLandscapeTest {
     // ========== Helpers ==========
 
     private fun renderInShortWindow() {
-        val viewModel =
-            AnnounceStreamTestFixtures.announceStreamViewModel(
+        val stub =
+            AnnounceStreamTestFixtures.announceStreamStub(
                 reachableCount = LAST_INDEX,
                 announces = AnnounceStreamTestFixtures.announceRange(LAST_INDEX),
             )
@@ -115,7 +115,7 @@ class AnnounceStreamScreenLandscapeTest {
                 CompositionLocalProvider(
                     LocalWindowSize provides WindowSizeClass.calculateFromSize(DpSize(WINDOW_WIDTH_DP.dp, WINDOW_HEIGHT_DP.dp)),
                 ) {
-                    AnnounceStreamScreen(viewModel = viewModel)
+                    AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(stub)
                 }
             }
         }

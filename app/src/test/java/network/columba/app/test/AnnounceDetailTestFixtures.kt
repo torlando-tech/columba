@@ -1,23 +1,16 @@
 package network.columba.app.test
 
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.repository.Announce
-import network.columba.app.viewmodel.AnnounceStreamViewModel
-import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 
 /**
  * Fixtures for the harness classes over `AnnounceDetailScreen`
  * (`.scratch/ui-extraction-harness/plan-harness.md` §5).
  *
- * The screen reads six flows off [AnnounceStreamViewModel] before it renders anything and calls
- * five more methods through its buttons, so every harness class would otherwise repeat the same
- * eleven `every` lines - and, worse, a test that forgot one would fail with a MockK exception
- * instead of the assertion it meant to make. Everything the screen observes is stubbed here,
- * explicitly, per plan §4 (no relaxed mocks).
+ * The screen renders seven values from [network.columba.app.viewmodel.AnnounceStreamViewModel]
+ * state and calls six more methods through its buttons, so every harness class would otherwise
+ * repeat the same wiring — and, worse, a test that forgot one would fail with a MockK exception
+ * instead of the assertion it meant to make. Everything the screen observes is declared here and
+ * every callback is recorded, per plan §4 (no relaxed mocks).
  */
 object AnnounceDetailTestFixtures {
     const val HASH = "0102030405060708090a0b0c0d0e0f10"
@@ -55,32 +48,54 @@ object AnnounceDetailTestFixtures {
             propagationTransferLimitKb = null,
         )
 
-    fun announceStreamViewModel(
+    /**
+     * Recorded state + callbacks standing in for the hoisted ViewModel seam.
+     * The parameter list mirrors what the screen renders; the callback lists are
+     * what tests assert instead of `verify` on a mocked ViewModel.
+     */
+    @Suppress("detekt:LongParameterList")
+    fun announceDetailStub(
         announce: Announce? = announce(),
         isContact: Boolean = false,
         isMyRelay: Boolean = false,
         isPreferredRelay: Boolean = false,
         linkedAnnounces: List<Announce> = emptyList(),
         transportEnabled: Boolean = false,
-    ): AnnounceStreamViewModel =
-        mockk {
-            every { getAnnounceFlow(any()) } returns MutableStateFlow(announce)
-            every { isContactFlow(any()) } returns MutableStateFlow(isContact)
-            every { isMyRelayFlow(any()) } returns MutableStateFlow(isMyRelay)
-            every { isPreferredRelayFlow(any()) } returns MutableStateFlow(isPreferredRelay)
-            every { getLinkedAnnouncesFlow(any()) } returns MutableStateFlow(linkedAnnounces)
-            every { getRecentInterfaceSightings(any()) } returns MutableStateFlow(emptyList())
-            every { isTransportEnabled } returns MutableStateFlow(transportEnabled)
-            every { toggleContact(any()) } just Runs
-            every { setAsMyRelay(any()) } just Runs
-            every { addToPriorityList(any(), any()) } just Runs
-            every { blockPeer(any(), any(), any(), any()) } just Runs
-            every { unsetRelayAndDelete(any(), any()) } just Runs
-        }
+    ): AnnounceDetailStub =
+        AnnounceDetailStub(
+            announce = announce,
+            isContact = isContact,
+            isMyRelay = isMyRelay,
+            isPreferredRelay = isPreferredRelay,
+            linkedAnnounces = linkedAnnounces,
+            transportEnabled = transportEnabled,
+        )
 
-    fun autoIdentifyViewModel(nodes: Set<String> = emptySet()): NomadNetAutoIdentifyViewModel =
-        mockk {
-            every { autoIdentifyNodes } returns MutableStateFlow(nodes)
-            every { setAutoIdentifyForNode(any(), any()) } just Runs
-        }
+    /** Back-compat alias used by the auto-identify harness class. */
+    fun autoIdentifyNodes(nodes: Set<String> = emptySet()): Set<String> = nodes
+}
+
+/** Recorded invocations of the detail screen's hoisted callbacks. */
+class AnnounceDetailStub(
+    val announce: Announce?,
+    val isContact: Boolean,
+    val isMyRelay: Boolean,
+    val isPreferredRelay: Boolean,
+    val linkedAnnounces: List<Announce>,
+    val transportEnabled: Boolean,
+) {
+    val toggledContacts = mutableListOf<String>()
+    val setAsMyRelays = mutableListOf<String>()
+    val priorityAdds = mutableListOf<Pair<String, String?>>()
+    val blocks = mutableListOf<BlockCall>()
+    val unsets = mutableListOf<Pair<String, Boolean>>()
+    val autoIdentifyWrites = mutableListOf<Pair<String, Boolean>>()
+
+    /** Arguments of one [blockPeer]-shaped callback invocation. */
+    data class BlockCall(
+        val destinationHash: String,
+        val peerName: String,
+        val publicKey: ByteArray?,
+        val blackholeEnabled: Boolean,
+    )
 }

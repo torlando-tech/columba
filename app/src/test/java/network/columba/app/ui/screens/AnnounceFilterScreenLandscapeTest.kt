@@ -24,12 +24,11 @@ import org.robolectric.annotation.Config
 class AnnounceFilterScreenLandscapeTest : AnnounceFilterScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsFilterScreenReachable() {
-        val viewModel = pinnedStateViewModel()
-        composeRule.setContent {
+                composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
                     AnnounceFilterScreen(
-                        viewModel = viewModel,
+                        state = pinnedState(),
                         onNavigateBack = {},
                     )
                 }

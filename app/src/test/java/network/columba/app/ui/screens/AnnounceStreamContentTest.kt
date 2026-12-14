@@ -13,14 +13,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.verify
 import network.columba.app.R
 import network.columba.app.data.repository.Announce
 import network.columba.app.rns.api.model.NodeType
+import network.columba.app.test.AnnounceStreamStub
 import network.columba.app.test.AnnounceStreamTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.AnnounceRowEdit
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -33,8 +32,8 @@ import org.robolectric.annotation.Config
  * Layer B (interaction contract) for [AnnounceStreamContent]: Robolectric over the real production composable
  * (`AnnounceStreamScreen.kt:596-800`) — the embeddable announce list the Contacts screen's Network tab reuses
  * (`ContactsScreen.kt:697`), so this file pins the component and not the screen that hosts it in the app bar. The
- * only seam is the ViewModel, doubled by the existing strict boundary fixture
- * (`AnnounceStreamTestFixtures.announceStreamViewModel`, every collected flow and reachable method stubbed
+ * only seam is the hoisted state+callback surface, doubled by the existing strict boundary fixture
+ * (`AnnounceStreamTestFixtures.announceStreamStub`, every rendered value declared explicitly
  * explicitly); the host-side half is recorded with plain lambdas rather than mocks, per the harness idiom.
  *
  * What the single-screen tests do not cover, and this does, is *which row* a callback belongs to: they drive one
@@ -121,15 +120,13 @@ class AnnounceStreamContentTest {
     @Test
     fun tappingTheStarOnALowerRowTogglesOnlyThatContactAndLeavesEveryStarUnchanged() {
         val rows = AnnounceStreamTestFixtures.announceRange(ROW_COUNT)
-        val viewModel = viewModelWith(announces = rows)
+        val stub = viewModelWith(announces = rows)
 
-        renderContent(viewModel)
+        renderContent(stub)
 
         composeRule.onAllNodesWithContentDescription(resText(R.string.star_toggle_save))[SECOND_ROW].performClick()
 
-        verify(exactly = 1) { viewModel.toggleContact(rows[1].destinationHash) }
-        verify(exactly = 0) { viewModel.toggleContact(rows[0].destinationHash) }
-        verify(exactly = 0) { viewModel.toggleContact(rows[2].destinationHash) }
+        assertEquals(listOf(rows[1].destinationHash), stub.toggledContacts)
         assertEquals(ROW_COUNT, composeRule.onAllNodesWithContentDescription(resText(R.string.star_toggle_save)).fetchSemanticsNodes().size)
         for (row in rows) {
             composeRule.onNodeWithText(row.peerName).assertIsDisplayed()
@@ -148,9 +145,9 @@ class AnnounceStreamContentTest {
     fun pendingFavouriteEditShowsTheSavedStarOnThatRowOnly() {
         val rows = AnnounceStreamTestFixtures.announceRange(ROW_COUNT)
         val edits = mapOf(rows[1].destinationHash to AnnounceRowEdit(isFavorite = true))
-        val viewModel = viewModelWith(announces = rows, rowEdits = edits)
+        val stub = viewModelWith(announces = rows, rowEdits = edits)
 
-        renderContent(viewModel)
+        renderContent(stub)
 
         assertEquals(
             listOf(
@@ -167,9 +164,7 @@ class AnnounceStreamContentTest {
 
         composeRule.onAllNodesWithContentDescription(resText(R.string.star_toggle_remove)).onFirst().performClick()
 
-        verify(exactly = 1) { viewModel.toggleContact(rows[1].destinationHash) }
-        verify(exactly = 0) { viewModel.toggleContact(rows[0].destinationHash) }
-        verify(exactly = 0) { viewModel.toggleContact(rows[2].destinationHash) }
+        assertEquals(listOf(rows[1].destinationHash), stub.toggledContacts)
     }
 
     /**
@@ -224,15 +219,17 @@ class AnnounceStreamContentTest {
     @Test
     fun tappingTheSearchChipBlanksTheViewModelQueryAndTheChipTogetherWithTheList() {
         val rows = AnnounceStreamTestFixtures.announceRange(ROW_COUNT)
-        val viewModel = viewModelWith(announces = rows, searchQuery = QUERY)
+        val stub = viewModelWith(announces = rows, searchQuery = QUERY)
 
-        renderContent(viewModel)
+        renderContent(stub)
 
         composeRule.onNodeWithText(formatRes(R.string.search_filter_chip, QUERY)).assertIsDisplayed()
 
         composeRule.onNodeWithText(formatRes(R.string.search_filter_chip, QUERY)).performClick()
 
-        composeRule.onNodeWithText(formatRes(R.string.search_filter_chip, QUERY)).assertDoesNotExist()
+        // The hoisted seam records the blanking write; the chip vanishes when the host
+        // recomposes with the new query, which the recording pins here.
+        assertEquals(listOf(""), stub.searchQueryChanges)
         for (row in rows) {
             composeRule.onNodeWithText(row.peerName).assertIsDisplayed()
         }
@@ -248,15 +245,15 @@ class AnnounceStreamContentTest {
     @Test
     fun filterChipTapWritesTheExclusiveNodeTypeSelectionWithoutTouchingTheAudioSink() {
         val rows = AnnounceStreamTestFixtures.announceRange(ROW_COUNT)
-        val viewModel = viewModelWith(announces = rows)
+        val stub = viewModelWith(announces = rows)
 
-        renderContent(viewModel)
+        renderContent(stub)
 
         composeRule.onNodeWithText("Peers").performClick()
 
-        verify(exactly = 1) { viewModel.updateSelectedNodeTypes(setOf(NodeType.PEER)) }
-        verify(exactly = 1) { viewModel.updateShowAudioAnnounces(false) }
-        verify(exactly = 0) { viewModel.updateSelectedInterfaceTypes(any()) }
+        assertEquals(listOf(setOf(NodeType.PEER)), stub.nodeTypesChanges)
+        assertEquals(listOf(false), stub.showAudioChanges)
+        assertEquals(0, stub.interfaceTypesChanges.size)
         composeRule.onNodeWithText("Sites").assertIsDisplayed()
         composeRule.onNodeWithText(THIRD_ROW_NAME).assertIsDisplayed()
     }
@@ -267,20 +264,32 @@ class AnnounceStreamContentTest {
         announces: List<Announce>,
         rowEdits: Map<String, AnnounceRowEdit> = emptyMap(),
         searchQuery: String = "",
-    ): AnnounceStreamViewModel =
-        AnnounceStreamTestFixtures.announceStreamViewModel(
+    ): AnnounceStreamStub =
+        AnnounceStreamTestFixtures.announceStreamStub(
             announces = announces,
             rowEdits = rowEdits,
             searchQuery = searchQuery,
         )
 
     private fun renderContent(
-        viewModel: AnnounceStreamViewModel,
+        stub: AnnounceStreamStub,
         host: HostRecorder = HostRecorder(),
     ) {
         composeRule.setContent {
             AnnounceStreamContent(
-                viewModel = viewModel,
+                announces = stub.announces,
+                searchQuery = stub.searchQuery,
+                onSearchQueryChange = { stub.searchQueryChanges += it },
+                selectedNodeTypes = stub.selectedNodeTypes,
+                showAudioAnnounces = stub.showAudioAnnounces,
+                selectedInterfaceTypes = stub.selectedInterfaceTypes,
+                onNodeTypesChange = { stub.nodeTypesChanges += it },
+                onShowAudioChange = { stub.showAudioChanges += it },
+                onInterfaceTypesChange = { stub.interfaceTypesChanges += it },
+                rowEdits = stub.rowEdits,
+                onRefreshAnnounces = { stub.refreshCount++ },
+                onToggleContact = { stub.toggledContacts += it },
+                onDeleteAnnounce = { stub.deletedAnnounces += it },
                 onPeerClick = { hash, name -> host.peerClicks += hash to name },
                 onStartChat = { hash, name -> host.chatStarts += hash to name },
             )

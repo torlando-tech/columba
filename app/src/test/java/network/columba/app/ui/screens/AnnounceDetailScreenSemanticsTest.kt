@@ -5,10 +5,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import network.columba.app.test.AnnounceDetailStub
 import network.columba.app.test.AnnounceDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,7 +58,7 @@ class AnnounceDetailScreenSemanticsTest {
     @Test
     fun announceDetail_lxmfDeliveryPeer_recordsTreeWithStartChat() {
         render(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Peer",
@@ -82,7 +82,7 @@ class AnnounceDetailScreenSemanticsTest {
     @Test
     fun announceDetail_propagationNode_recordsTreeWithRelayActions() {
         render(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures
                         .announce(
@@ -114,7 +114,7 @@ class AnnounceDetailScreenSemanticsTest {
     @Test
     fun announceDetail_relayAlreadyOwned_recordsDisabledRelayActions() {
         render(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures
                         .announce(
@@ -143,7 +143,7 @@ class AnnounceDetailScreenSemanticsTest {
     @Test
     fun announceDetail_nomadNetNodeAutoIdentified_recordsBrowseAndSwitch() {
         render(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Site",
@@ -168,7 +168,7 @@ class AnnounceDetailScreenSemanticsTest {
 
     @Test
     fun announceDetail_nodeMissing_recordsNotFoundState() {
-        render(AnnounceDetailTestFixtures.announceStreamViewModel(announce = null))
+        render(AnnounceDetailTestFixtures.announceDetailStub(announce = null))
 
         // The not-found branch renders no cards, so there is no timestamp to fold out.
         val tree = clocklessTree(requiresTimestamp = false)
@@ -185,7 +185,7 @@ class AnnounceDetailScreenSemanticsTest {
 
     @Test
     fun announceDetail_blockDialog_recordsDialogOverScreen() {
-        render(AnnounceDetailTestFixtures.announceStreamViewModel())
+        render(AnnounceDetailTestFixtures.announceDetailStub())
 
         composeTestRule.onNodeWithText("Block").performClick()
         composeTestRule.waitForIdle()
@@ -205,7 +205,7 @@ class AnnounceDetailScreenSemanticsTest {
     // ========== Helpers ==========
 
     private fun render(
-        viewModel: AnnounceStreamViewModel,
+        stub: AnnounceDetailStub,
         autoIdentifyNodes: Set<String> = emptySet(),
     ) {
         composeTestRule.setContent {
@@ -215,8 +215,13 @@ class AnnounceDetailScreenSemanticsTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = viewModel,
-                    autoIdentifyViewModel = AnnounceDetailTestFixtures.autoIdentifyViewModel(autoIdentifyNodes),
+                    announce = stub.announce,
+                    isContact = stub.isContact,
+                    isMyRelay = stub.isMyRelay,
+                    isPreferredRelay = stub.isPreferredRelay,
+                    linkedAnnounces = stub.linkedAnnounces,
+                    isTransportEnabled = stub.transportEnabled,
+                    autoIdentifyNodes = autoIdentifyNodes,
                 )
             }
         }

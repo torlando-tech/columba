@@ -18,19 +18,20 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.verify
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.repository.Announce
 import network.columba.app.rns.api.model.NodeType
+import network.columba.app.test.AnnounceStreamStub
 import network.columba.app.test.AnnounceStreamTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
 import network.columba.app.viewmodel.AnnounceError
 import network.columba.app.viewmodel.AnnounceRowEdit
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,7 +64,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Discovered Nodes").assertIsDisplayed()
@@ -74,7 +75,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(reachableCount = 5)
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("5 nodes in range (active paths)").assertIsDisplayed()
@@ -85,7 +86,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("Announce now").assertIsDisplayed()
@@ -98,7 +99,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(isAnnouncing = false)
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("Announce now").assertIsEnabled()
@@ -109,7 +110,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(isAnnouncing = true)
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // When announcing, the Campaign icon is replaced with a progress indicator
@@ -119,18 +120,15 @@ class AnnounceStreamScreenTest {
 
     @Test
     fun announceButton_click_triggersTriggerAnnounce() {
-        var triggerAnnounceCalled = false
         val mockViewModel = createMockAnnounceStreamViewModel()
-        every { mockViewModel.triggerAnnounce() } answers { triggerAnnounceCalled = true }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("Announce now").performClick()
 
-        verify { mockViewModel.triggerAnnounce() }
-        assertTrue("triggerAnnounce() should be called when button is clicked", triggerAnnounceCalled)
+        assertTrue("triggerAnnounce() should be called when button is clicked", mockViewModel.triggeredAnnouncements > 0)
     }
 
     // ========== Filter Toggle Button Tests (GH issue #922) ==========
@@ -143,7 +141,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("Hide filters").assertIsDisplayed()
@@ -162,7 +160,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Peers").assertIsDisplayed()
@@ -183,7 +181,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // Initial state: expanded — chips visible, no pill row.
@@ -202,7 +200,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("Search").assertIsDisplayed()
@@ -213,7 +211,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // Initially search bar is hidden
@@ -231,7 +229,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(searchQuery = "alice")
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // Open search: the chip is redundant while the bar shows the query
@@ -250,7 +248,7 @@ class AnnounceStreamScreenTest {
 
         composeTestRule.setContent {
             BackHandler { hostBackInvoked = true }
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("Search").performClick()
@@ -259,7 +257,7 @@ class AnnounceStreamScreenTest {
         composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
 
         assertEquals(false, hostBackInvoked)
-        assertEquals("alice", mockViewModel.searchQuery.value)
+        assertEquals("alice", mockViewModel.searchQuery)
         composeTestRule.onNodeWithText("Filtering: \"alice\"").assertIsDisplayed()
     }
 
@@ -278,7 +276,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamContent(viewModel = mockViewModel, showSearchFilter = true)
+            AnnounceStreamTestFixtures.AnnounceStreamContentWithStub(mockViewModel, showSearchFilter = true)
         }
 
         composeTestRule.onNodeWithText("Filtering: \"alice\"").assertIsDisplayed()
@@ -291,7 +289,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(searchQuery = "alice")
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("No nodes match \"alice\"").assertIsDisplayed()
@@ -305,7 +303,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("No nodes discovered yet").assertIsDisplayed()
@@ -316,7 +314,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Listening for announces...").assertIsDisplayed()
@@ -339,7 +337,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // Chip rows should render without any interaction — aspect row labels.
@@ -354,7 +352,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel()
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // Interface chip row is a LazyRow; later chips ("Other") sit past the
@@ -373,13 +371,9 @@ class AnnounceStreamScreenTest {
         // Default = canonical All state ({PEER, NODE, PROPAGATION_NODE} + audio).
         // Exclusive: tap "Sites" should narrow to just NODE and drop audio.
         val mockViewModel = createMockAnnounceStreamViewModel()
-        var capturedTypes: Set<NodeType>? = null
-        var capturedShowAudio: Boolean? = null
-        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { capturedTypes = firstArg() }
-        every { mockViewModel.updateShowAudioAnnounces(any()) } answers { capturedShowAudio = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Sites").performClick()
@@ -387,12 +381,12 @@ class AnnounceStreamScreenTest {
         assertEquals(
             "Exclusive: tapping Sites from All should narrow to NODE only, not append",
             setOf(NodeType.NODE),
-            capturedTypes,
+            mockViewModel.nodeTypesChanges.lastOrNull(),
         )
         assertEquals(
             "Exclusive: selecting a non-audio aspect should deselect audio",
             false,
-            capturedShowAudio,
+            mockViewModel.showAudioChanges.lastOrNull(),
         )
     }
 
@@ -401,19 +395,15 @@ class AnnounceStreamScreenTest {
         // Default = canonical All. Audio is exclusive too: tapping it should
         // drop every node type so only PHONE/audio announces remain visible.
         val mockViewModel = createMockAnnounceStreamViewModel()
-        var capturedTypes: Set<NodeType>? = null
-        var capturedShowAudio: Boolean? = null
-        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { capturedTypes = firstArg() }
-        every { mockViewModel.updateShowAudioAnnounces(any()) } answers { capturedShowAudio = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Audio").performClick()
 
-        assertEquals(emptySet<NodeType>(), capturedTypes)
-        assertEquals(true, capturedShowAudio)
+        assertEquals(emptySet<NodeType>(), mockViewModel.nodeTypesChanges.lastOrNull())
+        assertEquals(true, mockViewModel.showAudioChanges.lastOrNull())
     }
 
     @Test
@@ -426,13 +416,9 @@ class AnnounceStreamScreenTest {
                 selectedNodeTypes = setOf(NodeType.PEER),
                 showAudioAnnounces = false,
             )
-        var capturedTypes: Set<NodeType>? = null
-        var capturedShowAudio: Boolean? = null
-        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { capturedTypes = firstArg() }
-        every { mockViewModel.updateShowAudioAnnounces(any()) } answers { capturedShowAudio = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // Aspect row's "All" is the first node; interface row has its own "All".
@@ -442,12 +428,12 @@ class AnnounceStreamScreenTest {
         assertEquals(
             "Tapping All should restore the full node-type set",
             setOf(NodeType.PEER, NodeType.NODE, NodeType.PROPAGATION_NODE),
-            capturedTypes,
+            mockViewModel.nodeTypesChanges.lastOrNull(),
         )
         assertEquals(
             "Tapping All should re-enable audio",
             true,
-            capturedShowAudio,
+            mockViewModel.showAudioChanges.lastOrNull(),
         )
     }
 
@@ -463,19 +449,15 @@ class AnnounceStreamScreenTest {
                 selectedNodeTypes = setOf(NodeType.PEER, NodeType.NODE),
                 showAudioAnnounces = false,
             )
-        var capturedTypes: Set<NodeType>? = null
-        var capturedShowAudio: Boolean? = null
-        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { capturedTypes = firstArg() }
-        every { mockViewModel.updateShowAudioAnnounces(any()) } answers { capturedShowAudio = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Relays").performClick()
 
-        assertEquals(setOf(NodeType.PROPAGATION_NODE), capturedTypes)
-        assertEquals(false, capturedShowAudio)
+        assertEquals(setOf(NodeType.PROPAGATION_NODE), mockViewModel.nodeTypesChanges.lastOrNull())
+        assertEquals(false, mockViewModel.showAudioChanges.lastOrNull())
     }
 
     @Test
@@ -488,13 +470,9 @@ class AnnounceStreamScreenTest {
                 selectedNodeTypes = setOf(NodeType.PEER),
                 showAudioAnnounces = false,
             )
-        var capturedTypes: Set<NodeType>? = null
-        var capturedShowAudio: Boolean? = null
-        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { capturedTypes = firstArg() }
-        every { mockViewModel.updateShowAudioAnnounces(any()) } answers { capturedShowAudio = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Peers").performClick()
@@ -502,12 +480,12 @@ class AnnounceStreamScreenTest {
         assertEquals(
             "Re-tapping the only active aspect should snap to all node types",
             setOf(NodeType.PEER, NodeType.NODE, NodeType.PROPAGATION_NODE),
-            capturedTypes,
+            mockViewModel.nodeTypesChanges.lastOrNull(),
         )
         assertEquals(
             "Snap-back should also re-enable showAudioAnnounces to match All-chip semantics",
             true,
-            capturedShowAudio,
+            mockViewModel.showAudioChanges.lastOrNull(),
         )
     }
 
@@ -515,19 +493,14 @@ class AnnounceStreamScreenTest {
     fun filterChips_tappingInterface_selectsExclusively() {
         // No interface restriction initially. Tapping TCP picks just TCP.
         val mockViewModel = createMockAnnounceStreamViewModel()
-        var capturedInterfaces: Set<InterfaceType>? = null
-        every {
-            mockViewModel.updateSelectedInterfaceTypes(any())
-        } answers { capturedInterfaces = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("TCP").performClick()
 
-        verify { mockViewModel.updateSelectedInterfaceTypes(setOf(InterfaceType.TCP_CLIENT)) }
-        assertEquals(setOf(InterfaceType.TCP_CLIENT), capturedInterfaces)
+        assertEquals(setOf(InterfaceType.TCP_CLIENT), mockViewModel.interfaceTypesChanges.lastOrNull())
     }
 
     @Test
@@ -538,13 +511,9 @@ class AnnounceStreamScreenTest {
             createMockAnnounceStreamViewModel(
                 selectedInterfaceTypes = setOf(InterfaceType.RNODE),
             )
-        var capturedInterfaces: Set<InterfaceType>? = null
-        every {
-            mockViewModel.updateSelectedInterfaceTypes(any())
-        } answers { capturedInterfaces = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("TCP").performClick()
@@ -552,7 +521,7 @@ class AnnounceStreamScreenTest {
         assertEquals(
             "Exclusive: tapping TCP while RNode was active should replace, not combine",
             setOf(InterfaceType.TCP_CLIENT),
-            capturedInterfaces,
+            mockViewModel.interfaceTypesChanges.lastOrNull(),
         )
     }
 
@@ -566,13 +535,9 @@ class AnnounceStreamScreenTest {
             createMockAnnounceStreamViewModel(
                 selectedInterfaceTypes = setOf(InterfaceType.TCP_CLIENT, InterfaceType.RNODE),
             )
-        var capturedInterfaces: Set<InterfaceType>? = null
-        every {
-            mockViewModel.updateSelectedInterfaceTypes(any())
-        } answers { capturedInterfaces = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Bluetooth").performClick()
@@ -580,7 +545,7 @@ class AnnounceStreamScreenTest {
         assertEquals(
             "Exclusive: tapping Bluetooth from a messy multi-type state should narrow to BLE only",
             setOf(InterfaceType.BLE),
-            capturedInterfaces,
+            mockViewModel.interfaceTypesChanges.lastOrNull(),
         )
     }
 
@@ -591,13 +556,9 @@ class AnnounceStreamScreenTest {
             createMockAnnounceStreamViewModel(
                 selectedInterfaceTypes = setOf(InterfaceType.TCP_CLIENT),
             )
-        var capturedInterfaces: Set<InterfaceType>? = null
-        every {
-            mockViewModel.updateSelectedInterfaceTypes(any())
-        } answers { capturedInterfaces = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("TCP").performClick()
@@ -605,7 +566,7 @@ class AnnounceStreamScreenTest {
         assertEquals(
             "Tapping the only-active interface chip should snap back to All (empty)",
             emptySet<InterfaceType>(),
-            capturedInterfaces,
+            mockViewModel.interfaceTypesChanges.lastOrNull(),
         )
     }
 
@@ -613,82 +574,88 @@ class AnnounceStreamScreenTest {
 
     @Test
     fun newAnnounces_whileAtTop_reloadOnceWithoutWaitingBanner() {
-        val counts = MutableStateFlow(0)
+        var counts by mutableStateOf(0)
         val mockViewModel = createMockAnnounceStreamViewModel()
-        every { mockViewModel.newAnnounceCount } returns counts
 
         composeTestRule.setContent {
-            AnnounceStreamContent(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamContentWithStub(
+                mockViewModel,
+                newAnnouncesCount = counts,
+            )
         }
         composeTestRule.waitForIdle()
 
-        counts.value = 2
+        counts = 2
         composeTestRule.waitForIdle()
 
         // The reload happens on the count change; a static non-zero count must not spin it.
-        verify(exactly = 1) { mockViewModel.refreshAnnounces() }
+        assertEquals(1, mockViewModel.refreshCount)
         composeTestRule.onNodeWithContentDescription(str(R.string.announce_scroll_to_top)).assertDoesNotExist()
     }
 
     @Test
     fun newAnnounces_whileScrolled_showBannerAndReloadOnlyOnRequest() {
-        val counts = MutableStateFlow(0)
+        var counts by mutableStateOf(0)
         val announces = (0 until 20).map { index -> testAnnounce(index) }
         val mockViewModel = createMockAnnounceStreamViewModel(announces = announces)
-        every { mockViewModel.newAnnounceCount } returns counts
 
         composeTestRule.setContent {
-            AnnounceStreamContent(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamContentWithStub(
+                mockViewModel,
+                newAnnouncesCount = counts,
+            )
         }
         composeTestRule
             .onNode(hasScrollAction() and hasAnyDescendant(hasText("Peer 0")))
             .performScrollToIndex(5)
         composeTestRule.waitForIdle()
 
-        counts.value = 3
+        counts = 3
         composeTestRule.waitForIdle()
 
         // Scrolled viewport: new announces must not replace loaded pages.
-        verify(exactly = 0) { mockViewModel.refreshAnnounces() }
+        assertEquals(0, mockViewModel.refreshCount)
         composeTestRule.onNodeWithContentDescription(str(R.string.announce_scroll_to_top)).assertIsDisplayed()
         composeTestRule.onNodeWithText("3").assertIsDisplayed()
 
         composeTestRule.onNodeWithContentDescription(str(R.string.announce_scroll_to_top)).performClick()
         composeTestRule.waitForIdle()
-        verify(atLeast = 1) { mockViewModel.refreshAnnounces() }
+        assertTrue(mockViewModel.refreshCount >= 1)
     }
 
     private fun str(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     @Test
     fun deletingAllCardsWhileScrolled_keepsArrivalsReloading() {
-        val counts = MutableStateFlow(0)
-        val edits = MutableStateFlow<Map<String, AnnounceRowEdit>>(emptyMap())
+        var counts by mutableStateOf(0)
+        var edits by mutableStateOf<Map<String, AnnounceRowEdit>>(emptyMap())
         val announces = (0 until 20).map { index -> testAnnounce(index) }
         val mockViewModel =
             createMockAnnounceStreamViewModel(
                 announces = announces,
-                rowEditsState = edits,
             )
-        every { mockViewModel.newAnnounceCount } returns counts
 
         composeTestRule.setContent {
-            AnnounceStreamContent(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamContentWithStub(
+                mockViewModel,
+                newAnnouncesCount = counts,
+                rowEdits = edits,
+            )
         }
         composeTestRule
             .onNode(hasScrollAction() and hasAnyDescendant(hasText("Peer 0")))
             .performScrollToIndex(5)
         composeTestRule.waitForIdle()
 
-        edits.value = announces.associate { it.destinationHash to AnnounceRowEdit(isDeleted = true) }
+        edits = announces.associate { it.destinationHash to AnnounceRowEdit(isDeleted = true) }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("No nodes discovered yet").assertIsDisplayed()
 
         // The list stays mounted, so the scroll position clamps to the top and a later
         // arrival still reloads it instead of leaving the tab stuck on the empty state.
-        counts.value = 1
+        counts = 1
         composeTestRule.waitForIdle()
-        verify { mockViewModel.refreshAnnounces() }
+        assertTrue(mockViewModel.refreshCount >= 1)
     }
 
     private fun testAnnounce(index: Int) =
@@ -712,7 +679,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("Peer 0").assertIsDisplayed()
@@ -733,7 +700,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithText("No nodes discovered yet").assertIsDisplayed()
@@ -756,8 +723,8 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(
-                viewModel = mockViewModel,
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(
+                mockViewModel,
                 onPeerClick = { hash, name ->
                     openedHash = hash
                     openedName = name
@@ -775,11 +742,9 @@ class AnnounceStreamScreenTest {
     fun announceStreamScreen_starOnCard_togglesContactForThatRowOnly() {
         val peer = AnnounceStreamTestFixtures.announce(peerName = "Alice Relay")
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
-        var toggledHash: String? = null
-        every { mockViewModel.toggleContact(any()) } answers { toggledHash = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         // The star is nested inside the card's combinedClickable, so it is only addressable
@@ -791,7 +756,7 @@ class AnnounceStreamScreenTest {
         assertEquals(
             "the star must save exactly the announce it sits on",
             peer.destinationHash,
-            toggledHash,
+            mockViewModel.toggledContacts.lastOrNull(),
         )
     }
 
@@ -807,7 +772,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule
@@ -825,8 +790,8 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(
-                viewModel = mockViewModel,
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(
+                mockViewModel,
                 onPeerClick = { _, _ -> detailsOpened = true },
             )
         }
@@ -843,14 +808,14 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
         openContextMenu("Alice Relay")
 
         composeTestRule.onNodeWithText("Save Peer").performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { mockViewModel.toggleContact(peer.destinationHash) }
+        assertEquals(listOf(peer.destinationHash), mockViewModel.toggledContacts)
         assertTrue("the menu must dismiss itself after acting", !contextMenuIsOpen())
     }
 
@@ -862,8 +827,8 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(
-                viewModel = mockViewModel,
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(
+                mockViewModel,
                 onStartChat = { hash, name ->
                     chatHash = hash
                     chatName = name
@@ -887,7 +852,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel, onStartChat = { _, _ -> chatRequested = true })
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel, onStartChat = { _, _ -> chatRequested = true })
         }
         openContextMenu("Weather Station")
 
@@ -904,8 +869,8 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(
-                viewModel = mockViewModel,
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(
+                mockViewModel,
                 onPeerClick = { hash, name ->
                     openedHash = hash
                     openedName = name
@@ -930,7 +895,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
         openContextMenu("Alice Relay")
         composeTestRule.onNodeWithText("Delete").performClick()
@@ -938,7 +903,7 @@ class AnnounceStreamScreenTest {
         composeTestRule.onNodeWithText("Delete Announce?").assertIsDisplayed()
         composeTestRule.onNodeWithText("Delete").performClick()
 
-        verify(exactly = 1) { mockViewModel.deleteAnnounce(peer.destinationHash) }
+        assertEquals(listOf(peer.destinationHash), mockViewModel.deletedAnnounces)
         composeTestRule.onNodeWithText("Delete Announce?").assertDoesNotExist()
     }
 
@@ -948,14 +913,14 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(announces = listOf(peer))
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
         openContextMenu("Alice Relay")
         composeTestRule.onNodeWithText("Delete").performClick()
 
         composeTestRule.onNodeWithText("Cancel").performClick()
 
-        verify(exactly = 0) { mockViewModel.deleteAnnounce(any()) }
+        assertTrue(mockViewModel.deletedAnnounces.isEmpty())
         // Cancel must take the confirmation away. The list is rendered behind the dialog, so
         // "the row is still visible" cannot tell a dismissed dialog from one that stayed open.
         composeTestRule.onNodeWithText("Delete Announce?").assertDoesNotExist()
@@ -970,7 +935,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("More options").performClick()
@@ -979,7 +944,7 @@ class AnnounceStreamScreenTest {
         composeTestRule.onNodeWithText("Clear All Announces?").assertIsDisplayed()
         composeTestRule.onNodeWithText("Clear All").performClick()
 
-        verify(exactly = 1) { mockViewModel.deleteAllAnnounces() }
+        assertEquals(1, mockViewModel.deletedAllAnnounces)
         // Same on the confirm path: a confirmation that stays open after acting would keep
         // blocking the tab.
         composeTestRule.onNodeWithText("Clear All Announces?").assertDoesNotExist()
@@ -993,7 +958,7 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(mockViewModel)
         }
 
         composeTestRule.onNodeWithContentDescription("More options").performClick()
@@ -1001,7 +966,7 @@ class AnnounceStreamScreenTest {
 
         composeTestRule.onNodeWithText("Cancel").performClick()
 
-        verify(exactly = 0) { mockViewModel.deleteAllAnnounces() }
+        assertEquals(0, mockViewModel.deletedAllAnnounces)
         composeTestRule.onNodeWithText("Clear All Announces?").assertDoesNotExist()
         composeTestRule.onNodeWithText("Peer 0").assertIsDisplayed()
     }
@@ -1011,17 +976,18 @@ class AnnounceStreamScreenTest {
         // Reached from relay settings' "View All Relays...", which must land on the tab
         // already filtered to that node type.
         val mockViewModel = createMockAnnounceStreamViewModel()
-        var requestedTypes: Set<NodeType>? = null
-        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { requestedTypes = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel, initialFilterType = "PROPAGATION_NODE")
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(
+                mockViewModel,
+                initialFilterType = "PROPAGATION_NODE",
+            )
         }
 
         assertEquals(
             "the forwarded name must preselect exactly that node type",
             setOf(NodeType.PROPAGATION_NODE),
-            requestedTypes,
+            mockViewModel.nodeTypesChanges.lastOrNull(),
         )
     }
 
@@ -1030,18 +996,19 @@ class AnnounceStreamScreenTest {
         // A name the enum does not know must degrade to "no filter", not to an empty
         // selection, which would render an empty list.
         val mockViewModel = createMockAnnounceStreamViewModel()
-        var requestedTypes: Set<NodeType>? = null
-        every { mockViewModel.updateSelectedNodeTypes(any()) } answers { requestedTypes = firstArg() }
 
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = mockViewModel, initialFilterType = "NOT_A_NODE_TYPE")
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(
+                mockViewModel,
+                initialFilterType = "NOT_A_NODE_TYPE",
+            )
         }
         composeTestRule.waitForIdle()
 
         assertEquals(
             "an unknown node-type name must not touch the filter at all",
             null,
-            requestedTypes,
+            mockViewModel.nodeTypesChanges.lastOrNull(),
         )
         // The user-visible consequence: the tab keeps the unfiltered "All" selection rather
         // than falling through to an empty selection, which would render a blank list.
@@ -1058,8 +1025,8 @@ class AnnounceStreamScreenTest {
             )
 
         composeTestRule.setContent {
-            AnnounceStreamContent(
-                viewModel = mockViewModel,
+            AnnounceStreamTestFixtures.AnnounceStreamContentWithStub(
+                mockViewModel,
                 filtersExpanded = false,
                 onExpandFiltersRequest = { expansionRequested = true },
             )
@@ -1077,7 +1044,7 @@ class AnnounceStreamScreenTest {
         val mockViewModel = createMockAnnounceStreamViewModel(searchQuery = "alice")
 
         composeTestRule.setContent {
-            AnnounceStreamContent(viewModel = mockViewModel, showSearchFilter = false)
+            AnnounceStreamTestFixtures.AnnounceStreamContentWithStub(mockViewModel, showSearchFilter = false)
         }
 
         composeTestRule.onNodeWithText("Filtering: \"alice\"").assertDoesNotExist()
@@ -1110,8 +1077,8 @@ class AnnounceStreamScreenTest {
     // ========== Test Helpers ==========
     // Delegates to the harness fixture so the announce-stream layers (A: semantics
     // goldens, C: font scale / landscape) and these interaction tests share one mirror
-    // of the ViewModel's flow surface: a flow the screen starts collecting has to be
-    // stubbed once, and an unstubbed call still fails loudly instead of defaulting.
+    // of the screen's state surface: a value the screen starts rendering has to be
+    // declared once, and an undeclared default still fails loudly in review.
     // Grouping the parameters into a config object would obscure that 1:1 mirror;
     // @Suppress is the right call per the no-baseline-bumps rule.
     @Suppress("detekt:LongParameterList")
@@ -1130,9 +1097,8 @@ class AnnounceStreamScreenTest {
         searchQuery: String = "",
         announces: List<Announce> = emptyList(),
         rowEdits: Map<String, AnnounceRowEdit> = emptyMap(),
-        rowEditsState: MutableStateFlow<Map<String, AnnounceRowEdit>>? = null,
-    ): AnnounceStreamViewModel =
-        AnnounceStreamTestFixtures.announceStreamViewModel(
+    ): AnnounceStreamStub =
+        AnnounceStreamTestFixtures.announceStreamStub(
             reachableCount = reachableCount,
             isAnnouncing = isAnnouncing,
             announceSuccess = announceSuccess,
@@ -1143,6 +1109,5 @@ class AnnounceStreamScreenTest {
             searchQuery = searchQuery,
             announces = announces,
             rowEdits = rowEdits,
-            rowEditsState = rowEditsState,
         )
 }

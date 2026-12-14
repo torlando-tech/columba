@@ -30,14 +30,13 @@ class PropagationNodesScreenFontScaleTest : PropagationNodesScreenReachabilityFi
 
     @Test
     fun largeFont_keepsPropagationNodesScreenReachable() {
-        val viewModel = pinnedNodesViewModel()
-        composeRule.setContent {
+                composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
                         PropagationNodesScreen(
+                            state = pinnedNodesState(),
                             onBackClick = {},
-                            viewModel = viewModel,
                         )
                     }
                 }

@@ -35,7 +35,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,14 +47,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import network.columba.app.data.repository.Announce
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.ui.components.PropagationNodeReorderList
 import network.columba.app.ui.components.localizedHashErrorText
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.DestinationHashValidator
-import network.columba.app.viewmodel.PropagationNodesViewModel
+import network.columba.app.viewmodel.PropagationNodesUiState
 
 /**
  * Dedicated M3 screen for managing the preferred propagation-node list (ticket 05).
@@ -65,20 +64,30 @@ import network.columba.app.viewmodel.PropagationNodesViewModel
  * currently-active relay, and the two add affordances (from live announces / by
  * destination hash). Reached from the "Message Delivery & Retrieval" settings card.
  *
- * The screen is a pure render of [PropagationNodesViewModel.state]; the transport
+ * The screen is a pure render of [state]; the transport
  * switcher, list, and active indicator are all derived from the policy writer that
  * ticket 03 wired, so this screen only *sets* intent — it never owns the relay.
  *
+ * @param state The pure UI state emitted by [network.columba.app.viewmodel.PropagationNodesViewModel].
  * @param onBackClick Pop the nav back stack (return to Settings).
- * @param viewModel Injected Hilt view model (overridable in tests).
+ * @param onLoadSavedRelayCandidates Loads the "Saved relays" add-tab candidates (one-shot).
+ * @param onLoadTopCandidates Loads the "From announces" add-tab candidates (one-shot).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PropagationNodesScreen(
+    state: PropagationNodesUiState,
     onBackClick: () -> Unit = {},
-    viewModel: PropagationNodesViewModel = hiltViewModel(),
+    onReorder: (orderedDestinationHashes: List<String>) -> Unit = {},
+    onRestrictionChange: (destinationHash: String, networkRestriction: String) -> Unit = { _, _ -> },
+    onRemove: (destinationHash: String) -> Unit = {},
+    onSetActiveNow: (destinationHash: String) -> Unit = {},
+    onImportCurrentRelay: () -> Unit = {},
+    onAddFromAnnounce: (announce: Announce) -> Unit = {},
+    onAddByHash: (destinationHash: String, nickname: String?) -> Unit = { _, _ -> },
+    onLoadSavedRelayCandidates: suspend () -> List<Announce> = { emptyList() },
+    onLoadTopCandidates: suspend () -> List<Announce> = { emptyList() },
 ) {
-    val state by viewModel.state.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -132,7 +141,7 @@ fun PropagationNodesScreen(
             if (state.list.isEmpty()) {
                 EmptyPropagationsState(
                     canImportCurrent = state.canImportCurrent,
-                    onImportCurrent = { viewModel.importCurrentRelay() },
+                    onImportCurrent = onImportCurrentRelay,
                 )
             } else {
                 // The list owns the remaining vertical space and scrolls, so lower rows
@@ -146,12 +155,10 @@ fun PropagationNodesScreen(
                 ) {
                     PropagationNodeReorderList(
                         items = state.list,
-                        onReorder = { orderedKeys -> viewModel.reorder(orderedKeys) },
-                        onRestrictionChange = { hash, newRestriction ->
-                            viewModel.setRestriction(hash, newRestriction)
-                        },
-                        onRemove = { hash -> viewModel.remove(hash) },
-                        onSetActiveNow = { hash -> viewModel.setActiveNow(hash) },
+                        onReorder = onReorder,
+                        onRestrictionChange = onRestrictionChange,
+                        onRemove = onRemove,
+                        onSetActiveNow = onSetActiveNow,
                     )
                     // The add FAB floats over this list: reserve its clearance so the last row's
                     // actions come to rest above the button instead of under it.
@@ -164,15 +171,14 @@ fun PropagationNodesScreen(
     if (showAddDialog) {
         AddPropagationNodeDialog(
             existingHashes = state.list.map { it.destinationHash }.toSet(),
-            onAddFromAnnounce = { announce ->
-                viewModel.addFromAnnounce(announce)
-            },
-            onAddByHash = { hash, nickname -> viewModel.addByHash(hash, nickname) },
+            onAddFromAnnounce = onAddFromAnnounce,
+            onAddByHash = onAddByHash,
             onDismiss = {
                 showAddDialog = false
             },
             scope = scope,
-            viewModel = viewModel,
+            loadSavedRelayCandidates = onLoadSavedRelayCandidates,
+            loadTopCandidates = onLoadTopCandidates,
         )
     }
 }
@@ -295,7 +301,8 @@ private fun AddPropagationNodeDialog(
     onAddByHash: (destinationHash: String, nickname: String?) -> Unit,
     onDismiss: () -> Unit,
     scope: kotlinx.coroutines.CoroutineScope,
-    viewModel: PropagationNodesViewModel,
+    loadSavedRelayCandidates: suspend () -> List<Announce>,
+    loadTopCandidates: suspend () -> List<Announce>,
 ) {
     var tab by remember { mutableStateOf(0) } // 0 = saved relays, 1 = announces, 2 = by hash
     var savedCandidates by remember { mutableStateOf<List<network.columba.app.data.repository.Announce>?>(null) }
@@ -307,12 +314,12 @@ private fun AddPropagationNodeDialog(
     // starred relays), so load it eagerly; announces is loaded lazily when that tab is opened.
     remember {
         scope.launch {
-            savedCandidates = viewModel.loadSavedRelayCandidates()
+            savedCandidates = loadSavedRelayCandidates()
         }
     }
     fun ensureAnnouncesLoaded() {
         if (candidates == null) {
-            scope.launch { candidates = viewModel.loadTopCandidates() }
+            scope.launch { candidates = loadTopCandidates() }
         }
     }
 

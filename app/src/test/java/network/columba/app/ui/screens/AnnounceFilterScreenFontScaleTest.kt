@@ -24,13 +24,12 @@ import org.robolectric.annotation.GraphicsMode
 class AnnounceFilterScreenFontScaleTest : AnnounceFilterScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsFilterScreenReachable() {
-        val viewModel = pinnedStateViewModel()
-        composeRule.setContent {
+                composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
                         AnnounceFilterScreen(
-                            viewModel = viewModel,
+                            state = pinnedState(),
                             onNavigateBack = {},
                         )
                     }

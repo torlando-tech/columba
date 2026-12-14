@@ -15,15 +15,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.ui.components.PropagationNodeRow
 import network.columba.app.viewmodel.PropagationNodesUiState
-import network.columba.app.viewmodel.PropagationNodesViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -75,17 +71,12 @@ abstract class PropagationNodesScreenReachabilityFixture {
      */
     protected abstract val maxTailBelowLastActionDp: Dp
 
-    protected fun pinnedNodesViewModel(): PropagationNodesViewModel {
-        val viewModel = mockk<PropagationNodesViewModel>()
-        val pinned =
-            PropagationNodesUiState(
-                list = NODES,
-                activeHash = NODES.first().destinationHash,
-                activeName = ACTIVE_RELAY_NAME,
-            )
-        every { viewModel.state } returns MutableStateFlow(pinned)
-        return viewModel
-    }
+    protected fun pinnedNodesState(): PropagationNodesUiState =
+        PropagationNodesUiState(
+            list = NODES,
+            activeHash = NODES.first().destinationHash,
+            activeName = ACTIVE_RELAY_NAME,
+        )
 
     protected fun assertScreenReachable() {
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)))

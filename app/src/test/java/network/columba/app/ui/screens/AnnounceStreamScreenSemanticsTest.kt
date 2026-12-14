@@ -255,14 +255,14 @@ class AnnounceStreamScreenSemanticsTest {
         reachableCount: Int = announces.size,
         searchQuery: String = "",
     ) {
-        val viewModel =
-            AnnounceStreamTestFixtures.announceStreamViewModel(
+        val stub =
+            AnnounceStreamTestFixtures.announceStreamStub(
                 reachableCount = reachableCount,
                 searchQuery = searchQuery,
                 announces = announces,
             )
         composeTestRule.setContent {
-            AnnounceStreamScreen(viewModel = viewModel)
+            AnnounceStreamTestFixtures.AnnounceStreamScreenWithStub(stub)
         }
         composeTestRule.waitForIdle()
     }

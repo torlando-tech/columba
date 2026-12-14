@@ -58,8 +58,7 @@ class AnnounceDetailScreenLandscapeTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = AnnounceDetailTestFixtures.announceStreamViewModel(),
-                    autoIdentifyViewModel = AnnounceDetailTestFixtures.autoIdentifyViewModel(),
+                    announce = AnnounceDetailTestFixtures.announceDetailStub().announce,
                 )
             }
         }

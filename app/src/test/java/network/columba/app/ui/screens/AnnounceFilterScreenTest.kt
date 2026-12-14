@@ -15,15 +15,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.SettingsState
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.AnnounceFilterUiState
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -39,8 +33,7 @@ import org.robolectric.annotation.Config
  * open with the invalid hint), the hosting-paused card, the per-aspect remove
  * callback, and the pending restart bar (absent when not pending).
  *
- * The ViewModel is the seam; composition only reads `state`, so no relaxed
- * mocks are needed — every method these tests reach is stubbed explicitly.
+ * The recorded callbacks are the seam; composition only reads `state`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -53,16 +46,16 @@ class AnnounceFilterScreenTest {
 
     @Test
     fun masterToggle_off_persistsFalse() {
-        val viewModel = render(SettingsState(announceFilterEnabled = true))
+        val rec = render(AnnounceFilterUiState(announceFilterEnabled = true))
 
         composeRule.onNodeWithTag("announce_filter_master_toggle").assertIsOn().performClick()
 
-        verify(exactly = 1) { viewModel.setAnnounceFilterEnabled(false) }
+        assertEquals(listOf(false), rec.enabled)
     }
 
     @Test
     fun callsToggle_enabled_persistsFalse() {
-        val viewModel = render(SettingsState(announceFilterAllowCalls = true))
+        val rec = render(AnnounceFilterUiState(announceFilterAllowCalls = true))
 
         composeRule
             .onNodeWithTag("announce_filter_calls_toggle")
@@ -70,12 +63,12 @@ class AnnounceFilterScreenTest {
             .assertIsOn()
             .performClick()
 
-        verify(exactly = 1) { viewModel.setAnnounceFilterAllowCalls(false) }
+        assertEquals(listOf(false), rec.allowCalls)
     }
 
     @Test
     fun discoveryToggle_enabled_persistsFalse() {
-        val viewModel = render(SettingsState(announceFilterAllowDiscovery = true))
+        val rec = render(AnnounceFilterUiState(announceFilterAllowDiscovery = true))
 
         composeRule
             .onNodeWithTag("announce_filter_discovery_toggle")
@@ -83,12 +76,12 @@ class AnnounceFilterScreenTest {
             .assertIsOn()
             .performClick()
 
-        verify(exactly = 1) { viewModel.setAnnounceFilterAllowDiscovery(false) }
+        assertEquals(listOf(false), rec.allowDiscovery)
     }
 
     @Test
     fun whileHostingToggle_on_persistsTrue() {
-        val viewModel = render(SettingsState(announceFilterWhileHosting = false))
+        val rec = render(AnnounceFilterUiState(announceFilterWhileHosting = false))
 
         composeRule
             .onNodeWithTag("announce_filter_while_hosting_toggle")
@@ -96,40 +89,40 @@ class AnnounceFilterScreenTest {
             .assertIsOff()
             .performClick()
 
-        verify(exactly = 1) { viewModel.setAnnounceFilterWhileHosting(true) }
+        assertEquals(listOf(true), rec.whileHosting)
     }
 
     @Test
     fun nodesToggle_on_persistsTrue() {
-        val viewModel = render(SettingsState(announceFilterAllowNodes = false))
+        val rec = render(AnnounceFilterUiState(announceFilterAllowNodes = false))
 
         composeRule.onNodeWithTag("announce_filter_nodes_toggle").assertIsOff().performClick()
 
-        verify(exactly = 1) { viewModel.setAnnounceFilterAllowNodes(true) }
+        assertEquals(listOf(true), rec.allowNodes)
     }
 
     @Test
     fun discoveryToggle_lockedWhileAutoDiscovery_clickIsIgnored() {
         val state =
-            SettingsState(
+            AnnounceFilterUiState(
                 discoverInterfacesEnabled = true,
                 announceFilterAllowDiscovery = false,
             )
-        val viewModel = render(state)
+        val rec = render(state)
 
         // forced through by Auto Discovery: checked but not actionable
         composeRule.onNodeWithTag("announce_filter_discovery_toggle").performScrollTo().assertIsOn().assertIsNotEnabled()
 
         composeRule.onNodeWithTag("announce_filter_discovery_toggle").performClick()
 
-        verify(exactly = 0) { viewModel.setAnnounceFilterAllowDiscovery(any()) }
+        assertEquals(0, rec.allowDiscovery.size)
         composeRule.onNodeWithText("Announce Filtering").assertIsDisplayed()
     }
 
     @Test
     fun hostingPausedCard_shownWhileSharingWithoutFiltering() {
         render(
-            SettingsState(
+            AnnounceFilterUiState(
                 isHostingSharedInstance = true,
                 announceFilterWhileHosting = false,
             ),
@@ -144,11 +137,11 @@ class AnnounceFilterScreenTest {
 
     @Test
     fun aspectRemove_click_removesThatAspect() {
-        val viewModel = render(SettingsState(announceFilterCustomAspects = listOf("myapp.feature")))
+        val rec = render(AnnounceFilterUiState(announceFilterCustomAspects = listOf("myapp.feature")))
 
         composeRule.onNodeWithContentDescription("Remove myapp.feature").performScrollTo().performClick()
 
-        verify(exactly = 1) { viewModel.removeAnnounceFilterAspect("myapp.feature") }
+        assertEquals(listOf("myapp.feature"), rec.removedAspects)
         // the row is removed by the ViewModel, not by the screen; with the state
         // pinned here the row must survive the click
         composeRule.onNodeWithText("myapp.feature").assertExists()
@@ -156,7 +149,7 @@ class AnnounceFilterScreenTest {
 
     @Test
     fun hopsRow_click_opensDialogWithCurrentValue() {
-        val viewModel = render(SettingsState(announceFilterMaxHops = 24))
+        val rec = render(AnnounceFilterUiState(announceFilterMaxHops = 24))
 
         openHopsDialog()
 
@@ -171,12 +164,12 @@ class AnnounceFilterScreenTest {
             "24",
             input.config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text,
         )
-        verify(exactly = 0) { viewModel.setAnnounceFilterMaxHops(any()) }
+        assertEquals(0, rec.maxHops.size)
     }
 
     @Test
     fun hopsDialog_outOfRange_showsRangeErrorAndDisablesApply() {
-        val viewModel = render(SettingsState(announceFilterMaxHops = 0))
+        val rec = render(AnnounceFilterUiState(announceFilterMaxHops = 0))
         openHopsDialog()
 
         composeRule.onNodeWithTag("announce_filter_hops_input").performTextInput("999")
@@ -185,12 +178,12 @@ class AnnounceFilterScreenTest {
             .onNodeWithText("Enter a number between 0 and 128 (0 = unlimited)")
             .assertIsDisplayed()
         composeRule.onNodeWithTag("announce_filter_hops_confirm").assertIsNotEnabled()
-        verify(exactly = 0) { viewModel.setAnnounceFilterMaxHops(any()) }
+        assertEquals(0, rec.maxHops.size)
     }
 
     @Test
     fun hopsDialog_validValue_appliesThroughViewModel() {
-        val viewModel = render(SettingsState(announceFilterMaxHops = 0))
+        val rec = render(AnnounceFilterUiState(announceFilterMaxHops = 0))
         openHopsDialog()
 
         // pre-filled "0"; clear first so the typed value is exact
@@ -199,32 +192,26 @@ class AnnounceFilterScreenTest {
 
         composeRule.onNodeWithTag("announce_filter_hops_confirm").assertIsEnabled().performClick()
 
-        verify(exactly = 1) { viewModel.setAnnounceFilterMaxHops(24) }
+        assertEquals(listOf(24), rec.maxHops)
         composeRule.onNodeWithTag("announce_filter_hops_input").assertDoesNotExist()
     }
 
     @Test
     fun addAspectDialog_validResult_addsAndCloses() {
-        val viewModel = render(SettingsState())
-        every { viewModel.addAnnounceFilterAspect(any(), any()) } answers {
-            secondArg<(Boolean) -> Unit>().invoke(true)
-        }
+        val rec = render(AnnounceFilterUiState(), addAspectResult = true)
         // the add button sits at the content bottom: bring it into view first
         composeRule.onNodeWithTag("announce_filter_add_aspect").performScrollTo().performClick()
 
         composeRule.onNodeWithTag("announce_filter_aspect_field").performTextInput("myapp.feature")
         composeRule.onNodeWithTag("announce_filter_aspect_confirm").performClick()
 
-        verify(exactly = 1) { viewModel.addAnnounceFilterAspect("myapp.feature", any()) }
+        assertEquals(listOf("myapp.feature"), rec.addedAspects)
         composeRule.onNodeWithTag("announce_filter_aspect_field").assertDoesNotExist()
     }
 
     @Test
     fun addAspectDialog_rejectedResult_staysOpenWithInvalidHint() {
-        val viewModel = render(SettingsState())
-        every { viewModel.addAnnounceFilterAspect(any(), any()) } answers {
-            secondArg<(Boolean) -> Unit>().invoke(false)
-        }
+        val rec = render(AnnounceFilterUiState(), addAspectResult = false)
         // the add button sits at the content bottom: bring it into view first
         composeRule.onNodeWithTag("announce_filter_add_aspect").performScrollTo().performClick()
 
@@ -239,20 +226,20 @@ class AnnounceFilterScreenTest {
 
     @Test
     fun restartBar_absentWhenAppliedMatchesPersisted() {
-        render(SettingsState())
+        render(AnnounceFilterUiState())
 
         composeRule.onNodeWithText("Restart required to apply").assertDoesNotExist()
     }
 
     @Test
     fun restartBar_whenPending_clickRestartsService() {
-        val viewModel = render(SettingsState(announceFilterMaxHops = 8))
+        val rec = render(AnnounceFilterUiState(announceFilterMaxHops = 8, announceFilterPending = true))
 
         // near the content bottom: exists, then scrolled into view by the click
         composeRule.onNodeWithText("Restart required to apply").assertExists()
         composeRule.onNodeWithTag("announce_filter_restart").performScrollTo().performClick()
 
-        verify(exactly = 1) { viewModel.restartService() }
+        assertEquals(1, rec.restarts)
     }
 
     /** The hops row lives mid-scroll; clicking it blind lands nowhere (Wave-1 idiom). */
@@ -261,26 +248,45 @@ class AnnounceFilterScreenTest {
         composeRule.waitForIdle()
     }
 
-    private fun render(state: SettingsState): SettingsViewModel {
-        val viewModel = mockk<SettingsViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.setAnnounceFilterEnabled(any()) } just Runs
-        every { viewModel.setAnnounceFilterAllowNodes(any()) } just Runs
-        every { viewModel.setAnnounceFilterAllowCalls(any()) } just Runs
-        every { viewModel.setAnnounceFilterAllowDiscovery(any()) } just Runs
-        every { viewModel.setAnnounceFilterWhileHosting(any()) } just Runs
-        every { viewModel.setAnnounceFilterMaxHops(any()) } just Runs
-        every { viewModel.removeAnnounceFilterAspect(any()) } just Runs
-        every { viewModel.restartService() } just Runs
+    /** Recorded callback invocations, standing in for the hoisted ViewModel seam. */
+    private class FilterCallbacks {
+        val enabled = mutableListOf<Boolean>()
+        val allowNodes = mutableListOf<Boolean>()
+        val allowCalls = mutableListOf<Boolean>()
+        val allowDiscovery = mutableListOf<Boolean>()
+        val whileHosting = mutableListOf<Boolean>()
+        val maxHops = mutableListOf<Int>()
+        val addedAspects = mutableListOf<String>()
+        val removedAspects = mutableListOf<String>()
+        var restarts = 0
+    }
+
+    private fun render(
+        state: AnnounceFilterUiState,
+        addAspectResult: Boolean? = null,
+    ): FilterCallbacks {
+        val recorded = FilterCallbacks()
         composeRule.setContent {
             MaterialTheme {
                 AnnounceFilterScreen(
-                    viewModel = viewModel,
+                    state = state,
                     onNavigateBack = {},
+                    onSetAnnounceFilterEnabled = { recorded.enabled += it },
+                    onSetAnnounceFilterAllowNodes = { recorded.allowNodes += it },
+                    onSetAnnounceFilterAllowCalls = { recorded.allowCalls += it },
+                    onSetAnnounceFilterAllowDiscovery = { recorded.allowDiscovery += it },
+                    onSetAnnounceFilterWhileHosting = { recorded.whileHosting += it },
+                    onSetAnnounceFilterMaxHops = { recorded.maxHops += it },
+                    onAddAnnounceFilterAspect = { aspect, onResult ->
+                        recorded.addedAspects += aspect
+                        addAspectResult?.let(onResult)
+                    },
+                    onRemoveAnnounceFilterAspect = { recorded.removedAspects += it },
+                    onRestartService = { recorded.restarts++ },
                 )
             }
         }
         composeRule.waitForIdle()
-        return viewModel
+        return recorded
     }
 }

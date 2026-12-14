@@ -11,17 +11,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.components.PropagationNodeRow
 import network.columba.app.viewmodel.PropagationNodesUiState
-import network.columba.app.viewmodel.PropagationNodesViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -32,8 +25,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Layer B for [PropagationNodesScreen] (issue 092): the screen is a pure render of
- * `viewModel.state` and only *sets* intent, so the contract pinned here is that every
- * affordance it renders reaches the ViewModel with exactly the right node key, and that the
+ * `state` and only *sets* intent, so the contract pinned here is that every
+ * affordance it renders reaches the recorded callbacks with exactly the right node key, and that the
  * affordances a state must not offer are absent.
  *
  * Covered: the back action; the active-relay card (name + 12-char hash prefix, and the
@@ -113,12 +106,11 @@ class PropagationNodesScreenTest {
 
     @Test
     fun removeAction_click_removesThatNodeOnly() {
-        val viewModel = render(POPULATED)
+        val rec = render(POPULATED)
 
         composeRule.onNodeWithTag("prop_node_remove_$BETA_HASH").performClick()
 
-        verify(exactly = 1) { viewModel.remove(BETA_HASH) }
-        verify(exactly = 0) { viewModel.remove(ALPHA_HASH) }
+        assertEquals(listOf(BETA_HASH), rec.removes)
         // the list is the repository's to change: with `state` pinned the tapped row must still
         // render, so the screen cannot be quietly dropping rows itself
         composeRule.onNodeWithText(BETA_ROW.displayName).assertIsDisplayed()
@@ -126,12 +118,11 @@ class PropagationNodesScreenTest {
 
     @Test
     fun restrictionChip_onAnyNode_click_cyclesThatNodeToWifiOnly() {
-        val viewModel = render(POPULATED)
+        val rec = render(POPULATED)
 
         composeRule.onNodeWithTag("prop_node_chip_$ALPHA_HASH").performClick()
 
-        verify(exactly = 1) { viewModel.setRestriction(ALPHA_HASH, "WIFI_ONLY") }
-        verify(exactly = 0) { viewModel.setRestriction(BETA_HASH, any()) }
+        assertEquals(listOf(ALPHA_HASH to "WIFI_ONLY"), rec.restrictions)
         // no optimistic chip flip: the label is a function of state, which the pinned flow has
         // not republished
         composeRule.onNodeWithText(resText(R.string.prop_reorder_restriction_any)).assertIsDisplayed()
@@ -139,68 +130,76 @@ class PropagationNodesScreenTest {
 
     @Test
     fun restrictionChip_onWifiOnlyNode_click_cyclesThatNodeToCellularOnly() {
-        val viewModel = render(POPULATED)
+        val rec = render(POPULATED)
 
         composeRule.onNodeWithTag("prop_node_chip_$BETA_HASH").performClick()
 
-        verify(exactly = 1) { viewModel.setRestriction(BETA_HASH, "CELLULAR_ONLY") }
-        verify(exactly = 0) { viewModel.setRestriction(ALPHA_HASH, any()) }
+        assertEquals(listOf(BETA_HASH to "CELLULAR_ONLY"), rec.restrictions)
         // the same guard on the other starting restriction: still the persisted label
         composeRule.onNodeWithText(resText(R.string.interface_restriction_wifi_only)).assertIsDisplayed()
     }
 
     @Test
     fun setActiveNow_click_onInactiveNode_forcesThatNodeActive() {
-        val viewModel = render(POPULATED)
+        val rec = render(POPULATED)
 
         composeRule.onNodeWithTag("prop_node_setactive_$BETA_HASH").performClick()
 
-        verify(exactly = 1) { viewModel.setActiveNow(BETA_HASH) }
-        verify(exactly = 0) { viewModel.setActiveNow(ALPHA_HASH) }
+        assertEquals(listOf(BETA_HASH), rec.setActiveNows)
         // the row never paints itself active: the flag arrives with the next state emission
         composeRule.onNodeWithTag("prop_node_setactive_$BETA_HASH").assertIsDisplayed()
     }
 
     @Test
     fun emptyListWithImportOffer_importTap_importsTheCurrentRelay() {
-        val viewModel = render(EMPTY_WITH_IMPORT_OFFER)
+        val rec = render(EMPTY_WITH_IMPORT_OFFER)
 
         composeRule.onNodeWithText(resText(R.string.propagation_empty_title)).assertIsDisplayed()
         composeRule.onNodeWithTag(IMPORT_CURRENT_TAG).performClick()
 
-        verify(exactly = 1) { viewModel.importCurrentRelay() }
+        assertEquals(1, rec.importCurrentRelays)
     }
 
     @Test
     fun emptyListWithoutImportOffer_offersNoImportAndStaysEmpty() {
-        val viewModel = render(EMPTY_WITHOUT_IMPORT_OFFER)
+        val rec = render(EMPTY_WITHOUT_IMPORT_OFFER)
 
         composeRule.onNodeWithText(resText(R.string.propagation_empty_title)).assertIsDisplayed()
         composeRule.onNodeWithTag(IMPORT_CURRENT_TAG).assertDoesNotExist()
-        verify(exactly = 0) { viewModel.importCurrentRelay() }
+        assertEquals(0, rec.importCurrentRelays)
+    }
+
+    /** Recorded callback invocations, standing in for the hoisted ViewModel seam. */
+    private class PropCallbacks {
+        val reorders = mutableListOf<List<String>>()
+        val restrictions = mutableListOf<Pair<String, String>>()
+        val removes = mutableListOf<String>()
+        val setActiveNows = mutableListOf<String>()
+        var importCurrentRelays = 0
     }
 
     private fun render(
         state: PropagationNodesUiState,
         onBackClick: () -> Unit = {},
-    ): PropagationNodesViewModel {
-        val viewModel = mockk<PropagationNodesViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.remove(any()) } just Runs
-        every { viewModel.reorder(any()) } just Runs
-        every { viewModel.setRestriction(any(), any()) } just Runs
-        every { viewModel.setActiveNow(any()) } just Runs
-        every { viewModel.importCurrentRelay() } just Runs
+    ): PropCallbacks {
+        val recorded = PropCallbacks()
         composeRule.setContent {
             MaterialTheme {
                 PropagationNodesScreen(
+                    state = state,
                     onBackClick = onBackClick,
-                    viewModel = viewModel,
+                    onReorder = { ordered -> recorded.reorders += ordered },
+                    onRestrictionChange = { hash, restriction ->
+                        recorded.restrictions += hash to restriction
+                    },
+                    onRemove = { hash -> recorded.removes += hash },
+                    onSetActiveNow = { hash -> recorded.setActiveNows += hash },
+                    onImportCurrentRelay = { recorded.importCurrentRelays++ },
                 )
             }
         }
         composeRule.waitForIdle()
-        return viewModel
+        return recorded
     }
 
     private fun resText(

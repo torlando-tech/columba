@@ -30,13 +30,12 @@ class PropagationNodesScreenLandscapeTest : PropagationNodesScreenReachabilityFi
 
     @Test
     fun shortLandscape_keepsPropagationNodesScreenReachable() {
-        val viewModel = pinnedNodesViewModel()
-        composeRule.setContent {
+                composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(320) {
                     PropagationNodesScreen(
+                        state = pinnedNodesState(),
                         onBackClick = {},
-                        viewModel = viewModel,
                     )
                 }
             }

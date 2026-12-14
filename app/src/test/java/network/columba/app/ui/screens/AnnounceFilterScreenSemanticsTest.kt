@@ -4,13 +4,9 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
-import network.columba.app.viewmodel.SettingsState
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.AnnounceFilterUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -24,7 +20,7 @@ import java.io.File
 /**
  * Layer A for [AnnounceFilterScreen]
  * (`.scratch/ui-extraction-harness/plan-harness.md` §2): the merged accessibility
- * tree of the real screen over a ViewModel seam pinned to one [SettingsState] per
+ * tree of the real screen over a state seam pinned to one [AnnounceFilterUiState] per
  * key state — defaults (empty custom list, unlimited hops), a populated custom
  * aspect list, and the pending-restart condition (`announceFilterPending` is a
  * pure derivation of the state, so a diverging `announceFilterMaxHops` drives it).
@@ -44,7 +40,7 @@ class AnnounceFilterScreenSemanticsTest {
 
     @Test
     fun defaults_matchesSemanticsSnapshot() {
-        render(SettingsState())
+        render(AnnounceFilterUiState())
         val tree = rootTree()
         assertSnapshot(
             name = "AnnounceFilterScreen-defaults",
@@ -64,7 +60,7 @@ class AnnounceFilterScreenSemanticsTest {
 
     @Test
     fun customAspectsPopulated_matchesSemanticsSnapshot() {
-        render(SettingsState(announceFilterCustomAspects = listOf("myapp.feature", "peer.sync")))
+        render(AnnounceFilterUiState(announceFilterCustomAspects = listOf("myapp.feature", "peer.sync")))
         val tree = rootTree()
         assertSnapshot(
             name = "AnnounceFilterScreen-customAspectsPopulated",
@@ -77,8 +73,8 @@ class AnnounceFilterScreenSemanticsTest {
     @Test
     fun pendingRestart_matchesSemanticsSnapshot() {
         // appliedAnnounceFilter stays default while the persisted hops diverge ->
-        // SettingsState.announceFilterPending == true -> the inline restart bar renders.
-        render(SettingsState(announceFilterMaxHops = 8))
+        // announceFilterPending == true -> the inline restart bar renders.
+        render(AnnounceFilterUiState(announceFilterMaxHops = 8, announceFilterPending = true))
         val tree = rootTree()
         assertSnapshot(
             name = "AnnounceFilterScreen-pendingRestart",
@@ -88,13 +84,11 @@ class AnnounceFilterScreenSemanticsTest {
         assertTreeHasContent(tree, "8 hops", "Restart required to apply", "Restart")
     }
 
-    private fun render(state: SettingsState) {
-        val viewModel = mockk<SettingsViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+    private fun render(state: AnnounceFilterUiState) {
         composeRule.setContent {
             MaterialTheme {
                 AnnounceFilterScreen(
-                    viewModel = viewModel,
+                    state = state,
                     onNavigateBack = {},
                 )
             }

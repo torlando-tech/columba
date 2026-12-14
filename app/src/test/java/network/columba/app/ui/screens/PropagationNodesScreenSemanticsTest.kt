@@ -5,16 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.ui.components.PropagationNodeRow
 import network.columba.app.viewmodel.PropagationNodesUiState
-import network.columba.app.viewmodel.PropagationNodesViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -148,15 +143,13 @@ class PropagationNodesScreenSemanticsTest {
     }
 
     private fun render(state: PropagationNodesUiState) {
-        val viewModel = mockk<PropagationNodesViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        coEvery { viewModel.loadSavedRelayCandidates() } returns listOf(GAMMA_CANDIDATE, ALPHA_CANDIDATE)
-        coEvery { viewModel.loadTopCandidates(any()) } returns listOf(DELTA_CANDIDATE)
         composeRule.setContent {
             MaterialTheme {
                 PropagationNodesScreen(
+                    state = state,
                     onBackClick = {},
-                    viewModel = viewModel,
+                    onLoadSavedRelayCandidates = { listOf(GAMMA_CANDIDATE, ALPHA_CANDIDATE) },
+                    onLoadTopCandidates = { listOf(DELTA_CANDIDATE) },
                 )
             }
         }

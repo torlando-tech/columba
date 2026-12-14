@@ -12,20 +12,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
+import org.junit.Assert.assertEquals
 import network.columba.app.ui.components.PropagationNodeRow
 import network.columba.app.viewmodel.PropagationNodesUiState
-import network.columba.app.viewmodel.PropagationNodesViewModel
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -52,7 +44,7 @@ import org.robolectric.annotation.Config
  * `.scratch/ui-extraction-harness/findings/outlined-textfield-in-alertdialog-never-idle.md`.
  *
  * The dialog lives in its own compose window; every node here is addressed through it, and
- * the ViewModel is the seam with only the reached methods stubbed — no relaxed mocks.
+ * the hoisted callbacks are the seam, recorded so call counts are pinned.
  */
 @RunWith(RobolectricTestRunner::class)
 // A modern-phone screen so the dialog, its candidate rows and the confirm button are all in the
@@ -71,24 +63,23 @@ class PropagationNodesScreenAddDialogTest {
 
     @Test
     fun fab_click_opensDialogOnSavedRelaysTabAndLoadsOnlyThatTab() {
-        val viewModel = openDialog()
+        val rec = openDialog()
 
         composeRule.onNodeWithText(resText(R.string.propagation_add_node)).assertIsDisplayed()
         composeRule.onNodeWithText(resText(R.string.propagation_tab_saved_relays)).assertIsDisplayed()
         composeRule.onNodeWithText(GAMMA_CANDIDATE.peerName).assertIsDisplayed()
         composeRule.onNodeWithText(RESERVED_CANDIDATE.peerName).assertIsDisplayed()
-        coVerify(exactly = 1) { viewModel.loadSavedRelayCandidates() }
-        coVerify(exactly = 0) { viewModel.loadTopCandidates(any()) }
+        assertEquals(1, rec.savedLoads)
+        assertEquals(0, rec.topLoads)
     }
 
     @Test
     fun savedRelayRowTap_addsThatAnnounceAndClosesTheDialog() {
-        val viewModel = openDialog()
+        val rec = openDialog()
 
         composeRule.onNodeWithTag("prop_node_candidate_$GAMMA_HASH").performClick()
 
-        verify(exactly = 1) { viewModel.addFromAnnounce(GAMMA_CANDIDATE) }
-        verify(exactly = 0) { viewModel.addFromAnnounce(RESERVED_CANDIDATE) }
+        assertEquals(listOf(GAMMA_CANDIDATE), rec.addFromAnnounces)
         composeRule.onNodeWithText(resText(R.string.propagation_add_node)).assertDoesNotExist()
     }
 
@@ -114,64 +105,76 @@ class PropagationNodesScreenAddDialogTest {
 
     @Test
     fun announcesTab_firstOpen_loadsCandidatesOnceAndRendersThem() {
-        val viewModel = openDialog()
+        val rec = openDialog()
         composeRule.onNodeWithText(ANNOUNCE_CANDIDATE.peerName).assertDoesNotExist()
 
         composeRule.onNodeWithText(resText(R.string.propagation_tab_from_announces)).performClick()
         composeRule.waitForIdle()
 
-        coVerify(exactly = 1) { viewModel.loadTopCandidates(any()) }
+        assertEquals(1, rec.topLoads)
         composeRule.onNodeWithTag("prop_node_candidate_$ANNOUNCE_HASH").assertIsDisplayed()
         composeRule.onNodeWithText(resText(R.string.propagation_loading)).assertDoesNotExist()
     }
 
     @Test
     fun announceRowTap_addsThatAnnounceAndClosesTheDialog() {
-        val viewModel = openDialog()
+        val rec = openDialog()
         composeRule.onNodeWithText(resText(R.string.propagation_tab_from_announces)).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("prop_node_candidate_$ANNOUNCE_HASH").performClick()
 
-        verify(exactly = 1) { viewModel.addFromAnnounce(ANNOUNCE_CANDIDATE) }
-        verify(exactly = 0) { viewModel.addFromAnnounce(GAMMA_CANDIDATE) }
+        assertEquals(listOf(ANNOUNCE_CANDIDATE), rec.addFromAnnounces)
         composeRule.onNodeWithText(resText(R.string.propagation_add_node)).assertDoesNotExist()
     }
 
     @Test
     fun cancel_click_closesDialogWithoutAddingAnything() {
-        val viewModel = openDialog()
+        val rec = openDialog()
 
         composeRule.onNodeWithText(resText(R.string.cancel)).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(resText(R.string.propagation_add_node)).assertDoesNotExist()
-        verify(exactly = 0) { viewModel.addFromAnnounce(any()) }
-        verify(exactly = 0) { viewModel.addByHash(any(), any()) }
+        assertEquals(0, rec.addFromAnnounces.size)
+        assertEquals(0, rec.addByHashes.size)
+    }
+
+    /** Recorded callback invocations, standing in for the hoisted ViewModel seam. */
+    private class DialogCallbacks {
+        var savedLoads = 0
+        var topLoads = 0
+        val addFromAnnounces = mutableListOf<Announce>()
+        val addByHashes = mutableListOf<Pair<String, String?>>()
     }
 
     private fun openDialog(
         savedCandidates: List<Announce> = listOf(GAMMA_CANDIDATE, RESERVED_CANDIDATE),
         state: PropagationNodesUiState = POPULATED,
-    ): PropagationNodesViewModel {
-        val viewModel = mockk<PropagationNodesViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        coEvery { viewModel.loadSavedRelayCandidates() } returns savedCandidates
-        coEvery { viewModel.loadTopCandidates(any()) } returns listOf(ANNOUNCE_CANDIDATE)
-        every { viewModel.addFromAnnounce(any()) } just Runs
-        every { viewModel.addByHash(any(), any()) } just Runs
+    ): DialogCallbacks {
+        val recorded = DialogCallbacks()
         composeRule.setContent {
             MaterialTheme {
                 PropagationNodesScreen(
+                    state = state,
                     onBackClick = {},
-                    viewModel = viewModel,
+                    onAddFromAnnounce = { announce -> recorded.addFromAnnounces += announce },
+                    onAddByHash = { hash, nickname -> recorded.addByHashes += hash to nickname },
+                    onLoadSavedRelayCandidates = {
+                        recorded.savedLoads++
+                        savedCandidates
+                    },
+                    onLoadTopCandidates = {
+                        recorded.topLoads++
+                        listOf(ANNOUNCE_CANDIDATE)
+                    },
                 )
             }
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(ADD_FAB_TAG).performClick()
         composeRule.waitForIdle()
-        return viewModel
+        return recorded
     }
 
     private fun resText(

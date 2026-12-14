@@ -11,7 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.snapshotAllWindows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,7 +27,7 @@ import java.io.File
 /**
  * Layer A of the UI extraction harness for [QrScannerScreen] (issue 093): the semantics tree of
  * every state the screen reaches without a working camera, recorded as text under
- * `app/src/test/resources/semantics/`.
+ * `ui/src/test/resources/semantics/`.
  *
  * The screen keeps no ViewModel-backed state: [ContactsViewModel] is consulted only inside the
  * QR-decode callbacks, which need camera frames the harness cannot feed. So every state here is
@@ -234,6 +234,6 @@ class QrScannerScreenSemanticsTest {
     }
 
     private companion object {
-        const val SNAPSHOT_DIR = "app/src/test/resources/semantics"
+        const val SNAPSHOT_DIR = "ui/src/test/resources/semantics"
     }
 }

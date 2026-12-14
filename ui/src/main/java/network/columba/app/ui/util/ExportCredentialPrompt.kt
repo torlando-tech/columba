@@ -5,7 +5,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.suspendCancellableCoroutine
-import network.columba.app.R
+import network.columba.app.ui.R
 import kotlin.coroutines.resume
 
 /**

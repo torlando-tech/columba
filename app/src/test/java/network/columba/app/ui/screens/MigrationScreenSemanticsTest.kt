@@ -8,12 +8,6 @@ import network.columba.app.migration.ExportResult
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.MigrationUiState
-import network.columba.app.viewmodel.MigrationViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -58,18 +52,23 @@ class MigrationScreenSemanticsTest {
     val composeTestRule get() = composeRule
 
     private fun render(uiState: MigrationUiState, exportPreview: ExportResult? = null) {
-        val viewModel = mockk<MigrationViewModel>()
-        every { viewModel.uiState } returns MutableStateFlow(uiState)
-        every { viewModel.exportProgress } returns MutableStateFlow(0f)
-        every { viewModel.importProgress } returns MutableStateFlow(0f)
-        every { viewModel.exportPreview } returns MutableStateFlow(exportPreview)
-        every { viewModel.includeAttachments } returns MutableStateFlow(true)
-        every { viewModel.onExportSaveDialogLaunched() } just Runs
-        every { viewModel.resetState() } just Runs
         composeTestRule.setContent {
             MigrationScreen(
-                viewModel = viewModel,
                 onNavigateBack = {},
+                uiState = uiState,
+                exportProgress = 0f,
+                importProgress = 0f,
+                exportPreview = exportPreview,
+                includeAttachments = true,
+                onSaveExportToFile = { },
+                onPreviewImport = { _, _ -> },
+                onImportData = { _, _ -> },
+                onExportData = { },
+                onSetIncludeAttachments = { },
+                onExportSaveDialogLaunched = { },
+                onResetState = { },
+                onSubmitIdentityPassword = { },
+                onIdentityPasswordDismissed = { },
                 onImportComplete = {},
             )
         }

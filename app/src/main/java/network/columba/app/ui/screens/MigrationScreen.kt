@@ -64,7 +64,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.PermissionChecker
-import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
@@ -73,7 +72,6 @@ import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.migration.ExportResult
 import network.columba.app.migration.MigrationPreview
 import network.columba.app.viewmodel.MigrationUiState
-import network.columba.app.viewmodel.MigrationViewModel
 import network.columba.app.util.launchSafely
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,14 +85,24 @@ import java.util.Locale
 fun MigrationScreen(
     onNavigateBack: () -> Unit,
     onImportComplete: () -> Unit = {},
-    viewModel: MigrationViewModel = hiltViewModel(),
+    // Precomputed state: the ViewModel stays :app-resident and is collected at
+    // the navigation call site (plan §2 commit 1 — state+callbacks seam).
+    uiState: MigrationUiState,
+    exportProgress: Float,
+    importProgress: Float,
+    exportPreview: ExportResult?,
+    includeAttachments: Boolean,
+    onSaveExportToFile: (destinationUri: Uri) -> Unit,
+    onPreviewImport: (uri: Uri, password: String?) -> Unit,
+    onImportData: (uri: Uri, password: String?) -> Unit,
+    onExportData: (password: String) -> Unit,
+    onSetIncludeAttachments: (Boolean) -> Unit,
+    onExportSaveDialogLaunched: () -> Unit,
+    onResetState: () -> Unit,
+    onSubmitIdentityPassword: (CharArray) -> Unit,
+    onIdentityPasswordDismissed: () -> Unit,
 ) {
     val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsState()
-    val exportProgress by viewModel.exportProgress.collectAsState()
-    val importProgress by viewModel.importProgress.collectAsState()
-    val exportPreview by viewModel.exportPreview.collectAsState()
-    val includeAttachments by viewModel.includeAttachments.collectAsState()
 
     var showImportConfirmDialog by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
@@ -127,9 +135,7 @@ fun MigrationScreen(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
         ) { destinationUri: Uri? ->
-            destinationUri?.let {
-                viewModel.saveExportToFile(context.contentResolver, it)
-            }
+            destinationUri?.let { onSaveExportToFile(it) }
         }
 
     // Check if notification permission is needed (Android 13+ with notifications enabled in settings)
@@ -145,9 +151,7 @@ fun MigrationScreen(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.GetContent(),
         ) { uri: Uri? ->
-            uri?.let {
-                viewModel.previewImport(it)
-            }
+            uri?.let { onPreviewImport(it, null) }
         }
 
     // Handle state changes
@@ -164,11 +168,11 @@ fun MigrationScreen(
                         snackbarHostState.showSnackbar(context.getString(R.string.error_no_file_manager))
                     }
                 }
-                viewModel.onExportSaveDialogLaunched()
+                onExportSaveDialogLaunched()
             }
             is MigrationUiState.ExportSaved -> {
                 snackbarHostState.showSnackbar(context.getString(R.string.migration_export_saved))
-                viewModel.resetState()
+                onResetState()
             }
             is MigrationUiState.ImportPreview -> {
                 pendingImportUri = state.fileUri
@@ -228,7 +232,7 @@ fun MigrationScreen(
                 uiState = uiState,
                 exportProgress = exportProgress,
                 includeAttachments = includeAttachments,
-                onIncludeAttachmentsChange = { viewModel.setIncludeAttachments(it) },
+                onIncludeAttachmentsChange = onSetIncludeAttachments,
                 onExport = { showExportPasswordDialog = true },
             )
 
@@ -281,7 +285,7 @@ fun MigrationScreen(
                                 R.string.export_auth_biometric_subtitle_migration,
                             )
                     if (granted) {
-                        viewModel.exportData(password)
+                        onExportData(password)
                     }
                 }
             },
@@ -306,10 +310,10 @@ fun MigrationScreen(
                 isConfirmMode = false,
                 isWrongPassword = currentState is MigrationUiState.WrongPassword,
                 onConfirm = { password ->
-                    viewModel.previewImport(fileUri, password)
+                    onPreviewImport(fileUri, password)
                 },
                 onDismiss = {
-                    viewModel.resetState()
+                    onResetState()
                 },
             )
         }
@@ -322,12 +326,12 @@ fun MigrationScreen(
             description = stringResource(R.string.migration_identity_unlock_description),
             isConfirmMode = false,
             isWrongPassword = currentState.isWrongPassword,
-            onConfirm = { password ->
-                viewModel.submitIdentityPassword(password.toCharArray())
-            },
-            onDismiss = {
-                viewModel.onIdentityPasswordDismissed()
-            },
+                onConfirm = { password ->
+                    onSubmitIdentityPassword(password.toCharArray())
+                },
+                onDismiss = {
+                    onIdentityPasswordDismissed()
+                },
             // The identity's own password may be any nonblank string.
             minPasswordLength = 0,
             wrongPasswordAttempt = currentState.wrongPasswordAttempt,
@@ -341,11 +345,11 @@ fun MigrationScreen(
             preview = preview,
             onConfirm = {
                 showImportConfirmDialog = false
-                pendingImportUri?.let { viewModel.importData(it, pendingImportPassword) }
+                pendingImportUri?.let { onImportData(it, pendingImportPassword) }
             },
             onDismiss = {
                 showImportConfirmDialog = false
-                viewModel.resetState()
+                onResetState()
             },
         )
     }
@@ -882,7 +886,9 @@ internal fun PasswordDialog(
     // The backup-password minimum applies to new backup passwords; unlock
     // prompts (minPasswordLength = 0) accept any nonblank password the
     // identity was protected with, however short.
-    minPasswordLength: Int = network.columba.app.migration.MigrationCrypto.MIN_PASSWORD_LENGTH,
+    // MigrationCrypto (the migration machinery) stays :app-resident; the value is
+    // its MIN_PASSWORD_LENGTH = 8. Keep in sync.
+    minPasswordLength: Int = 8,
     // Bumped by the view model on each rejected attempt so a repeated wrong
     // password re-shows the error even while isWrongPassword stays true.
     wrongPasswordAttempt: Int = 0,

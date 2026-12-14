@@ -3,21 +3,11 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import io.mockk.Runs
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.test.IdentityScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.BleConnectionsViewModel
 import network.columba.app.viewmodel.DebugInfo
-import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.InterfaceInfo
-import network.columba.app.viewmodel.SettingsState
 import network.columba.app.viewmodel.TestAnnounceResult
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -131,47 +121,24 @@ class IdentityScreenSemanticsTest {
         testResult: TestAnnounceResult? = null,
         sharedReticulum: Boolean = false,
     ) {
-        val settingsViewModel = IdentityScreenTestFixtures.settingsViewModel()
-        if (sharedReticulum) {
-            every { settingsViewModel.state } returns
-                MutableStateFlow(SettingsState(isSharedInstance = true, sharedInstanceOnline = true))
-        }
         composeTestRule.setContent {
             IdentityScreen(
-                settingsViewModel = settingsViewModel,
-                viewModel = createMockDebugViewModel(debugInfo, testResult),
-                bleConnectionsViewModel = createMockBleViewModel(),
+                debugInfo = debugInfo,
+                networkStatus = "Unknown",
+                testResult = testResult,
+                isRestarting = false,
+                isSharedInstance = sharedReticulum,
+                sharedInstanceOnline = sharedReticulum,
+                bleConnectionsState =
+                    BleConnectionsUiState.Success(
+                        connections = emptyList(),
+                        totalConnections = 0,
+                        centralConnections = 0,
+                        peripheralConnections = 0,
+                    ),
             )
         }
         composeTestRule.waitForIdle()
-    }
-
-    private fun createMockDebugViewModel(
-        debugInfo: DebugInfo,
-        testResult: TestAnnounceResult?,
-    ): DebugViewModel {
-        val viewModel = mockk<DebugViewModel>()
-        every { viewModel.debugInfo } returns MutableStateFlow(debugInfo)
-        every { viewModel.networkStatus } returns MutableStateFlow("Unknown")
-        every { viewModel.testAnnounceResult } returns MutableStateFlow(testResult)
-        every { viewModel.isRestarting } returns MutableStateFlow(false)
-        coEvery { viewModel.findInterfaceIdByName(any()) } returns 42L
-        every { viewModel.refreshDebugInfo() } just Runs
-        return viewModel
-    }
-
-    private fun createMockBleViewModel(): BleConnectionsViewModel {
-        val viewModel = mockk<BleConnectionsViewModel>()
-        every { viewModel.uiState } returns
-            MutableStateFlow(
-                BleConnectionsUiState.Success(
-                    connections = emptyList(),
-                    totalConnections = 0,
-                    centralConnections = 0,
-                    peripheralConnections = 0,
-                ),
-            )
-        return viewModel
     }
 
     /** The merged tree - what a screen reader actually walks. */

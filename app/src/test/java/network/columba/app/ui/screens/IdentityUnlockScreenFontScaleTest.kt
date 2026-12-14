@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.IdentityUnlockTestFixtures
+import network.columba.app.viewmodel.IdentityUnlockUiState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
@@ -39,7 +40,16 @@ class IdentityUnlockScreenFontScaleTest {
             WithFontScale(FONT_SCALE) {
                 IdentityUnlockScreen(
                     onResolved = {},
-                    viewModel = IdentityUnlockTestFixtures.viewModel(),
+                    uiState = IdentityUnlockUiState.Idle,
+                    activeIdentityName = null,
+                    activeIdentityHash = null,
+                    startFreshRequiresPassword = false,
+                    onImportIdentityFile = { },
+                    onDismissError = { },
+                    onCancelHashMismatch = { },
+                    onContinuePortableImport = { _, _ -> },
+                    onStartFresh = { },
+                    onConfirmStartFresh = { },
                 )
             }
         }

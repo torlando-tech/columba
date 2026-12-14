@@ -20,14 +20,8 @@ import network.columba.app.migration.ImportResult
 import network.columba.app.migration.MigrationPreview
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.MigrationUiState
-import network.columba.app.viewmodel.MigrationViewModel
 import network.columba.app.viewmodel.UiMessage
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -50,8 +44,16 @@ class MigrationScreenTest {
 
     val composeTestRule get() = composeRule
 
-    private lateinit var mockViewModel: MigrationViewModel
-    private val includeAttachmentsFlow = MutableStateFlow(true)
+    /** Records the :app-resident ViewModel commands the hoisted screen must issue. */
+    private class Recorder {
+        var includeAttachments: Boolean? = null
+        var exportData: String? = null
+        var importData: Pair<Uri, String?>? = null
+        var previewImport: Pair<Uri, String?>? = null
+        var resetState = 0
+    }
+
+    private val recorder = Recorder()
 
     private fun resText(id: Int, vararg args: Any): String =
         ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
@@ -61,54 +63,47 @@ class MigrationScreenTest {
             .resources
             .getQuantityString(id, quantity, *args)
 
-    private fun render() {
+    private fun render(
+        uiState: MigrationUiState = MigrationUiState.Idle,
+        exportProgress: Float = 0f,
+        importProgress: Float = 0f,
+        includeAttachments: Boolean = true,
+        onImportComplete: () -> Unit = {},
+    ) {
         composeTestRule.setContent {
             MigrationScreen(
-                viewModel = mockViewModel,
                 onNavigateBack = {},
+                uiState = uiState,
+                exportProgress = exportProgress,
+                importProgress = importProgress,
+                exportPreview = null,
+                includeAttachments = includeAttachments,
+                onSaveExportToFile = { },
+                onPreviewImport = { uri, password -> recorder.previewImport = uri to password },
+                onImportData = { uri, password -> recorder.importData = uri to password },
+                onExportData = { recorder.exportData = it },
+                onSetIncludeAttachments = { recorder.includeAttachments = it },
+                onExportSaveDialogLaunched = { },
+                onResetState = { recorder.resetState++ },
+                onSubmitIdentityPassword = { },
+                onIdentityPasswordDismissed = { },
+                onImportComplete = onImportComplete,
             )
         }
-    }
-
-    @Suppress("NoRelaxedMocks") // MigrationViewModel is a complex ViewModel with many properties; explicit stubbing for all would be excessive
-    @Before
-    fun setup() {
-        mockViewModel = mockk(relaxed = true)
-
-        // Setup default mock returns
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.Idle)
-        every { mockViewModel.exportProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.importProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.exportPreview } returns MutableStateFlow(null)
-        every { mockViewModel.includeAttachments } returns includeAttachmentsFlow
     }
 
     // ========== Include Attachments Checkbox Tests ==========
 
     @Test
     fun `checkbox displays Include file attachments label`() {
-        includeAttachmentsFlow.value = true
-
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render(includeAttachments = true)
 
         composeTestRule.onNodeWithText(resText(R.string.migration_include_attachments)).assertIsDisplayed()
     }
 
     @Test
     fun `helper text not shown when checkbox is checked`() {
-        includeAttachmentsFlow.value = true
-
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render(includeAttachments = true)
 
         // Helper text should NOT be displayed when checked
         composeTestRule
@@ -118,14 +113,7 @@ class MigrationScreenTest {
 
     @Test
     fun `helper text appears when checkbox is unchecked`() {
-        includeAttachmentsFlow.value = false
-
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render(includeAttachments = false)
 
         composeTestRule
             .onNodeWithText(resText(R.string.migration_no_attachments_note))
@@ -134,14 +122,7 @@ class MigrationScreenTest {
 
     @Test
     fun `clicking label text triggers setIncludeAttachments on viewmodel`() {
-        includeAttachmentsFlow.value = true
-
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render(includeAttachments = true)
 
         // Then - checkbox label is displayed
         composeTestRule.onNodeWithText(resText(R.string.migration_include_attachments)).assertIsDisplayed()
@@ -150,19 +131,12 @@ class MigrationScreenTest {
         composeTestRule.onNodeWithText(resText(R.string.migration_include_attachments)).performClick()
 
         // Verify the ViewModel method was called with toggled value (true -> false)
-        verify { mockViewModel.setIncludeAttachments(false) }
+        assertEquals(false, recorder.includeAttachments)
     }
 
     @Test
     fun `clicking label when unchecked triggers setIncludeAttachments with true`() {
-        includeAttachmentsFlow.value = false
-
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render(includeAttachments = false)
 
         // Then - checkbox label and helper text are displayed
         composeTestRule.onNodeWithText(resText(R.string.migration_include_attachments)).assertIsDisplayed()
@@ -174,29 +148,19 @@ class MigrationScreenTest {
         composeTestRule.onNodeWithText(resText(R.string.migration_include_attachments)).performClick()
 
         // Verify the ViewModel method was called with toggled value (false -> true)
-        verify { mockViewModel.setIncludeAttachments(true) }
+        assertEquals(true, recorder.includeAttachments)
     }
 
     @Test
     fun `export button is displayed`() {
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render()
 
         composeTestRule.onNodeWithText(resText(R.string.migration_export_all_data)).assertIsDisplayed()
     }
 
     @Test
     fun `export section header is displayed`() {
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render()
 
         composeTestRule.onNodeWithText(resText(R.string.migration_export_data_title)).assertIsDisplayed()
     }
@@ -205,12 +169,7 @@ class MigrationScreenTest {
 
     @Test
     fun `notification permission dialog not shown initially`() {
-        composeTestRule.setContent {
-            MigrationScreen(
-                onNavigateBack = {},
-                viewModel = mockViewModel,
-            )
-        }
+        render()
 
         // Dialog should not be visible on initial screen load
         composeTestRule.onNodeWithText(resText(R.string.migration_enable_notifications_title)).assertDoesNotExist()
@@ -248,24 +207,21 @@ class MigrationScreenTest {
         // device-credential auth before calling exportData. The test activity
         // is a ComponentActivity, so the FragmentActivity-scoped prompt cannot
         // grant here and the call must stay deferred, not fire unauthenticated.
-        verify(exactly = 0) { mockViewModel.exportData(any()) }
+        assertEquals(null, recorder.exportData)
     }
 
     // ========== Guarded in-progress states ==========
 
     @Test
     fun `exporting state disables export button and checkbox and shows percent`() {
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.Exporting)
-        every { mockViewModel.exportProgress } returns MutableStateFlow(0.5f)
-        render()
+        render(uiState = MigrationUiState.Exporting, exportProgress = 0.5f)
         composeTestRule.onNodeWithText("50%").assertIsDisplayed()
         composeTestRule.onNodeWithText(resText(R.string.migration_export_all_data)).assertIsNotEnabled()
     }
 
     @Test
     fun `export complete shows the save-dialog note`() {
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.ExportComplete(Uri.EMPTY))
-        render()
+        render(uiState = MigrationUiState.ExportComplete(Uri.EMPTY))
         composeTestRule
             .onNodeWithText(resText(R.string.migration_export_complete_save_dialog))
             .assertIsDisplayed()
@@ -273,9 +229,7 @@ class MigrationScreenTest {
 
     @Test
     fun `importing state shows localized percent and disables file selection`() {
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.Importing)
-        every { mockViewModel.importProgress } returns MutableStateFlow(0.25f)
-        render()
+        render(uiState = MigrationUiState.Importing, importProgress = 0.25f)
         composeTestRule
             .onNodeWithText(resText(R.string.migration_importing_percent, 25))
             .assertExists()
@@ -287,15 +241,11 @@ class MigrationScreenTest {
     @Test
     fun `import complete shows result counts and fires onImportComplete exactly once`() {
         val result = ImportResult.Success(2, 10, 3, 4, 0, 1, 0)
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.ImportComplete(result))
         var completed = 0
-        composeTestRule.setContent {
-            MigrationScreen(
-                viewModel = mockViewModel,
-                onNavigateBack = {},
-                onImportComplete = { completed += 1 },
-            )
-        }
+        render(
+            uiState = MigrationUiState.ImportComplete(result),
+            onImportComplete = { completed += 1 },
+        )
         // The import-preview dialog is a scrollable body now too, so the screen's scroll
         // container is matched by owning the target text — the dialog's does not.
         val counts = hasText(resText(R.string.migration_import_result_counts, 2, 10, 3, 4, 1, 0))
@@ -319,8 +269,7 @@ class MigrationScreenTest {
     @Test
     fun `restarting service shows a blocking dialog with no cancel`() {
         val result = ImportResult.Success(1, 1, 1, 1, 0, 1, 0)
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.RestartingService(result))
-        render()
+        render(uiState = MigrationUiState.RestartingService(result))
         composeTestRule
             .onNodeWithText(resText(R.string.migration_restarting_service_title))
             .assertIsDisplayed()
@@ -348,10 +297,7 @@ class MigrationScreenTest {
                 customThemeCount = 6,
                 identityNames = listOf("Alpha", "Beta"),
             )
-        every {
-            mockViewModel.uiState
-        } returns MutableStateFlow(MigrationUiState.ImportPreview(preview, Uri.EMPTY, "hunter2"))
-        render()
+        render(uiState = MigrationUiState.ImportPreview(preview, Uri.EMPTY, "hunter2"))
         composeTestRule.onNodeWithText(resText(R.string.migration_import_confirm_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText("Alpha, Beta").assertIsDisplayed()
         // Every per-kind count line, not just the title and names: dropping a row or wiring
@@ -380,7 +326,7 @@ class MigrationScreenTest {
             .onNodeWithText(resPlural(R.plurals.migration_count_custom_themes, 6, 6))
             .assertExists()
         composeTestRule.onNodeWithText(resText(R.string.migration_import_button)).performClick()
-        verify { mockViewModel.importData(Uri.EMPTY, "hunter2") }
+        assertEquals(Uri.EMPTY to "hunter2", recorder.importData)
     }
 
     @Test
@@ -399,23 +345,17 @@ class MigrationScreenTest {
                 customThemeCount = 0,
                 identityNames = emptyList(),
             )
-        every {
-            mockViewModel.uiState
-        } returns MutableStateFlow(MigrationUiState.ImportPreview(preview, Uri.EMPTY, null))
-        render()
+        render(uiState = MigrationUiState.ImportPreview(preview, Uri.EMPTY, null))
         composeTestRule.onNodeWithText(resText(R.string.migration_import_confirm_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText(resText(R.string.cancel)).performClick()
-        verify { mockViewModel.resetState() }
+        assertEquals(1, recorder.resetState)
     }
 
     // ========== Error rendering ==========
 
     @Test
     fun `error state renders the resolved message in the import card`() {
-        every {
-            mockViewModel.uiState
-        } returns MutableStateFlow(MigrationUiState.Error(UiMessage.Raw("boom-import-failure")))
-        render()
+        render(uiState = MigrationUiState.Error(UiMessage.Raw("boom-import-failure")))
         // The resolved message lands in both the import card and the snackbar the state
         // effect raises - exactly two nodes, no more placeholders.
         composeTestRule.onAllNodesWithText("boom-import-failure").assertCountEquals(2)

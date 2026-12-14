@@ -17,18 +17,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.waitForNodeWithText
-import network.columba.app.viewmodel.DebugViewModel
-import network.columba.app.viewmodel.SettingsState
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.MyIdentityState
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -60,26 +52,13 @@ class MyIdentityScreenTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private lateinit var settingsViewModel: SettingsViewModel
-    private lateinit var debugViewModel: DebugViewModel
-    private val settingsFlow = MutableStateFlow(SettingsState(displayName = "Node-42", defaultDisplayName = "Node-42"))
-    private val identityHashFlow = MutableStateFlow<String?>(IDENTITY_HASH)
-    private val destinationHashFlow = MutableStateFlow<String?>(DESTINATION_HASH)
-    private val publicKeyFlow = MutableStateFlow<ByteArray?>(PUBLIC_KEY)
-    private val qrCodeDataFlow = MutableStateFlow<String?>(QR_PAYLOAD)
-
-    @Before
-    fun setup() {
-        settingsViewModel = mockk()
-        debugViewModel = mockk()
-        every { settingsViewModel.state } returns settingsFlow
-        every { settingsViewModel.updateDisplayName(any()) } just Runs
-        every { settingsViewModel.updateIconAppearance(any(), any(), any()) } just Runs
-        every { debugViewModel.identityHash } returns identityHashFlow
-        every { debugViewModel.destinationHash } returns destinationHashFlow
-        every { debugViewModel.publicKey } returns publicKeyFlow
-        every { debugViewModel.qrCodeData } returns qrCodeDataFlow
+    /** Records the :app-resident ViewModel actions the hoisted screen must trigger. */
+    private class Recorder {
+        var saveName: String? = null
+        var iconAppearance: Triple<String?, String?, String?>? = null
     }
+
+    private val recorder = Recorder()
 
     private fun renderScreen(
         onNavigateBack: () -> Unit = {},
@@ -87,8 +66,36 @@ class MyIdentityScreenTest {
         composeRule.setContent {
             MyIdentityScreen(
                 onNavigateBack = onNavigateBack,
-                settingsViewModel = settingsViewModel,
-                debugViewModel = debugViewModel,
+                state =
+                    MyIdentityState(
+                        displayName = "Node-42",
+                        defaultDisplayName = "Node-42",
+                        identityHash = IDENTITY_HASH,
+                        destinationHash = DESTINATION_HASH,
+                        publicKey = PUBLIC_KEY,
+                        qrCodeData = QR_PAYLOAD,
+                    ),
+                onSaveDisplayName = { recorder.saveName = it },
+                onSaveIconAppearance = { name, fg, bg -> recorder.iconAppearance = Triple(name, fg, bg) },
+            )
+        }
+    }
+
+    private fun renderWithoutQrPayload() {
+        composeRule.setContent {
+            MyIdentityScreen(
+                onNavigateBack = {},
+                state =
+                    MyIdentityState(
+                        displayName = "Node-42",
+                        defaultDisplayName = "Node-42",
+                        identityHash = IDENTITY_HASH,
+                        destinationHash = DESTINATION_HASH,
+                        publicKey = PUBLIC_KEY,
+                        qrCodeData = null,
+                    ),
+                onSaveDisplayName = { recorder.saveName = it },
+                onSaveIconAppearance = { name, fg, bg -> recorder.iconAppearance = Triple(name, fg, bg) },
             )
         }
     }
@@ -137,11 +144,11 @@ class MyIdentityScreenTest {
             .performTextInput("Ranger")
         composeRule.waitForIdle()
 
-        verify(exactly = 0) { settingsViewModel.updateDisplayName(any()) }
+        org.junit.Assert.assertNull(recorder.saveName)
 
         composeRule.onNodeWithText(resText(R.string.identity_save)).performClick()
 
-        verify(exactly = 1) { settingsViewModel.updateDisplayName("Ranger") }
+        org.junit.Assert.assertEquals("Ranger", recorder.saveName)
         val confirmation = composeRule.waitForNodeWithText(resText(R.string.identity_display_name_saved))
         confirmation.performScrollTo()
         confirmation.assertIsDisplayed()
@@ -156,7 +163,7 @@ class MyIdentityScreenTest {
 
         assertEquals("Ranger", input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         composeRule.onNodeWithText(resText(R.string.identity_current_name, "Node-42")).assertIsDisplayed()
-        verify(exactly = 0) { settingsViewModel.updateDisplayName(any()) }
+        org.junit.Assert.assertNull(recorder.saveName)
     }
 
     // ========== Advanced identity card ==========
@@ -218,15 +225,16 @@ class MyIdentityScreenTest {
 
     @Test
     fun `the quick view gates full-screen and sharing until the payload exists`() {
-        qrCodeDataFlow.value = null
-        renderScreen()
+        renderWithoutQrPayload()
 
         composeRule.onNodeWithText(resText(R.string.identity_generating_qr)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(resText(R.string.identity_full_screen)).assertIsNotEnabled()
         composeRule.onNodeWithText(resText(R.string.identity_share)).assertIsNotEnabled()
+    }
 
-        qrCodeDataFlow.value = QR_PAYLOAD
-        composeRule.waitForIdle()
+    @Test
+    fun `the quick view enables full-screen and sharing once the payload exists`() {
+        renderScreen()
 
         composeRule.onNodeWithText(resText(R.string.identity_full_screen)).performScrollTo().assertIsEnabled()
         composeRule.onNodeWithText(resText(R.string.identity_share)).assertIsEnabled()
@@ -254,7 +262,7 @@ class MyIdentityScreenTest {
         composeRule.onNodeWithText(resText(R.string.cancel)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(resText(R.string.icon_picker_title)).assertDoesNotExist()
-        verify(exactly = 0) { settingsViewModel.updateIconAppearance(any(), any(), any()) }
+        org.junit.Assert.assertNull(recorder.iconAppearance)
     }
 
     @Test
@@ -271,7 +279,7 @@ class MyIdentityScreenTest {
         composeRule.waitForIdle()
 
         // Unconfigured picker: no icon, and the picker's documented default colours.
-        verify(exactly = 1) { settingsViewModel.updateIconAppearance(null, "FFFFFF", "1E88E5") }
+        org.junit.Assert.assertEquals(Triple(null, "FFFFFF", "1E88E5") as Triple<String?, String?, String?>, recorder.iconAppearance)
         composeRule.onNodeWithText(resText(R.string.icon_picker_title)).assertDoesNotExist()
     }
 

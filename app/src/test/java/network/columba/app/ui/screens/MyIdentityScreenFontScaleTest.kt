@@ -23,15 +23,13 @@ import org.robolectric.annotation.GraphicsMode
 class MyIdentityScreenFontScaleTest : MyIdentityScreenReachabilityFixture() {
     @Test
     fun largeFont_keepsIdentityActionsReachable() {
-        val (settingsViewModel, debugViewModel) = viewModelPair()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(800) {
                     WithFontScale(2f) {
                         MyIdentityScreen(
                             onNavigateBack = {},
-                            settingsViewModel = settingsViewModel,
-                            debugViewModel = debugViewModel,
+                            state = defaultState(),
                         )
                     }
                 }

@@ -17,13 +17,11 @@ import org.robolectric.annotation.Config
 class MyIdentityScreenLandscapeTest : MyIdentityScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsIdentityActionsReachable() {
-        val (settingsViewModel, debugViewModel) = viewModelPair()
         composeRule.setContent {
             MaterialTheme {
                 MyIdentityScreen(
                     onNavigateBack = {},
-                    settingsViewModel = settingsViewModel,
-                    debugViewModel = debugViewModel,
+                    state = defaultState(),
                 )
             }
         }

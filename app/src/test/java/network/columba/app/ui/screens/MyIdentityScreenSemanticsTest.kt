@@ -12,17 +12,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.DebugViewModel
-import network.columba.app.viewmodel.SettingsState
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.MyIdentityState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -61,11 +54,15 @@ class MyIdentityScreenSemanticsTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val settingsFlow = MutableStateFlow(SettingsState(displayName = "Node-42", defaultDisplayName = "Node-42"))
-    private val identityHashFlow = MutableStateFlow<String?>(IDENTITY_HASH)
-    private val destinationHashFlow = MutableStateFlow<String?>(DESTINATION_HASH)
-    private val publicKeyFlow = MutableStateFlow<ByteArray?>(byteArrayOf(0x0d, 0x2b, 0x7f))
-    private val qrCodeDataFlow = MutableStateFlow<String?>(null)
+    private var myIdentityState =
+        MyIdentityState(
+            displayName = "Node-42",
+            defaultDisplayName = "Node-42",
+            identityHash = IDENTITY_HASH,
+            destinationHash = DESTINATION_HASH,
+            publicKey = byteArrayOf(0x0d, 0x2b, 0x7f),
+            qrCodeData = null,
+        )
 
     @Test
     fun freshIdentity_recordsIdenticonAndCollapsedAdvanced() {
@@ -79,10 +76,8 @@ class MyIdentityScreenSemanticsTest {
 
     @Test
     fun customIcon_recordsTheSelectedAppearance() {
-        settingsFlow.value =
-            SettingsState(
-                displayName = "Node-42",
-                defaultDisplayName = "Node-42",
+        myIdentityState =
+            myIdentityState.copy(
                 iconName = "rocket",
                 iconForegroundColor = "FFFFFF",
                 iconBackgroundColor = "1E88E5",
@@ -126,7 +121,7 @@ class MyIdentityScreenSemanticsTest {
 
     @Test
     fun qrDialogRecordsTheShareableFullScreen() {
-        qrCodeDataFlow.value = QR_PAYLOAD
+        myIdentityState = myIdentityState.copy(qrCodeData = QR_PAYLOAD)
         render()
         clickText(resText(R.string.identity_full_screen))
         composeRule
@@ -162,19 +157,10 @@ class MyIdentityScreenSemanticsTest {
     }
 
     private fun render() {
-        val settingsViewModel = mockk<SettingsViewModel>()
-        val debugViewModel = mockk<DebugViewModel>()
-        every { settingsViewModel.state } returns settingsFlow
-        every { settingsViewModel.updateDisplayName(any()) } just Runs
-        every { debugViewModel.identityHash } returns identityHashFlow
-        every { debugViewModel.destinationHash } returns destinationHashFlow
-        every { debugViewModel.publicKey } returns publicKeyFlow
-        every { debugViewModel.qrCodeData } returns qrCodeDataFlow
         composeRule.setContent {
             MyIdentityScreen(
                 onNavigateBack = {},
-                settingsViewModel = settingsViewModel,
-                debugViewModel = debugViewModel,
+                state = myIdentityState,
             )
         }
         composeRule.waitForIdle()

@@ -3,6 +3,7 @@ package network.columba.app.ui.screens
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import network.columba.app.test.withWindowHeightDp
+import network.columba.app.viewmodel.IdentityManagerUiState
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,7 +31,25 @@ class IdentityManagerScreenLandscapeTest : IdentityManagerScreenReachabilityFixt
                 withWindowHeightDp(320) {
                     IdentityManagerScreen(
                         onNavigateBack = {},
-                        viewModel = pinnedIdentitiesViewModel(),
+                        identities = pinnedIdentities().first,
+                        activeIdentity = pinnedIdentities().second,
+                        uiState = IdentityManagerUiState.Idle,
+                onCreateIdentity = { },
+                onSwitchToIdentity = { _, _ -> },
+                onDeleteIdentity = { },
+                onRenameIdentity = { _, _ -> },
+                onImportIdentity = { _, _ -> },
+                onImportIdentityFromBase32 = { _, _ -> },
+                onImportIdentityFromBackup = { _, _ -> },
+                onRequestExport = { _, _, _ -> },
+                onContinueExport = { _, _, _, _ -> },
+                onContinueEncryptedImport = { _, _, _ -> },
+                onSetPasswordProtection = { _, _ -> },
+                onChangeProtectionPassword = { _, _, _ -> },
+                onRemovePasswordProtection = { _, _ -> },
+                onIsIdentityPasswordProtected = { false },
+                onSaveExportedIdentityToFile = { },
+                onResetUiState = { },
                     )
                 }
             }

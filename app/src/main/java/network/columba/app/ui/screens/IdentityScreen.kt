@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens
 
+import android.content.Intent
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,7 +64,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.data.model.SignalQuality
 import network.columba.app.ui.components.BluetoothPermissionController
@@ -72,7 +72,7 @@ import network.columba.app.ui.components.rememberBluetoothPermissionController
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.viewmodel.DebugInfo
 import network.columba.app.viewmodel.InterfaceInfo
 import network.columba.app.viewmodel.TestAnnounceResult
 import network.columba.app.viewmodel.UiMessage
@@ -88,20 +88,28 @@ import kotlinx.coroutines.launch
 @Composable
 fun IdentityScreen(
     onBackClick: () -> Unit = {},
-    settingsViewModel: network.columba.app.viewmodel.SettingsViewModel,
-    viewModel: DebugViewModel = hiltViewModel(),
-    bleConnectionsViewModel: network.columba.app.viewmodel.BleConnectionsViewModel = hiltViewModel(),
+    // Precomputed state: the ViewModels stay :app-resident and are collected at
+    // the navigation call site (plan §2 commit 1 — state+callbacks seam).
+    debugInfo: DebugInfo,
+    networkStatus: String,
+    testResult: TestAnnounceResult?,
+    isRestarting: Boolean,
+    isSharedInstance: Boolean,
+    sharedInstanceOnline: Boolean,
+    bleConnectionsState: BleConnectionsUiState,
+    onRefreshDebugInfo: () -> Unit = {},
+    onShutdownService: () -> Unit = {},
+    onRestartService: () -> Unit = {},
+    onCreateTestAnnounce: () -> Unit = {},
+    onClearTestResult: () -> Unit = {},
+    onFindInterfaceId: suspend (String) -> Long? = { null },
+    onGetEnableBluetoothIntent: () -> Intent? = { null },
+    onGetBluetoothSettingsIntent: () -> Intent? = { null },
     onNavigateToBleStatus: () -> Unit = {},
     onNavigateToInterfaceStats: (Long) -> Unit = {},
     onNavigateToInterfaceManagement: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val debugInfo by viewModel.debugInfo.collectAsState()
-    val networkStatus by viewModel.networkStatus.collectAsState()
-    val testResult by viewModel.testAnnounceResult.collectAsState()
-    val bleConnectionsState by bleConnectionsViewModel.uiState.collectAsState()
-    val isRestarting by viewModel.isRestarting.collectAsState()
-    val settingsState by settingsViewModel.state.collectAsState()
 
     // Keep this screen's data live while it is visible. The python backend never
     // emits debugInfoFlow (only the kotlin backend does), so this periodic refresh
@@ -110,7 +118,7 @@ fun IdentityScreen(
     // the same live behavior for the remaining cards.
     val refreshTick = rememberLifecycleTickerMillis(periodMs = 1_000L)
     LaunchedEffect(refreshTick) {
-        viewModel.refreshDebugInfo()
+        onRefreshDebugInfo()
     }
 
     // Bluetooth enable launcher
@@ -125,12 +133,12 @@ fun IdentityScreen(
     val btController: BluetoothPermissionController =
         rememberBluetoothPermissionController(
             onEnableRequested = { _ ->
-                bleConnectionsViewModel.getEnableBluetoothIntent()?.let { intent ->
+                onGetEnableBluetoothIntent()?.let { intent ->
                     bluetoothEnableLauncher.launch(intent)
                 }
             },
             onOpenSettingsRequested = { ctx ->
-                val intent = bleConnectionsViewModel.getBluetoothSettingsIntent()
+                val intent = onGetBluetoothSettingsIntent()
                 ctx.startActivity(intent)
             },
         )
@@ -172,8 +180,8 @@ fun IdentityScreen(
                 onViewDetails = onNavigateToBleStatus,
                 onEnableBluetooth = btController.onEnableClick,
                 onOpenBluetoothSettings = btController.onOpenSettingsClick,
-                isSharedInstance = settingsState.isSharedInstance,
-                sharedInstanceOnline = settingsState.sharedInstanceOnline,
+                isSharedInstance = isSharedInstance,
+                sharedInstanceOnline = sharedInstanceOnline,
             )
 
             // Status Card
@@ -186,10 +194,10 @@ fun IdentityScreen(
 
             // Service Control Card
             ServiceControlCard(
-                onShutdown = { viewModel.shutdownService() },
-                onRestart = { viewModel.restartService() },
-                isSharedInstance = settingsState.isSharedInstance,
-                sharedInstanceOnline = settingsState.sharedInstanceOnline,
+                onShutdown = onShutdownService,
+                onRestart = onRestartService,
+                isSharedInstance = isSharedInstance,
+                sharedInstanceOnline = sharedInstanceOnline,
             )
 
             if (isRestarting) {
@@ -199,16 +207,16 @@ fun IdentityScreen(
             // Interfaces Card
             InterfacesCard(
                 interfaces = debugInfo.interfaces,
-                viewModel = viewModel,
+                findInterfaceIdByName = onFindInterfaceId,
                 onNavigateToInterfaceStats = onNavigateToInterfaceStats,
                 onNavigateToInterfaceManagement = onNavigateToInterfaceManagement,
             )
 
             // Test Actions Card
             TestActionsCard(
-                onTestAnnounce = { viewModel.createTestAnnounce() },
+                onTestAnnounce = onCreateTestAnnounce,
                 testResult = testResult,
-                onClearResult = { viewModel.clearTestResult() },
+                onClearResult = onClearTestResult,
             )
 
             // Bottom spacing for navigation bar (fixed height since M3 NavigationBar consumes the insets)
@@ -336,7 +344,7 @@ fun StatusCard(
 @Composable
 fun InterfacesCard(
     interfaces: List<InterfaceInfo>,
-    viewModel: DebugViewModel? = null,
+    findInterfaceIdByName: (suspend (String) -> Long?)? = null,
     onNavigateToInterfaceStats: (Long) -> Unit = {},
     onNavigateToInterfaceManagement: () -> Unit = {},
 ) {
@@ -399,10 +407,10 @@ fun InterfacesCard(
                         onClick =
                             when {
                                 // RNode interfaces navigate to stats screen
-                                isRNode && viewModel != null -> {
+                                isRNode && findInterfaceIdByName != null -> {
                                     {
                                         coroutineScope.launch {
-                                            val interfaceId = viewModel.findInterfaceIdByName(iface.name)
+                                            val interfaceId = findInterfaceIdByName!!.invoke(iface.name)
                                             if (interfaceId != null) {
                                                 onNavigateToInterfaceStats(interfaceId)
                                             }
@@ -615,9 +623,10 @@ fun TestActionsCard(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
-                            if (testResult.hexHash != null) {
+                            val hexHash = testResult.hexHash
+                            if (hexHash != null) {
                                 Text(
-                                    stringResource(R.string.identity_test_announce_hash, testResult.hexHash),
+                                    stringResource(R.string.identity_test_announce_hash, hexHash),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = FontFamily.Monospace,
                                     modifier = Modifier.padding(top = 4.dp),
@@ -650,9 +659,10 @@ fun TestActionsCard(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
-                            if (testResult.error != null) {
+                            val testError = testResult.error
+                            if (testError != null) {
                                 Text(
-                                    testResult.error,
+                                    testError,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(top = 4.dp),
                                 )

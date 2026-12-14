@@ -984,7 +984,10 @@
     <string name="iface_cfg_tcp_server_ifac_description">Leave blank unless inbound clients must authenticate with an IFAC network name and passphrase. Only clients with matching credentials will be able to connect.</string>
 
     <!-- Hoisted Contacts/AnnounceStream dependency types (messageResource; :app copies retained, dedupe in Wave D) -->
+    <string name="export_auth_biometric_title">Unlock export</string>
+    <string name="export_auth_biometric_subtitle">Authenticate to export this identity key</string>
     <string name="error_unknown">Unknown error</string>
+    <string name="ble_failed_to_refresh">Failed to refresh</string>
     <string name="contacts_unexpected_error">Unexpected error</string>
     <string name="announce_error_trigger_failed">Error triggering announce</string>
 

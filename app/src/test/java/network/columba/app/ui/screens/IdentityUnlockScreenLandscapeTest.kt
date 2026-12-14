@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import network.columba.app.test.IdentityUnlockTestFixtures
+import network.columba.app.viewmodel.IdentityUnlockUiState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
@@ -43,9 +44,16 @@ class IdentityUnlockScreenLandscapeTest {
             withWindowHeightDp(SHORT_WINDOW_DP) {
                 IdentityUnlockScreen(
                     onResolved = {},
-                    viewModel = IdentityUnlockTestFixtures.viewModel(
-                        activeIdentity = IdentityUnlockTestFixtures.identity(),
-                    ),
+                    uiState = IdentityUnlockUiState.Idle,
+                    activeIdentityName = "Work",
+                    activeIdentityHash = IdentityUnlockTestFixtures.ACTIVE_HASH,
+                    startFreshRequiresPassword = false,
+                    onImportIdentityFile = { },
+                    onDismissError = { },
+                    onCancelHashMismatch = { },
+                    onContinuePortableImport = { _, _ -> },
+                    onStartFresh = { },
+                    onConfirmStartFresh = { },
                 )
             }
         }

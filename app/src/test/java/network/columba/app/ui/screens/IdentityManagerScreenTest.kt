@@ -22,17 +22,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.IdentityManagerUiState
-import network.columba.app.viewmodel.IdentityManagerViewModel
+import network.columba.app.viewmodel.ManagedIdentity
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -67,11 +61,17 @@ class IdentityManagerScreenTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val identitiesFlow = MutableStateFlow<List<LocalIdentityEntity>>(emptyList())
-    private val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(null)
-    private val uiStateFlow = MutableStateFlow<IdentityManagerUiState>(IdentityManagerUiState.Idle)
+    private class Recorder {
+        val created = mutableListOf<String>()
+        val switched = mutableListOf<Pair<String, CharArray?>>()
+        val deleted = mutableListOf<String>()
+        val renamed = mutableListOf<Pair<String, String>>()
+        val exported = mutableListOf<Triple<String, String, Boolean>>()
+        val importedBase32 = mutableListOf<Pair<String, String>>()
+        var resets = 0
+    }
 
-    private val viewModel = mockk<IdentityManagerViewModel>()
+    private lateinit var rec: Recorder
 
     private fun render(
         identities: List<LocalIdentityEntity> = IDENTITIES,
@@ -81,20 +81,32 @@ class IdentityManagerScreenTest {
         onNavigateBack: () -> Unit = {},
         windowHeightDp: Int? = 800,
     ) {
-        identitiesFlow.value = identities
-        activeIdentityFlow.value = active
-        uiStateFlow.value = uiState
-        every { viewModel.identities } returns identitiesFlow
-        every { viewModel.activeIdentity } returns activeIdentityFlow
-        every { viewModel.uiState } returns uiStateFlow
-        every { viewModel.resetUiState() } just Runs
+        rec = Recorder()
         composeRule.setContent {
             MaterialTheme {
                 val screen: @Composable () -> Unit = {
                     IdentityManagerScreen(
                         onNavigateBack = onNavigateBack,
                         prefilledBase32Key = prefilledBase32Key,
-                        viewModel = viewModel,
+                        identities = identities.map { it.toRow() },
+                        activeIdentity = active?.toRow(),
+                        uiState = uiState,
+                        onCreateIdentity = { rec.created.add(it) },
+                        onSwitchToIdentity = { hash, password -> rec.switched.add(hash to password) },
+                        onDeleteIdentity = { rec.deleted.add(it) },
+                        onRenameIdentity = { hash, name -> rec.renamed.add(hash to name) },
+                        onImportIdentity = { _, _ -> },
+                        onImportIdentityFromBase32 = { text, name -> rec.importedBase32.add(text to name) },
+                        onImportIdentityFromBackup = { _, _ -> },
+                        onRequestExport = { hash, filePath, asText -> rec.exported.add(Triple(hash, filePath, asText)) },
+                        onContinueExport = { _, _, _, _ -> },
+                        onContinueEncryptedImport = { _, _, _ -> },
+                        onSetPasswordProtection = { _, _ -> },
+                        onChangeProtectionPassword = { _, _, _ -> },
+                        onRemovePasswordProtection = { _, _ -> },
+                        onIsIdentityPasswordProtected = { false },
+                        onSaveExportedIdentityToFile = { },
+                        onResetUiState = { rec.resets++ },
                     )
                 }
                 // Frame choice per plan §2.1 note 4. The tall frame is for interactions that need
@@ -113,6 +125,15 @@ class IdentityManagerScreenTest {
         }
         composeRule.waitForIdle()
     }
+
+    /** The hoisted screen takes a distilled row; the :app tests keep their entity constants. */
+    private fun LocalIdentityEntity.toRow() =
+        ManagedIdentity(
+            identityHash = identityHash,
+            displayName = displayName,
+            filePath = filePath,
+            lastUsedTimestamp = lastUsedTimestamp,
+        )
 
     private fun cardOf(identity: LocalIdentityEntity) =
         composeRule
@@ -155,12 +176,11 @@ class IdentityManagerScreenTest {
 
     @Test
     fun `creating an identity reports the typed name and closes the dialog`() {
-        every { viewModel.createNewIdentity("Field Node") } just Runs
         render()
         composeRule.onNodeWithContentDescription("Create identity").performClick()
         composeRule.onNode(hasSetTextAction()).performTextInput("Field Node")
         composeRule.onNodeWithText("CREATE").performClick()
-        verify(exactly = 1) { viewModel.createNewIdentity("Field Node") }
+        assertEquals(listOf("Field Node"), rec.created)
         composeRule
             .onNodeWithText("Enter a display name for this identity. You can use this to manage different personas or use cases.")
             .assertDoesNotExist()
@@ -214,7 +234,7 @@ class IdentityManagerScreenTest {
         render()
         cardOf(HOME).performClick()
         composeRule.onNodeWithText("Switch Identity?").assertDoesNotExist()
-        verify(exactly = 0) { viewModel.switchToIdentity(any()) }
+        org.junit.Assert.assertTrue("no switch may be requested", rec.switched.isEmpty())
     }
 
     @Test
@@ -229,12 +249,10 @@ class IdentityManagerScreenTest {
 
     @Test
     fun `confirming the switch asks for that identity hash only`() {
-        every { viewModel.switchToIdentity(WORK.identityHash) } just Runs
         render()
         cardOf(WORK).performClick()
         composeRule.onNodeWithText("SWITCH").performClick()
-        verify(exactly = 1) { viewModel.switchToIdentity(WORK.identityHash) }
-        verify(exactly = 0) { viewModel.switchToIdentity(HOME.identityHash) }
+        assertEquals(listOf(WORK.identityHash), rec.switched.map { it.first })
         composeRule.onNodeWithText("Switch Identity?").assertDoesNotExist()
     }
 
@@ -244,7 +262,7 @@ class IdentityManagerScreenTest {
         cardOf(WORK).performClick()
         composeRule.onNodeWithText("CANCEL").performClick()
         composeRule.onNodeWithText("Switch Identity?").assertDoesNotExist()
-        verify(exactly = 0) { viewModel.switchToIdentity(any()) }
+        org.junit.Assert.assertTrue("no switch may be requested", rec.switched.isEmpty())
     }
 
     @Test
@@ -278,13 +296,11 @@ class IdentityManagerScreenTest {
 
     @Test
     fun `confirming the deletion asks for exactly that identity`() {
-        every { viewModel.deleteIdentity(WORK.identityHash) } just Runs
         render(identities = listOf(WORK))
         openMenu(0)
         composeRule.onNodeWithText("Delete").performClick()
         composeRule.onNodeWithText("DELETE").performClick()
-        verify(exactly = 1) { viewModel.deleteIdentity(WORK.identityHash) }
-        verify(exactly = 0) { viewModel.deleteIdentity(HOME.identityHash) }
+        assertEquals(listOf(WORK.identityHash), rec.deleted)
         composeRule.onNodeWithText("Delete Identity?").assertDoesNotExist()
     }
 
@@ -295,12 +311,11 @@ class IdentityManagerScreenTest {
         composeRule.onNodeWithText("Delete").performClick()
         composeRule.onNodeWithText("CANCEL").performClick()
         composeRule.onNodeWithText("Delete Identity?").assertDoesNotExist()
-        verify(exactly = 0) { viewModel.deleteIdentity(any()) }
+        org.junit.Assert.assertTrue("no delete may be requested", rec.deleted.isEmpty())
     }
 
     @Test
     fun `rename save needs a different non-blank name and then reports it`() {
-        every { viewModel.renameIdentity(WORK.identityHash, "Field Node") } just Runs
         render(identities = listOf(WORK))
         openMenu(0)
         composeRule.onNodeWithText("Rename").performClick()
@@ -312,29 +327,25 @@ class IdentityManagerScreenTest {
         composeRule.onNode(hasSetTextAction()).performTextInput("Field Node")
         composeRule.onNodeWithText("SAVE").assertIsEnabled()
         composeRule.onNodeWithText("SAVE").performClick()
-        verify(exactly = 1) { viewModel.renameIdentity(WORK.identityHash, "Field Node") }
+        assertEquals(listOf(WORK.identityHash to "Field Node"), rec.renamed)
     }
 
     @Test
     fun `export as file is asked for the tapped identity`() {
-        every { viewModel.requestExport(any(), any(), any()) } just Runs
         render()
         openMenu(2)
         composeRule.onNodeWithText("Export as File").performClick()
-        verify(exactly = 1) { viewModel.requestExport(ANON.identityHash, ANON.filePath, asText = false) }
-        verify(exactly = 0) { viewModel.requestExport(WORK.identityHash, WORK.filePath, asText = false) }
+        assertEquals(listOf(Triple(ANON.identityHash, ANON.filePath, false)), rec.exported)
         // the tapped card's menu is gone, so the request came from ANON's row
         composeRule.onNodeWithText("Export as File").assertDoesNotExist()
     }
 
     @Test
     fun `copy key as text is asked for the tapped identity`() {
-        every { viewModel.requestExport(any(), any(), any()) } just Runs
         render()
         openMenu(2)
         composeRule.onNodeWithText("Copy Key as Text").performClick()
-        verify(exactly = 1) { viewModel.requestExport(ANON.identityHash, ANON.filePath, asText = true) }
-        verify(exactly = 0) { viewModel.requestExport(WORK.identityHash, WORK.filePath, asText = true) }
+        assertEquals(listOf(Triple(ANON.identityHash, ANON.filePath, true)), rec.exported)
         // the tapped card's menu is gone, so the request came from ANON's row
         composeRule.onNodeWithText("Copy Key as Text").assertDoesNotExist()
     }
@@ -349,7 +360,6 @@ class IdentityManagerScreenTest {
 
     @Test
     fun `paste key import needs both a key and a display name`() {
-        every { viewModel.importIdentityFromBase32("GEZGDERY7GNXMRPC", "Pasted Node") } just Runs
         render()
         composeRule.onNodeWithContentDescription("Paste key").performClick()
         val fields = composeRule.onAllNodes(hasSetTextAction())
@@ -358,7 +368,7 @@ class IdentityManagerScreenTest {
         fields[1].performTextInput("Pasted Node")
         composeRule.onNodeWithText("IMPORT").assertIsEnabled()
         composeRule.onNodeWithText("IMPORT").performClick()
-        verify(exactly = 1) { viewModel.importIdentityFromBase32("GEZGDERY7GNXMRPC", "Pasted Node") }
+        assertEquals(listOf("GEZGDERY7GNXMRPC" to "Pasted Node"), rec.importedBase32)
     }
 
     @Test
@@ -404,7 +414,7 @@ class IdentityManagerScreenTest {
         composeRule.mainClock.advanceTimeBy(6_000)
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
-        verify(exactly = 1) { viewModel.resetUiState() }
+        assertEquals(1, rec.resets)
     }
 
     @Test
@@ -416,7 +426,7 @@ class IdentityManagerScreenTest {
         composeRule.mainClock.advanceTimeBy(6_000)
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
-        verify(exactly = 1) { viewModel.resetUiState() }
+        assertEquals(1, rec.resets)
     }
 
     @Test

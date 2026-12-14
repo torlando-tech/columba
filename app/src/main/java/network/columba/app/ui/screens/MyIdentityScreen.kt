@@ -60,7 +60,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +73,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.IconPickerDialog
 import network.columba.app.ui.components.Identicon
@@ -82,8 +80,7 @@ import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.QrCodeImage
 import network.columba.app.ui.components.findActivity
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.viewmodel.DebugViewModel
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.MyIdentityState
 
 /**
  * Consolidated Identity Screen following Material Design 3 best practices.
@@ -98,17 +95,20 @@ import network.columba.app.viewmodel.SettingsViewModel
 @Composable
 fun MyIdentityScreen(
     onNavigateBack: () -> Unit,
-    settingsViewModel: SettingsViewModel,
     onNavigateToIdentityManager: () -> Unit = {},
-    debugViewModel: DebugViewModel = hiltViewModel(),
+    // Precomputed state: the ViewModels stay :app-resident and are collected at
+    // the navigation call site (plan §2 commit 1 — state+callbacks seam).
+    state: MyIdentityState,
+    onSaveDisplayName: (String) -> Unit = {},
+    onSaveIconAppearance: (iconName: String?, foregroundColor: String?, backgroundColor: String?) -> Unit = { _, _, _ -> },
 ) {
-    val settingsState by settingsViewModel.state.collectAsState()
+    val settingsState = state
 
-    // Identity data from DebugViewModel
-    val identityHash by debugViewModel.identityHash.collectAsState()
-    val destinationHash by debugViewModel.destinationHash.collectAsState()
-    val publicKey by debugViewModel.publicKey.collectAsState()
-    val qrCodeData by debugViewModel.qrCodeData.collectAsState()
+    // Identity data from MyIdentityState
+    val identityHash = state.identityHash
+    val destinationHash = state.destinationHash
+    val publicKey = state.publicKey
+    val qrCodeData = state.qrCodeData
 
     // Display name state
     var displayNameInput by remember { mutableStateOf(settingsState.displayName) }
@@ -168,7 +168,7 @@ fun MyIdentityScreen(
                 displayNameInput = displayNameInput,
                 onDisplayNameChange = { displayNameInput = it },
                 onSave = {
-                    settingsViewModel.updateDisplayName(displayNameInput)
+                    onSaveDisplayName(displayNameInput)
                     showSaveSuccess = true
                 },
                 defaultDisplayName = settingsState.defaultDisplayName,
@@ -232,7 +232,7 @@ fun MyIdentityScreen(
             currentForegroundColor = settingsState.iconForegroundColor,
             currentBackgroundColor = settingsState.iconBackgroundColor,
             onConfirm = { iconName, foregroundColor, backgroundColor ->
-                settingsViewModel.updateIconAppearance(iconName, foregroundColor, backgroundColor)
+                onSaveIconAppearance(iconName, foregroundColor, backgroundColor)
                 showIconPicker = false
             },
             onDismiss = { showIconPicker = false },

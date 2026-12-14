@@ -2,20 +2,17 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.IdentityManagerUiState
-import network.columba.app.viewmodel.IdentityManagerViewModel
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -46,21 +43,37 @@ class IdentityManagerScreenExportTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val identitiesFlow = MutableStateFlow<List<LocalIdentityEntity>>(emptyList())
-    private val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(null)
-    private val uiStateFlow = MutableStateFlow<IdentityManagerUiState>(IdentityManagerUiState.Idle)
+    /** The hoisted screen's state; tests mutate it to drive transitions. */
+    private var uiState by mutableStateOf<IdentityManagerUiState>(IdentityManagerUiState.Idle)
 
-    private fun createViewModelMock(): IdentityManagerViewModel =
-        mockk<IdentityManagerViewModel> {
-            every { this@mockk.identities } returns identitiesFlow
-            every { this@mockk.activeIdentity } returns activeIdentityFlow
-            every { this@mockk.uiState } returns uiStateFlow
-            every { this@mockk.resetUiState() } answers {
-                uiStateFlow.value = IdentityManagerUiState.Idle
-            }
+    private fun setContent() {
+        composeRule.setContent {
+            IdentityManagerScreen(
+                onNavigateBack = {},
+                identities = emptyList(),
+                activeIdentity = null,
+                uiState = uiState,
+                onCreateIdentity = { },
+                onSwitchToIdentity = { _, _ -> },
+                onDeleteIdentity = { },
+                onRenameIdentity = { _, _ -> },
+                onImportIdentity = { _, _ -> },
+                onImportIdentityFromBase32 = { _, _ -> },
+                onImportIdentityFromBackup = { _, _ -> },
+                onRequestExport = { _, _, _ -> },
+                onContinueExport = { _, _, _, _ -> },
+                onContinueEncryptedImport = { _, _, _ -> },
+                onSetPasswordProtection = { _, _ -> },
+                onChangeProtectionPassword = { _, _, _ -> },
+                onRemovePasswordProtection = { _, _ -> },
+                onIsIdentityPasswordProtected = { false },
+                onSaveExportedIdentityToFile = { },
+                onResetUiState = { uiState = IdentityManagerUiState.Idle },
+            )
         }
+    }
 
-    @Before
+    @org.junit.Before
     fun makeIntentResolutionStrict() {
         // Real devices throw ActivityNotFoundException when nothing resolves
         // the picker intent; make Robolectric do the same (COLUMBA-EG repro).
@@ -69,15 +82,11 @@ class IdentityManagerScreenExportTest {
 
     @Test
     fun `binary export with no document picker available shows fallback instead of crashing`() {
-        val viewModel = createViewModelMock()
-
-        composeRule.setContent {
-            IdentityManagerScreen(onNavigateBack = {}, viewModel = viewModel)
-        }
+        setContent()
 
         // Export finished in the ViewModel; the screen now tries to open the
         // SAF save dialog, which no activity on this device can handle.
-        uiStateFlow.value =
+        uiState =
             IdentityManagerUiState.ExportReady(Uri.parse("content://exported/identity.rnsidentity"))
 
         composeRule.waitForIdle()
@@ -90,11 +99,7 @@ class IdentityManagerScreenExportTest {
 
     @Test
     fun `identity file import with no document picker available shows fallback instead of crashing`() {
-        val viewModel = createViewModelMock()
-
-        composeRule.setContent {
-            IdentityManagerScreen(onNavigateBack = {}, viewModel = viewModel)
-        }
+        setContent()
 
         // Open the import-type dialog and pick "raw identity file", which
         // launches the ACTION_GET_CONTENT picker.

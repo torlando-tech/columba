@@ -8,9 +8,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.mockk.every
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import network.columba.app.R
 import network.columba.app.test.IdentityUnlockTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
@@ -41,20 +42,54 @@ class IdentityUnlockScreenTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    @Test
-    fun hashMismatchIsFailClosedAndDoesNotOfferReplacement() {
-        val viewModel =
-            IdentityUnlockTestFixtures.viewModel(
-                state = IdentityUnlockTestFixtures.hashMismatch(),
-            )
+    /** The hoisted screen's state; tests mutate it to drive transitions. */
+    private var uiState by mutableStateOf<IdentityUnlockUiState>(IdentityUnlockUiState.Idle)
 
+    /** Records the :app-resident ViewModel commands the hoisted screen must issue. */
+    private class Recorder {
+        var startFresh = 0
+        var dismissError = 0
+        var cancelMismatch = 0
+    }
+
+    private val recorder = Recorder()
+
+    private fun render(
+        onResolved: () -> Unit = {},
+        state: IdentityUnlockUiState = IdentityUnlockUiState.Idle,
+        activeIdentityName: String? = "Work",
+        activeIdentityHash: String? = IdentityUnlockTestFixtures.ACTIVE_HASH,
+    ) {
+        // Reset the field so state does not leak between tests; callbacks below
+        // still drive transitions by reassigning it.
+        this.uiState = state
         composeRule.setContent {
             IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = viewModel,
+                onResolved = onResolved,
+                uiState = uiState,
+                activeIdentityName = activeIdentityName,
+                activeIdentityHash = activeIdentityHash,
+                startFreshRequiresPassword = false,
+                onImportIdentityFile = { },
+                onDismissError = {
+                    recorder.dismissError++
+                    uiState = IdentityUnlockUiState.Idle
+                },
+                onCancelHashMismatch = {
+                    recorder.cancelMismatch++
+                    uiState = IdentityUnlockUiState.Idle
+                },
+                onContinuePortableImport = { _, _ -> },
+                onStartFresh = { recorder.startFresh++ },
+                onConfirmStartFresh = { },
             )
         }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun hashMismatchIsFailClosedAndDoesNotOfferReplacement() {
+        render(state = IdentityUnlockTestFixtures.hashMismatch())
 
         composeRule.onNodeWithText("Different identity").assertIsDisplayed()
         composeRule.onNodeWithText("Choose another file").assertIsDisplayed()
@@ -64,13 +99,7 @@ class IdentityUnlockScreenTest {
     @Test
     fun restoredStateNavigatesOutOfTheScreen() {
         var resolved = false
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = { resolved = true },
-                viewModel = IdentityUnlockTestFixtures.viewModel(state = IdentityUnlockUiState.Restored),
-            )
-        }
-        composeRule.waitForIdle()
+        render(onResolved = { resolved = true }, state = IdentityUnlockUiState.Restored)
 
         assertTrue("A restored identity must leave the unlock screen", resolved)
     }
@@ -86,19 +115,12 @@ class IdentityUnlockScreenTest {
     @Test
     fun startedFreshDoesNotNavigateInProcessButRestoredDoes() {
         var resolved = false
-        val states = MutableStateFlow<IdentityUnlockUiState>(IdentityUnlockUiState.StartedFresh)
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = { resolved = true },
-                viewModel = IdentityUnlockTestFixtures.viewModel(stateFlow = states),
-            )
-        }
-        composeRule.waitForIdle()
+        render(onResolved = { resolved = true }, state = IdentityUnlockUiState.StartedFresh)
         composeRule.mainClock.advanceTimeBy(SETTLE_MS)
 
         assertFalse("Starting fresh must not navigate in front of the process restart", resolved)
 
-        states.value = IdentityUnlockUiState.Restored
+        uiState = IdentityUnlockUiState.Restored
         composeRule.waitForIdle()
 
         assertTrue("A restored identity must still leave the unlock screen", resolved)
@@ -106,16 +128,7 @@ class IdentityUnlockScreenTest {
 
     @Test
     fun bothRecoveryActionsAreDisabledWhileAnAttemptIsInFlight() {
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel =
-                    IdentityUnlockTestFixtures.viewModel(
-                        state = IdentityUnlockUiState.Loading(UiMessage.Text(R.string.identity_unlock_reading)),
-                    ),
-            )
-        }
-        composeRule.waitForIdle()
+        render(state = IdentityUnlockUiState.Loading(UiMessage.Text(R.string.identity_unlock_reading)))
 
         composeRule.onNodeWithText(IMPORT_ACTION).assertIsNotEnabled()
         composeRule.onNodeWithText(FRESH_ACTION).assertIsNotEnabled()
@@ -123,14 +136,7 @@ class IdentityUnlockScreenTest {
 
     @Test
     fun startFreshConfirmationRunsTheResetOnceAndCloses() {
-        val viewModel = IdentityUnlockTestFixtures.viewModel()
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = viewModel,
-            )
-        }
-        composeRule.waitForIdle()
+        render()
 
         composeRule.onNodeWithText(FRESH_ACTION).performClick()
         composeRule.waitForIdle()
@@ -143,42 +149,32 @@ class IdentityUnlockScreenTest {
         composeRule.onAllNodesWithText(FRESH_ACTION)[1].performClick()
         composeRule.waitForIdle()
 
-        verify(exactly = 1) { viewModel.startFresh() }
+        org.junit.Assert.assertEquals(1, recorder.startFresh)
         composeRule.onNodeWithText("Start fresh?").assertDoesNotExist()
     }
 
     @Test
     fun cancellingTheConfirmationKeepsTheIdentity() {
-        val viewModel = IdentityUnlockTestFixtures.viewModel()
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = viewModel,
-            )
-        }
-        composeRule.waitForIdle()
+        render()
 
         composeRule.onNodeWithText(FRESH_ACTION).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.waitForIdle()
 
-        verify(exactly = 0) { viewModel.startFresh() }
+        org.junit.Assert.assertEquals(0, recorder.startFresh)
         composeRule.onNodeWithText("Start fresh?").assertDoesNotExist()
     }
 
     @Test
     fun whyButtonOpensTheExplanationAndGotItClosesIt() {
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = IdentityUnlockTestFixtures.viewModel(),
-            )
-        }
-        composeRule.waitForIdle()
+        render()
 
         composeRule.onNodeWithText("Why this happens").assertDoesNotExist()
-        composeRule.onNodeWithText(WHY_ACTION).performClick()
+        // The explainer button is the lowest child of the scrollable unlock column and falls
+        // below the fold at Robolectric's default window height, where its semantics node has
+        // zero bounds and a touch-injected click would land at (0,0); scroll it into view first.
+        composeRule.onNodeWithText(WHY_ACTION).performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Why this happens").assertIsDisplayed()
 
@@ -193,25 +189,13 @@ class IdentityUnlockScreenTest {
      */
     @Test
     fun tryAgainOnAnErrorAsksTheViewModelToClearIt() {
-        val states =
-            MutableStateFlow<IdentityUnlockUiState>(
-                IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_active)),
-            )
-        val viewModel = IdentityUnlockTestFixtures.viewModel(stateFlow = states)
-        every { viewModel.dismissError() } answers { states.value = IdentityUnlockUiState.Idle }
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = viewModel,
-            )
-        }
-        composeRule.waitForIdle()
+        render(state = IdentityUnlockUiState.Error(UiMessage.Text(R.string.identity_unlock_no_active)))
 
         composeRule.onNodeWithText(ERROR_MESSAGE).assertIsDisplayed()
         composeRule.onNodeWithText("Try again").performClick()
         composeRule.waitForIdle()
 
-        verify(exactly = 1) { viewModel.dismissError() }
+        org.junit.Assert.assertEquals(1, recorder.dismissError)
         composeRule.onNodeWithText("Try again").assertDoesNotExist()
         composeRule.onNodeWithText(ERROR_MESSAGE).assertDoesNotExist()
     }
@@ -223,58 +207,27 @@ class IdentityUnlockScreenTest {
      */
     @Test
     fun mismatchDialogSendsTheUserBackToFilePicking() {
-        val states = MutableStateFlow<IdentityUnlockUiState>(IdentityUnlockTestFixtures.hashMismatch())
-        val viewModel = IdentityUnlockTestFixtures.viewModel(stateFlow = states)
-        every { viewModel.cancelHashMismatch() } answers { states.value = IdentityUnlockUiState.Idle }
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = viewModel,
-            )
-        }
-        composeRule.waitForIdle()
+        render(state = IdentityUnlockTestFixtures.hashMismatch())
 
         composeRule.onNodeWithText(MISMATCH_TITLE).assertIsDisplayed()
         composeRule.onNodeWithText("Choose another file").performClick()
         composeRule.waitForIdle()
 
-        verify(exactly = 1) { viewModel.cancelHashMismatch() }
+        org.junit.Assert.assertEquals(1, recorder.cancelMismatch)
         composeRule.onNodeWithText(MISMATCH_TITLE).assertDoesNotExist()
         composeRule.onNodeWithText(IMPORT_ACTION).assertIsDisplayed()
     }
 
     @Test
     fun noActiveIdentityHidesTheLookingForLine() {
-        val viewModel =
-            IdentityUnlockTestFixtures.viewModel(
-                state = IdentityUnlockUiState.Idle,
-                activeIdentity = null,
-            )
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = viewModel,
-            )
-        }
-        composeRule.waitForIdle()
+        render(activeIdentityName = null, activeIdentityHash = null)
 
         composeRule.onNodeWithText("Looking for:", substring = true).assertDoesNotExist()
     }
 
     @Test
     fun activeIdentityIsNamedWithItsHashPrefix() {
-        val viewModel =
-            IdentityUnlockTestFixtures.viewModel(
-                state = IdentityUnlockUiState.Idle,
-                activeIdentity = IdentityUnlockTestFixtures.identity(),
-            )
-        composeRule.setContent {
-            IdentityUnlockScreen(
-                onResolved = {},
-                viewModel = viewModel,
-            )
-        }
-        composeRule.waitForIdle()
+        render()
 
         composeRule
             .onNodeWithText(

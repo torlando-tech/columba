@@ -7,14 +7,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.IdentityManagerUiState
-import network.columba.app.viewmodel.IdentityManagerViewModel
+import network.columba.app.viewmodel.ManagedIdentity
 import org.junit.Rule
 import org.junit.rules.RuleChain
 
@@ -44,13 +41,8 @@ abstract class IdentityManagerScreenReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    protected fun pinnedIdentitiesViewModel(): IdentityManagerViewModel {
-        val viewModel = mockk<IdentityManagerViewModel>()
-        every { viewModel.identities } returns MutableStateFlow(identities)
-        every { viewModel.activeIdentity } returns MutableStateFlow(identities.first())
-        every { viewModel.uiState } returns MutableStateFlow<IdentityManagerUiState>(IdentityManagerUiState.Idle)
-        return viewModel
-    }
+    protected fun pinnedIdentities(): Pair<List<ManagedIdentity>, ManagedIdentity> =
+        identities.map { it.toRow() } to identities.first().toRow()
 
     protected fun rowNode(label: String) =
         composeRule
@@ -92,3 +84,12 @@ abstract class IdentityManagerScreenReachabilityFixture {
             }
     }
 }
+
+/** The hoisted screen takes a distilled row; the fixture keeps its entity constants. */
+private fun LocalIdentityEntity.toRow(): ManagedIdentity =
+    ManagedIdentity(
+        identityHash = identityHash,
+        displayName = displayName,
+        filePath = filePath,
+        lastUsedTimestamp = lastUsedTimestamp,
+    )

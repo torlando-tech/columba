@@ -1,13 +1,7 @@
 package network.columba.app.test
 
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.viewmodel.IdentityUnlockUiState
-import network.columba.app.viewmodel.IdentityUnlockViewModel
 
 /**
  * Shared fixtures for the `IdentityUnlockScreen` harness classes (layers A, B and C of
@@ -50,20 +44,4 @@ object IdentityUnlockTestFixtures {
             importedHash = IMPORTED_HASH,
             activeHash = ACTIVE_HASH,
         )
-
-    fun viewModel(
-        state: IdentityUnlockUiState = IdentityUnlockUiState.Idle,
-        activeIdentity: LocalIdentityEntity? = null,
-        stateFlow: MutableStateFlow<IdentityUnlockUiState> = MutableStateFlow(state),
-    ): IdentityUnlockViewModel {
-        val viewModel = mockk<IdentityUnlockViewModel>()
-        every { viewModel.uiState } returns stateFlow
-        every { viewModel.activeIdentity } returns MutableStateFlow(activeIdentity)
-        every { viewModel.startFreshRequiresPassword } returns MutableStateFlow(false)
-        every { viewModel.cancelHashMismatch() } just Runs
-        every { viewModel.dismissError() } just Runs
-        every { viewModel.startFresh() } just Runs
-        every { viewModel.importIdentityFile(any()) } just Runs
-        return viewModel
-    }
 }

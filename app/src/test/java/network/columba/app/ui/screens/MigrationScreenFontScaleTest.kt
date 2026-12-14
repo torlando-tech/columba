@@ -15,12 +15,6 @@ import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.MigrationUiState
-import network.columba.app.viewmodel.MigrationViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -59,34 +53,36 @@ class MigrationScreenFontScaleTest {
 
     @Test
     fun fontScale2_backActionAndLastContentRowStayReachable() {
-        val viewModel = mockk<MigrationViewModel>()
-        every { viewModel.uiState } returns MutableStateFlow(MigrationUiState.Idle)
-        every { viewModel.exportProgress } returns MutableStateFlow(0f)
-        every { viewModel.importProgress } returns MutableStateFlow(0f)
         // Loaded screen: the six export-preview count rows must be present so the reachability
         // contract covers the loaded layout, not the loading spinner.
-        every { viewModel.exportPreview } returns
-            MutableStateFlow(
-                ExportResult.Success(
-                    identityCount = 3,
-                    messageCount = 42,
-                    contactCount = 7,
-                    announceCount = 5,
-                    peerIdentityCount = 2,
-                    interfaceCount = 4,
-                    customThemeCount = 1,
-                    callHistoryCount = 9,
-                ),
-            )
-        every { viewModel.includeAttachments } returns MutableStateFlow(true)
-        every { viewModel.onExportSaveDialogLaunched() } just Runs
-        every { viewModel.resetState() } just Runs
-
         composeTestRule.setContent {
             WithFontScale(2f) {
                 MigrationScreen(
-                    viewModel = viewModel,
                     onNavigateBack = {},
+                    uiState = MigrationUiState.Idle,
+                    exportProgress = 0f,
+                    importProgress = 0f,
+                    exportPreview =
+                        ExportResult.Success(
+                            identityCount = 3,
+                            messageCount = 42,
+                            contactCount = 7,
+                            announceCount = 5,
+                            peerIdentityCount = 2,
+                            interfaceCount = 4,
+                            customThemeCount = 1,
+                            callHistoryCount = 9,
+                        ),
+                    includeAttachments = true,
+                    onSaveExportToFile = { },
+                    onPreviewImport = { _, _ -> },
+                    onImportData = { _, _ -> },
+                    onExportData = { },
+                    onSetIncludeAttachments = { },
+                    onExportSaveDialogLaunched = { },
+                    onResetState = { },
+                    onSubmitIdentityPassword = { },
+                    onIdentityPasswordDismissed = { },
                     onImportComplete = {},
                 )
             }

@@ -7,20 +7,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
-import io.mockk.Runs
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.test.IdentityScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.BleConnectionsViewModel
 import network.columba.app.viewmodel.DebugInfo
-import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.InterfaceInfo
 import org.junit.Rule
 import org.junit.Test
@@ -77,49 +68,32 @@ class IdentityScreenLandscapeTest {
         composeTestRule.setContent {
             withWindowHeightDp(WINDOW_HEIGHT_DP) {
                 IdentityScreen(
-                    settingsViewModel = IdentityScreenTestFixtures.settingsViewModel(),
-                    viewModel = createMockDebugViewModel(),
-                    bleConnectionsViewModel = createMockBleViewModel(),
+                    debugInfo =
+                        DebugInfo(
+                            isLoading = false,
+                            initialized = true,
+                            interfaces =
+                                listOf(
+                                    InterfaceInfo(name = "RNode LoRa", type = "ColumbaRNodeInterface", online = true),
+                                    InterfaceInfo(name = "TCP Client", type = "TCPClientInterface", online = false),
+                                ),
+                        ),
+                    networkStatus = "Unknown",
+                    isSharedInstance = false,
+                    sharedInstanceOnline = false,
+                    testResult = null,
+                    isRestarting = false,
+                    bleConnectionsState =
+                        BleConnectionsUiState.Success(
+                            connections = emptyList(),
+                            totalConnections = 0,
+                            centralConnections = 0,
+                            peripheralConnections = 0,
+                        ),
                 )
             }
         }
         composeTestRule.waitForIdle()
-    }
-
-    private fun createMockDebugViewModel(): DebugViewModel {
-        val viewModel = mockk<DebugViewModel>()
-        every { viewModel.debugInfo } returns
-            MutableStateFlow(
-                DebugInfo(
-                    isLoading = false,
-                    initialized = true,
-                    interfaces =
-                        listOf(
-                            InterfaceInfo(name = "RNode LoRa", type = "ColumbaRNodeInterface", online = true),
-                            InterfaceInfo(name = "TCP Client", type = "TCPClientInterface", online = false),
-                        ),
-                ),
-            )
-        every { viewModel.networkStatus } returns MutableStateFlow("Unknown")
-        every { viewModel.testAnnounceResult } returns MutableStateFlow(null)
-        every { viewModel.isRestarting } returns MutableStateFlow(false)
-        coEvery { viewModel.findInterfaceIdByName(any()) } returns 42L
-        every { viewModel.refreshDebugInfo() } just Runs
-        return viewModel
-    }
-
-    private fun createMockBleViewModel(): BleConnectionsViewModel {
-        val viewModel = mockk<BleConnectionsViewModel>()
-        every { viewModel.uiState } returns
-            MutableStateFlow(
-                BleConnectionsUiState.Success(
-                    connections = emptyList(),
-                    totalConnections = 0,
-                    centralConnections = 0,
-                    peripheralConnections = 0,
-                ),
-            )
-        return viewModel
     }
 
     private companion object {

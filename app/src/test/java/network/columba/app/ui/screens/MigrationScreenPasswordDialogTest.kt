@@ -279,17 +279,23 @@ class MigrationScreenPasswordDialogTest {
     @Suppress("NoRelaxedMocks")
     @Test
     fun `clicking Export All Data shows password dialog`() {
-        val mockViewModel = mockk<MigrationViewModel>(relaxed = true)
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.Idle)
-        every { mockViewModel.exportProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.importProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.exportPreview } returns MutableStateFlow(null)
-        every { mockViewModel.includeAttachments } returns MutableStateFlow(true)
-
         composeTestRule.setContent {
             MigrationScreen(
                 onNavigateBack = {},
-                viewModel = mockViewModel,
+                uiState = MigrationUiState.Idle,
+                exportProgress = 0f,
+                importProgress = 0f,
+                exportPreview = null,
+                includeAttachments = true,
+                onSaveExportToFile = { },
+                onPreviewImport = { _, _ -> },
+                onImportData = { _, _ -> },
+                onExportData = { },
+                onSetIncludeAttachments = { },
+                onExportSaveDialogLaunched = { },
+                onResetState = { },
+                onSubmitIdentityPassword = { },
+                onIdentityPasswordDismissed = { },
             )
         }
 
@@ -303,18 +309,23 @@ class MigrationScreenPasswordDialogTest {
     @Suppress("NoRelaxedMocks")
     @Test
     fun `PasswordRequired state shows import password dialog`() {
-        val mockUri = mockk<Uri>()
-        val mockViewModel = mockk<MigrationViewModel>(relaxed = true)
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.PasswordRequired(mockUri))
-        every { mockViewModel.exportProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.importProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.exportPreview } returns MutableStateFlow(null)
-        every { mockViewModel.includeAttachments } returns MutableStateFlow(true)
-
         composeTestRule.setContent {
             MigrationScreen(
                 onNavigateBack = {},
-                viewModel = mockViewModel,
+                uiState = MigrationUiState.PasswordRequired(Uri.EMPTY),
+                exportProgress = 0f,
+                importProgress = 0f,
+                exportPreview = null,
+                includeAttachments = true,
+                onSaveExportToFile = { },
+                onPreviewImport = { _, _ -> },
+                onImportData = { _, _ -> },
+                onExportData = { },
+                onSetIncludeAttachments = { },
+                onExportSaveDialogLaunched = { },
+                onResetState = { },
+                onSubmitIdentityPassword = { },
+                onIdentityPasswordDismissed = { },
             )
         }
 
@@ -325,18 +336,23 @@ class MigrationScreenPasswordDialogTest {
     @Suppress("NoRelaxedMocks")
     @Test
     fun `WrongPassword state shows error in import password dialog`() {
-        val mockUri = mockk<Uri>()
-        val mockViewModel = mockk<MigrationViewModel>(relaxed = true)
-        every { mockViewModel.uiState } returns MutableStateFlow(MigrationUiState.WrongPassword(mockUri))
-        every { mockViewModel.exportProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.importProgress } returns MutableStateFlow(0f)
-        every { mockViewModel.exportPreview } returns MutableStateFlow(null)
-        every { mockViewModel.includeAttachments } returns MutableStateFlow(true)
-
         composeTestRule.setContent {
             MigrationScreen(
                 onNavigateBack = {},
-                viewModel = mockViewModel,
+                uiState = MigrationUiState.WrongPassword(Uri.EMPTY),
+                exportProgress = 0f,
+                importProgress = 0f,
+                exportPreview = null,
+                includeAttachments = true,
+                onSaveExportToFile = { },
+                onPreviewImport = { _, _ -> },
+                onImportData = { _, _ -> },
+                onExportData = { },
+                onSetIncludeAttachments = { },
+                onExportSaveDialogLaunched = { },
+                onResetState = { },
+                onSubmitIdentityPassword = { },
+                onIdentityPasswordDismissed = { },
             )
         }
 

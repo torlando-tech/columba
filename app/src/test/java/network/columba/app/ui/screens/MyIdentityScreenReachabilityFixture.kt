@@ -7,15 +7,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.viewmodel.DebugViewModel
-import network.columba.app.viewmodel.SettingsState
-import network.columba.app.viewmodel.SettingsViewModel
+import network.columba.app.viewmodel.MyIdentityState
 import org.junit.Rule
 import org.junit.rules.RuleChain
 
@@ -36,16 +31,15 @@ abstract class MyIdentityScreenReachabilityFixture {
 
     protected fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
-    protected fun viewModelPair(): Pair<SettingsViewModel, DebugViewModel> {
-        val settingsViewModel = mockk<SettingsViewModel>()
-        every { settingsViewModel.state } returns MutableStateFlow(SettingsState(displayName = "Node-42", defaultDisplayName = "Node-42"))
-        val debugViewModel = mockk<DebugViewModel>()
-        every { debugViewModel.identityHash } returns MutableStateFlow<String?>("7f3a9c11d0e4b28a")
-        every { debugViewModel.destinationHash } returns MutableStateFlow<String?>("lxa5demo0lxdst0000000000000000000000000000")
-        every { debugViewModel.publicKey } returns MutableStateFlow<ByteArray?>(byteArrayOf(0x0d, 0x2b))
-        every { debugViewModel.qrCodeData } returns MutableStateFlow<String?>("columba://add?hash=7f3a9c11d0e4b28a")
-        return settingsViewModel to debugViewModel
-    }
+    protected fun defaultState(): MyIdentityState =
+        MyIdentityState(
+            displayName = "Node-42",
+            defaultDisplayName = "Node-42",
+            identityHash = "7f3a9c11d0e4b28a",
+            destinationHash = "lxa5demo0lxdst0000000000000000000000000000",
+            publicKey = byteArrayOf(0x0d, 0x2b),
+            qrCodeData = "columba://add?hash=7f3a9c11d0e4b28a",
+        )
 
     protected fun assertReachability() {
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)))

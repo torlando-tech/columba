@@ -186,10 +186,16 @@ class IdentityUnlockScreenSemanticsTest {
             MaterialTheme {
                 IdentityUnlockScreen(
                     onResolved = {},
-                    viewModel = IdentityUnlockTestFixtures.viewModel(
-                        state = state,
-                        activeIdentity = activeIdentity,
-                    ),
+                    uiState = state,
+                    activeIdentityName = activeIdentity?.displayName,
+                    activeIdentityHash = activeIdentity?.identityHash,
+                    startFreshRequiresPassword = false,
+                    onImportIdentityFile = { },
+                    onDismissError = { },
+                    onCancelHashMismatch = { },
+                    onContinuePortableImport = { _, _ -> },
+                    onStartFresh = { },
+                    onConfirmStartFresh = { },
                 )
             }
         }

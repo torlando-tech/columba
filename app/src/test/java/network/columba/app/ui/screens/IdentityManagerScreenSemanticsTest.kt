@@ -7,15 +7,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.IdentityManagerUiState
-import network.columba.app.viewmodel.IdentityManagerViewModel
+import network.columba.app.viewmodel.ManagedIdentity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -142,16 +139,30 @@ class IdentityManagerScreenSemanticsTest {
         identities: List<LocalIdentityEntity>,
         active: LocalIdentityEntity?,
     ) {
-        val viewModel = mockk<IdentityManagerViewModel>()
-        every { viewModel.identities } returns MutableStateFlow(identities)
-        every { viewModel.activeIdentity } returns MutableStateFlow(active)
-        every { viewModel.uiState } returns MutableStateFlow<IdentityManagerUiState>(IdentityManagerUiState.Idle)
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(1600) {
                     IdentityManagerScreen(
                         onNavigateBack = {},
-                        viewModel = viewModel,
+                        identities = identities.map { it.toRow() },
+                        activeIdentity = active?.toRow(),
+                        uiState = IdentityManagerUiState.Idle,
+                onCreateIdentity = { },
+                onSwitchToIdentity = { _, _ -> },
+                onDeleteIdentity = { },
+                onRenameIdentity = { _, _ -> },
+                onImportIdentity = { _, _ -> },
+                onImportIdentityFromBase32 = { _, _ -> },
+                onImportIdentityFromBackup = { _, _ -> },
+                onRequestExport = { _, _, _ -> },
+                onContinueExport = { _, _, _, _ -> },
+                onContinueEncryptedImport = { _, _, _ -> },
+                onSetPasswordProtection = { _, _ -> },
+                onChangeProtectionPassword = { _, _, _ -> },
+                onRemovePasswordProtection = { _, _ -> },
+                onIsIdentityPasswordProtected = { false },
+                onSaveExportedIdentityToFile = { },
+                onResetUiState = { },
                     )
                 }
             }
@@ -277,3 +288,12 @@ class IdentityManagerScreenSemanticsTest {
         private val IDENTITIES = listOf(HOME, WORK, ANON)
     }
 }
+
+/** The hoisted screen takes a distilled row; the :app tests keep their entity constants. */
+private fun LocalIdentityEntity.toRow(): ManagedIdentity =
+    ManagedIdentity(
+        identityHash = identityHash,
+        displayName = displayName,
+        filePath = filePath,
+        lastUsedTimestamp = lastUsedTimestamp,
+    )

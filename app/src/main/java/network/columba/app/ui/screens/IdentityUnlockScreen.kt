@@ -43,14 +43,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.R
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.util.launchSafely
 import network.columba.app.util.showNoFileManagerToast
 import network.columba.app.viewmodel.IdentityUnlockUiState
-import network.columba.app.viewmodel.IdentityUnlockViewModel
 
 /**
  * Screen shown after an Auto Backup restore when the active identity's
@@ -63,17 +61,26 @@ import network.columba.app.viewmodel.IdentityUnlockViewModel
 fun IdentityUnlockScreen(
     onResolved: () -> Unit,
     onCancel: (() -> Unit)? = null,
-    viewModel: IdentityUnlockViewModel = hiltViewModel(),
+    // Precomputed state: the ViewModel stays :app-resident and is collected at
+    // the navigation call site (plan §2 commit 1 — state+callbacks seam).
+    uiState: IdentityUnlockUiState,
+    activeIdentityName: String?,
+    activeIdentityHash: String?,
+    startFreshRequiresPassword: Boolean,
+    onImportIdentityFile: (Uri) -> Unit,
+    onDismissError: () -> Unit,
+    onCancelHashMismatch: () -> Unit,
+    onContinuePortableImport: (portableBlob: ByteArray, password: CharArray) -> Unit,
+    onStartFresh: () -> Unit,
+    onConfirmStartFresh: (CharArray) -> Unit,
 ) {
     val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsState()
-    val activeIdentity by viewModel.activeIdentity.collectAsState()
 
     val importLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument(),
         ) { uri: Uri? ->
-            uri?.let { viewModel.importIdentityFile(it) }
+            uri?.let { onImportIdentityFile(it) }
         }
 
     var showStartFreshConfirm by remember { mutableStateOf(false) }
@@ -130,10 +137,10 @@ fun IdentityUnlockScreen(
                 textAlign = TextAlign.Center,
             )
 
-            activeIdentity?.let { identity ->
+            activeIdentityName?.let { identityName ->
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = stringResource(R.string.unlock_looking_for, identity.displayName, identity.identityHash.take(8)),
+                    text = stringResource(R.string.unlock_looking_for, identityName, activeIdentityHash.orEmpty().take(8)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -147,21 +154,21 @@ fun IdentityUnlockScreen(
                 }
                 is IdentityUnlockUiState.Error -> {
                     ErrorBlock(state.message.resolve(context)) {
-                        viewModel.dismissError()
+                        onDismissError()
                     }
                 }
                 is IdentityUnlockUiState.HashMismatch -> {
                     HashMismatchDialog(
                         imported = state.importedHash,
                         active = state.activeHash,
-                        onDismiss = { viewModel.cancelHashMismatch() },
+                        onDismiss = onCancelHashMismatch,
                     )
                 }
                 is IdentityUnlockUiState.ImportPasswordRequired -> {
                     PortableImportPasswordDialog(
-                        onDismiss = { viewModel.dismissError() },
+                        onDismiss = { onDismissError() },
                         onConfirm = { password ->
-                            viewModel.continuePortableImport(state.portableBlob, password)
+                            onContinuePortableImport(state.portableBlob, password)
                         },
                     )
                 }
@@ -243,7 +250,7 @@ fun IdentityUnlockScreen(
         // paid for with the identity password. The verification hash is
         // DB-stored, so the legitimate post-restore user — who set the
         // password — can still confirm.
-        val startFreshNeedsPassword by viewModel.startFreshRequiresPassword.collectAsState()
+        val startFreshNeedsPassword = startFreshRequiresPassword
         var startFreshPassword by remember { mutableStateOf("") }
 
         ScrollableAlertDialog(
@@ -270,9 +277,9 @@ fun IdentityUnlockScreen(
                     val chars = startFreshPassword.toCharArray()
                     startFreshPassword = ""
                     if (startFreshNeedsPassword) {
-                        viewModel.confirmStartFresh(chars)
+                        onConfirmStartFresh(chars)
                     } else {
-                        viewModel.startFresh()
+                        onStartFresh()
                     }
                     // The ViewModel wipes the caller's array synchronously inside
                     // confirmStartFresh; wiping it here too would race nothing but

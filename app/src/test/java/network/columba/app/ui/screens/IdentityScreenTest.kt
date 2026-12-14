@@ -13,24 +13,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.BleConnectionInfo
 import network.columba.app.data.model.ConnectionType
-import network.columba.app.test.IdentityScreenTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.BleConnectionsUiState
-import network.columba.app.viewmodel.BleConnectionsViewModel
 import network.columba.app.viewmodel.DebugInfo
-import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.InterfaceInfo
-import network.columba.app.viewmodel.SettingsState
 import network.columba.app.viewmodel.TestAnnounceResult
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -78,7 +66,7 @@ class IdentityScreenTest {
 
     @Test
     fun identityScreen_shutdown_goesThroughConfirmDialogBeforeStoppingService() {
-        val viewModel = render()
+        val recorder = render()
 
         composeTestRule.onNodeWithText("Shutdown").performClick()
         composeTestRule.onNodeWithText("Shutdown Service?").assertIsDisplayed()
@@ -88,32 +76,32 @@ class IdentityScreenTest {
         composeTestRule.onAllNodesWithText("Shutdown")[1].performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { viewModel.shutdownService() }
+        org.junit.Assert.assertEquals("shutdown must be requested exactly once", 1, recorder.shutdown)
         composeTestRule.onNodeWithText("Shutdown Service?").assertDoesNotExist()
     }
 
     @Test
     fun identityScreen_shutdownCancel_keepsServiceRunning() {
-        val viewModel = render()
+        val recorder = render()
 
         composeTestRule.onNodeWithText("Shutdown").performClick()
         composeTestRule.onNodeWithText("Cancel").performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 0) { viewModel.shutdownService() }
+        org.junit.Assert.assertEquals("cancel must not stop the service", 0, recorder.shutdown)
         composeTestRule.onNodeWithText("Shutdown Service?").assertDoesNotExist()
     }
 
     @Test
     fun identityScreen_restart_invokesRestartWithoutDialog() {
-        val viewModel = render()
+        val recorder = render()
 
         composeTestRule.onNodeWithText("Restart").performClick()
         composeTestRule.waitForIdle()
 
         // Restart applies immediately: unlike shutdown, no dialog may cover the screen.
         composeTestRule.onNodeWithText("Shutdown Service?").assertDoesNotExist()
-        verify(exactly = 1) { viewModel.restartService() }
+        org.junit.Assert.assertEquals("restart must be requested exactly once", 1, recorder.restart)
     }
 
     @Test
@@ -145,18 +133,18 @@ class IdentityScreenTest {
 
     @Test
     fun identityScreen_sendTestAnnounce_invokesCreateTestAnnounce() {
-        val viewModel = render()
+        val recorder = render()
 
         composeTestRule.onNodeWithText("Send Test Announce").performClick()
 
         // The trigger must survive the click: no navigation, no dialog.
         composeTestRule.onNodeWithText("Send Test Announce").assertIsDisplayed()
-        verify(exactly = 1) { viewModel.createTestAnnounce() }
+        org.junit.Assert.assertEquals(1, recorder.createAnnounce)
     }
 
     @Test
     fun identityScreen_announceResult_dismissClearsIt() {
-        val viewModel = render(testResult = TestAnnounceResult(success = true, hexHash = "abcd1234"))
+        val recorder = render(testResult = TestAnnounceResult(success = true, hexHash = "abcd1234"))
 
         composeTestRule.onNodeWithText("Test announce sent!").assertIsDisplayed()
         val receipt = composeTestRule.onNodeWithText("Hash: abcd1234")
@@ -167,12 +155,12 @@ class IdentityScreenTest {
         dismiss.performScrollTo()
         dismiss.performClick()
 
-        verify(exactly = 1) { viewModel.clearTestResult() }
+        org.junit.Assert.assertEquals(1, recorder.clearResult)
     }
 
     @Test
     fun identityScreen_failedAnnounceResult_showsReasonAndDismissClearsIt() {
-        val viewModel = render(testResult = TestAnnounceResult(success = false, error = "no route"))
+        val recorder = render(testResult = TestAnnounceResult(success = false, error = "no route"))
 
         composeTestRule.onNodeWithText("Error sending announce").assertIsDisplayed()
         val reason = composeTestRule.onNodeWithText("no route")
@@ -183,13 +171,13 @@ class IdentityScreenTest {
         dismiss.performScrollTo()
         dismiss.performClick()
 
-        verify(exactly = 1) { viewModel.clearTestResult() }
+        org.junit.Assert.assertEquals(1, recorder.clearResult)
     }
 
     @Test
     fun identityScreen_rnodeRow_resolvesIdAndNavigatesToStats() {
         var navigatedId: Long? = null
-        val viewModel =
+        val recorder =
             render(
                 debugInfo =
                     DebugInfo(
@@ -203,14 +191,14 @@ class IdentityScreenTest {
         composeTestRule.onNodeWithText("RNode LoRa").performClick()
         composeTestRule.waitForIdle()
 
-        coVerify(exactly = 1) { viewModel.findInterfaceIdByName("RNode LoRa") }
+        org.junit.Assert.assertEquals("the id must be resolved before navigating", 1, recorder.findIdCalls)
         assertEquals("stats must open for the interface id the view-model resolved", 42L, navigatedId)
     }
 
     @Test
     fun identityScreen_rnodeRowWithUnknownId_doesNotNavigate() {
         var navigated = false
-        val viewModel =
+        val recorder =
             render(
                 debugInfo =
                     DebugInfo(
@@ -219,12 +207,13 @@ class IdentityScreenTest {
                         interfaces = listOf(InterfaceInfo(name = "RNode LoRa", type = "ColumbaRNodeInterface", online = true)),
                     ),
                 onNavigateToInterfaceStats = { navigated = true },
+                findInterfaceId = { null },
             )
-        coEvery { viewModel.findInterfaceIdByName("RNode LoRa") } returns null
 
         composeTestRule.onNodeWithText("RNode LoRa").performClick()
         composeTestRule.waitForIdle()
 
+        org.junit.Assert.assertEquals("an unresolved id must still ask the seam", 1, recorder.findIdCalls)
         org.junit.Assert.assertFalse("an unresolved id must not navigate to stats", navigated)
     }
 
@@ -332,45 +321,37 @@ class IdentityScreenTest {
     @Test
     fun identityScreen_bluetoothDisabled_turnOnRequestsEnableIntentAndNotSettings() {
         grantBluetoothPermissions()
-        val bleViewModel =
-            createMockBleViewModel(BleConnectionsUiState.BluetoothDisabled).apply {
-                every { getEnableBluetoothIntent() } returns Intent("test:enable-bluetooth")
-                every { getBluetoothSettingsIntent() } returns Intent("test:bluetooth-settings")
-            }
-        render(bleUiState = BleConnectionsUiState.BluetoothDisabled, bleViewModel = bleViewModel)
+        val recorder =
+            render(
+                bleUiState = BleConnectionsUiState.BluetoothDisabled,
+                enableIntent = Intent("test:enable-bluetooth"),
+                settingsIntent = Intent("test:bluetooth-settings"),
+            )
 
         composeTestRule.onNodeWithText("Bluetooth is turned off").assertIsDisplayed()
         composeTestRule.onNodeWithText("Turn ON").performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { bleViewModel.getEnableBluetoothIntent() }
-        verify(exactly = 0) { bleViewModel.getBluetoothSettingsIntent() }
+        org.junit.Assert.assertEquals(1, recorder.enableIntent)
+        org.junit.Assert.assertEquals(0, recorder.settingsIntent)
     }
 
     @Test
     fun identityScreen_emptyConnectionsList_bluetoothSettingsRequestsSettingsIntentAndNotEnable() {
         grantBluetoothPermissions()
-        val bleViewModel =
-            createMockBleViewModel(
-                BleConnectionsUiState.Success(
-                    connections = emptyList(),
-                    totalConnections = 0,
-                    centralConnections = 0,
-                    peripheralConnections = 0,
-                ),
-            ).apply {
-                every { getEnableBluetoothIntent() } returns Intent("test:enable-bluetooth")
-                every { getBluetoothSettingsIntent() } returns Intent("test:bluetooth-settings")
-            }
-        render(bleViewModel = bleViewModel)
+        val recorder =
+            render(
+                enableIntent = Intent("test:enable-bluetooth"),
+                settingsIntent = Intent("test:bluetooth-settings"),
+            )
 
         // Only the empty-connection branch offers the settings shortcut, so pin the state first.
         composeTestRule.onNodeWithText("No active BLE connections").assertIsDisplayed()
         composeTestRule.onNodeWithText("Bluetooth Settings").performClick()
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { bleViewModel.getBluetoothSettingsIntent() }
-        verify(exactly = 0) { bleViewModel.getEnableBluetoothIntent() }
+        org.junit.Assert.assertEquals(1, recorder.settingsIntent)
+        org.junit.Assert.assertEquals(0, recorder.enableIntent)
     }
 
     /** The controller re-checks live permissions before every Bluetooth action. */
@@ -384,6 +365,17 @@ class IdentityScreenTest {
     }
 
     // ========== Helpers ==========
+
+    /** Records the :app-resident ViewModel actions the hoisted screen must trigger. */
+    private class Recorder {
+        var shutdown = 0
+        var restart = 0
+        var createAnnounce = 0
+        var clearResult = 0
+        var findIdCalls = 0
+        var enableIntent = 0
+        var settingsIntent = 0
+    }
 
     // Named defaults for every screen input: the point of this fixture is to make the
     // state matrix of the screen explicit at each call site.
@@ -404,51 +396,43 @@ class IdentityScreenTest {
         onNavigateToBleStatus: () -> Unit = {},
         onNavigateToInterfaceStats: (Long) -> Unit = {},
         onNavigateToInterfaceManagement: () -> Unit = {},
-        bleViewModel: BleConnectionsViewModel? = null,
-    ): DebugViewModel {
-        val viewModel = createMockDebugViewModel(debugInfo, testResult, isRestarting)
-        val settingsViewModel = IdentityScreenTestFixtures.settingsViewModel()
-        if (sharedReticulum) {
-            every { settingsViewModel.state } returns
-                MutableStateFlow(SettingsState(isSharedInstance = true, sharedInstanceOnline = true))
-        }
+        findInterfaceId: suspend (String) -> Long? = { 42L },
+        enableIntent: Intent? = null,
+        settingsIntent: Intent? = null,
+    ): Recorder {
+        val recorder = Recorder()
         composeTestRule.setContent {
             IdentityScreen(
                 onBackClick = onBackClick,
-                settingsViewModel = settingsViewModel,
-                viewModel = viewModel,
-                bleConnectionsViewModel = bleViewModel ?: createMockBleViewModel(bleUiState),
+                debugInfo = debugInfo,
+                networkStatus = "Unknown",
+                testResult = testResult,
+                isRestarting = isRestarting,
+                isSharedInstance = sharedReticulum,
+                sharedInstanceOnline = sharedReticulum,
+                bleConnectionsState = bleUiState,
+                onShutdownService = { recorder.shutdown++ },
+                onRestartService = { recorder.restart++ },
+                onCreateTestAnnounce = { recorder.createAnnounce++ },
+                onClearTestResult = { recorder.clearResult++ },
+                onFindInterfaceId = {
+                    recorder.findIdCalls++
+                    findInterfaceId(it)
+                },
+                onGetEnableBluetoothIntent = {
+                    recorder.enableIntent++
+                    enableIntent
+                },
+                onGetBluetoothSettingsIntent = {
+                    recorder.settingsIntent++
+                    settingsIntent
+                },
                 onNavigateToBleStatus = onNavigateToBleStatus,
                 onNavigateToInterfaceStats = onNavigateToInterfaceStats,
                 onNavigateToInterfaceManagement = onNavigateToInterfaceManagement,
             )
         }
         composeTestRule.waitForIdle()
-        return viewModel
-    }
-
-    private fun createMockDebugViewModel(
-        debugInfo: DebugInfo,
-        testResult: TestAnnounceResult?,
-        isRestarting: Boolean,
-    ): DebugViewModel {
-        val viewModel = mockk<DebugViewModel>()
-        every { viewModel.debugInfo } returns MutableStateFlow(debugInfo)
-        every { viewModel.networkStatus } returns MutableStateFlow("Unknown")
-        every { viewModel.testAnnounceResult } returns MutableStateFlow(testResult)
-        every { viewModel.isRestarting } returns MutableStateFlow(isRestarting)
-        coEvery { viewModel.findInterfaceIdByName(any()) } returns 42L
-        every { viewModel.refreshDebugInfo() } just Runs
-        every { viewModel.shutdownService() } just Runs
-        every { viewModel.restartService() } just Runs
-        every { viewModel.createTestAnnounce() } just Runs
-        every { viewModel.clearTestResult() } just Runs
-        return viewModel
-    }
-
-    private fun createMockBleViewModel(uiState: BleConnectionsUiState): BleConnectionsViewModel {
-        val viewModel = mockk<BleConnectionsViewModel>()
-        every { viewModel.uiState } returns MutableStateFlow(uiState)
-        return viewModel
+        return recorder
     }
 }

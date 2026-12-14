@@ -72,16 +72,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import network.columba.app.R
-import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.util.launchSafely
 import network.columba.app.viewmodel.IdentityManagerUiState
-import network.columba.app.viewmodel.IdentityManagerViewModel
+import network.columba.app.viewmodel.ManagedIdentity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -98,18 +96,36 @@ import java.util.Locale
 fun IdentityManagerScreen(
     onNavigateBack: () -> Unit,
     prefilledBase32Key: String? = null,
-    viewModel: IdentityManagerViewModel = hiltViewModel(),
+    // Precomputed state: the ViewModel stays :app-resident and is collected at
+    // the navigation call site (plan §2 commit 1 — state+callbacks seam). It maps
+    // LocalIdentityEntity rows to ManagedIdentity; Room never crosses into :ui.
+    identities: List<ManagedIdentity>,
+    activeIdentity: ManagedIdentity?,
+    uiState: IdentityManagerUiState,
+    onCreateIdentity: (displayName: String) -> Unit,
+    onSwitchToIdentity: (identityHash: String, password: CharArray?) -> Unit,
+    onDeleteIdentity: (identityHash: String) -> Unit,
+    onRenameIdentity: (identityHash: String, newName: String) -> Unit,
+    onImportIdentity: (uri: Uri, displayName: String) -> Unit,
+    onImportIdentityFromBase32: (base32Text: String, displayName: String) -> Unit,
+    onImportIdentityFromBackup: (uri: Uri, displayName: String) -> Unit,
+    onRequestExport: (identityHash: String, filePath: String, asText: Boolean) -> Unit,
+    onContinueExport: (identityHash: String, filePath: String, asText: Boolean, password: CharArray?) -> Unit,
+    onContinueEncryptedImport: (portableBlob: ByteArray, displayName: String, password: CharArray) -> Unit,
+    onSetPasswordProtection: (identityHash: String, password: CharArray) -> Unit,
+    onChangeProtectionPassword: (identityHash: String, old: CharArray, new: CharArray) -> Unit,
+    onRemovePasswordProtection: (identityHash: String, old: CharArray) -> Unit,
+    onIsIdentityPasswordProtected: suspend (identityHash: String) -> Boolean,
+    onSaveExportedIdentityToFile: (destinationUri: Uri) -> Unit,
+    onResetUiState: () -> Unit,
 ) {
     val context = LocalContext.current
-    val identities by viewModel.identities.collectAsState()
-    val activeIdentity by viewModel.activeIdentity.collectAsState()
-    val uiState by viewModel.uiState.collectAsState()
 
     // Dialog states
     var showCreateDialog by remember { mutableStateOf(false) }
-    var showSwitchDialog by remember { mutableStateOf<LocalIdentityEntity?>(null) }
-    var showDeleteDialog by remember { mutableStateOf<LocalIdentityEntity?>(null) }
-    var showRenameDialog by remember { mutableStateOf<LocalIdentityEntity?>(null) }
+    var showSwitchDialog by remember { mutableStateOf<ManagedIdentity?>(null) }
+    var showDeleteDialog by remember { mutableStateOf<ManagedIdentity?>(null) }
+    var showRenameDialog by remember { mutableStateOf<ManagedIdentity?>(null) }
     var showImportDialog by remember { mutableStateOf(false) }
     var selectedImportUri by remember { mutableStateOf<Uri?>(null) }
     var showPasteKeyDialog by remember { mutableStateOf(false) }
@@ -118,7 +134,7 @@ fun IdentityManagerScreen(
     var showImportTypeDialog by remember { mutableStateOf(false) }
     var showBackupImportDialog by remember { mutableStateOf(false) }
     var selectedBackupUri by remember { mutableStateOf<Uri?>(null) }
-    var showPasswordProtectionDialog by remember { mutableStateOf<LocalIdentityEntity?>(null) }
+    var showPasswordProtectionDialog by remember { mutableStateOf<ManagedIdentity?>(null) }
     var showExportPasswordDialog by remember { mutableStateOf<IdentityManagerUiState.ExportAuthRequired?>(null) }
 
     // File picker for raw identity import
@@ -148,9 +164,7 @@ fun IdentityManagerScreen(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
         ) { destinationUri: Uri? ->
-            destinationUri?.let {
-                viewModel.saveExportedIdentityToFile(it)
-            }
+            destinationUri?.let { onSaveExportedIdentityToFile(it) }
         }
 
     // Auto-show paste dialog when navigated with a pre-filled key
@@ -172,11 +186,11 @@ fun IdentityManagerScreen(
         when (val state = uiState) {
             is IdentityManagerUiState.Success -> {
                 snackbarHostState.showSnackbar(state.message.resolve(context))
-                viewModel.resetUiState()
+                onResetUiState()
             }
             is IdentityManagerUiState.Error -> {
                 snackbarHostState.showSnackbar(state.message.resolve(context))
-                viewModel.resetUiState()
+                onResetUiState()
             }
             is IdentityManagerUiState.RequiresRestart -> {
                 // No longer used - identity switch now restarts service without app restart
@@ -188,12 +202,12 @@ fun IdentityManagerScreen(
                         snackbarHostState.showSnackbar(context.getString(R.string.error_no_file_manager))
                     }
                 }
-                viewModel.resetUiState()
+                onResetUiState()
             }
             is IdentityManagerUiState.ExportTextReady -> {
                 // Show the Base32 text export dialog
                 showExportTextDialog = state.base32String
-                viewModel.resetUiState()
+                onResetUiState()
             }
             is IdentityManagerUiState.ExportAuthRequired -> {
                 if (state.needsPassword) {
@@ -205,9 +219,9 @@ fun IdentityManagerScreen(
                     val granted =
                         activity != null && runExportCredentialPrompt(activity)
                     if (granted) {
-                        viewModel.continueExport(state.identityHash, state.filePath, state.asText, null)
+                        onContinueExport(state.identityHash, state.filePath, state.asText, null)
                     } else {
-                        viewModel.resetUiState()
+                        onResetUiState()
                     }
                 }
             }
@@ -267,9 +281,9 @@ fun IdentityManagerScreen(
                     activeIdentity = activeIdentity,
                     onSwitchClick = { showSwitchDialog = it },
                     onRenameClick = { showRenameDialog = it },
-                    onExportFileClick = { viewModel.requestExport(it.identityHash, it.filePath, asText = false) },
+                    onExportFileClick = { onRequestExport(it.identityHash, it.filePath, false) },
                     onExportTextClick = {
-                        viewModel.requestExport(it.identityHash, it.filePath, asText = true)
+                        onRequestExport(it.identityHash, it.filePath, true)
                     },
                     onPasswordProtectionClick = { showPasswordProtectionDialog = it },
                     onDeleteClick = { showDeleteDialog = it },
@@ -301,7 +315,7 @@ fun IdentityManagerScreen(
         CreateIdentityDialog(
             onDismiss = { showCreateDialog = false },
             onCreate = { displayName ->
-                viewModel.createNewIdentity(displayName)
+                onCreateIdentity(displayName)
                 showCreateDialog = false
             },
         )
@@ -313,7 +327,7 @@ fun IdentityManagerScreen(
             currentIdentity = activeIdentity,
             onDismiss = { showSwitchDialog = null },
             onConfirm = {
-                viewModel.switchToIdentity(identity.identityHash)
+                onSwitchToIdentity(identity.identityHash, null)
                 showSwitchDialog = null
             },
         )
@@ -324,7 +338,7 @@ fun IdentityManagerScreen(
             identity = identity,
             onDismiss = { showDeleteDialog = null },
             onConfirm = {
-                viewModel.deleteIdentity(identity.identityHash)
+                onDeleteIdentity(identity.identityHash)
                 showDeleteDialog = null
             },
         )
@@ -335,7 +349,7 @@ fun IdentityManagerScreen(
             identity = identity,
             onDismiss = { showRenameDialog = null },
             onRename = { newName ->
-                viewModel.renameIdentity(identity.identityHash, newName)
+                onRenameIdentity(identity.identityHash, newName)
                 showRenameDialog = null
             },
         )
@@ -349,7 +363,7 @@ fun IdentityManagerScreen(
             },
             onImport = { displayName ->
                 selectedImportUri?.let { uri ->
-                    viewModel.importIdentity(uri, displayName)
+                    onImportIdentity(uri, displayName)
                 }
                 showImportDialog = false
                 selectedImportUri = null
@@ -365,7 +379,7 @@ fun IdentityManagerScreen(
                 pasteKeyInitialValue = ""
             },
             onImport = { base32Text, displayName ->
-                viewModel.importIdentityFromBase32(base32Text, displayName)
+                onImportIdentityFromBase32(base32Text, displayName)
                 showPasteKeyDialog = false
                 pasteKeyInitialValue = ""
             },
@@ -382,18 +396,18 @@ fun IdentityManagerScreen(
     showPasswordProtectionDialog?.let { identity ->
         PasswordProtectionDialog(
             identityHash = identity.identityHash,
-            isProtected = { viewModel.isIdentityPasswordProtected(it) },
+            isProtected = onIsIdentityPasswordProtected,
             onDismiss = { showPasswordProtectionDialog = null },
             onSet = { password ->
-                viewModel.setPasswordProtection(identity.identityHash, password)
+                onSetPasswordProtection(identity.identityHash, password)
                 showPasswordProtectionDialog = null
             },
             onChange = { old, new ->
-                viewModel.changeProtectionPassword(identity.identityHash, old, new)
+                onChangeProtectionPassword(identity.identityHash, old, new)
                 showPasswordProtectionDialog = null
             },
             onRemove = { old ->
-                viewModel.removePasswordProtection(identity.identityHash, old)
+                onRemovePasswordProtection(identity.identityHash, old)
                 showPasswordProtectionDialog = null
             },
         )
@@ -403,10 +417,10 @@ fun IdentityManagerScreen(
         ExportPasswordDialog(
             onDismiss = {
                 showExportPasswordDialog = null
-                viewModel.resetUiState()
+                onResetUiState()
             },
             onConfirm = { password ->
-                viewModel.continueExport(auth.identityHash, auth.filePath, auth.asText, password)
+                onContinueExport(auth.identityHash, auth.filePath, auth.asText, password)
                 showExportPasswordDialog = null
             },
         )
@@ -415,9 +429,9 @@ fun IdentityManagerScreen(
     when (val importAuth = uiState) {
         is IdentityManagerUiState.ImportPasswordRequired -> {
             ExportPasswordDialog(
-                onDismiss = { viewModel.resetUiState() },
+                onDismiss = { onResetUiState() },
                 onConfirm = { password ->
-                    viewModel.continueEncryptedImport(
+                    onContinueEncryptedImport(
                         importAuth.portableBlob,
                         importAuth.displayName,
                         password,
@@ -427,9 +441,9 @@ fun IdentityManagerScreen(
         }
         is IdentityManagerUiState.SwitchPasswordRequired -> {
             SwitchPasswordDialog(
-                onDismiss = { viewModel.resetUiState() },
+                onDismiss = { onResetUiState() },
                 onConfirm = { password ->
-                    viewModel.switchToIdentity(importAuth.identityHash, password)
+                    onSwitchToIdentity(importAuth.identityHash, password)
                 },
             )
         }
@@ -473,7 +487,7 @@ fun IdentityManagerScreen(
             },
             onImport = { displayName ->
                 selectedBackupUri?.let { uri ->
-                    viewModel.importIdentityFromBackup(uri, displayName)
+                    onImportIdentityFromBackup(uri, displayName)
                 }
                 showBackupImportDialog = false
                 selectedBackupUri = null
@@ -567,14 +581,14 @@ private fun EmptyState(
 
 @Composable
 private fun IdentityList(
-    identities: List<LocalIdentityEntity>,
-    activeIdentity: LocalIdentityEntity?,
-    onSwitchClick: (LocalIdentityEntity) -> Unit,
-    onRenameClick: (LocalIdentityEntity) -> Unit,
-    onExportFileClick: (LocalIdentityEntity) -> Unit,
-    onExportTextClick: (LocalIdentityEntity) -> Unit,
-    onPasswordProtectionClick: (LocalIdentityEntity) -> Unit,
-    onDeleteClick: (LocalIdentityEntity) -> Unit,
+    identities: List<ManagedIdentity>,
+    activeIdentity: ManagedIdentity?,
+    onSwitchClick: (ManagedIdentity) -> Unit,
+    onRenameClick: (ManagedIdentity) -> Unit,
+    onExportFileClick: (ManagedIdentity) -> Unit,
+    onExportTextClick: (ManagedIdentity) -> Unit,
+    onPasswordProtectionClick: (ManagedIdentity) -> Unit,
+    onDeleteClick: (ManagedIdentity) -> Unit,
 ) {
     LazyColumn(
         contentPadding =
@@ -607,7 +621,7 @@ private fun IdentityList(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IdentityCard(
-    identity: LocalIdentityEntity,
+    identity: ManagedIdentity,
     isActive: Boolean,
     onSwitchClick: () -> Unit,
     onRenameClick: () -> Unit,
@@ -1241,8 +1255,8 @@ private fun ImportTypeDialog(
 
 @Composable
 private fun SwitchIdentityDialog(
-    identity: LocalIdentityEntity,
-    currentIdentity: LocalIdentityEntity?,
+    identity: ManagedIdentity,
+    currentIdentity: ManagedIdentity?,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -1277,7 +1291,7 @@ private fun SwitchIdentityDialog(
 
 @Composable
 private fun DeleteIdentityDialog(
-    identity: LocalIdentityEntity,
+    identity: ManagedIdentity,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -1318,7 +1332,7 @@ private fun DeleteIdentityDialog(
 
 @Composable
 private fun RenameIdentityDialog(
-    identity: LocalIdentityEntity,
+    identity: ManagedIdentity,
     onDismiss: () -> Unit,
     onRename: (String) -> Unit,
 ) {

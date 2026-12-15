@@ -1,4 +1,4 @@
-@file:Suppress("MatchingDeclarationName") // file groups CurrentTransport + filterByTransport + helpers; the filter is the focus
+@file:Suppress("MatchingDeclarationName") // file groups filterByTransport + helpers; the filter is the focus
 
 package network.columba.app.rns.host.manager
 
@@ -7,28 +7,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.NetworkRestriction
-
-/**
- * The Android transport class the device's currently-active default network reports.
- * `ETHERNET` is bucketed with `WIFI_LIKE` because the user-facing "is this Wi-Fi or
- * cellular?" question collapses both to non-cellular.
- */
-enum class CurrentTransport {
-    /** Wi-Fi or Ethernet — the local link is non-cellular. */
-    WIFI_LIKE,
-
-    /** Cellular (mobile data). */
-    CELLULAR,
-
-    /**
-     * A live default network exists, but Android's callback-visible capabilities do not
-     * identify a Wi-Fi / Ethernet / cellular underlay. VPN-only defaults land here.
-     */
-    UNKNOWN,
-
-    /** No active default network. */
-    NONE,
-}
 
 /**
  * Filters a list of `InterfaceConfig`s down to the ones that should be active given the

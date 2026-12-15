@@ -30,7 +30,6 @@ import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsTransportAdmin
-import network.columba.app.rns.host.manager.CurrentTransport
 import network.columba.app.rns.host.manager.filterByTransport
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.service.manager.InterfaceTransportObserver
@@ -43,62 +42,11 @@ import org.json.JSONObject
 import javax.inject.Inject
 
 /**
- * State for the interface management screen.
+ * Interface management screen state ([InterfaceManagementState]) and
+ * [TransportInterfaceInfo] now live in :ui (viewmodel/InterfaceManagementScreenUi.kt,
+ * same package — no import churn); so does the screen's [InterfaceManagementActions]
+ * seam. The ViewModel here stays :app-resident and produces the state.
  */
-@androidx.compose.runtime.Immutable
-data class InterfaceManagementState(
-    val interfaces: List<InterfaceEntity> = emptyList(),
-    val enabledCount: Int = 0,
-    val totalCount: Int = 0,
-    val isLoading: Boolean = true,
-    val showAddDialog: Boolean = false,
-    val editingInterface: InterfaceEntity? = null,
-    val errorMessage: UiMessage? = null,
-    val successMessage: UiMessage? = null,
-    val hasPendingChanges: Boolean = false,
-    val pendingInterfaceIds: Set<Long> = emptySet(),
-    val isApplyingChanges: Boolean = false,
-    val applyChangesError: UiMessage? = null,
-    val showBlePermissionRequest: Boolean = false,
-    // Bluetooth state for BLE interface management
-    // Assume on initially
-    val bluetoothState: Int = BluetoothAdapter.STATE_ON,
-    val blePermissionsGranted: Boolean = false,
-    // Info message for transient notifications (lighter than error/success)
-    val infoMessage: UiMessage? = null,
-    // Interface online status from Python/RNS (interface name -> online status)
-    val interfaceOnlineStatus: Map<String, Boolean> = emptyMap(),
-    // Live RNode battery percent by configured interface name. Entries are present
-    // only for online ColumbaRNodeInterface instances with a valid 0x27 KISS reading.
-    val rnodeBatteryByInterface: Map<String, Int> = emptyMap(),
-    // Transport-reported interfaces (includes spawned sub-interfaces from AutoInterface/BLE)
-    val transportInterfaces: List<TransportInterfaceInfo> = emptyList(),
-    // RNS 1.1.x Interface Discovery
-    val discoveredInterfaceCount: Int = 0,
-    val discoveredAvailableCount: Int = 0,
-    val discoveredUnknownCount: Int = 0,
-    val discoveredStaleCount: Int = 0,
-    val isDiscoveryEnabled: Boolean = false,
-    // The device's current transport class — drives the "this interface is paused
-    // because you're on cellular" indicator on each card. `NONE` means no active
-    // default network; `UNKNOWN` means a live default route that Android couldn't
-    // classify as Wi-Fi/Ethernet or cellular.
-    val currentTransport: CurrentTransport = CurrentTransport.NONE,
-)
-
-/**
- * Live interface info from Transport (includes spawned sub-interfaces).
- */
-data class TransportInterfaceInfo(
-    val name: String,
-    val type: String,
-    val isOnline: Boolean,
-    val canSend: Boolean,
-    val parentName: String?,
-    val rxBytes: Long = 0,
-    val txBytes: Long = 0,
-    val statusReason: String? = null,
-)
 
 /**
  * ViewModel for managing Reticulum network interface configurations.

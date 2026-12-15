@@ -373,7 +373,6 @@ class TcpClientWizardScreenTest {
     @Test
     fun interfaceIdSupplied_loadsExistingInterfaceOnce() {
         // Given
-        val loadedIds = mutableListOf<Long>()
         val mockViewModel = RecordingTcpClientWizardViewModel(
             TcpClientWizardTestFixtures.serverSelectionState(),
         )
@@ -397,7 +396,6 @@ class TcpClientWizardScreenTest {
     @Test
     fun interfaceIdAbsent_loadsNothing() {
         // Given
-        val loadedIds = mutableListOf<Long>()
         val mockViewModel = RecordingTcpClientWizardViewModel(
             TcpClientWizardTestFixtures.serverSelectionState(),
         )
@@ -480,8 +478,6 @@ class TcpClientWizardScreenTest {
     @Test
     fun interfaceIdTakesPrecedenceOverDiscoveredHost() {
         // Given - both entry modes supplied: editing an existing interface must win
-        val loadedIds = mutableListOf<Long>()
-        val seededHosts = mutableListOf<String>()
         val mockViewModel = RecordingTcpClientWizardViewModel(
             TcpClientWizardTestFixtures.serverSelectionState(),
         )

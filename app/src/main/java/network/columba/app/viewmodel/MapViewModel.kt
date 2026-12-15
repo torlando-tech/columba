@@ -98,16 +98,6 @@ internal fun deduplicateContactMarkersByDestination(markers: List<ContactMarker>
         .mapNotNull { (_, group) -> group.maxByOrNull { it.timestamp } }
 
 /**
- * Saved camera position for restoring viewport across tab switches.
- */
-@Immutable
-data class SavedCameraPosition(
-    val latitude: Double,
-    val longitude: Double,
-    val zoom: Double,
-)
-
-/**
  * UI state for the Map screen.
  */
 @Immutable

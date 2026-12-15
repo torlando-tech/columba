@@ -1078,6 +1078,16 @@
     <string name="filters_show">Show filters</string>
     <string name="search_placeholder_name_or_hash">Search by name or hash...</string>
     <string name="settings_network_title">Network</string>
+    <string name="settings_network_status_description">Monitor your Reticulum network status, active interfaces, BLE connections, and connection diagnostics.</string>
+    <string name="settings_network_interfaces_shared_hint">Interface management is disabled while using a shared system instance.</string>
+    <string name="settings_network_interfaces_description">Configure how your device connects to the Reticulum network. Add TCP connections, auto-discovery, LoRa (via RNode), or BLE interfaces.</string>
+    <string name="settings_network_view_status">View Network Status</string>
+    <string name="settings_network_manage_interfaces">Manage Interfaces</string>
+    <string name="settings_network_ble_connections">BLE Connections</string>
+
+    <string name="settings_share_columba_title">Share Columba</string>
+    <string name="settings_share_columba_description">Share the Columba app with someone nearby. The other person scans a QR code to download and install the app directly from your phone.</string>
+    <string name="settings_share_columba_apk">Share Columba APK</string>
     <string name="validation_ble_packet_too_large">BLE packet too large (%1$d bytes, max %2$d)</string>
     <string name="validation_dest_hash_not_hex">Invalid destination hash: must contain only hexadecimal characters (0-9, a-f)</string>
     <string name="validation_device_name_empty">Device name cannot be empty</string>

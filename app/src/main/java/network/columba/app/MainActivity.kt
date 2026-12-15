@@ -164,8 +164,8 @@ import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.MapViewModel
-import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.NewCallPickerViewModel
+import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel

@@ -30,24 +30,19 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Layer A of the UI extraction harness for [CallDetailsScreen] / [CallDetailsContent]
- * (`.scratch/ui-extraction-harness/plan-harness.md` §1): the accessibility tree of a single
- * call attempt's detail screen, one golden per branch of the screen plus the confirmations it
- * hosts in windows of their own.
+ * Layer A of the UI extraction harness for [CallDetailsScreen] (`.scratch/ui-extraction-harness/plan-harness.md`
+ * §1): the accessibility trees of the three confirmations the screen hosts over
+ * [CallDetailsContent] in windows of their own — delete, block, unblock, the last two differing
+ * by one guarded row.
  *
- * `CallDetailsScreenTest` asserts individual nodes ("Call again is disabled", "View peer
- * details is absent"), never the tree those assertions sit in, and it never renders the
- * screen's own dialogs at all. What this screen contributes to a non-visual user comes from
- * four places: the `CallDetailsContent` branch switch (loading / error / missing record /
- * record), the top bar — whose only two actions are back and a **conditionally offered**
- * delete — and the three confirmations in `CallDetailsScreen` (delete, block, unblock), the
- * last two differing by one guarded row. A refactor that drops the delete action from the bar,
- * renders the blackhole choice in the unblock dialog, or collapses the loading branch into the
- * not-found branch leaves every existing assertion green.
+ * `CallDetailsContentTest` asserts individual nodes, never the tree those assertions sit in,
+ * and `CallDetailsContentSemanticsTest` pins the content's branch switch. What the screen
+ * contributes to a non-visual user beyond that is the dialogs: a refactor that renders the
+ * blackhole choice in the unblock dialog, or drops the destructive choice's label from the
+ * delete dialog, leaves every other assertion green.
  *
  * The record rows below the header belong to `CallDetailsRecord` (issue 071); they appear in
- * these trees as the screen's content, but the assertions here are on the screen's own
- * responsibilities: which branch rendered, and which actions the bar and the dialogs offer.
+ * these trees as the screen's content, but the assertions here are on the dialogs only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -78,68 +73,6 @@ class CallDetailsScreenSemanticsTest {
     fun restoreFormattingEnvironment() {
         defaultTimeZone?.let(TimeZone::setDefault)
         defaultLocale?.let(Locale::setDefault)
-    }
-
-    @Test
-    fun callDetailsScreen_finishedAttempt_recordsTreeWithBothBarActions() {
-        renderContent(CallDetailsTestFixtures.state())
-
-        val tree = composeRule.snapshotAllWindows()
-        assertSemanticsSnapshot(
-            name = "CallDetailsScreen-record",
-            state = "finished connected attempt, unblocked, identity matched, callable",
-            tree = tree,
-        )
-        assertTrue("the screen title must stay spoken:\n$tree", tree.contains("Call details"))
-        assertTrue(
-            "back is the only way out of this screen, so it must be a named action:\n$tree",
-            tree.contains("Navigate up"),
-        )
-        assertTrue(
-            "a finished attempt offers deletion from the bar:\n$tree",
-            tree.contains(DELETE_ACTION),
-        )
-    }
-
-    @Test
-    fun callDetailsScreen_loading_recordsTreeWithoutActions() {
-        renderContent(CallDetailsTestFixtures.state(record = null, isLoading = true))
-
-        val tree = composeRule.snapshotAllWindows()
-        assertSemanticsSnapshot(
-            name = "CallDetailsScreen-loading",
-            state = "record still loading, nothing resolved yet",
-            tree = tree,
-        )
-        assertTrue("the loading branch must say so:\n$tree", tree.contains("Loading call history"))
-        assertTrue("no call action may exist while loading:\n$tree", !tree.contains("Call again"))
-    }
-
-    @Test
-    fun callDetailsScreen_error_recordsErrorTree() {
-        renderContent(CallDetailsTestFixtures.state(hasError = true))
-
-        val tree = composeRule.snapshotAllWindows()
-        assertSemanticsSnapshot(
-            name = "CallDetailsScreen-error",
-            state = "projection failed for a record that is still held",
-            tree = tree,
-        )
-        assertTrue("the failure must be stated:\n$tree", tree.contains("Couldn’t load call details"))
-        assertTrue("a failed projection must not keep stale actions:\n$tree", !tree.contains("Call again"))
-    }
-
-    @Test
-    fun callDetailsScreen_missingRecord_recordsNotFoundTree() {
-        renderContent(CallDetailsTestFixtures.state(record = null))
-
-        val tree = composeRule.snapshotAllWindows()
-        assertSemanticsSnapshot(
-            name = "CallDetailsScreen-notFound",
-            state = "lookup resolved with no record",
-            tree = tree,
-        )
-        assertTrue("a missing record must be stated:\n$tree", tree.contains("Call record not found"))
     }
 
     @Test
@@ -199,20 +132,6 @@ class CallDetailsScreenSemanticsTest {
             "blackholing is a blocking-only choice; the unblock dialog must not offer it:\n$tree",
             !tree.contains("Also blackhole this identity"),
         )
-    }
-
-    private fun renderContent(state: CallDetailsState) {
-        composeRule.setContent {
-            CallDetailsContent(
-                state = state,
-                onBack = {},
-                onCallAgain = { _, _ -> },
-                onViewPeer = {},
-                onToggleBlocked = {},
-                onDelete = {},
-            )
-        }
-        composeRule.waitForIdle()
     }
 
     private fun renderScreen(state: CallDetailsState) {

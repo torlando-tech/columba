@@ -8,9 +8,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
@@ -18,8 +15,8 @@ import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.AddressSearchResult
 import network.columba.app.viewmodel.DownloadProgress
 import network.columba.app.viewmodel.DownloadWizardStep
+import network.columba.app.viewmodel.OfflineMapDownloadActions
 import network.columba.app.viewmodel.OfflineMapDownloadState
-import network.columba.app.viewmodel.OfflineMapDownloadViewModel
 import network.columba.app.viewmodel.RadiusOption
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
@@ -39,9 +36,8 @@ import java.io.File
  * step the wizard can be in, plus the two windows it layers on top of a step (the cancel-download
  * confirmation and the location permission sheet).
  *
- * The state object is the production data class; the ViewModel is the seam the screen declares
- * (`viewModel: OfflineMapDownloadViewModel = hiltViewModel()`), so a strict mock supplies state and
- * nothing else is faked. Every golden therefore pins the step switch, the top-bar title and back
+ * The state object is the production data class; the actions object is the seam the screen declares,
+ * so the no-op defaults supply nothing beyond the state itself. Every golden therefore pins the step switch, the top-bar title and back
  * action, the HTTP-disabled banner's two placements, the address-result list, the summary rows and
  * the progress readout as the screen itself renders them.
  *
@@ -307,15 +303,14 @@ class OfflineMapDownloadScreenSemanticsTest {
     }
 
     private fun render(state: OfflineMapDownloadState) {
-        val viewModel = mockk<OfflineMapDownloadViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
                     OfflineMapDownloadScreen(
+                        state = state,
+                        actions = OfflineMapDownloadActions(),
                         onNavigateBack = {},
                         onDownloadComplete = {},
-                        viewModel = viewModel,
                     )
                 }
             }

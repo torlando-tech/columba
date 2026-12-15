@@ -28,16 +28,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.DownloadProgress
 import network.columba.app.viewmodel.DownloadWizardStep
+import network.columba.app.viewmodel.OfflineMapDownloadActions
 import network.columba.app.viewmodel.OfflineMapDownloadState
-import network.columba.app.viewmodel.OfflineMapDownloadViewModel
 import network.columba.app.viewmodel.RadiusOption
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -99,16 +96,15 @@ abstract class OfflineMapDownloadScreenReachabilityFixture {
         step: DownloadWizardStep,
         wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
     ) {
-        val viewModel = mockk<OfflineMapDownloadViewModel>()
-        every { viewModel.state } returns MutableStateFlow(stateFor(step))
         composeRule.setContent {
             MaterialTheme {
                 Box(modifier = Modifier.fillMaxSize().testTag(HARNESS_WINDOW_TAG)) {
                     wrapper {
                         OfflineMapDownloadScreen(
+                            state = stateFor(step),
+                            actions = OfflineMapDownloadActions(),
                             onNavigateBack = {},
                             onDownloadComplete = {},
-                            viewModel = viewModel,
                         )
                     }
                 }

@@ -55,7 +55,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,19 +68,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import network.columba.app.R
-import network.columba.app.map.TileDownloadManager
 import network.columba.app.ui.components.LocationPermissionBottomSheet
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.LocationCompat
 import network.columba.app.viewmodel.AddressSearchResult
 import network.columba.app.viewmodel.DownloadProgress
 import network.columba.app.viewmodel.DownloadWizardStep
-import network.columba.app.viewmodel.OfflineMapDownloadViewModel
+import network.columba.app.viewmodel.OfflineMapDownloadActions
+import network.columba.app.viewmodel.OfflineMapDownloadState
 import network.columba.app.viewmodel.RadiusOption
 import network.columba.app.viewmodel.UiMessage
 import java.util.Locale
@@ -91,12 +89,12 @@ private const val TAG = "OfflineMapDownload"
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OfflineMapDownloadScreen(
+    state: OfflineMapDownloadState,
+    actions: OfflineMapDownloadActions,
     onNavigateBack: () -> Unit = {},
     onDownloadComplete: () -> Unit = {},
     updateRegionId: Long? = null,
-    viewModel: OfflineMapDownloadViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showCancelDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -106,7 +104,7 @@ fun OfflineMapDownloadScreen(
             DownloadWizardStep.LOCATION -> onNavigateBack()
             DownloadWizardStep.RADIUS,
             DownloadWizardStep.CONFIRM,
-            -> viewModel.previousStep()
+            -> actions.previousStep()
         }
     }
 
@@ -115,7 +113,7 @@ fun OfflineMapDownloadScreen(
     // Pre-fill wizard when updating an existing region
     LaunchedEffect(updateRegionId) {
         if (updateRegionId != null) {
-            viewModel.initForUpdate(updateRegionId)
+            actions.initForUpdate(updateRegionId)
         }
     }
 
@@ -149,7 +147,7 @@ fun OfflineMapDownloadScreen(
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { error ->
             snackbarHostState.showSnackbar(error.resolve(context))
-            viewModel.clearError()
+            actions.clearError()
         }
     }
 
@@ -217,15 +215,15 @@ fun OfflineMapDownloadScreen(
                         isSearchingAddress = state.isSearchingAddress,
                         addressSearchError = state.addressSearchError,
                         httpEnabled = state.httpEnabled,
-                        onLocationSet = { lat, lon -> viewModel.setLocation(lat, lon) },
+                        onLocationSet = { lat, lon -> actions.setLocation(lat, lon) },
                         onCurrentLocationRequest = { location ->
-                            viewModel.setLocationFromCurrent(location)
+                            actions.setLocationFromCurrent(location)
                         },
-                        onAddressQueryChange = { viewModel.setAddressQuery(it) },
-                        onSearchAddress = { viewModel.searchAddress() },
-                        onSelectAddressResult = { viewModel.selectAddressResult(it) },
-                        onEnableHttp = { viewModel.enableHttp() },
-                        onNext = { viewModel.nextStep() },
+                        onAddressQueryChange = { actions.setAddressQuery(it) },
+                        onSearchAddress = { actions.searchAddress() },
+                        onSelectAddressResult = { actions.selectAddressResult(it) },
+                        onEnableHttp = { actions.enableHttp() },
+                        onNext = { actions.nextStep() },
                     )
 
                 DownloadWizardStep.RADIUS ->
@@ -235,10 +233,10 @@ fun OfflineMapDownloadScreen(
                         maxZoom = state.maxZoom,
                         estimatedTileCount = state.estimatedTileCount,
                         estimatedSize = state.getEstimatedSizeString(),
-                        onRadiusChange = { viewModel.setRadiusOption(it) },
-                        onZoomRangeChange = { min, max -> viewModel.setZoomRange(min, max) },
-                        onNext = { viewModel.nextStep() },
-                        onBack = { viewModel.previousStep() },
+                        onRadiusChange = { actions.setRadiusOption(it) },
+                        onZoomRangeChange = { min, max -> actions.setZoomRange(min, max) },
+                        onNext = { actions.nextStep() },
+                        onBack = { actions.previousStep() },
                     )
 
                 DownloadWizardStep.CONFIRM ->
@@ -252,10 +250,10 @@ fun OfflineMapDownloadScreen(
                         estimatedSize = state.getEstimatedSizeString(),
                         name = state.name,
                         httpEnabled = state.httpEnabled,
-                        onNameChange = { viewModel.setName(it) },
-                        onEnableHttp = { viewModel.enableHttp() },
-                        onStartDownload = { viewModel.nextStep() },
-                        onBack = { viewModel.previousStep() },
+                        onNameChange = { actions.setName(it) },
+                        onEnableHttp = { actions.enableHttp() },
+                        onStartDownload = { actions.nextStep() },
+                        onBack = { actions.previousStep() },
                     )
 
                 DownloadWizardStep.DOWNLOADING ->
@@ -279,7 +277,7 @@ fun OfflineMapDownloadScreen(
                 TextButton(
                     onClick = {
                         showCancelDialog = false
-                        viewModel.cancelDownload()
+                        actions.cancelDownload()
                         onNavigateBack()
                     },
                 ) {
@@ -584,7 +582,7 @@ fun LocationSelectionStep(
                 onValueChange = { input ->
                     geohashText = input
                     if (input.isNotEmpty()) {
-                        val coords = TileDownloadManager.decodeGeohashCenter(input)
+                        val coords = GeohashDecoder.decodeGeohashCenter(input)
                         if (coords != null) {
                             geohashError = null
                             latText = String.format(Locale.US, "%.6f", coords.first)
@@ -1042,11 +1040,14 @@ fun DownloadingStep(
             Text(stringResource(R.string.offline_map_download_preparing_download))
         } else {
             val context = LocalContext.current
+            // `statusMessage` lives in another module now; a local keeps the non-null
+            // resolution instead of a smart cast the compiler cannot make.
+            val statusMessage = progress.statusMessage
             val statusText =
                 when {
                     progress.isComplete -> stringResource(R.string.offline_map_download_status_complete)
                     progress.errorMessage != null -> stringResource(R.string.offline_map_download_status_error)
-                    progress.statusMessage != null -> progress.statusMessage.resolve(context)
+                    statusMessage != null -> statusMessage.resolve(context)
                     progress.progress > 0 -> stringResource(R.string.offline_map_download_status_downloading)
                     else -> stringResource(R.string.offline_map_download_status_preparing)
                 }

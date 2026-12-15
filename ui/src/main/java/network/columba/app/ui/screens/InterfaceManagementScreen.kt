@@ -99,7 +99,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.rns.api.model.NetworkRestriction

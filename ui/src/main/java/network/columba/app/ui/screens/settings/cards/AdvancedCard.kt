@@ -28,8 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import network.columba.app.BuildConfig
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.CollapsibleSettingsCard
 import network.columba.app.ui.components.LocalCapabilities
 
@@ -66,6 +65,8 @@ import network.columba.app.ui.components.LocalCapabilities
  *   to the pending-changes hint. Plumbs through to `SettingsViewModel.restartService()`.
  * @param isRestarting True while a service restart is in flight; disables the
  *   inline Restart button and shows a small progress spinner instead of the icon.
+ * @param crashReportingAvailable Whether the crash reporting SDK is present in this
+ *   build (hoisted from the caller's `BuildConfig.CRASH_REPORTING_AVAILABLE`).
  */
 @Composable
 fun AdvancedCard(
@@ -82,6 +83,7 @@ fun AdvancedCard(
     onAnnounceFilterToggle: (Boolean) -> Unit = {},
     onOpenAnnounceFilter: () -> Unit = {},
     isRestarting: Boolean = false,
+    crashReportingAvailable: Boolean = false,
     crashReportingEnabled: Boolean = false,
     onCrashReportingToggle: (Boolean) -> Unit = {},
     threadsEnabled: Boolean = false,
@@ -307,7 +309,7 @@ fun AdvancedCard(
 
         // Opt-in crash reporting toggle (sentry flavor only — the SDK is stripped from
         // the noSentry flavor, so the toggle would do nothing there).
-        if (BuildConfig.CRASH_REPORTING_AVAILABLE) {
+        if (crashReportingAvailable) {
             Spacer(Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -1209,4 +1209,15 @@
 <string name="onboarding_complete_share_chooser">Share identity</string>
 <string name="onboarding_message_privacy_title">Message privacy</string>
 <string name="onboarding_message_privacy_body">Message text otherwise shows on your lock screen and in Android\'s notification history. Choose what new-message notifications reveal.</string>
+    <string name="settings_advanced_filter_description">Drop Reticulum announces Columba never uses before any further processing, saving battery on busy networks. Requires a restart to apply.</string>
+    <string name="settings_advanced_filter_options">Filter Options</string>
+    <string name="settings_advanced_filter_title">Filter Announces</string>
+    <string name="settings_advanced_restart">Restart</string>
+    <string name="settings_advanced_restart_pending">Change pending — restart Reticulum to apply.</string>
+    <string name="settings_advanced_restarting">Restarting…</string>
+    <string name="settings_advanced_share_description">Make Columba available as a shared RNS instance so other apps on this device (Sideband, rnsd, …) can route through Columba\'s transport. Requires a service restart to take effect. If another app is already hosting a shared instance on this device, Columba will join it as a client instead — see the Shared Instance banner.</string>
+    <string name="settings_advanced_share_title">Share Instance</string>
+    <string name="settings_advanced_title">Advanced</string>
+    <string name="settings_advanced_transport_description">Forward traffic for the mesh network. When disabled, this device will only handle its own traffic and won\'t relay messages for other peers. It\'s generally not recommended for mobile devices to be transport nodes. They are less likely to maintain a fixed position in the network, and thus can negatively impact multihop routing. Enabling this will increase data usage and battery drain. However, in a BLE-only mesh, it\'s required for multi-hop messaging.</string>
+    <string name="settings_advanced_transport_title">Transport Node</string>
 </resources>

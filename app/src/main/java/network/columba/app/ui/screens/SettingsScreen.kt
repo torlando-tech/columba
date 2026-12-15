@@ -58,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
+import network.columba.app.BuildConfig
 import network.columba.app.R
 import network.columba.app.ui.components.BackgroundLocationPermissionBottomSheet
 import network.columba.app.ui.components.LocationPermissionBottomSheet
@@ -666,6 +667,7 @@ fun SettingsScreen(
                         state.shareInstanceHostingEnabled != state.appliedShareInstanceHosting,
                     onRestartReticulum = { viewModel.restartService() },
                     isRestarting = state.isRestarting,
+                    crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
                     crashReportingEnabled = state.crashReportingEnabled,
                     onCrashReportingToggle = { viewModel.setCrashReportingEnabled(it) },
                     threadsEnabled = threadsEnabled,

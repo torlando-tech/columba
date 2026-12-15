@@ -10,7 +10,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.unmockkConstructor
-import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.call.PttMediaSessionManager
@@ -52,6 +51,8 @@ class VoiceCallScreenBindingTest {
 
     private var endCalls = 0
 
+    private var viewModelEndCalls = 0
+
     @Before
     fun setUp() {
         viewModel = mockk()
@@ -64,7 +65,7 @@ class VoiceCallScreenBindingTest {
         every { viewModel.activeProfileCode } returns MutableStateFlow(null)
         every { viewModel.callMode } returns MutableStateFlow("FDX")
         every { viewModel.formatDuration(any()) } returns "0:00"
-        every { viewModel.endCall() } returns Unit
+        every { viewModel.endCall() } answers { viewModelEndCalls++; Unit }
         mockkConstructor(PttMediaSessionManager::class)
         every { anyConstructed<PttMediaSessionManager>().activate() } returns Unit
         every { anyConstructed<PttMediaSessionManager>().deactivate() } returns Unit
@@ -96,11 +97,16 @@ class VoiceCallScreenBindingTest {
             .performClick()
         composeRule.waitForIdle()
 
-        verify(exactly = 1) { viewModel.endCall() }
+        assertEquals(
+            "end-call control must forward to the view model",
+            1,
+            viewModelEndCalls,
+        )
     }
 
     private fun render() {
         endCalls = 0
+        viewModelEndCalls = 0
         composeRule.setContent {
             ColumbaTheme {
                 VoiceCallScreenBinding(

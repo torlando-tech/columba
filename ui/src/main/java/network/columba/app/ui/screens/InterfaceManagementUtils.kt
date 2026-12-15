@@ -190,7 +190,7 @@ private fun restrictionMatchesTransport(
  * `entityRidesOnIpCarrier_truthTable_matchesInterfaceTransportFilter` test to catch
  * drift if a new interface type is added.
  */
-internal fun entityRidesOnIpCarrier(entity: InterfaceEntity): Boolean =
+fun entityRidesOnIpCarrier(entity: InterfaceEntity): Boolean =
     when (entity.type) {
         "AutoInterface", "TCPClient", "TCPServer", "UDP" -> true
         "AndroidBLE" -> false
@@ -204,7 +204,7 @@ internal fun entityRidesOnIpCarrier(entity: InterfaceEntity): Boolean =
  * before the restriction column existed) render the chip the runtime filter actually
  * applies.
  */
-internal fun parseRestrictionForEntity(entity: InterfaceEntity): NetworkRestriction {
+fun parseRestrictionForEntity(entity: InterfaceEntity): NetworkRestriction {
     val defaultForType =
         if (entity.type == "AutoInterface") NetworkRestriction.WIFI_ONLY else NetworkRestriction.ANY
     val raw =

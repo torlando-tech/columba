@@ -2936,4 +2936,50 @@
 <string name="map_style_auto">Auto</string>
 <string name="map_style_light">Light</string>
 <string name="map_style_dark">Dark</string>
+<!-- Map screen (moved from :app); :app keeps its copies for its remaining consumers -->
+    <string name="map_layers">Map layers</string>
+    <string name="map_my_location">My location</string>
+    <string name="map_send_now">Send Now</string>
+    <string name="map_request_now">Request Now</string>
+    <string name="map_stop_sharing">Stop Sharing</string>
+    <string name="map_share_location">Share Location</string>
+    <string name="map_loading">Loading map...</string>
+    <string name="map_lora_parameters">LoRa Parameters</string>
+    <string name="map_lora_params_copied">LoRa parameters copied</string>
+    <string name="map_style">Map style</string>
+    <string name="map_show_on_map">Show on map</string>
+    <string name="map_detail_location">Location</string>
+    <string name="map_detail_altitude">Altitude</string>
+    <string name="map_radio_parameters">Radio Parameters</string>
+    <string name="map_frequency">Frequency</string>
+    <string name="map_bandwidth">Bandwidth</string>
+    <string name="map_spreading_factor">Spreading Factor</string>
+    <string name="map_coding_rate">Coding Rate</string>
+    <string name="map_modulation">Modulation</string>
+    <string name="map_network">Network</string>
+    <string name="map_host">Host</string>
+    <string name="map_port">Port</string>
+    <string name="map_status">Status</string>
+    <string name="map_last_heard">Last Heard</string>
+    <string name="map_hops">Hops</string>
+    <string name="map_copy_params">Copy Params</string>
+    <string name="map_use_for_rnode">Use for RNode</string>
+    <string name="map_location_permission_required">Location permission required</string>
+    <string name="map_location_permission_body">Enable location access to see your position on the map.</string>
+    <string name="map_dismiss">Dismiss</string>
+    <string name="map_no_source_title">No Map Source Enabled</string>
+    <string name="map_enable_http">Enable HTTP Map Source</string>
+    <string name="map_or">or</string>
+    <string name="map_download_offline_first">Download Offline Maps First</string>
+    <string name="map_focus_marker_label">Location</string>
+    <string name="map_just_now">Just now</string>
+    <string name="map_time_minutes_ago">%1$d min ago</string>
+    <plurals name="map_time_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="map_time_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
 </resources>

@@ -3,8 +3,6 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$PaddingValues( start = 16.dp, end = 16.dp, top = 16.dp, // Extra padding for FAB and dropdown menu; bottom-bar // clearance is owned by MainActivity's NavHost inset. bottom = 80.dp, )</ID>
-    <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 180.dp)</ID>
-    <ID>BottomBarInsetTrap:MapScreen.kt$padding(end = 72.dp, bottom = 172.dp)</ID>
     <ID>CyclomaticComplexMethod:ColumbaApplication.kt$ColumbaApplication$fun runDeferredRnsInit()</ID>
     <ID>CyclomaticComplexMethod:ColumbaApplication.kt$ColumbaApplication$override fun onCreate()</ID>
     <ID>CyclomaticComplexMethod:DebugViewModel.kt$DebugViewModel$private fun fetchDebugInfo()</ID>

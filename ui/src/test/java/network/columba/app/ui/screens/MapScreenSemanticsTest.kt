@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.viewmodel.MapUiState
 import org.junit.Test

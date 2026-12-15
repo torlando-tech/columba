@@ -86,6 +86,8 @@ dependencies {
     implementation(libs.compose.activity)
     implementation("androidx.biometric:biometric:1.4.0")
     implementation(libs.core.ktx)
+    // MapScreen renders the MapLibre MapView (copied from :app).
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
     // Copied from :app — MessagingScreen's paging list, Coil image loading, and lifecycle collectAsStateWithLifecycle.
     implementation(libs.paging.compose)
     implementation(libs.coil.compose)

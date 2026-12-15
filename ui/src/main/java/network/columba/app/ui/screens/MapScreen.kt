@@ -100,10 +100,10 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.MapStylePreference
 import network.columba.app.map.MapStyleResult
-import network.columba.app.map.MapTileSourceManager
+import network.columba.app.map.DEFAULT_STYLE_URL
 import network.columba.app.ui.components.ContactLocationBottomSheet
 import network.columba.app.ui.components.LocationPermissionBottomSheet
 import network.columba.app.ui.components.ShareLocationBottomSheet
@@ -748,10 +748,10 @@ fun MapScreen(
                         Style.Builder().fromJson(styleJson)
                     } catch (e: Exception) {
                         Log.e("MapScreen", "Failed to read cached style JSON, falling back to HTTP", e)
-                        Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                        Style.Builder().fromUri(DEFAULT_STYLE_URL)
                     }
                 }
-                is MapStyleResult.Rmsp -> Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                is MapStyleResult.Rmsp -> Style.Builder().fromUri(DEFAULT_STYLE_URL)
                 is MapStyleResult.Unavailable -> {
                     // Set an empty style to clear the map - don't load HTTP tiles
                     Log.d("MapScreen", "Style unavailable: ${styleResult.reason}, clearing map")
@@ -883,20 +883,20 @@ fun MapScreen(
                                             Style.Builder().fromJson(styleJson)
                                         } catch (e: Exception) {
                                             Log.e("MapScreen", "Failed to read cached style JSON, falling back to HTTP", e)
-                                            Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                                            Style.Builder().fromUri(DEFAULT_STYLE_URL)
                                         }
                                     }
                                     is MapStyleResult.Rmsp -> {
                                         // For RMSP, use default HTTP as fallback (RMSP rendering not yet implemented)
                                         Log.d("MapScreen", "RMSP style requested, using HTTP fallback")
-                                        Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                                        Style.Builder().fromUri(DEFAULT_STYLE_URL)
                                     }
                                     is MapStyleResult.Unavailable -> {
                                         Log.w("MapScreen", "No map source available: ${styleResult.reason}")
                                         // Load empty style to clear the map
                                         Style.Builder().fromJson(EMPTY_MAP_STYLE)
                                     }
-                                    null -> Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                                    null -> Style.Builder().fromUri(DEFAULT_STYLE_URL)
                                 }
                             map.setStyle(styleBuilder) { style ->
                                 Log.d("MapScreen", "Map style loaded: ${styleResult?.javaClass?.simpleName ?: "default"}")

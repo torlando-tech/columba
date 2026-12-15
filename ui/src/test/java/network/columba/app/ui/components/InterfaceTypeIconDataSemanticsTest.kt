@@ -72,19 +72,27 @@ class InterfaceTypeIconDataSemanticsTest {
         )
         val file = File(semanticsDir(), "$name.txt")
         val rendered = tree.trimEnd() + "\n"
-        if (!file.exists()) {
+        if (recordRequested()) {
             file.parentFile?.mkdirs()
             file.writeText(rendered, Charsets.UTF_8)
-            throw AssertionError(
-                "Semantics snapshot '$name' recorded at ${file.path} — review the captured " +
-                    "tree, commit it, then re-run to assert against it.",
-            )
+            return
         }
-        assertEquals(
-            "Semantics tree drifted from snapshot '$name'.",
-            file.readText(Charsets.UTF_8),
-            rendered,
+        assertTrue(
+            "Semantics snapshot '$name' is missing. Re-run with -PrecordTexts to record it.",
+            file.exists(),
         )
+        assertEquals(
+            "Semantics tree drifted from snapshot '$name' " +
+                "(re-record with -PrecordTexts if the change is intentional)",
+            file.readText(Charsets.UTF_8).trim(),
+            rendered.trim(),
+        )
+    }
+
+    /** Same record switch as the other semantics tests: `-PrecordTexts` reaches the test JVM as `-DrecordTexts=true`. */
+    private fun recordRequested(): Boolean {
+        val value = System.getProperty("recordTexts").orEmpty()
+        return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
     }
 
     /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */

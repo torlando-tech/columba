@@ -2,7 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import network.columba.app.test.WithFontScale
-import network.columba.app.viewmodel.MapState
+import network.columba.app.viewmodel.MapUiState
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,7 +30,7 @@ class MapScreenFontScaleTest : MapScreenHarnessFixture() {
         // certifies the frame with assertHarnessWindowFitsViewport before any
         // containment claim.
         renderMapScreen(
-            MapState(isLoading = false, hasLocationPermission = true),
+            MapUiState(isLoading = false, hasLocationPermission = true),
             permissionCardDismissed = true,
             windowWidthDp = 411,
             windowHeightDp = 891,

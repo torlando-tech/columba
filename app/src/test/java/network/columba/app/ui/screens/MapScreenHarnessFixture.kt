@@ -12,21 +12,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
 import java.io.File
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
-import network.columba.app.data.model.MapStylePreference
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withPhoneWindow
-import network.columba.app.viewmodel.MapState
-import network.columba.app.viewmodel.MapViewModel
+import network.columba.app.viewmodel.MapActions
+import network.columba.app.viewmodel.MapUiState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -51,20 +44,11 @@ abstract class MapScreenHarnessFixture {
         ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     /**
-     * A [MapViewModel] strictly stubbed for every member the real MapScreen touches
-     * while composed (state flows + the polling-ownership callback); nothing relaxed.
+     * No-op [MapActions]: the harness characterizes rendering, not callback
+     * wiring, and the no-op defaults are the strict seam the state+callbacks
+     * contract provides.
      */
-    protected fun mapViewModel(state: MapState): MapViewModel =
-        mockk<MapViewModel>().apply {
-            every { this@apply.state } returns MutableStateFlow(state)
-            every { contacts } returns MutableStateFlow(emptyList())
-            every { locationSharingMessage } returns MutableSharedFlow()
-            every { filteredInterfaceMarkers } returns MutableStateFlow(emptyList())
-            every { pendingFocusContact } returns MutableStateFlow<String?>(null)
-            every { mapStylePreference } returns MutableStateFlow(MapStylePreference.AUTO)
-            every { setPollingOwnerResumed(any(), any()) } just Runs
-            every { onPermissionResult(any()) } just Runs
-        }
+    protected fun mapActions(): MapActions = MapActions()
 
     /**
      * Renders the real MapScreen over [state] with the inert map host.
@@ -72,7 +56,7 @@ abstract class MapScreenHarnessFixture {
      * font scale) without touching the screen under test.
      */
     protected fun renderMapScreen(
-        state: MapState,
+        state: MapUiState,
         permissionCardDismissed: Boolean = false,
         windowWidthDp: Int? = null,
         windowHeightDp: Int? = null,
@@ -85,7 +69,8 @@ abstract class MapScreenHarnessFixture {
             MaterialTheme {
                 val screen: @Composable () -> Unit = {
                     MapScreen(
-                        viewModel = mapViewModel(state),
+                        state = state,
+                        actions = mapActions(),
                         onNavigateToConversation = {},
                         onNavigateToOfflineMaps = {},
                         onNavigateToRNodeWizardWithParams = { _, _, _, _ -> },

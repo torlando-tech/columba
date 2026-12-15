@@ -95,6 +95,7 @@ import network.columba.app.navigation.AppDestination
 import network.columba.app.navigation.ConversationNavigation
 import network.columba.app.navigation.ChatsBinding
 import network.columba.app.navigation.ContactsBinding
+import network.columba.app.navigation.MapBinding
 import network.columba.app.navigation.MessagingBinding
 import network.columba.app.navigation.OnboardingBinding
 import network.columba.app.navigation.appComposable
@@ -131,7 +132,6 @@ import network.columba.app.ui.screens.IdentityScreen
 import network.columba.app.ui.screens.IncomingCallScreen
 import network.columba.app.ui.screens.VoiceCallScreenBinding
 import network.columba.app.ui.screens.InterfaceManagementScreen
-import network.columba.app.ui.screens.MapScreen
 import network.columba.app.ui.screens.MessageDetailScreen
 import network.columba.app.ui.screens.MigrationScreen
 import network.columba.app.ui.screens.NewCallHashEntryScreen
@@ -1716,8 +1716,8 @@ fun ColumbaNavigation(
 
                             appComposable(AppDestination.MAP) {
                                 DoubleBackToExitHandler(Screen.Map.route)
-                                MapScreen(
-                                    viewModel = mapViewModel,
+                                MapBinding(
+                                    mapViewModel = mapViewModel,
                                     onNavigateToConversation = { destinationHash ->
                                         // Navigate to messaging screen with the contact
                                         val encodedHash = Uri.encode(destinationHash)
@@ -1845,8 +1845,8 @@ fun ColumbaNavigation(
                                         hops = hops,
                                     )
 
-                                MapScreen(
-                                    viewModel = mapViewModel,
+                                MapBinding(
+                                    mapViewModel = mapViewModel,
                                     onNavigateToConversation = { destinationHash ->
                                         val encodedHash = Uri.encode(destinationHash)
                                         navController.navigate("messaging/$encodedHash/Contact")

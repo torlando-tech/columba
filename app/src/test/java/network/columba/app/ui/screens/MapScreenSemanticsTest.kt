@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import network.columba.app.R
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.MapState
+import network.columba.app.viewmodel.MapUiState
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 class MapScreenSemanticsTest : MapScreenHarnessFixture() {
     @Test
     fun firstRunWithoutPermission_recordsHintCardSheetAndFabs() {
-        renderMapScreen(MapState(isLoading = false))
+        renderMapScreen(MapUiState(isLoading = false))
 
         val tree = composeRule.snapshotAllWindows()
         assertSemanticsSnapshot(
@@ -47,7 +47,7 @@ class MapScreenSemanticsTest : MapScreenHarnessFixture() {
 
     @Test
     fun permissionGranted_recordsUnobstructedMapSurface() {
-        renderMapScreen(MapState(isLoading = false, hasLocationPermission = true))
+        renderMapScreen(MapUiState(isLoading = false, hasLocationPermission = true))
 
         val tree = composeRule.snapshotAllWindows()
         assertSemanticsSnapshot(

@@ -1,7 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
-import network.columba.app.viewmodel.MapState
+import network.columba.app.viewmodel.MapUiState
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,7 +21,7 @@ class MapScreenLandscapeTest : MapScreenHarnessFixture() {
     @Test
     fun shortLandscape_keepsMapPrimaryActionsReachable() {
         renderMapScreen(
-            MapState(isLoading = false, hasLocationPermission = true),
+            MapUiState(isLoading = false, hasLocationPermission = true),
             permissionCardDismissed = true,
         )
 

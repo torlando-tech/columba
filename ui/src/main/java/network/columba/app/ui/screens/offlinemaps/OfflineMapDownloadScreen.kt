@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.LocationPermissionBottomSheet
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.LocationCompat

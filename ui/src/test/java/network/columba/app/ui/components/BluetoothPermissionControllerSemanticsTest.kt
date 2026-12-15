@@ -40,7 +40,7 @@ import java.io.File
  * `useAppSettings` routing is the only user-visible difference between those states.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the files under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the files under `ui/src/test/resources/semantics/`
  * instead of asserting against them (omit the flag to compare; `-PrecordTexts=false`
  * recording anyway was fixed in #1375).
  */
@@ -171,7 +171,7 @@ class BluetoothPermissionControllerSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 }
 

@@ -5,7 +5,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotAllWindows
 import network.columba.app.util.LocationPermissionManager
@@ -77,7 +77,7 @@ class PreciseLocationPermissionPromptSemanticsTest {
     private fun string(resId: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(resId)
 
     /**
-     * Compare [tree] against `app/src/test/resources/semantics/<name>.txt`.
+     * Compare [tree] against `ui/src/test/resources/semantics/<name>.txt`.
      *
      * The first run writes the file and fails, so a snapshot can never pass
      * without having been read and committed; every later run compares
@@ -107,10 +107,10 @@ class PreciseLocationPermissionPromptSemanticsTest {
         )
     }
 
-    /** `app/src/test/resources/semantics`, resolved from either the module or the repo root. */
+    /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */
     private fun semanticsDir(): File {
         val cwd = File("").absoluteFile
-        listOf("src/test/resources/semantics", "app/src/test/resources/semantics")
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
             .map { File(cwd, it) }
             .firstOrNull { it.isDirectory }
             ?.let { return it }
@@ -118,7 +118,7 @@ class PreciseLocationPermissionPromptSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private companion object {

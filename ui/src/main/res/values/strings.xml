@@ -3039,4 +3039,5 @@
     <string name="offline_map_download_zoom_range_title">Zoom Range</string>
     <string name="offline_map_location_rationale">Columba uses your location once to center the offline-map download area on your current position. For offline maps, the location is not shared. The same Location permission also enables the map, distance to contacts, Location Sharing, and Group Tracker; each feature explains its use when you enable it.</string>
     <string name="offline_map_location_title">Location for Offline Maps</string>
+    <string name="offline_map_no_results">No results found</string>
 </resources>

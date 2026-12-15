@@ -37,7 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Determines if the shared instance banner should be shown.
@@ -49,7 +49,7 @@ import network.columba.app.R
  * - This instance is itself hosting a shared instance (python backend)
  * - The user enabled hosting but a co-located master is in the way (conflict)
  */
-internal fun shouldShowSharedInstanceBanner(
+fun shouldShowSharedInstanceBanner(
     isSharedInstance: Boolean,
     sharedInstanceOnline: Boolean,
     wasUsingSharedInstance: Boolean,
@@ -70,7 +70,7 @@ internal fun shouldShowSharedInstanceBanner(
  * - When using shared (toggle OFF): can always switch to own (toggle ON)
  * - When using own (toggle ON): can only switch to shared (toggle OFF) if shared is available
  */
-internal fun isSharedInstanceToggleEnabled(
+fun isSharedInstanceToggleEnabled(
     isUsingSharedInstance: Boolean,
     sharedInstanceOnline: Boolean,
 ): Boolean {
@@ -81,7 +81,7 @@ internal fun isSharedInstanceToggleEnabled(
  * Computes the checked state of the shared instance toggle.
  * Toggle ON means using own instance (not shared).
  */
-internal fun computeSharedInstanceToggleChecked(isSharedInstance: Boolean): Boolean {
+fun computeSharedInstanceToggleChecked(isSharedInstance: Boolean): Boolean {
     return !isSharedInstance
 }
 

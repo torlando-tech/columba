@@ -2509,9 +2509,6 @@
 
     <string name="page_image_invalid_url">Invalid image URL</string>
     <string name="nomadnet_status_requesting_page">Requesting page...</string>
-    <string name="settings_crash_optin_title">Help improve Columba?</string>
-    <string name="settings_crash_optin_enable">Enable</string>
-    <string name="settings_crash_optin_not_now">Not now</string>
     <string name="qr_scanner_camera_permission_denied">Camera Permission Denied</string>
     <string name="qr_scanner_camera_permission_required">Camera Permission Required</string>
     <string name="qr_scanner_contact_already_added">Contact Already Added</string>
@@ -2553,6 +2550,4 @@
     <string name="apk_sharing_via_wifi">Share via WiFi</string>
     <string name="location_hotspot_rationale">Android requires the Location permission to create a Wi-Fi hotspot on this device. Columba uses the permission to start the hotspot and does not read or share your location for this feature. The same permission also enables the map, distance to contacts, Location Sharing, Group Tracker, and offline-map setup; each feature explains its use when you enable it.</string>
     <string name="location_hotspot_title">Location for Wi-Fi Hotspot</string>
-    <string name="settings_share_columba_apk">Share Columba APK</string>
-    <string name="settings_share_columba_title">Share Columba</string>
 </resources>

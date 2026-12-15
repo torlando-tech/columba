@@ -1,6 +1,7 @@
 package network.columba.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -20,18 +21,21 @@ fun CallDetailsScreenBinding(
     viewModel: CallDetailsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    val callAgainFailureName by viewModel.callAgainFailure.collectAsState()
+    LaunchedEffect(viewModel) {
+        viewModel.deleted.collect { onBack() }
+    }
 
     CallDetailsScreen(
         state = state,
-        deleted = viewModel.deleted,
-        callAgainFailureName = viewModel.callAgainFailure,
-        onConsumeCallAgainFailure = viewModel::consumeCallAgainFailure,
-        onDeleteRecord = viewModel::deleteRecord,
-        onToggleBlocked = viewModel::toggleBlocked,
-        getRecommendedCodecProfile = viewModel::getRecommendedCodecProfile,
-        resolveCurrentPeerDestination = viewModel::resolveCurrentPeerDestination,
+        callAgainFailureName = callAgainFailureName,
         onBack = onBack,
         onCallAgain = onCallAgain,
         onViewPeer = onViewPeer,
+        onToggleBlocked = viewModel::toggleBlocked,
+        onDelete = viewModel::deleteRecord,
+        onConsumeCallAgainFailure = viewModel::consumeCallAgainFailure,
+        onResolveCurrentPeerDestination = viewModel::resolveCurrentPeerDestination,
+        onGetRecommendedCodecProfile = viewModel::getRecommendedCodecProfile,
     )
 }

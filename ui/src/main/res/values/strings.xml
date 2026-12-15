@@ -2932,4 +2932,8 @@
     <string name="iface_type_rnode_lora">RNode LoRa</string>
     <string name="iface_type_udp">UDP Interface</string>
     <string name="iface_view_details">View details</string>
+<!-- Map base-style preference (MapStylePreference moved from :app data/model) -->
+<string name="map_style_auto">Auto</string>
+<string name="map_style_light">Light</string>
+<string name="map_style_dark">Dark</string>
 </resources>

@@ -19,21 +19,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.ui.components.ScrollableAlertDialog
+import network.columba.app.ui.R
 import network.columba.app.ui.components.WizardBottomBar
-import network.columba.app.R
+import network.columba.app.data.model.TcpCommunityServer
+import network.columba.app.viewmodel.TcpClientWizardState
 import network.columba.app.viewmodel.TcpClientWizardStep
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TcpClientWizardScreen(
+    state: TcpClientWizardState,
+    communityServers: List<TcpCommunityServer>,
     onNavigateBack: () -> Unit,
     onComplete: () -> Unit,
     interfaceId: Long? = null,
@@ -45,22 +46,44 @@ fun TcpClientWizardScreen(
     // announced its IFAC network.
     initialIfacNetname: String? = null,
     initialIfacNetkey: String? = null,
-    viewModel: TcpClientWizardViewModel = hiltViewModel(),
+    onLoadExistingInterface: (Long) -> Unit,
+    onSetInitialValues: (host: String, port: Int, name: String, ifacNetname: String?, ifacNetkey: String?) -> Unit,
+    onGoToPreviousStep: () -> Unit,
+    onGoToNextStep: () -> Unit,
+    onSaveConfiguration: () -> Unit,
+    onConsumeSaveSuccess: () -> Unit,
+    onClearSaveError: () -> Unit,
+    canProceed: () -> Boolean,
+    onSelectServer: (TcpCommunityServer) -> Unit,
+    onEnableCustomMode: () -> Unit,
+    onInterfaceNameChange: (String) -> Unit,
+    onTargetHostChange: (String) -> Unit,
+    onTargetPortChange: (String) -> Unit,
+    onNetworkNameChange: (String) -> Unit,
+    onPassphraseChange: (String) -> Unit,
+    onPassphraseVisibilityToggle: () -> Unit,
+    onNetworkRestrictionChange: (String) -> Unit,
+    onInterfaceModeChange: (String) -> Unit,
+    onBootstrapOnlyToggle: (Boolean) -> Unit,
+    onSocksProxyToggle: (Boolean) -> Unit,
+    onSocksProxyHostChange: (String) -> Unit,
+    onSocksProxyPortChange: (String) -> Unit,
+    onKissFramingToggle: (Boolean) -> Unit,
+    onFixedMtuChange: (String) -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
 
     // Load existing interface for editing, or set initial values from discovered interface
     LaunchedEffect(interfaceId, initialHost) {
         if (interfaceId != null) {
-            viewModel.loadExistingInterface(interfaceId)
+            onLoadExistingInterface(interfaceId)
         } else if (initialHost != null) {
-            viewModel.setInitialValues(
-                host = initialHost,
-                port = initialPort ?: 4242,
-                name = initialName ?: context.getString(R.string.tcp_wizard_default_name),
-                ifacNetname = initialIfacNetname,
-                ifacNetkey = initialIfacNetkey,
+            onSetInitialValues(
+                initialHost,
+                initialPort ?: 4242,
+                initialName ?: context.getString(R.string.tcp_wizard_default_name),
+                initialIfacNetname,
+                initialIfacNetkey,
             )
         }
     }
@@ -70,14 +93,14 @@ fun TcpClientWizardScreen(
         if (state.currentStep == TcpClientWizardStep.SERVER_SELECTION) {
             onNavigateBack()
         } else {
-            viewModel.goToPreviousStep()
+            onGoToPreviousStep()
         }
     }
 
     // Handle save success
     LaunchedEffect(state.saveSuccess) {
         if (state.saveSuccess) {
-            viewModel.consumeSaveSuccess()
+            onConsumeSaveSuccess()
             onComplete()
         }
     }
@@ -99,7 +122,7 @@ fun TcpClientWizardScreen(
                             if (state.currentStep == TcpClientWizardStep.SERVER_SELECTION) {
                                 onNavigateBack()
                             } else {
-                                viewModel.goToPreviousStep()
+                                onGoToPreviousStep()
                             }
                         },
                     ) {
@@ -120,13 +143,13 @@ fun TcpClientWizardScreen(
                         TcpClientWizardStep.SERVER_SELECTION -> stringResource(R.string.tcp_wizard_next)
                         TcpClientWizardStep.REVIEW_CONFIGURE -> stringResource(R.string.tcp_wizard_save)
                     },
-                canProceed = viewModel.canProceed(),
+                canProceed = canProceed(),
                 isSaving = state.isSaving,
                 onButtonClick = {
                     if (state.currentStep == TcpClientWizardStep.REVIEW_CONFIGURE) {
-                        viewModel.saveConfiguration()
+                        onSaveConfiguration()
                     } else {
-                        viewModel.goToNextStep()
+                        onGoToNextStep()
                     }
                 },
                 // IME padding is owned by MainActivity's NavHost inset; the
@@ -151,8 +174,31 @@ fun TcpClientWizardScreen(
             label = "tcp_wizard_step",
         ) { step ->
             when (step) {
-                TcpClientWizardStep.SERVER_SELECTION -> ServerSelectionStep(viewModel)
-                TcpClientWizardStep.REVIEW_CONFIGURE -> ReviewConfigureStep(viewModel)
+                TcpClientWizardStep.SERVER_SELECTION ->
+                    ServerSelectionStep(
+                        state = state,
+                        servers = communityServers,
+                        onSelectServer = onSelectServer,
+                        onEnableCustomMode = onEnableCustomMode,
+                    )
+                TcpClientWizardStep.REVIEW_CONFIGURE ->
+                    ReviewConfigureStep(
+                        state = state,
+                        onInterfaceNameChange = onInterfaceNameChange,
+                        onTargetHostChange = onTargetHostChange,
+                        onTargetPortChange = onTargetPortChange,
+                        onNetworkNameChange = onNetworkNameChange,
+                        onPassphraseChange = onPassphraseChange,
+                        onPassphraseVisibilityToggle = onPassphraseVisibilityToggle,
+                        onNetworkRestrictionChange = onNetworkRestrictionChange,
+                        onInterfaceModeChange = onInterfaceModeChange,
+                        onBootstrapOnlyToggle = onBootstrapOnlyToggle,
+                        onSocksProxyToggle = onSocksProxyToggle,
+                        onSocksProxyHostChange = onSocksProxyHostChange,
+                        onSocksProxyPortChange = onSocksProxyPortChange,
+                        onKissFramingToggle = onKissFramingToggle,
+                        onFixedMtuChange = onFixedMtuChange,
+                    )
             }
         }
     }
@@ -160,11 +206,11 @@ fun TcpClientWizardScreen(
     // Error dialog
     state.saveError?.let { error ->
         ScrollableAlertDialog(
-            onDismissRequest = { viewModel.clearSaveError() },
+            onDismissRequest = onClearSaveError,
             title = { Text(stringResource(R.string.tcp_wizard_error_title)) },
             text = { Text(error.resolve(LocalContext.current)) },
             confirmButton = {
-                TextButton(onClick = { viewModel.clearSaveError() }) {
+                TextButton(onClick = onClearSaveError) {
                     Text(stringResource(R.string.tcp_wizard_ok))
                 }
             },

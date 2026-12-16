@@ -35,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * Reusable full-screen dialog for displaying identity QR code and details.

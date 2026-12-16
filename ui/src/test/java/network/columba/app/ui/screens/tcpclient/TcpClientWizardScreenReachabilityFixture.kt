@@ -26,20 +26,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.TcpCommunityServer
 import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.TcpClientWizardTestFixtures
+import network.columba.app.test.wizardScreen
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
 import network.columba.app.test.withPhoneWindow
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -355,26 +353,18 @@ abstract class TcpClientWizardScreenReachabilityFixture {
     }
 
     @Composable
-    private fun wizard(viewModel: TcpClientWizardViewModel) {
-        TcpClientWizardScreen(
-            onNavigateBack = {},
-            onComplete = {},
-            viewModel = viewModel,
-        )
+    private fun wizard(viewModel: RecordingTcpClientWizardViewModel) {
+        viewModel.wizardScreen()
     }
 
     /**
      * A strict ViewModel double on step 1, pinned to `canProceed = true` so the primary action is live.
      * The list is longer than the fixture pair on purpose: see [SCROLL_OVERFLOW_SERVERS].
      */
-    private fun wizardViewModel(): TcpClientWizardViewModel {
-        val state = TcpClientWizardTestFixtures.serverSelectionState(selectedServer = TcpClientWizardTestFixtures.testServer)
-        val viewModel = mockk<TcpClientWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.canProceed() } returns true
-        every { viewModel.getCommunityServers() } returns scrollableServers()
-        return viewModel
-    }
+    private fun wizardViewModel(): RecordingTcpClientWizardViewModel =
+        RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(selectedServer = TcpClientWizardTestFixtures.testServer),
+        ).apply { proceeds = true; communityServers = scrollableServers() }
 
     /** Something on the shell that a user must be able to read or press. */
     private data class Control(

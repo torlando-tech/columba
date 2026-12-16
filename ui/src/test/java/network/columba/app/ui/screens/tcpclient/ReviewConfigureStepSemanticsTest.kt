@@ -4,14 +4,13 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.TcpClientWizardTestFixtures
+import network.columba.app.test.reviewConfigureStep
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.TcpClientWizardState
-import network.columba.app.viewmodel.TcpClientWizardViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -166,11 +165,10 @@ class ReviewConfigureStepSemanticsTest {
     }
 
     private fun render(state: TcpClientWizardState) {
-        val viewModel = mockk<TcpClientWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
+        val viewModel = RecordingTcpClientWizardViewModel(state)
         composeRule.setContent {
             MaterialTheme {
-                ReviewConfigureStep(viewModel = viewModel)
+                viewModel.reviewConfigureStep()
             }
         }
         composeRule.waitForIdle()
@@ -260,12 +258,19 @@ class ReviewConfigureStepSemanticsTest {
         return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
     }
 
-    /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
-    private fun snapshotFile(name: String): File {
-        var dir = File("").absoluteFile
+    /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */
+    private fun snapshotFile(name: String): File = File(semanticsDir(), "$name.txt")
+
+    private fun semanticsDir(): File {
+        val cwd = File("").absoluteFile
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
+            .map { File(cwd, it) }
+            .firstOrNull { it.isDirectory }
+            ?.let { return it }
+        var dir = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 }

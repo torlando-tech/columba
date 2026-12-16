@@ -5,7 +5,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.TcpCommunityServer
 import network.columba.app.test.TcpClientWizardTestFixtures
 import network.columba.app.test.snapshotTree
@@ -135,7 +135,7 @@ class ServerSelectionStepSemanticsTest : ServerSelectionStepHarnessRig() {
         servers: List<TcpCommunityServer>,
     ) {
         stubStepSeams(servers)
-        stateFlow.value = state
+        viewModel.state.value = state
         renderStep()
     }
 
@@ -226,13 +226,20 @@ class ServerSelectionStepSemanticsTest : ServerSelectionStepHarnessRig() {
         return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
     }
 
-    /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
-    private fun snapshotFile(name: String): File {
-        var dir = File("").absoluteFile
+    /** `ui/src/test/resources/semantics`, resolved from either the module or the repo root. */
+    private fun snapshotFile(name: String): File = File(semanticsDir(), "$name.txt")
+
+    private fun semanticsDir(): File {
+        val cwd = File("").absoluteFile
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
+            .map { File(cwd, it) }
+            .firstOrNull { it.isDirectory }
+            ?.let { return it }
+        var dir = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics")
     }
 
     private companion object {

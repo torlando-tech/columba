@@ -11,16 +11,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import network.columba.app.data.model.TcpCommunityServer
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
-import network.columba.app.viewmodel.TcpClientWizardViewModel
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.test.RecordedCall
+import network.columba.app.test.serverSelectionStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,16 +45,13 @@ class ServerSelectionStepTest {
     @Test
     fun serverSelectionStep_displaysHeader() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // Then
@@ -69,16 +61,13 @@ class ServerSelectionStepTest {
     @Test
     fun serverSelectionStep_displaysDescription() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // Then
@@ -92,16 +81,13 @@ class ServerSelectionStepTest {
     @Test
     fun serverSelectionStep_displaysCommunityServers() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // Then
@@ -114,16 +100,13 @@ class ServerSelectionStepTest {
     @Test
     fun serverSelectionStep_displaysCustomOption() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
 
         // When
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // Then
@@ -136,18 +119,15 @@ class ServerSelectionStepTest {
     @Test
     fun serverCard_selected_showsCheckIcon() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(
                     selectedServer = TcpClientWizardTestFixtures.testServer,
                 ),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        )
 
         // When
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // Then
@@ -157,65 +137,56 @@ class ServerSelectionStepTest {
     @Test
     fun serverCard_onClick_callsSelectServer() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        val serverSlot = slot<TcpCommunityServer>()
-        every { mockViewModel.selectServer(capture(serverSlot)) } just Runs
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
 
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Test Server").performClick()
 
         // Then
-        verify { mockViewModel.selectServer(any()) }
-        assertTrue("selectServer should have been called", serverSlot.isCaptured)
-        assertEquals(TcpClientWizardTestFixtures.testServer, serverSlot.captured)
+        assertTrue("selectServer should have been called", mockViewModel.calls.any { it.name == "selectServer" })
+        assertEquals(
+            TcpClientWizardTestFixtures.testServer,
+            mockViewModel.calls.first { it.name == "selectServer" }.args.single(),
+        )
     }
 
     @Test
     fun customSettingsCard_onClick_callsEnableCustomMode() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
-        var enableCustomModeCalled = false
-        every { mockViewModel.enableCustomMode() } answers { enableCustomModeCalled = true }
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(),
+        )
 
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // When
         composeTestRule.onNodeWithText("Custom").performClick()
 
         // Then
-        verify { mockViewModel.enableCustomMode() }
-        assertTrue("enableCustomMode should have been called", enableCustomModeCalled)
+        assertTrue(
+            "enableCustomMode should have been called",
+            mockViewModel.calls.any { it.name == "enableCustomMode" },
+        )
     }
 
     @Test
     fun customMode_selected_showsCheckIcon() {
         // Given
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(isCustomMode = true),
-            )
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel = RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(isCustomMode = true),
+        )
 
         // When
         composeTestRule.setContent {
-            ServerSelectionStep(viewModel = mockViewModel)
+            mockViewModel.serverSelectionStep()
         }
 
         // Then - Check icon on Custom card
@@ -230,7 +201,7 @@ class ServerSelectionStepTest {
         val mockViewModel = stubbedViewModel()
 
         // When
-        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { mockViewModel.serverSelectionStep() }
 
         // Then - both `if (isSelected)` branches are off; the indicator is this step's only selection feedback,
         // so a state that never renders it would leave the user with no way to tell what is active
@@ -244,7 +215,7 @@ class ServerSelectionStepTest {
             stubbedViewModel(selectedServer = TcpClientWizardTestFixtures.anotherTestServer)
 
         // When
-        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { mockViewModel.serverSelectionStep() }
 
         // Then - exactly one indicator, and it belongs to the row whose state matched. The pre-existing test
         // only asserted that some indicator was on screen, which a regression drawing it on every card
@@ -259,7 +230,7 @@ class ServerSelectionStepTest {
         val mockViewModel = stubbedViewModel(isCustomMode = true)
 
         // When
-        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { mockViewModel.serverSelectionStep() }
 
         // Then - the indicator sits on the custom card, and `state.selectedServer == server` stays false for
         // every community row: the two selection states are independent branches, not one flag
@@ -273,17 +244,14 @@ class ServerSelectionStepTest {
     fun tappingServerCard_selectsThatServerOnly() {
         // Given
         val mockViewModel = stubbedViewModel()
-        val captured = slot<TcpCommunityServer>()
-        every { mockViewModel.selectServer(capture(captured)) } just Runs
-
         // When
-        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { mockViewModel.serverSelectionStep() }
         composeTestRule.onNodeWithText("Another Server").performClick()
 
         // Then - the argument is the tapped row's server, and the manual-entry branch is untouched
-        verify(exactly = 1) { mockViewModel.selectServer(capture(captured)) }
-        assertEquals(TcpClientWizardTestFixtures.anotherTestServer, captured.captured)
-        verify(exactly = 0) { mockViewModel.enableCustomMode() }
+        assertEquals(1, mockViewModel.calls.size)
+        assertEquals("selectServer", mockViewModel.calls.single().name)
+        assertEquals(TcpClientWizardTestFixtures.anotherTestServer, mockViewModel.calls.single().args.single())
     }
 
     @Test
@@ -292,14 +260,13 @@ class ServerSelectionStepTest {
         val mockViewModel = stubbedViewModel()
 
         // When
-        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { mockViewModel.serverSelectionStep() }
         composeTestRule.onNodeWithText("Custom").performClick()
 
         // Then - the press landed on the manual-entry card, which is the only row carrying that description,
         // and the community-server branch stayed shut: `enableCustomMode` is a fire-and-forget call with no
         // payload to capture, so the row it came from is what distinguishes this from a stray click
-        verify(exactly = 1) { mockViewModel.enableCustomMode() }
-        verify(exactly = 0) { mockViewModel.selectServer(any()) }
+        assertEquals(listOf("enableCustomMode"), mockViewModel.calls.map { it.name })
         composeTestRule.onNodeWithText("Enter server details manually").assertIsDisplayed()
     }
 
@@ -309,11 +276,11 @@ class ServerSelectionStepTest {
         val mockViewModel = stubbedViewModel(servers = emptyList())
 
         // When
-        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { mockViewModel.serverSelectionStep() }
         composeTestRule.onNodeWithText("Custom").performClick()
 
         // Then - the manual path is still on screen and still wired
-        verify(exactly = 1) { mockViewModel.enableCustomMode() }
+        assertEquals(listOf("enableCustomMode"), mockViewModel.calls.map { it.name })
         composeTestRule.onNodeWithText("Enter server details manually").assertIsDisplayed()
     }
 
@@ -323,16 +290,14 @@ class ServerSelectionStepTest {
     fun stateFlowEmitsSelection_showsIndicatorOnTheSelectedRow() {
         // Given - the seam the wizard drives: selecting a server is the ViewModel's job, so the step must
         // follow the flow it was handed rather than the value that happened to be current at first frame
-        val stateFlow = MutableStateFlow(TcpClientWizardTestFixtures.serverSelectionState())
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns stateFlow
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel =
+            RecordingTcpClientWizardViewModel(TcpClientWizardTestFixtures.serverSelectionState())
 
-        composeTestRule.setContent { ServerSelectionStep(viewModel = mockViewModel) }
+        composeTestRule.setContent { mockViewModel.serverSelectionStep() }
         composeTestRule.onNodeWithContentDescription("Selected").assertDoesNotExist()
 
         // When
-        stateFlow.value =
+        mockViewModel.state.value =
             TcpClientWizardTestFixtures.serverSelectionState(
                 selectedServer = TcpClientWizardTestFixtures.anotherTestServer,
             )
@@ -355,18 +320,11 @@ class ServerSelectionStepTest {
         selectedServer: TcpCommunityServer? = null,
         isCustomMode: Boolean = false,
         servers: List<TcpCommunityServer> = TcpClientWizardTestFixtures.testServers,
-    ): TcpClientWizardViewModel {
-        val viewModel = mockk<TcpClientWizardViewModel>()
-        every { viewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(
-                    selectedServer = selectedServer,
-                    isCustomMode = isCustomMode,
-                ),
-            )
-        every { viewModel.getCommunityServers() } returns servers
-        every { viewModel.selectServer(any()) } just Runs
-        every { viewModel.enableCustomMode() } just Runs
-        return viewModel
-    }
+    ): RecordingTcpClientWizardViewModel =
+        RecordingTcpClientWizardViewModel(
+            TcpClientWizardTestFixtures.serverSelectionState(
+                selectedServer = selectedServer,
+                isCustomMode = isCustomMode,
+            ),
+        ).apply { communityServers = servers }
 }

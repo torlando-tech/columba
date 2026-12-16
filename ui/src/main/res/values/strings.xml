@@ -1398,4 +1398,37 @@
     <string name="settings_advanced_title">Advanced</string>
     <string name="settings_advanced_transport_description">Forward traffic for the mesh network. When disabled, this device will only handle its own traffic and won\'t relay messages for other peers. It\'s generally not recommended for mobile devices to be transport nodes. They are less likely to maintain a fixed position in the network, and thus can negatively impact multihop routing. Enabling this will increase data usage and battery drain. However, in a BLE-only mesh, it\'s required for multi-hop messaging.</string>
     <string name="settings_advanced_transport_title">Transport Node</string>
+
+    <!-- Migrated from :app with the TCP client wizard / identity QR screens -->
+    <string name="identity_destination_hash_lxmf">Destination Hash (LXMF)</string>
+    <string name="identity_hash">Identity Hash</string>
+    <string name="identity_share_identity">Share Identity</string>
+    <string name="tcp_wizard_bootstrap">Bootstrap Interface</string>
+    <string name="tcp_wizard_bootstrap_desc">Auto-disconnect once better connections are discovered</string>
+    <string name="tcp_wizard_cd_back">Back</string>
+    <string name="tcp_wizard_choose_server">Choose Server</string>
+    <string name="tcp_wizard_choose_server_desc">Select a community server or enter custom connection details.</string>
+    <string name="tcp_wizard_custom">Custom</string>
+    <string name="tcp_wizard_custom_desc">Enter server details manually</string>
+    <string name="tcp_wizard_custom_server">Custom Server</string>
+    <string name="tcp_wizard_default_name">TCP Connection</string>
+    <string name="tcp_wizard_error_title">Error</string>
+    <string name="tcp_wizard_fixed_mtu">Fixed MTU (bytes)</string>
+    <string name="tcp_wizard_fixed_mtu_hint">Optional. Leave blank to let Reticulum pick the link MTU, or set the MTU the modem requires (for example 500).</string>
+    <string name="tcp_wizard_interface_name">Interface Name</string>
+    <string name="tcp_wizard_kiss_framing_description">Use only when connecting to a software TNC or soundmodem that exposes KISS-over-TCP. Do NOT enable for Reticulum TCPServerInterface or Backbone connections — it disables the internal reliability and recovery mechanisms.</string>
+    <string name="tcp_wizard_kiss_framing_title">KISS Framing (TNC / Modem)</string>
+    <string name="tcp_wizard_next">Next</string>
+    <string name="tcp_wizard_ok">OK</string>
+    <string name="tcp_wizard_save">Save</string>
+    <string name="tcp_wizard_selected">Selected</string>
+    <string name="tcp_wizard_server">Server</string>
+    <string name="tcp_wizard_socks_host">SOCKS5 Proxy Host</string>
+    <string name="tcp_wizard_socks_port">SOCKS5 Proxy Port</string>
+    <string name="tcp_wizard_target_host">Target Host</string>
+    <string name="tcp_wizard_target_host_placeholder">hostname or IP address</string>
+    <string name="tcp_wizard_target_port">Target Port</string>
+    <string name="tcp_wizard_title_review">Review Settings</string>
+    <string name="tcp_wizard_tor">Connect via Tor (Orbot)</string>
+    <string name="tcp_wizard_tor_desc">Route through SOCKS5 proxy. Required for .onion addresses. Orbot must be installed and connected.</string>
 </resources>

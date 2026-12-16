@@ -156,7 +156,6 @@ import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.TcpClientWizardViewModel
@@ -165,9 +164,14 @@ import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.MapViewModel
+import network.columba.app.viewmodel.AnnounceFilterUiState
+import network.columba.app.viewmodel.AnnounceRowEdit
+import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.NewCallPickerViewModel
+import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
+import network.columba.app.viewmodel.PropagationNodesViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
@@ -1522,7 +1526,40 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val filterType = backStackEntry.arguments?.getString("filterType")
+                                val announceViewModel: AnnounceStreamViewModel = hiltViewModel()
+                                val streamSearchQuery by announceViewModel.searchQuery.collectAsState()
+                                val streamNodeTypes by announceViewModel.selectedNodeTypes.collectAsState()
+                                val streamShowAudio by announceViewModel.showAudioAnnounces.collectAsState()
+                                val streamInterfaceTypes by announceViewModel.selectedInterfaceTypes.collectAsState()
+                                val streamReachableCount by announceViewModel.reachableAnnounceCount.collectAsState()
+                                val streamNewCount by announceViewModel.newAnnounceCount.collectAsState()
+                                val streamWindowRefreshPending by announceViewModel.windowRefreshPending.collectAsState()
+                                val streamRowEdits by announceViewModel.rowEdits.collectAsState()
+                                val streamIsAnnouncing by announceViewModel.isAnnouncing.collectAsState()
+                                val streamAnnounceSuccess by announceViewModel.announceSuccess.collectAsState()
+                                val streamAnnounceError by announceViewModel.announceError.collectAsState()
                                 AnnounceStreamScreen(
+                                    announces = announceViewModel.announces,
+                                    searchQuery = streamSearchQuery,
+                                    onSearchQueryChange = { announceViewModel.searchQuery.value = it },
+                                    selectedNodeTypes = streamNodeTypes,
+                                    showAudioAnnounces = streamShowAudio,
+                                    selectedInterfaceTypes = streamInterfaceTypes,
+                                    onNodeTypesChange = announceViewModel::updateSelectedNodeTypes,
+                                    onShowAudioChange = announceViewModel::updateShowAudioAnnounces,
+                                    onInterfaceTypesChange = announceViewModel::updateSelectedInterfaceTypes,
+                                    reachableCount = streamReachableCount,
+                                    newAnnouncesCount = streamNewCount,
+                                    windowRefreshPending = streamWindowRefreshPending,
+                                    rowEdits = streamRowEdits,
+                                    isAnnouncing = streamIsAnnouncing,
+                                    announceSuccess = streamAnnounceSuccess,
+                                    announceError = streamAnnounceError,
+                                    onTriggerAnnounce = announceViewModel::triggerAnnounce,
+                                    onRefreshAnnounces = announceViewModel::refreshAnnounces,
+                                    onToggleContact = { hash -> announceViewModel.toggleContact(hash) },
+                                    onDeleteAnnounce = announceViewModel::deleteAnnounce,
+                                    onDeleteAllAnnounces = announceViewModel::deleteAllAnnounces,
                                     initialFilterType = filterType,
                                     onPeerClick = { destinationHash, _ ->
                                         val encodedHash = Uri.encode(destinationHash)
@@ -2250,9 +2287,31 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.ANNOUNCE_FILTER) {
+                                val filterSettingsState by settingsViewModel.state.collectAsState()
                                 AnnounceFilterScreen(
-                                    viewModel = settingsViewModel,
+                                    state = AnnounceFilterUiState(
+                                        announceFilterEnabled = filterSettingsState.announceFilterEnabled,
+                                        announceFilterWhileHosting = filterSettingsState.announceFilterWhileHosting,
+                                        announceFilterAllowNodes = filterSettingsState.announceFilterAllowNodes,
+                                        announceFilterAllowCalls = filterSettingsState.announceFilterAllowCalls,
+                                        announceFilterAllowDiscovery = filterSettingsState.announceFilterAllowDiscovery,
+                                        announceFilterCustomAspects = filterSettingsState.announceFilterCustomAspects,
+                                        announceFilterMaxHops = filterSettingsState.announceFilterMaxHops,
+                                        announceFilterPending = filterSettingsState.announceFilterPending,
+                                        isRestarting = settingsState.isRestarting,
+                                        isHostingSharedInstance = filterSettingsState.isHostingSharedInstance,
+                                        discoverInterfacesEnabled = filterSettingsState.discoverInterfacesEnabled,
+                                    ),
                                     onNavigateBack = { navController.popBackStack() },
+                                    onSetAnnounceFilterEnabled = settingsViewModel::setAnnounceFilterEnabled,
+                                    onSetAnnounceFilterAllowNodes = settingsViewModel::setAnnounceFilterAllowNodes,
+                                    onSetAnnounceFilterAllowCalls = settingsViewModel::setAnnounceFilterAllowCalls,
+                                    onSetAnnounceFilterAllowDiscovery = settingsViewModel::setAnnounceFilterAllowDiscovery,
+                                    onSetAnnounceFilterWhileHosting = settingsViewModel::setAnnounceFilterWhileHosting,
+                                    onSetAnnounceFilterMaxHops = settingsViewModel::setAnnounceFilterMaxHops,
+                                    onAddAnnounceFilterAspect = settingsViewModel::addAnnounceFilterAspect,
+                                    onRemoveAnnounceFilterAspect = settingsViewModel::removeAnnounceFilterAspect,
+                                    onRestartService = settingsViewModel::restartService,
                                 )
                             }
 
@@ -2268,8 +2327,20 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.PROPAGATION_NODES) {
+                                val propagationNodesViewModel: PropagationNodesViewModel = hiltViewModel()
+                                val propagationNodesState by propagationNodesViewModel.state.collectAsState()
                                 PropagationNodesScreen(
+                                    state = propagationNodesState,
                                     onBackClick = { navController.popBackStack() },
+                                    onReorder = propagationNodesViewModel::reorder,
+                                    onRestrictionChange = propagationNodesViewModel::setRestriction,
+                                    onRemove = propagationNodesViewModel::remove,
+                                    onSetActiveNow = propagationNodesViewModel::setActiveNow,
+                                    onImportCurrentRelay = propagationNodesViewModel::importCurrentRelay,
+                                    onAddFromAnnounce = propagationNodesViewModel::addFromAnnounce,
+                                    onAddByHash = propagationNodesViewModel::addByHash,
+                                    onLoadSavedRelayCandidates = { propagationNodesViewModel.loadSavedRelayCandidates() },
+                                    onLoadTopCandidates = { propagationNodesViewModel.loadTopCandidates() },
                                 )
                             }
 
@@ -2474,8 +2545,41 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val destinationHash = backStackEntry.arguments?.getString("destinationHash").orEmpty()
+                                val announceDetailViewModel: AnnounceStreamViewModel = hiltViewModel()
+                                val autoIdentifyViewModel: NomadNetAutoIdentifyViewModel = hiltViewModel()
+                                val detailAnnounce by announceDetailViewModel.getAnnounceFlow(destinationHash).collectAsState(initial = null)
+                                val detailSightings by remember(destinationHash) { announceDetailViewModel.getRecentInterfaceSightings(destinationHash) }.collectAsState(initial = emptyList())
+                                val detailIsContact by announceDetailViewModel.isContactFlow(destinationHash).collectAsState(initial = false)
+                                val detailIsMyRelay by announceDetailViewModel.isMyRelayFlow(destinationHash).collectAsState(initial = false)
+                                val detailIsPreferredRelay by announceDetailViewModel.isPreferredRelayFlow(destinationHash).collectAsState(initial = false)
+                                val detailLinkedAnnounces by announceDetailViewModel.getLinkedAnnouncesFlow(destinationHash).collectAsState(initial = emptyList())
+                                val detailIsTransportEnabled by announceDetailViewModel.isTransportEnabled.collectAsState(initial = false)
+                                val autoIdentifyNodes by autoIdentifyViewModel.autoIdentifyNodes.collectAsState()
 
                                 AnnounceDetailScreen(
+                                    announce = detailAnnounce,
+                                    isContact = detailIsContact,
+                                    isMyRelay = detailIsMyRelay,
+                                    isPreferredRelay = detailIsPreferredRelay,
+                                    linkedAnnounces = detailLinkedAnnounces,
+                                    interfaceSightings = detailSightings,
+                                    isTransportEnabled = detailIsTransportEnabled,
+                                    autoIdentifyNodes = autoIdentifyNodes,
+                                    onToggleContact = { hash -> announceDetailViewModel.toggleContact(hash) },
+                                    onSetAsMyRelay = announceDetailViewModel::setAsMyRelay,
+                                    onAddToPriorityList = { hash, nickname -> announceDetailViewModel.addToPriorityList(hash, nickname) },
+                                    onBlockPeer = { hash, peerName, publicKey, blackhole ->
+                                        announceDetailViewModel.blockPeer(
+                                            destinationHash = hash,
+                                            peerName = peerName,
+                                            publicKey = publicKey,
+                                            blackholeEnabled = blackhole,
+                                        )
+                                    },
+                                    onUnsetRelayAndDelete = { hash, autoSelectNew ->
+                                        announceDetailViewModel.unsetRelayAndDelete(hash, autoSelectNew)
+                                    },
+                                    onSetAutoIdentifyForNode = autoIdentifyViewModel::setAutoIdentifyForNode,
                                     destinationHash = destinationHash,
                                     onBackClick = { navController.popBackStack() },
                                     onViewAnnounce = { hash ->

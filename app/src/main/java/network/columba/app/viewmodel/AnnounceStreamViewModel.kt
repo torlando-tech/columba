@@ -41,16 +41,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
-/**
- * Optimistic edit applied to a loaded announce row. The frozen stream does not reload on
- * database writes, so user actions (favorite, delete) are reflected locally until the next
- * paging generation re-reads the database.
- */
-data class AnnounceRowEdit(
-    val isFavorite: Boolean? = null,
-    val isDeleted: Boolean = false,
-)
-
 internal fun matchesRecentInterfaceFilter(
     announce: Announce,
     selectedInterfaces: Set<InterfaceType>,

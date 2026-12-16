@@ -241,5 +241,9 @@ fun semanticsSnapshotFile(name: String): File {
     while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
         dir = dir.parentFile
     }
-    return File(dir, "app/src/test/resources/semantics/$name.txt")
+    listOf("src/test/resources/semantics", "ui/src/test/resources/semantics", "app/src/test/resources/semantics")
+        .map { File(dir, it) }
+        .firstOrNull { it.isDirectory }
+        ?.let { return File(it, "$name.txt") }
+    return File(dir, "ui/src/test/resources/semantics/$name.txt")
 }

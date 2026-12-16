@@ -306,7 +306,6 @@ class VoiceCallPermissionsCardSemanticsTest {
                         permissions = permissions,
                         isExpanded = isExpanded,
                         allowVoiceCalls = allowVoiceCalls,
-                        permissions = permissions,
                         isCheckingStatus = isCheckingStatus,
                     )
                 }

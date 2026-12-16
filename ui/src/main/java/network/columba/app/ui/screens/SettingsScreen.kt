@@ -83,7 +83,7 @@ import network.columba.app.ui.screens.settings.cards.RNodeFlasherCard
 import network.columba.app.ui.screens.settings.cards.ShareColumbaCard
 import network.columba.app.ui.screens.settings.cards.SharedInstanceBannerCard
 import network.columba.app.ui.screens.settings.cards.ThemeSelectionCard
-import network.columba.app.ui.screens.settings.cards.VoiceCallPermissionsCard
+import network.columba.app.ui.screens.settings.cards.VoiceCallPermissionsCardBinding
 import network.columba.app.ui.screens.settings.cards.shouldShowSharedInstanceBanner
 import network.columba.app.ui.screens.settings.dialogs.CrashReportDialog
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
@@ -124,10 +124,6 @@ fun SettingsScreen(
     copyrightYear: String,
     /** Device-credential check for the app-lock enable gate (:app owns BiometricManager). */
     onCanAuthenticateWithCredential: () -> Boolean,
-    onCheckOverlayPermission: () -> Boolean,
-    onCheckFullScreenPermission: () -> Boolean,
-    onOpenOverlaySettings: () -> Unit,
-    onOpenFullScreenSettings: () -> Unit,
     onSetBlockUnknownSenders: (Boolean) -> Unit,
     onSetAllowCallsFromContactsOnly: (Boolean) -> Unit,
     onSetNotificationPrivacyLevel: (NotificationPrivacyLevel) -> Unit,
@@ -500,15 +496,11 @@ fun SettingsScreen(
                     onManageClick = onNavigateToNotifications,
                 )
 
-                VoiceCallPermissionsCard(
+                VoiceCallPermissionsCardBinding(
                     isExpanded = state.cardExpansionStates[SettingsCardId.VOICE_CALL_PERMISSIONS.name] ?: false,
                     onExpandedChange = { onToggleCardExpanded(SettingsCardId.VOICE_CALL_PERMISSIONS, it) },
                     allowVoiceCalls = state.allowVoiceCalls,
                     onAllowVoiceCallsChange = { onSetAllowVoiceCalls(it) },
-                    checkOverlayPermission = onCheckOverlayPermission,
-                    checkFullScreenPermission = onCheckFullScreenPermission,
-                    onOpenOverlaySettings = onOpenOverlaySettings,
-                    onOpenFullScreenSettings = onOpenFullScreenSettings,
                 )
 
                 AutoAnnounceCard(

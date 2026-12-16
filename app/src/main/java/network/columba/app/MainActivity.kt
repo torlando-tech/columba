@@ -1856,10 +1856,6 @@ fun ColumbaNavigation(
                             appComposable(AppDestination.SETTINGS) {
                                 DoubleBackToExitHandler(Screen.Settings.route)
                                 val context = androidx.compose.ui.platform.LocalContext.current
-                                val callNotificationHelper =
-                                    androidx.compose.runtime.remember {
-                                        CallNotificationHelper(context.applicationContext)
-                                    }
                                 val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
                                 val debugViewModel: DebugViewModel = hiltViewModel()
                                 val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsState()
@@ -1913,14 +1909,6 @@ fun ColumbaNavigation(
                                     sharedInstanceAccessEvents = sharedInstanceAccessEvents,
                                     identityShareTextProvider = { debugViewModel.generateShareText(it) },
                                     crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
-                                    onCheckOverlayPermission = { callNotificationHelper.canDrawOverlays() },
-                                    onCheckFullScreenPermission = { callNotificationHelper.canUseFullScreenIntent() },
-                                    onOpenOverlaySettings = {
-                                        context.startActivity(callNotificationHelper.getOverlayPermissionSettingsIntent())
-                                    },
-                                    onOpenFullScreenSettings = {
-                                        callNotificationHelper.getFullScreenIntentSettingsIntent()?.let { context.startActivity(it) }
-                                    },
                                     onSetBlockUnknownSenders = settingsViewModel::setBlockUnknownSenders,
                                     onSetAllowCallsFromContactsOnly = settingsViewModel::setAllowCallsFromContactsOnly,
                                     onSetNotificationPrivacyLevel = settingsViewModel::setNotificationPrivacyLevel,

@@ -16,13 +16,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import network.columba.app.test.snapshotTree
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockkConstructor
-import io.mockk.unmockkConstructor
-import network.columba.app.R
-import network.columba.app.notifications.CallNotificationHelper
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.ColumbaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,18 +29,18 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * The :app side of the [VoiceCallPermissionsCard] seam: the binding owns the
+ * The [VoiceCallPermissionsCard] binding seam: the binding owns the
  * poll and the settings intents the card's grant callbacks resolve to, so the
  * contract that used to live inside the card (`VoiceCallPermissionsCard.kt`
  * pre-hoist `:69-97`, `:242-279`) is pinned here.
  *
- * The helper is the seam, strict-typed: every method the binding touches is
- * stubbed with an explicit answer (no relaxed mock), and the answers are read
- * at call time so a test can flip one flag mid-poll. Robolectric 4.16.1 cannot
- * satisfy the full-screen check through a shadow (see
+ * The platform seam [VoiceCallPermissionsPlatform] is injected explicitly:
+ * each method answers from a test field, read at call time so a test can flip
+ * a flag mid-poll. Robolectric 4.16.1 cannot satisfy the full-screen check
+ * through a shadow (see
  * `.scratch/ui-extraction-harness/findings/robolectric-cannot-satisfy-full-screen-intent-check.md`),
- * which is exactly why the helper stays mocked here even though it is :app
- * production code.
+ * which is why those platform reads are behind the seam rather than called
+ * directly.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -64,25 +59,26 @@ class VoiceCallPermissionsCardBindingTest {
     /** `getFullScreenIntentSettingsIntent()` is nullable below Android 14; null exercises the guard. */
     private var fullScreenSettingsIntent: Intent? = FULL_SCREEN_SETTINGS_INTENT
 
+    /** Explicit platform seam: each answer reads a field so tests can flip it mid-poll. */
+    private val platform =
+        object : VoiceCallPermissionsPlatform {
+            override fun canDrawOverlays(context: android.content.Context): Boolean = overlayGranted
+
+            override fun canUseFullScreenIntent(context: android.content.Context): Boolean =
+                fullScreenGranted
+
+            override fun overlaySettingsIntent(context: android.content.Context): Intent =
+                OVERLAY_SETTINGS_INTENT
+
+            override fun fullScreenIntentSettingsIntent(context: android.content.Context): Intent? =
+                fullScreenSettingsIntent
+        }
+
     @Before
-    fun installSeams() {
-        mockkConstructor(CallNotificationHelper::class)
-        every { anyConstructed<CallNotificationHelper>().canDrawOverlays() } answers { overlayGranted }
-        every { anyConstructed<CallNotificationHelper>().canUseFullScreenIntent() } answers { fullScreenGranted }
-        every { anyConstructed<CallNotificationHelper>().getOverlayPermissionSettingsIntent() } answers {
-            OVERLAY_SETTINGS_INTENT
-        }
-        every { anyConstructed<CallNotificationHelper>().getFullScreenIntentSettingsIntent() } answers {
-            fullScreenSettingsIntent
-        }
+    fun denyMicrophone() {
         shadowOf(ApplicationProvider.getApplicationContext<Application>()).denyPermissions(
             android.Manifest.permission.RECORD_AUDIO,
         )
-    }
-
-    @After
-    fun removeSeams() {
-        unmockkConstructor(CallNotificationHelper::class)
     }
 
     @Test
@@ -163,7 +159,7 @@ class VoiceCallPermissionsCardBindingTest {
         actionButton(1).performClick()
 
         assertEquals(
-            "the overlay row must start exactly the intent `CallNotificationHelper` provides",
+            "the overlay row must start exactly the intent the platform seam provides",
             listOf(OVERLAY_SETTINGS_INTENT),
             drainStartedIntents(),
         )
@@ -179,15 +175,15 @@ class VoiceCallPermissionsCardBindingTest {
         actionButton(2).performClick()
 
         assertEquals(
-            "the full-screen row must start exactly the intent `CallNotificationHelper` provides",
+            "the full-screen row must start exactly the intent the platform seam provides",
             listOf(FULL_SCREEN_SETTINGS_INTENT),
             drainStartedIntents(),
         )
     }
 
     /**
-     * `getFullScreenIntentSettingsIntent()` is nullable (`CallNotificationHelper.kt:121-130`), and the
-     * binding guards the call with `?.let`. Without that guard the click would reach `startActivity(null)`.
+     * `fullScreenIntentSettingsIntent()` is nullable, and the binding guards the call with `?.let`.
+     * Without that guard the click would reach `startActivity(null)`.
      */
     @Test
     fun fullScreenActionWithNoSettingsIntent_startsNothing() {
@@ -216,6 +212,7 @@ class VoiceCallPermissionsCardBindingTest {
                         onExpandedChange = { },
                         allowVoiceCalls = true,
                         onAllowVoiceCallsChange = { },
+                        platform = platform,
                     )
                 }
             }

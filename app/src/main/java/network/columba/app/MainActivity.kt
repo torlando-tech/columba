@@ -179,13 +179,11 @@ import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.IdentityManagerViewModel
 import network.columba.app.viewmodel.ManagedIdentity
 import network.columba.app.viewmodel.MigrationViewModel
 import network.columba.app.viewmodel.MyIdentityState
 import network.columba.app.viewmodel.NewCallPickerViewModel
-import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.PropagationNodesViewModel
@@ -194,7 +192,6 @@ import network.columba.app.viewmodel.ThemeManagementViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
-import network.columba.app.ui.components.rememberBluetoothPermissionController
 import network.columba.app.viewmodel.BleConnectionsViewModel
 import network.columba.app.viewmodel.DiscoveredInterfacesViewModel
 import network.columba.app.viewmodel.InterfaceStatsViewModel

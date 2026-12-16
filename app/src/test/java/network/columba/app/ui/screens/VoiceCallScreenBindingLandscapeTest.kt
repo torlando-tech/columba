@@ -1,14 +1,20 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowSizeClass
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import network.columba.app.R
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
+import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.viewmodel.CallViewModel
 import io.mockk.every
 import io.mockk.mockk
@@ -27,6 +33,7 @@ import org.robolectric.annotation.Config
  * on screen and inside the window. Layers A and B run at the default viewport, so a
  * layout change that leaves the controls unreachable in landscape would ship unnoticed.
  */
+@OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w640dp-h320dp")
 class VoiceCallScreenBindingLandscapeTest {
@@ -47,12 +54,16 @@ class VoiceCallScreenBindingLandscapeTest {
         val viewModel = strictMockViewModel()
 
         composeRule.setContent {
-            withWindowHeightDp(320) {
-                VoiceCallScreenBinding(
-                    destinationHash = DESTINATION_HASH,
-                    onEndCall = {},
-                    viewModel = viewModel,
-                )
+            CompositionLocalProvider(
+                LocalWindowSize provides WindowSizeClass.calculateFromSize(DpSize(640.dp, 320.dp)),
+            ) {
+                withWindowHeightDp(320) {
+                    VoiceCallScreenBinding(
+                        destinationHash = DESTINATION_HASH,
+                        onEndCall = {},
+                        viewModel = viewModel,
+                    )
+                }
             }
         }
         composeRule.waitForIdle()

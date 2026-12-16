@@ -255,6 +255,10 @@ fun MapScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // Long-lived map callbacks (AndroidView factory, click listener, lifecycle
+    // observer) capture their composition snapshot; read the latest state through
+    // rememberUpdatedState so marker taps and permission checks see current data.
+    val currentState by rememberUpdatedState(state)
 
     // Pause the MapViewModel polling loop when this screen is not visible
     // (e.g. user navigated to /messaging with the map in the backstack).
@@ -763,7 +767,7 @@ fun MapScreen(
         mapStyleLoaded = false
         map.setStyle(styleBuilder) { style ->
             Log.d("MapScreen", "Style loaded (from LaunchedEffect): ${styleResult.javaClass.simpleName}")
-            onMapStyleLoaded(map, style, context, state.hasLocationPermission)
+            onMapStyleLoaded(map, style, context, currentState.hasLocationPermission)
         }
     }
 
@@ -780,7 +784,7 @@ fun MapScreen(
                         // which may internally resume the location engine and throw
                         // SecurityException if permission was revoked (COLUMBA-5R).
                         val stillHasPermission = LocationPermissionManager.hasPermission(context)
-                        if (state.hasLocationPermission && !stillHasPermission) {
+                        if (currentState.hasLocationPermission && !stillHasPermission) {
                             // Disable location component before MapLibre resumes it
                             mapLibreMap?.locationComponent?.let { lc ->
                                 if (lc.isLocationComponentActivated) {
@@ -862,7 +866,7 @@ fun MapScreen(
     
                             // Load map style based on settings (offline, HTTP, or RMSP)
                             // When Unavailable, load an empty style to clear the map
-                            val styleResult = state.mapStyleResult
+                            val styleResult = currentState.mapStyleResult
     
                             // Control MapLibre's network connectivity based on style result
                             // When Offline or Unavailable, prevent any network requests for tiles
@@ -900,7 +904,7 @@ fun MapScreen(
                                 }
                             map.setStyle(styleBuilder) { style ->
                                 Log.d("MapScreen", "Map style loaded: ${styleResult?.javaClass?.simpleName ?: "default"}")
-                                onMapStyleLoaded(map, style, ctx, state.hasLocationPermission)
+                                onMapStyleLoaded(map, style, ctx, currentState.hasLocationPermission)
                             }
     
                             // Add click listener for contact markers and focus marker
@@ -929,7 +933,7 @@ fun MapScreen(
                                     val id = ifaceFeatures.first().getStringProperty("id")
                                     if (id != null) {
                                         selectedInterface =
-                                            state.interfaceMarkers.find { it.id == id }
+                                            currentState.interfaceMarkers.find { it.id == id }
                                     }
                                     return@addOnMapClickListener true
                                 }
@@ -944,7 +948,7 @@ fun MapScreen(
                                     val hash = feature.getStringProperty("hash")
                                     if (hash != null) {
                                         val marker =
-                                            state.contactMarkers.find {
+                                            currentState.contactMarkers.find {
                                                 it.destinationHash == hash
                                             }
                                         if (marker != null) {

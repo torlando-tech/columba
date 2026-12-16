@@ -13,9 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.coVerify
-import io.mockk.coVerifyOrder
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.model.CallAudioRoute
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
@@ -35,14 +33,14 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Layer B for the real [VoiceCallScreen] (issue 100): every callback the screen owns runs through a
- * real `CallViewModel` over a strict `RnsTelephony` double (see [VoiceCallScreenHarness]) — End call
- * hangs up, Mute toggles and is withheld in half duplex, the mode control asks the peer to cycle and
- * is inert before the call exists, the audio control re-queries the platform before opening its
- * picker, a route row selects exactly that device, a PTT press opens and closes the transmit gate, a
- * mode negotiation that removes the button releases the latch, a terminal state hands navigation back
- * to the host after the hold-back delay, and the microphone permission decides whether the screen
- * places the call or asks for permission first.
+ * Layer B for the real [VoiceCallScreen] (issue 100): every callback the screen owns reaches the
+ * caller seam recorded by the [VoiceCallScreenHarness] rig (the state-driven stand-in for the :app
+ * binding) — End call hangs up, Mute toggles and is withheld in half duplex, the mode control asks
+ * the peer to cycle and is inert before the call exists, the audio control re-queries the platform
+ * before opening its picker, a route row selects exactly that device, a PTT press opens and closes
+ * the transmit gate, a mode negotiation that removes the button releases the latch, a terminal state
+ * hands navigation back to the host after the hold-back delay, and the microphone permission decides
+ * whether the screen places the call or asks for permission first.
  *
  * Deliberately *not* an extension of `VoiceCallScreenTest`: that suite renders a test-local mirror
  * composable rather than this screen, so it pins no production wiring (same finding shape as
@@ -71,28 +69,26 @@ class VoiceCallScreenContractTest {
     }
 
     @Test
-    fun endCallButton_hangsUpThroughTelephony() {
+    fun endCallButton_hangsUpThroughTheSeam() {
         render()
 
         composeRule.onNodeWithTag("endCallButton").performSemanticsAction(SemanticsActions.OnClick)
 
-        coVerify(exactly = 1) { harness!!.telephony.hangupCall() }
-        coVerify(exactly = 1) { harness!!.telephony.setEnded() }
+        assertEquals(1, harness!!.hangUps.size)
 
         // The screen never closes itself: only the terminal-state effect hands navigation back.
         composeRule.onNodeWithTag("endCallButton").assertExists()
     }
 
     @Test
-    fun muteButton_togglesMuteThroughTelephony() {
+    fun muteButton_togglesMuteThroughTheSeam() {
         render()
 
         val mute = composeRule.onNodeWithTag("muteButton")
         mute.assertIsEnabled()
         mute.performSemanticsAction(SemanticsActions.OnClick)
 
-        coVerify(exactly = 1) { harness!!.telephony.setMutedLocally(true) }
-        coVerify(exactly = 1) { harness!!.telephony.setCallMuted(true) }
+        assertEquals(1, harness!!.toggleMutes.size)
     }
 
     @Test
@@ -101,7 +97,7 @@ class VoiceCallScreenContractTest {
 
         // PTT owns the transmit gate in half duplex, so mute must not be operable there.
         composeRule.onNodeWithTag("muteButton").assertIsNotEnabled()
-        coVerify(exactly = 0) { harness!!.telephony.setCallMuted(any()) }
+        assertEquals(0, harness!!.toggleMutes.size)
     }
 
     @Test
@@ -112,7 +108,7 @@ class VoiceCallScreenContractTest {
         mode.assertIsEnabled()
         mode.performSemanticsAction(SemanticsActions.OnClick)
 
-        coVerify(exactly = 1) { harness!!.telephony.cycleCallMode() }
+        assertEquals(1, harness!!.cycleModes.size)
     }
 
     @Test
@@ -120,7 +116,7 @@ class VoiceCallScreenContractTest {
         render(callState = CallState.Connecting(VoiceCallScreenHarness.IDENTITY_HASH))
 
         composeRule.onNodeWithTag("modeCycleButton").assertIsNotEnabled()
-        coVerify(exactly = 0) { harness!!.telephony.cycleCallMode() }
+        assertEquals(0, harness!!.cycleModes.size)
     }
 
     @Test
@@ -151,7 +147,7 @@ class VoiceCallScreenContractTest {
         composeRule.onNodeWithTag("audioRouteButton").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("callAudioRoute-42").performSemanticsAction(SemanticsActions.OnClick)
 
-        coVerify(exactly = 1) { harness!!.telephony.selectCallAudioRoute(42) }
+        assertEquals(listOf(42), harness!!.selectedRouteIds)
         composeRule.onNodeWithTag("callAudioRoute-42").assertDoesNotExist()
     }
 
@@ -165,22 +161,16 @@ class VoiceCallScreenContractTest {
         composeRule.onNodeWithTag("pttButton").performTouchInput { down(center) }
         composeRule.waitForIdle()
 
-        coVerify(exactly = 1) { harness!!.telephony.setPttActiveLocally(true) }
-        coVerify(exactly = 1) { harness!!.telephony.setPttActive(true) }
-        coVerify(exactly = 0) { harness!!.telephony.setPttActiveLocally(false) }
-        coVerify(exactly = 0) { harness!!.telephony.setPttActive(false) }
+        assertEquals("the press must open the gate exactly once", listOf(true), harness!!.pttRequests)
 
         composeRule.onNodeWithTag("pttButton").performTouchInput { up() }
+        composeRule.waitForIdle()
 
-        coVerify(exactly = 1) { harness!!.telephony.setPttActiveLocally(false) }
-        coVerify(exactly = 1) { harness!!.telephony.setPttActive(false) }
-        // Open locally, ask the peer, then the release in the same direction — not the reverse.
-        coVerifyOrder {
-            harness!!.telephony.setPttActiveLocally(true)
-            harness!!.telephony.setPttActive(true)
-            harness!!.telephony.setPttActiveLocally(false)
-            harness!!.telephony.setPttActive(false)
-        }
+        assertEquals(
+            "release must close the gate, press first then release",
+            listOf(true, false),
+            harness!!.pttRequests,
+        )
 
         // A finished press leaves the transmit control in place, ready to be pressed again.
         composeRule.onNodeWithTag("pttButton").assertExists()
@@ -205,7 +195,10 @@ class VoiceCallScreenContractTest {
 
         composeRule.onNodeWithTag("pttButton").assertDoesNotExist()
         composeRule.onNodeWithText(resText(R.string.call_status_transmitting)).assertDoesNotExist()
-        coVerify(atLeast = 1) { harness!!.telephony.setPttActive(false) }
+        assertTrue(
+            "the removal must clear the latch through the seam",
+            harness!!.pttRequests.any { !it },
+        )
     }
 
     @Test
@@ -246,7 +239,7 @@ class VoiceCallScreenContractTest {
             grantMic = true,
         )
 
-        coVerify(exactly = 1) { harness!!.telephony.answerCall() }
+        assertEquals(1, harness!!.answerCalls.size)
 
         // The answer went through the seam; the screen only claims an established call once the
         // backend mirrors one, so its controls are still withheld here.
@@ -260,7 +253,7 @@ class VoiceCallScreenContractTest {
             grantMic = true,
         )
 
-        coVerify(exactly = 0) { harness!!.telephony.answerCall() }
+        assertEquals(0, harness!!.answerCalls.size)
         composeRule.onNodeWithTag("voiceCallScreen").assertExists()
     }
 
@@ -272,12 +265,10 @@ class VoiceCallScreenContractTest {
             grantMic = true,
         )
 
-        coVerify(exactly = 1) {
-            harness!!.telephony.initiateCall(
-                VoiceCallScreenHarness.IDENTITY_HASH,
-                CodecProfile.BANDWIDTH_LOW.code,
-            )
-        }
+        assertEquals(
+            listOf(CodecProfile.BANDWIDTH_LOW.code),
+            harness!!.initiatedProfileCodes,
+        )
 
         // Likewise for the outgoing call: placing it is the seam's job, so the screen stays in its
         // not-yet-established state until the backend reports the new call state.
@@ -299,7 +290,7 @@ class VoiceCallScreenContractTest {
             "the request must ask for RECORD_AUDIO, got ${requested?.contentToString()}",
             requested?.contentEquals(arrayOf(Manifest.permission.RECORD_AUDIO)) == true,
         )
-        coVerify(exactly = 0) { harness!!.telephony.initiateCall(any(), any()) }
+        assertEquals(0, harness!!.initiatedProfileCodes.size)
     }
 
     private fun render(

@@ -127,6 +127,7 @@ import network.columba.app.ui.screens.IdentityManagerScreen
 import network.columba.app.ui.screens.IdentityUnlockScreen
 import network.columba.app.ui.screens.IdentityScreen
 import network.columba.app.ui.screens.IncomingCallScreen
+import network.columba.app.ui.screens.VoiceCallScreenBinding
 import network.columba.app.ui.screens.InterfaceManagementScreen
 import network.columba.app.ui.screens.MapScreen
 import network.columba.app.ui.screens.MessageDetailScreen
@@ -142,7 +143,6 @@ import network.columba.app.ui.screens.QrScannerScreen
 import network.columba.app.ui.screens.SettingsScreen
 import network.columba.app.ui.screens.ThemeEditorScreen
 import network.columba.app.ui.screens.ThemeManagementScreen
-import network.columba.app.ui.screens.VoiceCallScreen
 import network.columba.app.ui.screens.bottomBarClearance
 import network.columba.app.ui.screens.buildFocusInterfaceDetails
 import network.columba.app.ui.screens.flasher.PyxisUpdaterScreen
@@ -158,6 +158,8 @@ import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
+import network.columba.app.viewmodel.CallViewModel
+import network.columba.app.viewmodel.NewCallViewModel
 import network.columba.app.viewmodel.TcpClientWizardViewModel
 import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
@@ -2747,7 +2749,7 @@ fun ColumbaNavigation(
                                 val profileCodeArg = backStackEntry.arguments?.getInt("profileCode") ?: -1
                                 val profileCode = if (profileCodeArg == -1) null else profileCodeArg
 
-                                VoiceCallScreen(
+                                VoiceCallScreenBinding(
                                     destinationHash = destinationHash,
                                     onEndCall = exitCallFlow,
                                     autoAnswer = autoAnswer,
@@ -2801,9 +2803,15 @@ fun ColumbaNavigation(
                                     } else {
                                         network.columba.app.viewmodel.NewCallInputMode.IDENTITY_HASH
                                     }
+                                val newCallViewModel: NewCallViewModel = hiltViewModel()
+                                val newCallLookupState by newCallViewModel.state.collectAsStateWithLifecycle()
+
                                 NewCallHashEntryScreen(
                                     mode = mode,
+                                    lookupState = newCallLookupState,
                                     initialHash = backStackEntry.arguments?.getString("initialHash"),
+                                    onSubmit = { hash -> newCallViewModel.submit(hash, mode) },
+                                    onSearchNetwork = { newCallViewModel.searchNetwork(it) },
                                     onBackClick = { navController.popBackStack() },
                                     onViewNodeDetails = { destinationHash ->
                                         val encodedHash = Uri.encode(destinationHash)
@@ -2825,9 +2833,16 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val identityHash = backStackEntry.arguments?.getString("identityHash").orEmpty()
+                                val incomingCallViewModel: CallViewModel = hiltViewModel()
+                                val incomingCallState by incomingCallViewModel.callState.collectAsStateWithLifecycle()
+                                val incomingPeerName by incomingCallViewModel.peerName.collectAsStateWithLifecycle()
 
                                 IncomingCallScreen(
                                     identityHash = identityHash,
+                                    callState = incomingCallState,
+                                    peerName = incomingPeerName,
+                                    onAnswer = incomingCallViewModel::answerCall,
+                                    onDecline = incomingCallViewModel::declineCall,
                                     onCallAnswered = {
                                         // Navigate to voice call screen when answered
                                         val encodedHash = Uri.encode(identityHash)

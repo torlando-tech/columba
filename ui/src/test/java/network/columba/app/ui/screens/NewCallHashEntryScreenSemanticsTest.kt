@@ -5,24 +5,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.unmockkAll
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.NewCallInputMode
 import network.columba.app.viewmodel.NewCallInvalidReason
 import network.columba.app.viewmodel.NewCallLookupState
-import network.columba.app.viewmodel.NewCallViewModel
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -59,20 +50,6 @@ class NewCallHashEntryScreenSemanticsTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val lookupState = MutableStateFlow<NewCallLookupState>(NewCallLookupState.Idle)
-    private val viewModel = mockk<NewCallViewModel>()
-
-    @Before
-    fun stubViewModel() {
-        every { viewModel.state } returns lookupState
-        every { viewModel.submit(any(), any()) } just Runs
-        every { viewModel.searchNetwork(any()) } just Runs
-    }
-
-    @After
-    fun releaseMocks() {
-        unmockkAll()
-    }
 
     @Test
     fun idleState_matchesSemanticsSnapshot() {
@@ -180,16 +157,17 @@ class NewCallHashEntryScreenSemanticsTest {
     }
 
     private fun render(state: NewCallLookupState) {
-        lookupState.value = state
         composeRule.setContent {
             MaterialTheme {
                 NewCallHashEntryScreen(
                     mode = NewCallInputMode.IDENTITY_HASH,
+                    lookupState = state,
                     initialHash = if (state is NewCallLookupState.InvalidInput) PEER_HASH else null,
                     onBackClick = { },
                     onViewNodeDetails = { },
                     onStartCall = { },
-                    viewModel = viewModel,
+                    onSubmit = { },
+                    onSearchNetwork = { },
                 )
             }
         }
@@ -258,11 +236,18 @@ class NewCallHashEntryScreenSemanticsTest {
 
     /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
     private fun snapshotFile(name: String): File {
-        var dir = File("").absoluteFile
+        // Module-aware, mirroring AddContactConfirmationDialogSemanticsTest: the
+        // task's working dir is the module when run from :ui, the repo root otherwise.
+        val cwd = File("").absoluteFile
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
+            .map { File(cwd, it) }
+            .firstOrNull { it.isDirectory }
+            ?.let { return File(it, "$name.txt") }
+        var dir = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     private companion object {

@@ -1,11 +1,6 @@
 package network.columba.app.ui.screens.settings.cards
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -35,22 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import network.columba.app.R
-import network.columba.app.notifications.CallNotificationHelper
-import kotlinx.coroutines.delay
+import network.columba.app.ui.R
 
 @Composable
 fun VoiceCallPermissionsCard(
@@ -58,43 +44,20 @@ fun VoiceCallPermissionsCard(
     onExpandedChange: (Boolean) -> Unit,
     allowVoiceCalls: Boolean,
     onAllowVoiceCallsChange: (Boolean) -> Unit,
+    micGranted: Boolean,
+    overlayGranted: Boolean,
+    fullScreenGranted: Boolean,
+    isCheckingStatus: Boolean,
+    onGrantMicrophone: () -> Unit,
+    onGrantOverlay: () -> Unit,
+    onGrantFullScreen: () -> Unit,
 ) {
     // Not relevant below Android 10 — background activity launch restrictions
     // only became an issue starting with Q
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
 
-    val context = LocalContext.current
-    val helper = remember { CallNotificationHelper(context.applicationContext) }
-
-    var micGranted by remember { mutableStateOf(false) }
-    var overlayGranted by remember { mutableStateOf(false) }
-    var fullScreenGranted by remember { mutableStateOf(false) }
-    var isCheckingStatus by remember { mutableStateOf(true) }
-
     val needsFullScreenPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val allGranted = micGranted && overlayGranted && (!needsFullScreenPermission || fullScreenGranted)
-
-    // Poll permission status (500ms initial + 3s loop, matches BatteryOptimizationCard)
-    LaunchedEffect(Unit) {
-        delay(500)
-        micGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
-        overlayGranted = helper.canDrawOverlays()
-        fullScreenGranted = helper.canUseFullScreenIntent()
-        isCheckingStatus = false
-
-        while (true) {
-            delay(3000)
-            micGranted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO,
-            ) == PackageManager.PERMISSION_GRANTED
-            overlayGranted = helper.canDrawOverlays()
-            fullScreenGranted = helper.canUseFullScreenIntent()
-        }
-    }
 
     val containerColor =
         if (allGranted) {
@@ -244,14 +207,7 @@ fun VoiceCallPermissionsCard(
                             description = stringResource(R.string.settings_voice_desc_microphone),
                             granted = micGranted,
                             contentColor = contentColor,
-                            onGrantClick = {
-                                val intent =
-                                    Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.parse("package:${context.packageName}"),
-                                    )
-                                context.startActivity(intent)
-                            },
+                            onGrantClick = onGrantMicrophone,
                         )
 
                         PermissionRow(
@@ -259,9 +215,7 @@ fun VoiceCallPermissionsCard(
                             description = stringResource(R.string.settings_voice_desc_overlay),
                             granted = overlayGranted,
                             contentColor = contentColor,
-                            onGrantClick = {
-                                context.startActivity(helper.getOverlayPermissionSettingsIntent())
-                            },
+                            onGrantClick = onGrantOverlay,
                         )
 
                         if (needsFullScreenPermission) {
@@ -270,11 +224,7 @@ fun VoiceCallPermissionsCard(
                                 description = stringResource(R.string.settings_voice_desc_fullscreen),
                                 granted = fullScreenGranted,
                                 contentColor = contentColor,
-                                onGrantClick = {
-                                    helper.getFullScreenIntentSettingsIntent()?.let {
-                                        context.startActivity(it)
-                                    }
-                                },
+                                onGrantClick = onGrantFullScreen,
                             )
                         }
                     }

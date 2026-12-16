@@ -6,25 +6,9 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.audio.CallMicrophoneAdmissionCoordinator
-import network.columba.app.audio.MicrophoneAdmissionArbiter
-import network.columba.app.data.db.entity.ContactEntity
-import network.columba.app.data.repository.AnnounceRepository
-import network.columba.app.data.repository.ContactRepository
-import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
-import network.columba.app.viewmodel.CallViewModel
-import org.junit.After
-import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.RuleChain
 
@@ -45,53 +29,19 @@ abstract class IncomingCallScreenReachabilityFixture {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private lateinit var scope: CoroutineScope
-
-    @Before
-    fun setupFixture() {
-        scope = CoroutineScope(Dispatchers.Unconfined)
-    }
-
-    @After
-    fun tearDownFixture() {
-        scope.cancel()
-    }
-
-    /** The real screen over a real ViewModel ringing from a known contact. */
+    /** The real screen over caller-supplied state, ringing from a known contact. */
     @Composable
     protected fun IncomingCallRinging() {
-        val telephony = mockk<RnsTelephony>()
-        every { telephony.callState } returns MutableStateFlow<CallState>(CallState.Incoming(IDENTITY_HASH))
-        every { telephony.isMuted } returns MutableStateFlow(false)
-        every { telephony.isSpeakerOn } returns MutableStateFlow(false)
-        every { telephony.isPttMode } returns MutableStateFlow(false)
-        every { telephony.isPttActive } returns MutableStateFlow(false)
-        every { telephony.remoteIdentity } returns MutableStateFlow<String?>(IDENTITY_HASH)
-        every { telephony.activeProfileCode } returns MutableStateFlow(null)
-        every { telephony.callMode } returns MutableStateFlow(null)
-        every { telephony.hasActiveCall() } returns true
-
-        val contactRepository = mockk<ContactRepository>()
-        val contact = mockk<ContactEntity>()
-        every { contact.customNickname } returns "Alice"
-        coEvery { contactRepository.getContact(any()) } returns contact
-
-        val announceRepository = mockk<AnnounceRepository>()
-        coEvery { announceRepository.getAnnounce(any()) } returns null
-        coEvery { announceRepository.findByIdentityHash(any()) } returns null
-
         IncomingCallScreen(
             identityHash = IDENTITY_HASH,
+            callState = CallState.Incoming(IDENTITY_HASH),
+            // The caller resolves the contact nickname before the screen, as the
+            // :app binding does in production.
+            peerName = "Alice",
+            onAnswer = {},
+            onDecline = {},
             onCallAnswered = {},
             onCallDeclined = {},
-            viewModel =
-                CallViewModel(
-                    contactRepository = contactRepository,
-                    announceRepository = announceRepository,
-                    telephony = telephony,
-                    callMicrophoneCoordinator =
-                        CallMicrophoneAdmissionCoordinator(MicrophoneAdmissionArbiter(), telephony, scope),
-                ),
         )
     }
 

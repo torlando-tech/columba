@@ -15,21 +15,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.unmockkAll
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.NewCallInputMode
 import network.columba.app.viewmodel.NewCallInvalidReason
 import network.columba.app.viewmodel.NewCallLookupState
-import network.columba.app.viewmodel.NewCallViewModel
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -70,22 +61,19 @@ class NewCallHashEntryScreenTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val lookupState = MutableStateFlow<NewCallLookupState>(NewCallLookupState.Idle)
-    private val viewModel = mockk<NewCallViewModel>()
     private var backClicks = 0
     private val nodeDetails = mutableListOf<String>()
     private val startCalls = mutableListOf<String>()
+    private val submits = mutableListOf<String>()
+    private val networkRequests = mutableListOf<String>()
 
     @Before
-    fun stubViewModel() {
-        every { viewModel.state } returns lookupState
-        every { viewModel.submit(any(), any()) } just Runs
-        every { viewModel.searchNetwork(any()) } just Runs
-    }
-
-    @After
-    fun releaseMocks() {
-        unmockkAll()
+    fun resetRecordedCallbacks() {
+        backClicks = 0
+        nodeDetails.clear()
+        startCalls.clear()
+        submits.clear()
+        networkRequests.clear()
     }
 
     @Test
@@ -118,7 +106,7 @@ class NewCallHashEntryScreenTest {
         render(NewCallLookupState.Idle)
         composeRule.onNodeWithText(resText(R.string.new_call_derive_and_lookup)).assertIsNotEnabled()
         composeRule.onNodeWithText(resText(R.string.new_call_derive_and_lookup)).performClick()
-        verify(exactly = 0) { viewModel.submit(any(), any()) }
+        assertEquals(0, submits.size)
     }
 
     @Test
@@ -126,28 +114,28 @@ class NewCallHashEntryScreenTest {
         render(NewCallLookupState.Idle, mode = NewCallInputMode.LXST_DESTINATION_HASH)
         composeRule.onNode(hasSetTextAction()).performTextInput(TYPED_HASH)
         composeRule.onNodeWithText(resText(R.string.new_call_lookup_destination)).performClick()
-        verify(exactly = 1) { viewModel.submit(TYPED_HASH, NewCallInputMode.LXST_DESTINATION_HASH) }
+        assertEquals(listOf(TYPED_HASH), submits)
         composeRule.onNode(hasSetTextAction()).assertTextContains(TYPED_HASH)
     }
 
     @Test
     fun savedNonBlankHashIsSubmittedOnceOnFirstComposition() {
         render(NewCallLookupState.Idle, initialHash = TYPED_HASH)
-        verify(exactly = 1) { viewModel.submit(TYPED_HASH, NewCallInputMode.IDENTITY_HASH) }
+        assertEquals(listOf(TYPED_HASH), submits)
         composeRule.onNode(hasSetTextAction()).assertTextContains(TYPED_HASH)
     }
 
     @Test
     fun savedHashIsNotResubmittedWhileALookupIsAlreadyRunning() {
         render(NewCallLookupState.Searching, initialHash = TYPED_HASH)
-        verify(exactly = 0) { viewModel.submit(any(), any()) }
+        assertEquals(0, submits.size)
         composeRule.onNodeWithText(resText(R.string.new_call_searching_local_db)).assertIsDisplayed()
     }
 
     @Test
     fun whitespaceOnlySavedHashNeverSubmitsOnItsOwn() {
         render(NewCallLookupState.Idle, initialHash = "   ")
-        verify(exactly = 0) { viewModel.submit(any(), any()) }
+        assertEquals(0, submits.size)
         composeRule.onNodeWithText(resText(R.string.new_call_derive_and_lookup)).assertIsNotEnabled()
     }
 
@@ -197,7 +185,7 @@ class NewCallHashEntryScreenTest {
     fun searchNetworkButtonAsksForAPathRequestForTheResolvedHash() {
         render(NewCallLookupState.Resolved(TELEPHONY_HASH, null))
         composeRule.onNodeWithText(resText(R.string.new_call_search_network)).performClick()
-        verify(exactly = 1) { viewModel.searchNetwork(TELEPHONY_HASH) }
+        assertEquals(listOf(TELEPHONY_HASH), networkRequests)
         composeRule.onNodeWithText(resText(R.string.new_call_announce_not_found)).assertIsDisplayed()
     }
 
@@ -206,7 +194,7 @@ class NewCallHashEntryScreenTest {
         render(NewCallLookupState.RequestingNetwork(TELEPHONY_HASH))
         composeRule.onNodeWithText(resText(R.string.new_call_searching_network)).assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithText(resText(R.string.new_call_searching_network)).performClick()
-        verify(exactly = 0) { viewModel.searchNetwork(any()) }
+        assertEquals(0, networkRequests.size)
     }
 
     @Test
@@ -217,7 +205,7 @@ class NewCallHashEntryScreenTest {
         scrollToEndOfColumn()
         composeRule.onNodeWithText(TRANSPORT_MESSAGE).assertIsDisplayed()
         composeRule.onNodeWithText(resText(R.string.new_call_search_network)).performClick()
-        verify(exactly = 1) { viewModel.searchNetwork(TELEPHONY_HASH) }
+        assertEquals(listOf(TELEPHONY_HASH), networkRequests)
     }
 
     @Test
@@ -247,16 +235,17 @@ class NewCallHashEntryScreenTest {
         mode: NewCallInputMode = NewCallInputMode.IDENTITY_HASH,
         initialHash: String? = null,
     ) {
-        lookupState.value = state
         composeRule.setContent {
             MaterialTheme {
                 NewCallHashEntryScreen(
                     mode = mode,
+                    lookupState = state,
                     initialHash = initialHash,
                     onBackClick = { backClicks += 1 },
                     onViewNodeDetails = { nodeDetails += it },
                     onStartCall = { startCalls += it },
-                    viewModel = viewModel,
+                    onSubmit = { submits += it },
+                    onSearchNetwork = { networkRequests += it },
                 )
             }
         }

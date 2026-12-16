@@ -8,18 +8,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.unmockkAll
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.viewmodel.NewCallInputMode
 import network.columba.app.viewmodel.NewCallLookupState
-import network.columba.app.viewmodel.NewCallViewModel
 
 /**
  * Shared rig for the layer-C classes of [NewCallHashEntryScreen]: renders the screen inside
@@ -30,37 +23,31 @@ import network.columba.app.viewmodel.NewCallViewModel
 internal class NewCallHashEntryScreenHarness(
     private val composeRule: ComposeContentTestRule,
 ) {
-    private val lookupState = MutableStateFlow<NewCallLookupState>(NewCallLookupState.Idle)
-    private val viewModel = mockk<NewCallViewModel>()
     val startCalls = mutableListOf<String>()
 
-    init {
-        every { viewModel.state } returns lookupState
-        every { viewModel.submit(any(), any()) } just Runs
-        every { viewModel.searchNetwork(any()) } just Runs
+    fun release() {
+        startCalls.clear()
     }
 
     fun renderResolved(windowHeightDp: Int) {
-        lookupState.value = NewCallLookupState.Resolved(TELEPHONY_HASH, ANNOUNCE)
+        val lookupState = NewCallLookupState.Resolved(TELEPHONY_HASH, ANNOUNCE)
         composeRule.setContent {
             MaterialTheme {
                 WithFontScale(2f) {
                     withWindowHeightDp(windowHeightDp) {
                         NewCallHashEntryScreen(
                             mode = NewCallInputMode.IDENTITY_HASH,
+                            lookupState = lookupState,
                             onBackClick = { },
                             onViewNodeDetails = { },
                             onStartCall = { startCalls += it },
-                            viewModel = viewModel,
+                            onSubmit = { },
+                            onSearchNetwork = { },
                         )
                     }
                 }
             }
         }
-    }
-
-    fun release() {
-        unmockkAll()
     }
 }
 

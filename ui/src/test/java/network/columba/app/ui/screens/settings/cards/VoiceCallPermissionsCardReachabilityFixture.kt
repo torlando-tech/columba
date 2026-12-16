@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.HARNESS_WINDOW_TAG
 import network.columba.app.test.assertHarnessWindowFitsViewport
 import network.columba.app.test.assertWithinWindow
@@ -110,15 +110,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
     protected val permissions = VoiceCallPermissionsCardState()
     private val recorder = VoiceCallPermissionsCardRecorder()
 
-    @Before
-    fun installSeams() {
-        permissions.stubConstructedHelper()
-    }
-
-    @After
-    fun removeSeams() {
-        permissions.clearSeams()
-    }
 
     /**
      * Render the expanded, permission-missing card in the band the Settings screen gives it, then certify
@@ -134,8 +125,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
      * puts both copies in this single composition and tells them apart by position.
      */
     private fun renderBand(cards: List<@Composable (@Composable () -> Unit) -> Unit>) {
-        permissions.applyPermissionShadow(composeRule.activity)
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             ColumbaTheme {
                 withPhoneWindow(windowWidthDp.value.toInt(), windowHeightDp.value.toInt()) {
@@ -159,7 +148,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                 }
             }
         }
-        composeRule.mainClock.advanceTimeBy(INITIAL_POLL_DELAY_MS)
         composeRule.waitForIdle()
         composeRule.assertHarnessWindowFitsViewport(
             windowWidthDp.value.toInt(),
@@ -537,7 +525,6 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
 
     companion object {
         /** `VoiceCallPermissionsCard.kt:79` — the first poll's delay, advanced before any measuring. */
-        private const val INITIAL_POLL_DELAY_MS = 600L
 
         /** Microphone, overlay, full-screen: the action count the denied state must render. */
         private const val PERMISSION_ACTION_COUNT = 3

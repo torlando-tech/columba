@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.snapshotTree
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.theme.ColumbaTheme
@@ -54,15 +54,6 @@ class VoiceCallPermissionsCardSemanticsTest {
     private val permissions = VoiceCallPermissionsCardState()
     private val recorder = VoiceCallPermissionsCardRecorder()
 
-    @Before
-    fun installSeams() {
-        permissions.stubConstructedHelper()
-    }
-
-    @After
-    fun removeSeams() {
-        permissions.clearSeams()
-    }
 
     @Test
     fun collapsedCard_matchesSemanticsSnapshot() {
@@ -97,7 +88,7 @@ class VoiceCallPermissionsCardSemanticsTest {
      */
     @Test
     fun permissionCheckStillRunning_matchesSemanticsSnapshot() {
-        renderCard(settleFirstPoll = false)
+        renderCard(isCheckingStatus = true)
 
         val tree = tree()
         assertTreeHasContent(
@@ -300,36 +291,26 @@ class VoiceCallPermissionsCardSemanticsTest {
     /**
      * Render the real card in a frame tall enough to hold it, with [permissions] already installed.
      *
-     * [settleFirstPoll] = false leaves the composition parked on the spinner branch (see the class doc for
-     * why the clock is never on auto-advance here).
+     * [isCheckingStatus] = true renders the spinner branch the :app binding shows
+     * before its first permission read lands.
      */
     private fun renderCard(
         isExpanded: Boolean = true,
         allowVoiceCalls: Boolean = true,
-        settleFirstPoll: Boolean = true,
+        isCheckingStatus: Boolean = false,
     ) {
-        permissions.applyPermissionShadow(composeRule.activity)
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             ColumbaTheme {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
                     recorder.Card(
                         isExpanded = isExpanded,
                         allowVoiceCalls = allowVoiceCalls,
+                        permissions = permissions,
+                        isCheckingStatus = isCheckingStatus,
                     )
                 }
             }
         }
-        if (settleFirstPoll) {
-            settleFirstPermissionPoll()
-        } else {
-            composeRule.waitForIdle()
-        }
-    }
-
-    /** Advance exactly the card's initial 500 ms poll delay, so the first status read lands. */
-    private fun settleFirstPermissionPoll() {
-        composeRule.mainClock.advanceTimeBy(INITIAL_POLL_DELAY_MS)
         composeRule.waitForIdle()
     }
 
@@ -340,7 +321,6 @@ class VoiceCallPermissionsCardSemanticsTest {
         private const val GOLDEN_WINDOW_HEIGHT_DP = 1600
 
         /** `VoiceCallPermissionsCard.kt:79` — the first poll's delay. */
-        private const val INITIAL_POLL_DELAY_MS = 600L
 
         /** The semantics role `CircularProgressIndicator` publishes in the spinner branch. */
         private const val PROGRESS_ROLE = "ProgressBar"

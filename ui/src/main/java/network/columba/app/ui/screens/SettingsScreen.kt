@@ -84,7 +84,6 @@ import network.columba.app.ui.screens.settings.cards.RNodeFlasherCard
 import network.columba.app.ui.screens.settings.cards.ShareColumbaCard
 import network.columba.app.ui.screens.settings.cards.SharedInstanceBannerCard
 import network.columba.app.ui.screens.settings.cards.ThemeSelectionCard
-import network.columba.app.ui.screens.settings.cards.VoiceCallPermissionsCardBinding
 import network.columba.app.ui.screens.settings.cards.shouldShowSharedInstanceBanner
 import network.columba.app.ui.screens.settings.dialogs.CrashReportDialog
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog

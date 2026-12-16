@@ -29,7 +29,7 @@ import io.mockk.just
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.api.BackendCapabilities
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.ui.components.LocalCapabilities

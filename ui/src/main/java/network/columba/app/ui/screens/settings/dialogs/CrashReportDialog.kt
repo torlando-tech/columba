@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.util.CrashReport
 import java.text.SimpleDateFormat
@@ -82,11 +82,12 @@ fun CrashReportDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (crashReport.message != null) {
+                val message = crashReport.message
+                if (message != null) {
                     Text(
                         text =
-                            crashReport.message.take(100) +
-                                if (crashReport.message.length > 100) "..." else "",
+                            message.take(100) +
+                                if (message.length > 100) "..." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

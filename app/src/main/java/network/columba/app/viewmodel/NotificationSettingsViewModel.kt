@@ -15,21 +15,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-@androidx.compose.runtime.Immutable
-data class NotificationSettingsState(
-    val notificationsEnabled: Boolean = true,
-    val receivedMessage: Boolean = true,
-    val receivedMessageFavorite: Boolean = true,
-    val heardAnnounce: Boolean = false,
-    val announceDirectOnly: Boolean = true,
-    val announceExcludeTcp: Boolean = true,
-    val bleConnected: Boolean = false,
-    val bleDisconnected: Boolean = false,
-    val privacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.DEFAULT,
-    val hasRequestedNotificationPermission: Boolean = false,
-    val isLoading: Boolean = true,
-)
-
 @HiltViewModel
 class NotificationSettingsViewModel
     @Inject

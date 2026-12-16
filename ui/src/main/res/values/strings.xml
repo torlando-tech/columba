@@ -17,6 +17,38 @@
     <string name="preset_theme_expressive_label">Expressive</string>
     <string name="preset_theme_expressive_desc">Purple/lavender palette with sage/mint green accents</string>
 
+    <!-- NotificationSettingsScreen migration; :app copies intentionally kept -->
+    <string name="message_privacy_body">Choose how much a message notification reveals. With \"Name only\" or \"No name or message\" the message text never reaches the notification, so it cannot appear on the lock screen, in Android\'s notification history, or in apps that have notification access. Applies to new notifications only.</string>
+    <string name="message_privacy_cd">Message privacy</string>
+    <string name="message_privacy_title">Message Privacy</string>
+    <string name="settings_notif_desc_ble_connected">Notify when a Bluetooth LE peer connects</string>
+    <string name="settings_notif_desc_ble_disconnected">Notify when a Bluetooth LE peer disconnects</string>
+    <string name="settings_notif_desc_direct_only">Only notify for direct (1-hop) announces from nearby peers</string>
+    <string name="settings_notif_desc_exclude_tcp">Skip announces received via TCP interfaces</string>
+    <string name="settings_notif_desc_heard_announce">Notify when you hear a new announce from a peer</string>
+    <string name="settings_notif_desc_received_message">Notify when you receive a new message</string>
+    <string name="settings_notif_desc_saved_peer">Notify when you receive a message from a saved peer</string>
+    <string name="settings_notif_type_ble_connected">BLE Peer Connected</string>
+    <string name="settings_notif_type_ble_disconnected">BLE Peer Disconnected</string>
+    <string name="settings_notif_type_direct_only">Direct Only</string>
+    <string name="settings_notif_type_exclude_tcp">Exclude TCP</string>
+    <string name="settings_notif_type_heard_announce">Heard Announce</string>
+    <string name="settings_notif_type_received_message">Received Message</string>
+    <string name="settings_notif_type_saved_peer">Message from Saved Peer</string>
+    <string name="settings_notification_types_subtitle">Select which events you want to be notified about</string>
+    <string name="settings_notification_types_title">Notification Types</string>
+    <string name="settings_notifications_cd">Notifications</string>
+    <string name="settings_notifications_disabled_hint">All notifications are disabled</string>
+    <string name="settings_notifications_enable">Enable Notifications</string>
+    <string name="settings_notifications_enabled_hint">You will receive notifications based on your preferences below</string>
+    <string name="settings_notifications_title">Notification Settings</string>
+    <string name="message_privacy_level_full_name">Name and message</string>
+    <string name="message_privacy_level_full_desc">Notifications show the sender\'s name and the message text.</string>
+    <string name="message_privacy_level_name_only_name">Name only</string>
+    <string name="message_privacy_level_name_only_desc">Notifications show the sender\'s name, never the message text.</string>
+    <string name="message_privacy_level_none_name">No name or message</string>
+    <string name="message_privacy_level_none_desc">Notifications only say that a message arrived.</string>
+
     <!-- Wave 1B component migration (harness issues 017-030); :app copies intentionally kept -->
     <string name="profile_icon_description">Profile icon</string>
     <string name="qr_sheet_scan_supporting">Scan a contact\'s QR code</string>

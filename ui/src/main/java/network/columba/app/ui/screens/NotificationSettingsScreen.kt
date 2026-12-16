@@ -46,7 +46,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,17 +59,16 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.PermissionChecker
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.ui.components.NotificationPermissionWarningCard
 import network.columba.app.ui.components.NotificationPrivacyChooser
 import network.columba.app.ui.components.findActivity
 import network.columba.app.ui.components.openAppSettings
-import network.columba.app.viewmodel.NotificationSettingsViewModel
+import network.columba.app.viewmodel.NotificationSettingsState
 
 /**
  * Screen for managing notification preferences.
@@ -80,9 +78,18 @@ import network.columba.app.viewmodel.NotificationSettingsViewModel
 @Composable
 fun NotificationSettingsScreen(
     onNavigateBack: () -> Unit,
-    viewModel: NotificationSettingsViewModel = hiltViewModel(),
+    state: NotificationSettingsState,
+    onToggleNotificationsEnabled: (Boolean) -> Unit,
+    onSetNotificationPrivacyLevel: (NotificationPrivacyLevel) -> Unit,
+    onToggleReceivedMessage: (Boolean) -> Unit,
+    onToggleReceivedMessageFavorite: (Boolean) -> Unit,
+    onToggleHeardAnnounce: (Boolean) -> Unit,
+    onToggleAnnounceDirectOnly: (Boolean) -> Unit,
+    onToggleAnnounceExcludeTcp: (Boolean) -> Unit,
+    onToggleBleConnected: (Boolean) -> Unit,
+    onToggleBleDisconnected: (Boolean) -> Unit,
+    onMarkNotificationPermissionRequested: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -113,14 +120,14 @@ fun NotificationSettingsScreen(
             permissionRequestedInSession = true
             if (isGranted) {
                 // Permission granted, enable notifications
-                viewModel.toggleNotificationsEnabled(true)
+                onToggleNotificationsEnabled(true)
             } else {
                 // Permission denied: never leave enabled=true persisted without
                 // the permission, and record the refusal so a later tap on the
                 // warning card routes to system settings instead of a dialog
                 // Android will no longer show.
-                viewModel.markNotificationPermissionRequested()
-                viewModel.toggleNotificationsEnabled(false)
+                onMarkNotificationPermissionRequested()
+                onToggleNotificationsEnabled(false)
             }
         }
 
@@ -197,7 +204,7 @@ fun NotificationSettingsScreen(
                             }
                         } else {
                             // Permission already granted or not needed, just toggle
-                            viewModel.toggleNotificationsEnabled(enabled)
+                            onToggleNotificationsEnabled(enabled)
                         }
                     },
                 )
@@ -219,26 +226,26 @@ fun NotificationSettingsScreen(
                 MessagePrivacyCard(
                     enabled = state.notificationsEnabled,
                     privacyLevel = state.privacyLevel,
-                    onPrivacyLevelChange = { viewModel.setNotificationPrivacyLevel(it) },
+                    onPrivacyLevelChange = onSetNotificationPrivacyLevel,
                 )
 
                 // Notification types card
                 NotificationTypesCard(
                     masterEnabled = state.notificationsEnabled,
                     receivedMessage = state.receivedMessage,
-                    onReceivedMessageToggle = { viewModel.toggleReceivedMessage(it) },
+                    onReceivedMessageToggle = onToggleReceivedMessage,
                     receivedMessageFavorite = state.receivedMessageFavorite,
-                    onReceivedMessageFavoriteToggle = { viewModel.toggleReceivedMessageFavorite(it) },
+                    onReceivedMessageFavoriteToggle = onToggleReceivedMessageFavorite,
                     heardAnnounce = state.heardAnnounce,
-                    onHeardAnnounceToggle = { viewModel.toggleHeardAnnounce(it) },
+                    onHeardAnnounceToggle = onToggleHeardAnnounce,
                     announceDirectOnly = state.announceDirectOnly,
-                    onAnnounceDirectOnlyToggle = { viewModel.toggleAnnounceDirectOnly(it) },
+                    onAnnounceDirectOnlyToggle = onToggleAnnounceDirectOnly,
                     announceExcludeTcp = state.announceExcludeTcp,
-                    onAnnounceExcludeTcpToggle = { viewModel.toggleAnnounceExcludeTcp(it) },
+                    onAnnounceExcludeTcpToggle = onToggleAnnounceExcludeTcp,
                     bleConnected = state.bleConnected,
-                    onBleConnectedToggle = { viewModel.toggleBleConnected(it) },
+                    onBleConnectedToggle = onToggleBleConnected,
                     bleDisconnected = state.bleDisconnected,
-                    onBleDisconnectedToggle = { viewModel.toggleBleDisconnected(it) },
+                    onBleDisconnectedToggle = onToggleBleDisconnected,
                 )
 
                 // Bottom spacing for navigation bar

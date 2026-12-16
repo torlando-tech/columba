@@ -164,6 +164,7 @@ import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.MapViewModel
+import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
@@ -2200,8 +2201,21 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.NOTIFICATION_SETTINGS) {
+                                val notificationSettingsViewModel: NotificationSettingsViewModel = hiltViewModel()
+                                val notificationSettingsState by notificationSettingsViewModel.state.collectAsState()
                                 NotificationSettingsScreen(
                                     onNavigateBack = { navController.popBackStack() },
+                                    state = notificationSettingsState,
+                                    onToggleNotificationsEnabled = notificationSettingsViewModel::toggleNotificationsEnabled,
+                                    onSetNotificationPrivacyLevel = notificationSettingsViewModel::setNotificationPrivacyLevel,
+                                    onToggleReceivedMessage = notificationSettingsViewModel::toggleReceivedMessage,
+                                    onToggleReceivedMessageFavorite = notificationSettingsViewModel::toggleReceivedMessageFavorite,
+                                    onToggleHeardAnnounce = notificationSettingsViewModel::toggleHeardAnnounce,
+                                    onToggleAnnounceDirectOnly = notificationSettingsViewModel::toggleAnnounceDirectOnly,
+                                    onToggleAnnounceExcludeTcp = notificationSettingsViewModel::toggleAnnounceExcludeTcp,
+                                    onToggleBleConnected = notificationSettingsViewModel::toggleBleConnected,
+                                    onToggleBleDisconnected = notificationSettingsViewModel::toggleBleDisconnected,
+                                    onMarkNotificationPermissionRequested = notificationSettingsViewModel::markNotificationPermissionRequested,
                                 )
                             }
 

@@ -17,24 +17,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.clearAllMocks
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.NotificationPrivacyLevel
-import network.columba.app.notifications.NotificationHelper
-import network.columba.app.repository.SettingsRepository
 import network.columba.app.test.RegisterComponentActivityRule
-import network.columba.app.viewmodel.NotificationSettingsViewModel
-import org.junit.After
+import network.columba.app.viewmodel.NotificationSettingsState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -68,53 +58,41 @@ class NotificationSettingsScreenPermissionTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private lateinit var settingsRepository: SettingsRepository
-    private lateinit var notificationHelper: NotificationHelper
+    /** The screen state the recorded callbacks write through to, the way the real ViewModel does. */
+    private val state = MutableStateFlow(NotificationSettingsState(isLoading = false))
 
-    private val notificationsEnabledFlow = MutableStateFlow(true)
-    private val notificationReceivedMessageFlow = MutableStateFlow(true)
-    private val notificationReceivedMessageFavoriteFlow = MutableStateFlow(true)
-    private val notificationHeardAnnounceFlow = MutableStateFlow(false)
-    private val notificationPrivacyLevelFlow = MutableStateFlow(NotificationPrivacyLevel.DEFAULT)
-    private val notificationAnnounceDirectOnlyFlow = MutableStateFlow(true)
-    private val notificationAnnounceExcludeTcpFlow = MutableStateFlow(true)
-    private val notificationBleConnectedFlow = MutableStateFlow(false)
-    private val notificationBleDisconnectedFlow = MutableStateFlow(false)
-    private val hasRequestedNotificationPermissionFlow = MutableStateFlow(false)
+    /** Every ViewModel persist/refusal the screen caused, in order. */
+    private val persisted = mutableListOf<String>()
 
-    @Before
-    fun setup() {
-        settingsRepository = mockk()
-        notificationHelper = mockk()
-        every { settingsRepository.notificationsEnabledFlow } returns notificationsEnabledFlow
-        every { settingsRepository.notificationReceivedMessageFlow } returns notificationReceivedMessageFlow
-        every { settingsRepository.notificationReceivedMessageFavoriteFlow } returns notificationReceivedMessageFavoriteFlow
-        every { settingsRepository.notificationHeardAnnounceFlow } returns notificationHeardAnnounceFlow
-        every { settingsRepository.notificationPrivacyLevelFlow } returns notificationPrivacyLevelFlow
-        every { settingsRepository.notificationAnnounceDirectOnlyFlow } returns notificationAnnounceDirectOnlyFlow
-        every { settingsRepository.notificationAnnounceExcludeTcpFlow } returns notificationAnnounceExcludeTcpFlow
-        every { settingsRepository.notificationBleConnectedFlow } returns notificationBleConnectedFlow
-        every { settingsRepository.notificationBleDisconnectedFlow } returns notificationBleDisconnectedFlow
-        every { settingsRepository.hasRequestedNotificationPermissionFlow } returns hasRequestedNotificationPermissionFlow
-
-        // Behave like the real repository: persisting flips the backing flow so
-        // the screen observes the new enabled state.
-        coEvery { settingsRepository.saveNotificationsEnabled(any()) } answers {
-            notificationsEnabledFlow.value = firstArg()
+    private fun showScreen() {
+        composeRule.setContent {
+            NotificationSettingsScreen(
+                onNavigateBack = {},
+                state = state.collectAsState().value,
+                onToggleNotificationsEnabled = { enabled ->
+                    persisted += "saveNotificationsEnabled($enabled)"
+                    state.value = state.value.copy(notificationsEnabled = enabled)
+                },
+                onSetNotificationPrivacyLevel = {},
+                onToggleReceivedMessage = {},
+                onToggleReceivedMessageFavorite = {},
+                onToggleHeardAnnounce = {},
+                onToggleAnnounceDirectOnly = {},
+                onToggleAnnounceExcludeTcp = {},
+                onToggleBleConnected = {},
+                onToggleBleDisconnected = {},
+                onMarkNotificationPermissionRequested = { persisted += "markNotificationPermissionRequested()" },
+            )
         }
-        coEvery { settingsRepository.saveNotificationReceivedMessage(any()) } just Runs
-        coEvery { settingsRepository.saveNotificationReceivedMessageFavorite(any()) } just Runs
-        coEvery { settingsRepository.saveNotificationHeardAnnounce(any()) } just Runs
-        coEvery { settingsRepository.saveNotificationAnnounceDirectOnly(any()) } just Runs
-        coEvery { settingsRepository.saveNotificationAnnounceExcludeTcp(any()) } just Runs
-        coEvery { settingsRepository.saveNotificationBleConnected(any()) } just Runs
-        coEvery { settingsRepository.saveNotificationBleDisconnected(any()) } just Runs
-        coEvery { settingsRepository.markNotificationPermissionRequested() } just Runs
+        composeRule.waitForIdle()
     }
 
-    @After
-    fun tearDown() {
-        clearAllMocks()
+    /** The exact persist/refusal sequence the screen caused. */
+    private fun assertPersisted(expected: List<String>) {
+        assertTrue(
+            "expected the screen to persist $expected, got $persisted",
+            persisted == expected,
+        )
     }
 
     private fun setNotificationPermission(granted: Boolean) {
@@ -124,16 +102,6 @@ class NotificationSettingsScreenPermissionTest {
         } else {
             shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         }
-    }
-
-    private fun showScreen() {
-        composeRule.setContent {
-            NotificationSettingsScreen(
-                onNavigateBack = {},
-                viewModel = NotificationSettingsViewModel(settingsRepository, notificationHelper),
-            )
-        }
-        composeRule.waitForIdle()
     }
 
     private fun assertPermissionRequestIntent(
@@ -166,7 +134,6 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `enabled with denied permission surfaces grant permission prompt on entry`() {
-        notificationsEnabledFlow.value = true
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -176,7 +143,6 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `enabled with granted permission shows no permission warning`() {
-        notificationsEnabledFlow.value = true
         setNotificationPermission(granted = true)
 
         showScreen()
@@ -186,7 +152,7 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `disabled with denied permission shows no permission warning`() {
-        notificationsEnabledFlow.value = false
+        state.value = state.value.copy(notificationsEnabled = false)
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -198,7 +164,7 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `enabling master toggle with denied permission requests permission without persisting enabled`() {
-        notificationsEnabledFlow.value = false
+        state.value = state.value.copy(notificationsEnabled = false)
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -209,13 +175,13 @@ class NotificationSettingsScreenPermissionTest {
         val started = shadowOf(composeRule.activity).nextStartedActivityForResult
         assertNotNull("Toggle-on while denied must launch the permission request", started)
         assertPermissionRequestIntent(started.intent, "Toggle-on while denied must launch the permission request")
-        coVerify(exactly = 0) { settingsRepository.saveNotificationsEnabled(true) }
+        assertPersisted(emptyList())
         composeRule.onAllNodes(isToggleable())[0].assertIsOff()
     }
 
     @Test
     fun `granting permission from the toggle request persists enabled`() {
-        notificationsEnabledFlow.value = false
+        state.value = state.value.copy(notificationsEnabled = false)
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -230,7 +196,7 @@ class NotificationSettingsScreenPermissionTest {
             .callOnActivityResult(started.requestCode, Activity.RESULT_OK, permissionGrantResult())
         composeRule.waitForIdle()
 
-        coVerify(exactly = 1) { settingsRepository.saveNotificationsEnabled(true) }
+        assertPersisted(listOf("saveNotificationsEnabled(true)"))
         composeRule.onAllNodes(isToggleable())[0].assertIsOn()
     }
 
@@ -238,8 +204,6 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `grant permission action launches notification permission request`() {
-        notificationsEnabledFlow.value = true
-        hasRequestedNotificationPermissionFlow.value = false
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -254,7 +218,6 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `denying permission from the warning card disables notifications and records the refusal`() {
-        notificationsEnabledFlow.value = true
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -268,17 +231,15 @@ class NotificationSettingsScreenPermissionTest {
         composeRule.waitForIdle()
 
         // Never leave enabled=true persisted without the permission...
-        coVerify(exactly = 1) { settingsRepository.saveNotificationsEnabled(false) }
         // ...and remember the refusal so a later tap routes to app settings.
-        coVerify(exactly = 1) { settingsRepository.markNotificationPermissionRequested() }
+        assertPersisted(listOf("markNotificationPermissionRequested()", "saveNotificationsEnabled(false)"))
         composeRule.onNodeWithText("Grant permission").assertDoesNotExist()
     }
 
     @Test
     fun `permanently denied routes grant action to app settings instead of a dead-end dialog`() {
-        notificationsEnabledFlow.value = true
         // Persisted refusal + no rationale (Robolectric default) == permanently denied.
-        hasRequestedNotificationPermissionFlow.value = true
+        state.value = state.value.copy(hasRequestedNotificationPermission = true)
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -295,8 +256,8 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `master toggle with permanently denied permission opens app settings instead of dead-end dialog`() {
-        notificationsEnabledFlow.value = false
-        hasRequestedNotificationPermissionFlow.value = true
+        state.value =
+            state.value.copy(notificationsEnabled = false, hasRequestedNotificationPermission = true)
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -307,13 +268,12 @@ class NotificationSettingsScreenPermissionTest {
         val started = shadowOf(composeRule.activity).nextStartedActivity
         assertNotNull("Permanent denial must route toggle-on to app settings", started)
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.action)
-        coVerify(exactly = 0) { settingsRepository.saveNotificationsEnabled(true) }
+        assertPersisted(emptyList())
         composeRule.onAllNodes(isToggleable())[0].assertIsOff()
     }
 
     @Test
     fun `after denying from the card the master toggle still offers a way to grant`() {
-        notificationsEnabledFlow.value = true
         setNotificationPermission(granted = false)
 
         showScreen()
@@ -341,7 +301,6 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `permission revoked while backgrounded resurfaces warning on resume`() {
-        notificationsEnabledFlow.value = true
         setNotificationPermission(granted = true)
 
         showScreen()
@@ -358,7 +317,6 @@ class NotificationSettingsScreenPermissionTest {
 
     @Test
     fun `permission granted while backgrounded clears warning on resume`() {
-        notificationsEnabledFlow.value = true
         setNotificationPermission(granted = false)
 
         showScreen()

@@ -79,7 +79,6 @@ import kotlinx.coroutines.launch
 import network.columba.app.ui.R
 import network.columba.app.ui.components.PasswordTextField
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.util.runExportCredentialPrompt
 import network.columba.app.util.launchSafely
 import network.columba.app.viewmodel.IdentityManagerUiState

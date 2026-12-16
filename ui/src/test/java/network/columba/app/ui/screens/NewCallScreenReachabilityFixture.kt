@@ -8,15 +8,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.NewCallInputMode
-import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.NewCallRecentDestination
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,23 +47,18 @@ abstract class NewCallScreenReachabilityFixture {
 
     protected fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
-    protected fun stackedRecentsViewModel(): NewCallPickerViewModel {
-        val recents =
-            (0 until STACKED_RECENTS).map { index ->
-                val withIcon = index % 2 == 0
-                NewCallRecentDestination(
-                    hash = STACKED_HASH,
-                    mode = if (withIcon) NewCallInputMode.IDENTITY_HASH else NewCallInputMode.LXST_DESTINATION_HASH,
-                    label = "Reach Peer $index",
-                    iconName = if (withIcon) "account" else null,
-                    iconForegroundColor = if (withIcon) "FFFFFF" else null,
-                    iconBackgroundColor = if (withIcon) "1E88E5" else null,
-                )
-            }
-        return mockk<NewCallPickerViewModel>().apply {
-            every { this@apply.recentDestinations } returns MutableStateFlow(recents)
+    protected fun stackedRecents(): List<NewCallRecentDestination> =
+        (0 until STACKED_RECENTS).map { index ->
+            val withIcon = index % 2 == 0
+            NewCallRecentDestination(
+                hash = STACKED_HASH,
+                mode = if (withIcon) NewCallInputMode.IDENTITY_HASH else NewCallInputMode.LXST_DESTINATION_HASH,
+                label = "Reach Peer $index",
+                iconName = if (withIcon) "account" else null,
+                iconForegroundColor = if (withIcon) "FFFFFF" else null,
+                iconBackgroundColor = if (withIcon) "1E88E5" else null,
+            )
         }
-    }
 
     protected fun assertReachability() {
         assertWithinWindow(composeRule.onNodeWithContentDescription(resText(R.string.back)))

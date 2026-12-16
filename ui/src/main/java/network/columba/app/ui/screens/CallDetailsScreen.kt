@@ -28,7 +28,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,11 +40,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.ui.components.CodecSelectionDialog
 import network.columba.app.ui.components.ProfileIcon
@@ -53,19 +51,22 @@ import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.viewmodel.BlockLookupState
 import network.columba.app.viewmodel.CallDetailsState
-import network.columba.app.viewmodel.CallDetailsViewModel
 import network.columba.app.viewmodel.CallInitiationFailure
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CallDetailsScreen(
+    state: CallDetailsState,
+    callAgainFailureName: String?,
     onBack: () -> Unit,
     onCallAgain: (remoteIdentityHash: String, profileCode: Int, localIdentityHash: String) -> Unit,
     onViewPeer: (destinationHash: String) -> Unit,
-    viewModel: CallDetailsViewModel = hiltViewModel(),
+    onToggleBlocked: (blackholeEnabled: Boolean) -> Unit,
+    onDelete: () -> Unit,
+    onConsumeCallAgainFailure: () -> Unit,
+    onResolveCurrentPeerDestination: (onResolved: (destinationHash: String) -> Unit) -> Unit,
+    onGetRecommendedCodecProfile: suspend (remoteIdentityHash: String) -> CodecProfile,
 ) {
-    val state by viewModel.state.collectAsState()
-    val callAgainFailureName by viewModel.callAgainFailure.collectAsState()
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
     var alsoBlackhole by remember { mutableStateOf(false) }
@@ -80,7 +81,7 @@ fun CallDetailsScreen(
             recommendedProfile = null
             codecProbeInProgress = true
             state.record?.remoteIdentityHash?.let {
-                recommendedProfile = viewModel.getRecommendedCodecProfile(it)
+                recommendedProfile = onGetRecommendedCodecProfile(it)
             }
             codecProbeInProgress = false
         } else {
@@ -88,16 +89,12 @@ fun CallDetailsScreen(
         }
     }
 
-    LaunchedEffect(viewModel) {
-        viewModel.deleted.collect { onBack() }
-    }
-
     LaunchedEffect(callAgainFailureName) {
         val failure = callAgainFailureName?.let { runCatching { CallInitiationFailure.valueOf(it) }.getOrNull() }
         if (failure != null) {
             callActionPending = false
             callAgainFailure = failure
-            viewModel.consumeCallAgainFailure()
+            onConsumeCallAgainFailure()
         }
     }
 
@@ -105,7 +102,7 @@ fun CallDetailsScreen(
         state = if (showCodecDialog || callActionPending) state.copy(canStartCall = false) else state,
         onBack = onBack,
         onCallAgain = { _, _ -> showCodecDialog = true },
-        onViewPeer = { viewModel.resolveCurrentPeerDestination(onViewPeer) },
+        onViewPeer = { onResolveCurrentPeerDestination(onViewPeer) },
         onToggleBlocked = { showBlockDialog = true },
         onDelete = { showDeleteDialog = true },
     )
@@ -141,7 +138,7 @@ fun CallDetailsScreen(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
-                        viewModel.deleteRecord()
+                        onDelete()
                     },
                 ) { Text(stringResource(R.string.delete)) }
             },
@@ -199,7 +196,7 @@ fun CallDetailsScreen(
                 TextButton(
                     onClick = {
                         showBlockDialog = false
-                        viewModel.toggleBlocked(alsoBlackhole)
+                        onToggleBlocked(alsoBlackhole)
                         alsoBlackhole = false
                     },
                 ) {
@@ -243,7 +240,7 @@ private fun confirmationPeerName(record: CallHistoryRecord?): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CallDetailsContent(
+fun CallDetailsContent(
     state: CallDetailsState,
     onBack: () -> Unit,
     onCallAgain: (destinationHash: String, profileCode: Int) -> Unit,
@@ -272,6 +269,7 @@ internal fun CallDetailsContent(
             )
         },
     ) { padding ->
+        val detailsRecord = state.record
         when {
             state.isLoading ->
                 Column(
@@ -290,7 +288,7 @@ internal fun CallDetailsContent(
                 ) {
                     Text(stringResource(R.string.call_details_error))
                 }
-            state.record == null ->
+            detailsRecord == null ->
                 Column(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -300,7 +298,7 @@ internal fun CallDetailsContent(
                 }
             else ->
                 CallDetailsRecord(
-                    record = state.record,
+                    record = detailsRecord,
                     blockState = state.blockState,
                     actionError = state.actionError,
                     runtimeBlockRecoveryRequired = state.runtimeBlockRecoveryRequired,

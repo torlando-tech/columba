@@ -4,14 +4,10 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.NewCallInputMode
-import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.NewCallRecentDestination
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -116,16 +112,12 @@ class NewCallScreenSemanticsTest {
     }
 
     private fun render(recents: List<NewCallRecentDestination>) {
-        val viewModel =
-            mockk<NewCallPickerViewModel>().apply {
-                every { this@apply.recentDestinations } returns MutableStateFlow(recents)
-            }
         composeRule.setContent {
             NewCallScreen(
+                recentDestinations = recents,
                 onBackClick = {},
                 onModeSelected = {},
                 onRecentSelected = {},
-                viewModel = viewModel,
             )
         }
         composeRule.waitForIdle()
@@ -227,13 +219,18 @@ class NewCallScreenSemanticsTest {
             "  actual:   ${actualLines.getOrNull(index) ?: "<eof>"}"
     }
 
-    /** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
+    /** Resolves `ui/src/test/resources/semantics` from either the module or the repo root. */
     private fun snapshotFile(name: String): File {
-        var dir = File("").absoluteFile
+        val cwd = File("").absoluteFile
+        listOf("src/test/resources/semantics", "ui/src/test/resources/semantics")
+            .map { File(cwd, it) }
+            .firstOrNull { it.isDirectory }
+            ?.let { return File(it, "$name.txt") }
+        var dir = cwd
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     private companion object {

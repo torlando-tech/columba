@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class CallDetailsScreenTest {
+class CallDetailsContentTest {
     private val activityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 

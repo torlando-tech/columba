@@ -22,17 +22,6 @@ import network.columba.app.rns.api.RnsCore
 import network.columba.app.util.LxstDestination
 import javax.inject.Inject
 
-/**
- * Input mode for the "New call" flow.
- */
-enum class NewCallInputMode {
-    /** User enters a Reticulum identity hash; the lxst.telephony destination is derived. */
-    IDENTITY_HASH,
-
-    /** User enters the lxst.telephony destination hash directly. */
-    LXST_DESTINATION_HASH,
-}
-
 /** Why the entered hash could not be used; the UI resolves these to string resources. */
 enum class NewCallInvalidReason {
     INVALID_IDENTITY_HASH,
@@ -186,16 +175,6 @@ class NewCallViewModel
             const val ANNOUNCE_WAIT_MS = 20_000L
         }
     }
-
-/** A recently called destination offered for one-tap redial on the mode picker. */
-data class NewCallRecentDestination(
-    val hash: String,
-    val mode: NewCallInputMode,
-    val label: String,
-    val iconName: String? = null,
-    val iconForegroundColor: String? = null,
-    val iconBackgroundColor: String? = null,
-)
 
 /**
  * Backs the "New call" mode picker: surfaces the most recently called

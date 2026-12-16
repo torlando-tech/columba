@@ -2,7 +2,7 @@ package network.columba.app.ui.screens
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.viewmodel.CallInitiationFailure
 import org.junit.Assert.assertEquals
 import org.junit.Test

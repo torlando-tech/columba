@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
  * guarded path of the record body, rendered directly so the props the screen wrapper
  * hides can be pinned one at a time.
  *
- * `CallDetailsScreenTest` already pins the screen-level wiring (the Call-again payload,
+ * `CallDetailsContentTest` already pins the content-level wiring (the Call-again payload,
  * the View-peer tap, `LOADING` disabling Call again, the missing-record and
  * projection-error states). This class deliberately does not repeat those; it covers
  * what only the record itself can show — the block-authority labels and the

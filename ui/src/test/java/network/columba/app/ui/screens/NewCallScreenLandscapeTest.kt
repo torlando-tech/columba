@@ -26,15 +26,15 @@ import org.robolectric.annotation.Config
 class NewCallScreenLandscapeTest : NewCallScreenReachabilityFixture() {
     @Test
     fun shortLandscape_keepsModeSelectionReachable() {
-        val viewModel = stackedRecentsViewModel()
+        val recents = stackedRecents()
         composeRule.setContent {
             MaterialTheme {
                 withWindowHeightDp(WINDOW_HEIGHT_DP) {
                     NewCallScreen(
+                        recentDestinations = recents,
                         onBackClick = {},
                         onModeSelected = {},
                         onRecentSelected = {},
-                        viewModel = viewModel,
                     )
                 }
             }

@@ -1813,8 +1813,6 @@
     <string name="settings_advanced_transport_title">Transport Node</string>
 
     <!-- Migrated from :app with the TCP client wizard / identity QR screens -->
-    <string name="identity_destination_hash_lxmf">Destination Hash (LXMF)</string>
-    <string name="identity_hash">Identity Hash</string>
     <string name="identity_share_identity">Share Identity</string>
     <string name="tcp_wizard_bootstrap">Bootstrap Interface</string>
     <string name="tcp_wizard_bootstrap_desc">Auto-disconnect once better connections are discovered</string>

@@ -1259,6 +1259,13 @@
     <string name="settings_crash_report_note">Your bug report will include system info and recent logs. Sensitive data like identity hashes and IP addresses are automatically redacted.</string>
     <string name="settings_crash_time">Time: %1$s</string>
     <string name="settings_crash_title">App Crashed</string>
+    <string name="flasher_step_indicator_detect">Detect</string>
+    <string name="flasher_step_indicator_device">Device</string>
+    <string name="flasher_step_indicator_done">Done</string>
+    <string name="flasher_step_indicator_firmware">Firmware</string>
+    <string name="flasher_step_indicator_flash">Flash</string>
+    <string name="rnode_wizard_recommended">Recommended</string>
+    <string name="rnode_wizard_selected">Selected</string>
     <string name="validation_ble_packet_too_large">BLE packet too large (%1$d bytes, max %2$d)</string>
     <string name="validation_dest_hash_not_hex">Invalid destination hash: must contain only hexadecimal characters (0-9, a-f)</string>
     <string name="validation_device_name_empty">Device name cannot be empty</string>

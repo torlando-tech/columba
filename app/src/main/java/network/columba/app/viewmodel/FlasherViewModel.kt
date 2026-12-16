@@ -25,18 +25,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Flasher wizard step enumeration.
- */
-enum class FlasherStep {
-    DEVICE_SELECTION,
-    DEVICE_DETECTION,
-    FIRMWARE_SELECTION,
-    FLASH_PROGRESS,
-    TNC_CONFIGURATION,
-    COMPLETE,
-}
-
-/**
  * Result of a flash operation.
  */
 sealed class FlashResult {

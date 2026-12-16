@@ -6,14 +6,10 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performScrollToIndex
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.ModemPreset
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.RNodeWizardState
-import network.columba.app.viewmodel.RNodeWizardViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -96,12 +92,13 @@ class ModemPresetStepSemanticsTest {
     }
 
     private fun render(state: RNodeWizardState) {
-        val viewModel = mockk<RNodeWizardViewModel>()
-        every { viewModel.state } returns MutableStateFlow(state)
-        every { viewModel.getModemPresets() } returns ModemPreset.entries
         composeRule.setContent {
             MaterialTheme {
-                ModemPresetStep(viewModel = viewModel)
+                ModemPresetStep(
+                    selectedModemPreset = state.selectedModemPreset,
+                    presets = ModemPreset.entries,
+                    onSelectModemPreset = {},
+                )
             }
         }
         composeRule.waitForIdle()

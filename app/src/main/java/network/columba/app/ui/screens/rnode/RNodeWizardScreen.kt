@@ -234,7 +234,11 @@ fun RNodeWizardScreen(
             when (step) {
                 WizardStep.DEVICE_DISCOVERY -> DeviceDiscoveryStep(viewModel)
                 WizardStep.REGION_SELECTION -> RegionSelectionStep(viewModel)
-                WizardStep.MODEM_PRESET -> ModemPresetStep(viewModel)
+                WizardStep.MODEM_PRESET -> ModemPresetStep(
+                    selectedModemPreset = state.selectedModemPreset,
+                    presets = viewModel.getModemPresets(),
+                    onSelectModemPreset = viewModel::selectModemPreset,
+                )
                 WizardStep.FREQUENCY_SLOT -> FrequencySlotStep(viewModel)
                 WizardStep.REVIEW_CONFIGURE -> ReviewConfigStep(viewModel)
             }

@@ -1404,7 +1404,6 @@
     <string name="app_lock_title">App Lock</string>
     <string name="app_lock_unlock_button">Unlock</string>
     <string name="app_lock_wrong_password">Incorrect password</string>
-    <string name="ble_failed_to_refresh">Failed to refresh</string>
     <plurals name="ble_status_bytes">
         <item quantity="one">%1$d byte</item>
         <item quantity="other">%1$d bytes</item>
@@ -1786,7 +1785,6 @@
     <string name="iface_disc_yggdrasil_body">Yggdrasil is an encrypted IPv6 mesh network. To connect to this interface, you need the Yggdrasil app installed and running on your device. It\'s available on F-Droid and Google Play.</string>
     <string name="iface_disc_yggdrasil_title">Yggdrasil Network</string>
     <string name="iface_discovery_title">Interface Discovery</string>
-    <string name="iface_error">Error</string>
     <string name="iface_field_bandwidth">bandwidth</string>
     <string name="iface_field_channel">channel</string>
     <string name="iface_field_coding_rate">coding rate</string>
@@ -1822,7 +1820,6 @@
     <string name="iface_never">Never</string>
     <string name="iface_no">no</string>
     <string name="iface_off">Off</string>
-    <string name="iface_ok">OK</string>
     <string name="iface_refresh">Refresh</string>
     <string name="iface_restarting">Restarting...</string>
     <string name="iface_stats_badge_connecting">CONNECTING</string>
@@ -1936,12 +1933,6 @@
     <string name="welcome_skip">Skip</string>
     <string name="welcome_subtitle">Secure mesh messaging over Reticulum</string>
     <string name="welcome_title">Welcome to Columba</string>
-    <string name="message_privacy_level_full_desc">Notifications show the sender\'s name and the message text.</string>
-    <string name="message_privacy_level_full_name">Name and message</string>
-    <string name="message_privacy_level_name_only_desc">Notifications show the sender\'s name, never the message text.</string>
-    <string name="message_privacy_level_name_only_name">Name only</string>
-    <string name="message_privacy_level_none_desc">Notifications only say that a message arrived.</string>
-    <string name="message_privacy_level_none_name">No name or message</string>
     <string name="validation_ble_packet_too_large">BLE packet too large (%1$d bytes, max %2$d)</string>
     <string name="validation_dest_hash_not_hex">Invalid destination hash: must contain only hexadecimal characters (0-9, a-f)</string>
     <string name="validation_device_name_empty">Device name cannot be empty</string>
@@ -2184,7 +2175,6 @@
 <string name="about_build_number">Build Number</string>
 <string name="about_build_type">Build Type</string>
 <string name="about_built_with">Built With</string>
-<string name="about_check_for_updates">Check for Updates</string>
 <string name="about_copy_system_info">Copy System Info</string>
 <string name="about_copyright">© 2025–%1$s Columba Contributors</string>
 <string name="about_device_information">Device Information</string>
@@ -2214,14 +2204,12 @@
 <string name="about_view_license">View License</string>
 <string name="about_view_release">View Release</string>
 <string name="app_lock_enabled_desc">Require unlock when returning to the app</string>
-<string name="app_lock_no_credential">No screen lock is set on this device. Set one up to use App Lock.</string>
 <string name="app_lock_relock_15m">15 min</string>
 <string name="app_lock_relock_1m">1 min</string>
 <string name="app_lock_relock_5m">5 min</string>
 <string name="app_lock_relock_60m">60 min</string>
 <string name="app_lock_relock_immediately">Immediately</string>
 <string name="app_lock_relock_never">Never</string>
-<string name="app_lock_title">App Lock</string>
 <string name="location_group_tracker_rationale">"Group Tracker automatically sends your location to the group host you choose so your group can see where each other is. It can keep sending while the app is closed or not in use, at the interval you set.\n\nWhen Group Tracker is on, Columba also receives locations shared by your group. Your location is encrypted and sent to your group host; that host may share it with your group. You can stop Group Tracker at any time.\n\nThe same Location permission also enables the map, distance to contacts, Location Sharing, and offline-map setup. Each feature explains its use when you enable it."</string>
 <string name="location_group_tracker_title">How Group Tracker uses your location</string>
 <string name="settings_access_config_copied">Access configuration copied to clipboard</string>

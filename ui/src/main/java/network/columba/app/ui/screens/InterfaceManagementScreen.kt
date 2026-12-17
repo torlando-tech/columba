@@ -77,7 +77,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,12 +91,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import network.columba.app.ui.model.InterfaceConfigState
+import network.columba.app.ui.model.InterfaceImportState
+import network.columba.app.viewmodel.InterfaceManagementActions
+import network.columba.app.viewmodel.InterfaceManagementState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.rns.api.model.NetworkRestriction
@@ -110,8 +112,6 @@ import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.components.RNodeBatteryIndicator
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.components.interfaceTypeIconData
-import network.columba.app.viewmodel.InterfaceImportViewModel
-import network.columba.app.viewmodel.InterfaceManagementViewModel
 
 /**
  * Screen for managing Reticulum network interfaces.
@@ -119,26 +119,25 @@ import network.columba.app.viewmodel.InterfaceManagementViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InterfaceManagementScreen(
+    state: InterfaceManagementState,
+    configState: InterfaceConfigState,
+    importState: InterfaceImportState,
+    actions: InterfaceManagementActions,
     onNavigateBack: () -> Unit,
     onNavigateToRNodeWizard: (interfaceId: Long?) -> Unit = {},
     onNavigateToRNodePairingRepair: (interfaceId: Long) -> Unit = {},
     onNavigateToTcpClientWizard: (interfaceId: Long?) -> Unit = {},
     onNavigateToInterfaceStats: (interfaceId: Long) -> Unit = {},
     onNavigateToDiscoveredInterfaces: () -> Unit = {},
-    viewModel: InterfaceManagementViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val state by viewModel.state.collectAsState()
-    val configState by viewModel.configState.collectAsState()
-    val importViewModel: InterfaceImportViewModel = hiltViewModel()
-    val importState by importViewModel.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(lifecycleOwner, viewModel) {
+    DisposableEffect(lifecycleOwner, actions) {
         val observer =
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    viewModel.refreshExternalPendingChanges()
+                    actions.refreshExternalPendingChanges()
                 }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -156,7 +155,7 @@ fun InterfaceManagementScreen(
     // copy/share actions rather than offering an unusable snippet.
     val contextMenuExportText =
         remember(contextMenuInterface) {
-            contextMenuInterface?.let { viewModel.exportConfigText(it) }
+            contextMenuInterface?.let { actions.exportConfigText(it) }
         }
 
     // State for error dialog
@@ -177,16 +176,16 @@ fun InterfaceManagementScreen(
             contract = ActivityResultContracts.RequestMultiplePermissions(),
         ) { permissions ->
             // After permissions granted, dismiss the request
-            viewModel.dismissBlePermissionRequest()
+            actions.dismissBlePermissionRequest()
             // Update permission state
             val hasPermissions = BlePermissionManager.hasAllPermissions(context)
-            viewModel.updateBlePermissions(hasPermissions)
+            actions.updateBlePermissions(hasPermissions)
         }
 
     // Check BLE permissions on composition and when returning to screen
     LaunchedEffect(key1 = Unit, key2 = state.showBlePermissionRequest) {
         val hasPermissions = BlePermissionManager.hasAllPermissions(context)
-        viewModel.updateBlePermissions(hasPermissions)
+        actions.updateBlePermissions(hasPermissions)
     }
 
     // Show permission bottom sheet when needed
@@ -201,12 +200,12 @@ fun InterfaceManagementScreen(
     LaunchedEffect(importState.resultMessage) {
         importState.resultMessage?.let { message ->
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-            importViewModel.consumeResult()
+            actions.consumeImportResult()
         }
     }
     LaunchedEffect(importState.importGeneration) {
         if (importState.importGeneration > 0) {
-            viewModel.refreshExternalPendingChanges()
+            actions.refreshExternalPendingChanges()
         }
     }
 
@@ -231,7 +230,7 @@ fun InterfaceManagementScreen(
                         Button(
                             onClick = {
                                 if (hotReload) {
-                                    viewModel.applyChanges()
+                                    actions.applyChanges()
                                 } else {
                                     showApplyRestartConfirm = true
                                 }
@@ -390,7 +389,7 @@ fun InterfaceManagementScreen(
                                             onLongClickLabel = stringResource(R.string.interface_actions),
                                             onToggle = { enabled ->
                                                 val hasPermissions = BlePermissionManager.hasAllPermissions(context)
-                                                viewModel.toggleInterface(iface.id, enabled, hasPermissions)
+                                                actions.toggleInterface(iface.id, enabled, hasPermissions)
                                             },
                                             bluetoothState = state.bluetoothState,
                                             blePermissionsGranted = state.blePermissionsGranted,
@@ -405,7 +404,7 @@ fun InterfaceManagementScreen(
                                             },
                                             onRequestPermissions =
                                                 if (iface.isBleInterface()) {
-                                                    { viewModel.requestBlePermission() }
+                                                    { actions.requestBlePermission() }
                                                 } else {
                                                     null
                                                 },
@@ -418,7 +417,7 @@ fun InterfaceManagementScreen(
                                                 when (iface.type) {
                                                     "RNode" -> onNavigateToRNodeWizard(iface.id)
                                                     "TCPClient" -> onNavigateToTcpClientWizard(iface.id)
-                                                    else -> viewModel.showEditDialog(iface)
+                                                    else -> actions.showEditDialog(iface)
                                                 }
                                             },
                                             onCopyConfig =
@@ -495,7 +494,7 @@ fun InterfaceManagementScreen(
             ) {
                 state.successMessage?.let { message ->
                     SuccessMessage(message.resolve(context)) {
-                        viewModel.clearSuccess()
+                        actions.clearSuccess()
                     }
                 }
             }
@@ -511,7 +510,7 @@ fun InterfaceManagementScreen(
             ) {
                 state.errorMessage?.let { message ->
                     ErrorMessage(message.resolve(context)) {
-                        viewModel.clearError()
+                        actions.clearError()
                     }
                 }
             }
@@ -527,7 +526,7 @@ fun InterfaceManagementScreen(
             ) {
                 state.infoMessage?.let { message ->
                     InfoMessage(message.resolve(context)) {
-                        viewModel.clearInfo()
+                        actions.clearInfo()
                     }
                 }
             }
@@ -539,9 +538,9 @@ fun InterfaceManagementScreen(
         InterfaceConfigDialog(
             configState = configState,
             isEditing = state.editingInterface != null,
-            onDismiss = { viewModel.hideDialog() },
-            onSave = { viewModel.saveInterface() },
-            onConfigUpdate = { newState -> viewModel.updateConfigState { newState } },
+            onDismiss = { actions.hideDialog() },
+            onSave = { actions.saveInterface() },
+            onConfigUpdate = { newState -> actions.updateConfigState { newState } },
         )
     }
 
@@ -550,7 +549,7 @@ fun InterfaceManagementScreen(
         DeleteConfirmationDialog(
             interfaceName = iface.name,
             onConfirm = {
-                viewModel.deleteInterface(iface.id)
+                actions.deleteInterface(iface.id)
                 interfaceToDelete = null
             },
             onDismiss = { interfaceToDelete = null },
@@ -584,16 +583,16 @@ fun InterfaceManagementScreen(
     state.applyChangesError?.let { error ->
         ApplyErrorDialog(
             errorMessage = error.resolve(context),
-            onDismiss = { viewModel.clearApplyError() },
+            onDismiss = { actions.clearApplyError() },
         )
     }
 
     // Bluetooth permission bottom sheet
     if (state.showBlePermissionRequest) {
         BlePermissionBottomSheet(
-            onDismiss = { viewModel.dismissBlePermissionRequest() },
+            onDismiss = { actions.dismissBlePermissionRequest() },
             onRequestPermissions = {
-                viewModel.dismissBlePermissionRequest()
+                actions.dismissBlePermissionRequest()
                 val permissions = BlePermissionManager.getRequiredPermissions()
                 permissionLauncher.launch(permissions.toTypedArray())
             },
@@ -605,10 +604,10 @@ fun InterfaceManagementScreen(
     if (importState.isOpen) {
         InterfaceConfigImportDialog(
             state = importState,
-            onDismiss = importViewModel::close,
-            onTextChange = importViewModel::updateText,
-            onToggle = importViewModel::toggle,
-            onImport = importViewModel::importSelected,
+            onDismiss = actions::closeImportDialog,
+            onTextChange = actions::updateImportText,
+            onToggle = actions::toggleImportItem,
+            onImport = actions::importSelected,
         )
     }
 
@@ -617,7 +616,7 @@ fun InterfaceManagementScreen(
         InterfaceTypeSelector(
             onPasteConfig = {
                 showTypeSelector = false
-                importViewModel.open()
+                actions.openImportDialog()
             },
             onTypeSelected = { type ->
                 showTypeSelector = false
@@ -625,14 +624,14 @@ fun InterfaceManagementScreen(
                     "RNode" -> onNavigateToRNodeWizard(null)
                     "TCPClient" -> onNavigateToTcpClientWizard(null)
                     "TCPServer" -> {
-                        viewModel.showAddDialog()
-                        viewModel.updateConfigState {
+                        actions.showAddDialog()
+                        actions.updateConfigState {
                             it.copy(type = type, name = "TCP Server", mode = "full")
                         }
                     }
                     else -> {
-                        viewModel.showAddDialog()
-                        viewModel.updateConfigState { it.copy(type = type) }
+                        actions.showAddDialog()
+                        actions.updateConfigState { it.copy(type = type) }
                     }
                 }
             },
@@ -654,7 +653,7 @@ fun InterfaceManagementScreen(
                 TextButton(
                     onClick = {
                         showApplyRestartConfirm = false
-                        viewModel.applyChanges()
+                        actions.applyChanges()
                     },
                 ) {
                     Text(stringResource(R.string.iface_mgmt_apply_restart))

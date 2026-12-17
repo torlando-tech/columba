@@ -317,41 +317,10 @@ fun SignalStrengthIndicator(
 }
 
 /**
- * Icon + accessibility label pair for an interface type. Returned by [interfaceTypeIconData]
- * so callers that need full control over Icon sizing/tinting can render their own Icon composable.
+ * [InterfaceTypeIconData] and [interfaceTypeIconData] now live in :ui
+ * (ui/components/InterfaceTypeIconData.kt, same package — no import churn); the
+ * Interface Management screen consumed them from :ui during the migration.
  */
-data class InterfaceTypeIconData(
-    val imageVector: ImageVector,
-    val contentDescription: String,
-)
-
-/**
- * Canonical mapping from [InterfaceType] to icon + accessibility label. This is the single
- * source of truth for "interface type → icon" used by both the announce overlay ([InterfaceTypeIcon])
- * and the Interface Management screen. Returns `null` for [InterfaceType.UNKNOWN] so announce-card
- * callers can short-circuit; screens that must always render an icon should fall back to a neutral
- * glyph when they see `null`.
- */
-@Composable
-fun interfaceTypeIconData(type: InterfaceType): InterfaceTypeIconData? =
-    when (type) {
-        InterfaceType.AUTO -> InterfaceTypeIconData(Icons.Default.Wifi, stringResource(R.string.peer_card_iface_wifi))
-        InterfaceType.TCP_CLIENT -> InterfaceTypeIconData(Icons.Default.Public, stringResource(R.string.peer_card_iface_internet))
-        InterfaceType.TCP_SERVER -> InterfaceTypeIconData(Icons.Default.Public, stringResource(R.string.peer_card_iface_internet))
-        InterfaceType.BLE -> InterfaceTypeIconData(Icons.Default.Bluetooth, stringResource(R.string.rnode_wizard_conn_bt))
-        InterfaceType.RNODE ->
-            InterfaceTypeIconData(
-                ImageVector.vectorResource(com.composables.icons.lucide.R.drawable.lucide_ic_antenna),
-                stringResource(R.string.peer_card_iface_lora_rnode),
-            )
-        // Hub: same icon used for Transport Node, intentional — the
-        // shared-instance interface IS the loopback hub between apps on
-        // this device. Material's `Hub` reads "central distribution
-        // point" which matches the role.
-        InterfaceType.SHARED_INSTANCE ->
-            InterfaceTypeIconData(Icons.Default.Hub, stringResource(R.string.peer_card_iface_shared_instance))
-        InterfaceType.UNKNOWN -> null
-    }
 
 /**
  * Displays an icon representing the network interface type through which an announce was received.

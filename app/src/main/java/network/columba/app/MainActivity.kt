@@ -163,6 +163,10 @@ import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.FlasherViewModel
 import network.columba.app.viewmodel.PyxisUpdaterViewModel
 import network.columba.app.viewmodel.RNodeWizardViewModel
+import network.columba.app.ui.model.InterfaceConfigState
+import network.columba.app.viewmodel.InterfaceImportViewModel
+import network.columba.app.viewmodel.InterfaceManagementActions
+import network.columba.app.viewmodel.InterfaceManagementViewModel
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.CallViewModel
@@ -2241,7 +2245,115 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.INTERFACE_MANAGEMENT) {
+                                val viewModel: InterfaceManagementViewModel = hiltViewModel()
+                                val importViewModel: InterfaceImportViewModel = hiltViewModel()
+                                val state by viewModel.state.collectAsState()
+                                val configState by viewModel.configState.collectAsState()
+                                val importState by importViewModel.state.collectAsState()
+                                val actions =
+                                    remember(viewModel, importViewModel) {
+                                        object : InterfaceManagementActions {
+                                            override fun refreshExternalPendingChanges() {
+                                                viewModel.refreshExternalPendingChanges()
+                                            }
+
+                                            override fun exportConfigText(interfaceEntity: InterfaceEntity): String? =
+                                                viewModel.exportConfigText(interfaceEntity)
+
+                                            override fun dismissBlePermissionRequest() {
+                                                viewModel.dismissBlePermissionRequest()
+                                            }
+
+                                            override fun updateBlePermissions(granted: Boolean) {
+                                                viewModel.updateBlePermissions(granted)
+                                            }
+
+                                            override fun applyChanges() {
+                                                viewModel.applyChanges()
+                                            }
+
+                                            override fun toggleInterface(
+                                                id: Long,
+                                                enabled: Boolean,
+                                                hasPermissions: Boolean,
+                                            ) {
+                                                viewModel.toggleInterface(id, enabled, hasPermissions)
+                                            }
+
+                                            override fun showEditDialog(interfaceEntity: InterfaceEntity) {
+                                                viewModel.showEditDialog(interfaceEntity)
+                                            }
+
+                                            override fun deleteInterface(id: Long) {
+                                                viewModel.deleteInterface(id)
+                                            }
+
+                                            override fun hideDialog() {
+                                                viewModel.hideDialog()
+                                            }
+
+                                            override fun saveInterface() {
+                                                viewModel.saveInterface()
+                                            }
+
+                                            override fun updateConfigState(update: (InterfaceConfigState) -> InterfaceConfigState) {
+                                                viewModel.updateConfigState(update)
+                                            }
+
+                                            override fun clearSuccess() {
+                                                viewModel.clearSuccess()
+                                            }
+
+                                            override fun clearError() {
+                                                viewModel.clearError()
+                                            }
+
+                                            override fun clearInfo() {
+                                                viewModel.clearInfo()
+                                            }
+
+                                            override fun clearApplyError() {
+                                                viewModel.clearApplyError()
+                                            }
+
+                                            override fun requestBlePermission() {
+                                                viewModel.requestBlePermission()
+                                            }
+
+                                            override fun showAddDialog() {
+                                                viewModel.showAddDialog()
+                                            }
+
+                                            override fun openImportDialog() {
+                                                importViewModel.open()
+                                            }
+
+                                            override fun closeImportDialog() {
+                                                importViewModel.close()
+                                            }
+
+                                            override fun updateImportText(text: String) {
+                                                importViewModel.updateText(text)
+                                            }
+
+                                            override fun toggleImportItem(index: Int) {
+                                                importViewModel.toggle(index)
+                                            }
+
+                                            override fun importSelected() {
+                                                importViewModel.importSelected()
+                                            }
+
+                                            override fun consumeImportResult() {
+                                                importViewModel.consumeResult()
+                                            }
+                                        }
+                                    }
                                 InterfaceManagementScreen(
+                                    state = state,
+                                    configState = configState,
+                                    importState = importState,
+                                    actions = actions,
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToRNodeWizard = { interfaceId ->
                                         if (interfaceId != null) {

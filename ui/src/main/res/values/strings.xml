@@ -2871,4 +2871,65 @@
     <string name="region_desc_tw_920">920-925 MHz LP0002</string>
     <string name="region_desc_ua_868" formatted="false">868-868.6 MHz, 1% duty cycle (very restrictive)</string>
     <string name="region_desc_us_915">902-928 MHz ISM band</string>
+
+    <!-- MIGRATED-COPY from app/src/main/res/values/strings.xml; used by InterfaceManagementScreen/Utils (dedupe in cleanup wave) -->
+    <string name="iface_advanced">Advanced</string>
+    <plurals name="iface_apps_connected">
+        <item quantity="one">1 app connected</item>
+        <item quantity="other">%d apps connected</item>
+    </plurals>
+    <string name="iface_desc_ble_max">max %1$d peers</string>
+    <string name="iface_desc_ble_named">"'%1$s' · max %2$d peers"</string>
+    <string name="iface_desc_rnode_ble">BLE · %1$s</string>
+    <string name="iface_desc_rnode_ble_bare">BLE</string>
+    <string name="iface_desc_rnode_bluetooth">Bluetooth · %1$s</string>
+    <string name="iface_desc_rnode_bluetooth_bare">Bluetooth</string>
+    <string name="iface_desc_rnode_usb">USB</string>
+    <string name="iface_desc_rnode_wifi">WiFi · %1$s:%2$d</string>
+    <string name="iface_desc_rnode_wifi_bare">WiFi</string>
+    <string name="iface_desc_scope">scope: %1$s</string>
+    <string name="iface_desc_tcp_server_yggdrasil">Yggdrasil · %1$s</string>
+    <string name="iface_grant">Grant</string>
+    <string name="iface_mgmt_add_interface">Add Interface</string>
+    <string name="iface_mgmt_apply_changes">Apply Changes</string>
+    <string name="iface_mgmt_apply_failed_detail">An error occurred while applying configuration changes:</string>
+    <string name="iface_mgmt_apply_failed_saved">Your changes have been saved to the database. Try applying them again, or restart the app.</string>
+    <string name="iface_mgmt_apply_failed_title">Failed to Apply Changes</string>
+    <string name="iface_mgmt_apply_restart">Apply &amp; Restart</string>
+    <string name="iface_mgmt_apply_restart_message">Applying interface changes restarts Reticulum on this backend. You\'ll briefly disconnect from peers, and any in-progress transfers will be interrupted. This usually takes a few seconds.</string>
+    <string name="iface_mgmt_applying_restarting">Restarting Reticulum network...</string>
+    <string name="iface_mgmt_applying_seconds">This may take a few seconds</string>
+    <string name="iface_mgmt_applying_title">Applying Changes</string>
+    <string name="iface_mgmt_badge_available">available</string>
+    <string name="iface_mgmt_badge_stale">stale</string>
+    <string name="iface_mgmt_badge_unknown">unknown</string>
+    <string name="iface_mgmt_ble_permission_required">BLE permission required</string>
+    <string name="iface_mgmt_card_type_desc">%1$s interface</string>
+    <string name="iface_mgmt_delete_message">Are you sure you want to delete \"%1$s\"? This action cannot be undone.</string>
+    <string name="iface_mgmt_delete_title">Delete Interface?</string>
+    <string name="iface_mgmt_discovered">Discovered</string>
+    <string name="iface_mgmt_discovery_configure">Tap to configure RNS 1.1.x interface discovery</string>
+    <string name="iface_mgmt_discovery_empty">Discovery enabled - no interfaces found yet</string>
+    <string name="iface_mgmt_discovery_found">%1$d interfaces found via RNS Discovery</string>
+    <string name="iface_mgmt_empty_hint">Tap + to add your first network interface</string>
+    <string name="iface_mgmt_empty_title">No interfaces configured</string>
+    <string name="iface_mgmt_interface_issue">Interface Issue</string>
+    <string name="iface_mgmt_select_type">Select Interface Type</string>
+    <string name="iface_mgmt_title">Network Interfaces</string>
+    <string name="iface_mgmt_type_auto_desc">Automatically discover peers on local network</string>
+    <string name="iface_mgmt_type_ble_desc">Direct connection to Columba users and Linux ble-reticulum devices</string>
+    <string name="iface_mgmt_type_rnode_desc">Connects to separate RNode hardware via BLE or Bluetooth Classic</string>
+    <string name="iface_mgmt_type_tcp_client_desc">Connect to a remote Reticulum transport node</string>
+    <string name="iface_mgmt_type_tcp_server_desc">Accept incoming connections from other Reticulum nodes</string>
+    <string name="iface_no_network">no network:%1$d</string>
+    <string name="iface_offline">Offline</string>
+    <string name="iface_online">Online</string>
+    <plurals name="iface_peer_count">
+        <item quantity="one">1 peer</item>
+        <item quantity="other">%d peers</item>
+    </plurals>
+    <string name="iface_shared_instance_host">Shared Instance host</string>
+    <string name="iface_type_rnode_lora">RNode LoRa</string>
+    <string name="iface_type_udp">UDP Interface</string>
+    <string name="iface_view_details">View details</string>
 </resources>

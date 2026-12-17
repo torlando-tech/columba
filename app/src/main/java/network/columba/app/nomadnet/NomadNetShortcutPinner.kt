@@ -11,6 +11,8 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import network.columba.app.MainActivity
+import network.columba.app.nomadnet.NomadNetShortcuts
+import network.columba.app.nomadnet.NomadNetShortcutSpec
 
 /**
  * Publishes a [NomadNetShortcutSpec] as a launcher home-screen shortcut.

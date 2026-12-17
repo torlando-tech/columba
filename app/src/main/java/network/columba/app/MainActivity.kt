@@ -158,10 +158,15 @@ import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
+import network.columba.app.nomadnet.NomadNetShortcutPinner
+import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.CallViewModel
 import network.columba.app.viewmodel.NewCallViewModel
+import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
+import network.columba.app.viewmodel.NomadNetBrowserViewModel
+import network.columba.app.viewmodel.NomadNetSitesViewModel
 import network.columba.app.viewmodel.TcpClientWizardViewModel
 import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
@@ -174,13 +179,11 @@ import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
-import network.columba.app.viewmodel.AnnounceStreamViewModel
 import network.columba.app.viewmodel.IdentityManagerViewModel
 import network.columba.app.viewmodel.ManagedIdentity
 import network.columba.app.viewmodel.MigrationViewModel
 import network.columba.app.viewmodel.MyIdentityState
 import network.columba.app.viewmodel.NewCallPickerViewModel
-import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.PropagationNodesViewModel
@@ -189,7 +192,6 @@ import network.columba.app.viewmodel.ThemeManagementViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
-import network.columba.app.ui.components.rememberBluetoothPermissionController
 import network.columba.app.viewmodel.BleConnectionsViewModel
 import network.columba.app.viewmodel.DiscoveredInterfacesViewModel
 import network.columba.app.viewmodel.InterfaceStatsViewModel
@@ -3036,11 +3038,70 @@ fun ColumbaNavigation(
                                 // (URL editing, in-site page history) is composed later
                                 // and keeps priority while either is active.
                                 BackHandler { navController.popBackStack() }
+                                val browserViewModel: NomadNetBrowserViewModel = hiltViewModel()
+                                val autoIdentifyViewModel: NomadNetAutoIdentifyViewModel = hiltViewModel()
+                                val sitesViewModel: NomadNetSitesViewModel = hiltViewModel()
+                                val browserState by browserViewModel.browserState.collectAsState()
+                                val browserFormFields by browserViewModel.formFields.collectAsState()
+                                val browserRenderingMode by browserViewModel.renderingMode.collectAsState()
+                                val browserIsIdentified by browserViewModel.isIdentified.collectAsState()
+                                val browserIdentifyInProgress by browserViewModel.identifyInProgress.collectAsState()
+                                val browserIdentifyError by browserViewModel.identifyError.collectAsState()
+                                val browserAutoIdentifyNodes by autoIdentifyViewModel.autoIdentifyNodes.collectAsState()
+                                val browserPartialStates by browserViewModel.partialStates.collectAsState()
+                                val browserImageStates by browserViewModel.imageStates.collectAsState()
+                                val browserImageLoadingMode by browserViewModel.imageLoadingMode.collectAsState()
+                                val browserPullRefreshing by browserViewModel.isPullRefreshing.collectAsState()
+                                val browserSavedPageKeys by sitesViewModel.savedKeys.collectAsState()
+                                val browserCanGoBack by browserViewModel.canGoBack.collectAsState()
+                                val browserDownloadState by browserViewModel.downloadState.collectAsState()
                                 NomadNetBrowserScreen(
                                     destinationHash = destHash,
                                     initialPath = path,
                                     restoreSession = restoreSession,
                                     initialRequestData = requestData,
+                                    browserState = browserState,
+                                    formFields = browserFormFields,
+                                    renderingMode = browserRenderingMode,
+                                    isIdentified = browserIsIdentified,
+                                    identifyInProgress = browserIdentifyInProgress,
+                                    identifyError = browserIdentifyError,
+                                    autoIdentifyNodes = browserAutoIdentifyNodes,
+                                    partialStates = browserPartialStates,
+                                    imageStates = browserImageStates,
+                                    navigationEvents = browserViewModel.navigationEvent,
+                                    imageLoadingMode = browserImageLoadingMode,
+                                    isPullRefreshing = browserPullRefreshing,
+                                    savedPageKeys = browserSavedPageKeys,
+                                    canGoBack = browserCanGoBack,
+                                    downloadState = browserDownloadState,
+                                    onLoadPage = { hash, pagePath, restore, reqData ->
+                                        browserViewModel.loadPage(hash, pagePath, restore, reqData)
+                                    },
+                                    onGoBack = browserViewModel::goBack,
+                                    onRefresh = browserViewModel::refresh,
+                                    onCancelLoading = browserViewModel::cancelLoading,
+                                    onRetry = browserViewModel::retry,
+                                    onNavigateToUrl = browserViewModel::navigateToUrl,
+                                    onNavigateToLink = browserViewModel::navigateToLink,
+                                    onUpdateField = browserViewModel::updateField,
+                                    onRetryPageImage = browserViewModel::retryPageImage,
+                                    onIdentifyToNode = browserViewModel::identifyToNode,
+                                    onClearIdentifyError = browserViewModel::clearIdentifyError,
+                                    onSetAutoIdentifyForNode = autoIdentifyViewModel::setAutoIdentifyForNode,
+                                    onSetRenderingMode = browserViewModel::setRenderingMode,
+                                    onSetImageLoadingMode = browserViewModel::setImageLoadingMode,
+                                    onLoadPageImages = browserViewModel::loadPageImages,
+                                    onClearImageCache = browserViewModel::clearImageCache,
+                                    onCloseSiteAction = browserViewModel::closeSite,
+                                    onClearDownload = browserViewModel::clearDownload,
+                                    onCancelDownload = browserViewModel::cancelDownload,
+                                    onToggleSaved = { hash, persistPath, label, reqData ->
+                                        sitesViewModel.toggleSaved(hash, persistPath, label, reqData)
+                                    },
+                                    onPinShortcut = { spec ->
+                                        NomadNetShortcutPinner.requestPin(context, spec)
+                                    },
                                     onBackClick = { navController.popBackStack() },
                                     // Close Site drops the persisted last node (see the
                                     // screen's closeSite() call) and then leaves the
@@ -3062,9 +3123,19 @@ fun ColumbaNavigation(
                             // browser lands here.
                             appComposable(AppDestination.NOMADNET_HOME) {
                                 DoubleBackToExitHandler(AppDestination.NOMADNET_HOME.routePattern)
+                                val nomadNetSitesViewModel: NomadNetSitesViewModel = hiltViewModel()
+                                val nomadNetSavedSites by nomadNetSitesViewModel.savedSites.collectAsState()
                                 NomadNetHomeScreen(
                                     lastPageNodeHash = settingsState.nomadNetLastNodeHash,
                                     lastPagePath = settingsState.nomadNetLastViewPath,
+                                    savedSites = nomadNetSavedSites,
+                                    nodeSummary = nomadNetSitesViewModel::nodeSummary,
+                                    onRemoveSaved = nomadNetSitesViewModel::removeSaved,
+                                    onRestoreSaved = nomadNetSitesViewModel::restoreSaved,
+                                    onPinShortcut = { spec ->
+                                        NomadNetShortcutPinner.requestPin(context, spec)
+                                    },
+                                    identiconBytes = NomadNetShortcutPinner::identiconBytes,
                                     onOpenPage = { nodeHash, path, requestData ->
                                         navController.openNomadNetPage(nodeHash, path, requestData = requestData)
                                     },

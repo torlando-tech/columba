@@ -37,6 +37,10 @@ import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsNomadnet
 import network.columba.app.rns.api.model.NetworkStatus
+import network.columba.app.viewmodel.BrowserState
+import network.columba.app.viewmodel.DownloadState
+import network.columba.app.viewmodel.NavigationEvent
+import network.columba.app.viewmodel.RenderingMode
 import javax.inject.Inject
 
 @Suppress("TooManyFunctions") // ViewModel has 15 UI-interaction methods at the threshold
@@ -54,50 +58,6 @@ class NomadNetBrowserViewModel
             private const val TAG = "NomadNetBrowserVM"
             private const val PAGE_TIMEOUT_SECONDS = 60f
             private const val MAX_HISTORY_SIZE = 50
-        }
-
-        sealed class BrowserState {
-            data object Initial : BrowserState()
-
-            data class Loading(
-                val statusMessage: UiMessage,
-            ) : BrowserState()
-
-            data class PageLoaded(
-                val document: MicronDocument,
-                val path: String,
-                val nodeHash: String,
-                val fieldTokens: List<String> = emptyList(),
-                /**
-                 * Request data (JSON) the node answered with if this page was
-                 * fetched by submitting a form; null for a plain GET. Saved
-                 * with a bookmark or a launcher shortcut so the page can be
-                 * reproduced instead of re-fetched with empty form values.
-                 */
-                val requestData: String? = null,
-            ) : BrowserState()
-
-            data class Error(
-                val message: UiMessage,
-            ) : BrowserState()
-        }
-
-        sealed class NavigationEvent {
-            data class OpenConversation(
-                val destinationHash: String,
-            ) : NavigationEvent()
-        }
-
-        enum class RenderingMode {
-            MONOSPACE_SCROLL,
-            MONOSPACE_ZOOM,
-            PROPORTIONAL_WRAP,
-            ;
-
-            companion object {
-                /** Maps a persisted enum name back to a RenderingMode, defaulting when absent/unknown. */
-                fun fromName(name: String?): RenderingMode = entries.firstOrNull { it.name == name } ?: MONOSPACE_SCROLL
-            }
         }
 
         private data class HistoryEntry(
@@ -164,15 +124,6 @@ class NomadNetBrowserViewModel
 
         private val _isPullRefreshing = MutableStateFlow(false)
         val isPullRefreshing: StateFlow<Boolean> = _isPullRefreshing.asStateFlow()
-
-        data class DownloadState(
-            val isActive: Boolean = false,
-            val progress: Float = 0f,
-            val fileName: String = "",
-            val filePath: String? = null,
-            val fileSize: Long = 0L,
-            val error: UiMessage? = null,
-        )
 
         private val _downloadState = MutableStateFlow(DownloadState())
         val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()

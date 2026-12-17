@@ -1,6 +1,0 @@
-Printing with useUnmergedTree = 'false'
-Node, Tag: 'micron-image-malformed'
-Text = '[Node map, Invalid image URL]'
-[Disabled]
-Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
-MergeDescendants = 'true'

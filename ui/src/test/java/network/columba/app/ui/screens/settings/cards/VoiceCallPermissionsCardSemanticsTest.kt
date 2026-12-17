@@ -303,9 +303,9 @@ class VoiceCallPermissionsCardSemanticsTest {
             ColumbaTheme {
                 withWindowHeightDp(GOLDEN_WINDOW_HEIGHT_DP) {
                     recorder.Card(
+                        permissions = permissions,
                         isExpanded = isExpanded,
                         allowVoiceCalls = allowVoiceCalls,
-                        permissions = permissions,
                         isCheckingStatus = isCheckingStatus,
                     )
                 }

@@ -106,6 +106,7 @@ import network.columba.app.navigation.navigateToTab
 import network.columba.app.navigation.openNomadNetPage
 import network.columba.app.navigation.shouldPresentIncomingCall
 import network.columba.app.navigation.NavTab
+import network.columba.app.BuildConfig
 import network.columba.app.notifications.CallNotificationHelper
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
@@ -165,6 +166,9 @@ import network.columba.app.viewmodel.TcpClientWizardViewModel
 import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
+import network.columba.app.util.CrashReport
+import network.columba.app.util.DeviceInfoUtil
+import network.columba.app.util.SystemInfo
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
@@ -180,6 +184,8 @@ import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.PropagationNodesViewModel
+import network.columba.app.viewmodel.ThemeEditorViewModel
+import network.columba.app.viewmodel.ThemeManagementViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
@@ -1849,9 +1855,125 @@ fun ColumbaNavigation(
 
                             appComposable(AppDestination.SETTINGS) {
                                 DoubleBackToExitHandler(Screen.Settings.route)
+                                val context = androidx.compose.ui.platform.LocalContext.current
+                                val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
+                                val debugViewModel: DebugViewModel = hiltViewModel()
+                                val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsState()
+                                val qrCodeData by debugViewModel.qrCodeData.collectAsState()
+                                val threadsEnabled by settingsViewModel.threadsEnabled.collectAsState()
+                                val appLockSettings by settingsViewModel.appLockSettings.collectAsState()
+                                val telemetryCollectorMessages = settingsViewModel.telemetryCollectorMessage
+                                val sharedInstanceAccessEvents = settingsViewModel.sharedInstanceAccessEvents
+                                var pendingCrashReport by remember {
+                                    mutableStateOf<CrashReport?>(null)
+                                }
+                                LaunchedEffect(Unit) {
+                                    if (crashReportManager.hasPendingCrashReport()) {
+                                        pendingCrashReport = crashReportManager.getPendingCrashReport()
+                                    }
+                                }
+                                val systemInfo =
+                                    remember(
+                                        settingsState.identityHash,
+                                        settingsState.reticulumVersion,
+                                        settingsState.lxmfVersion,
+                                        settingsState.bleReticulumVersion,
+                                        settingsState.lxstVersion,
+                                    ) {
+                                        DeviceInfoUtil.getSystemInfo(
+                                            context = context,
+                                            identityHash = settingsState.identityHash,
+                                            reticulumVersion = settingsState.reticulumVersion,
+                                            lxmfVersion = settingsState.lxmfVersion,
+                                            bleReticulumVersion = settingsState.bleReticulumVersion,
+                                            lxstVersion = settingsState.lxstVersion,
+                                        )
+                                    }
                                 SettingsScreen(
-                                    viewModel = settingsViewModel,
-                                    crashReportManager = crashReportManager,
+                                    state = settingsState,
+                                    systemInfo = systemInfo,
+                                    threadsEnabled = threadsEnabled,
+                                    appLockEnabled = appLockSettings.enabled,
+                                    appLockRelockIntervalMinutes = appLockSettings.relockIntervalMinutes,
+                                    blockedPeerCount = blockedPeerCount,
+                                    qrCodeData = qrCodeData,
+                                    pendingCrashReport = pendingCrashReport,
+                                    onGenerateBugReport = { info, report ->
+                                        crashReportManager.generateBugReport(info, report)
+                                    },
+                                    onClearPendingCrashReport = {
+                                        crashReportManager.clearPendingCrashReport()
+                                        pendingCrashReport = null
+                                    },
+                                    telemetryCollectorMessages = telemetryCollectorMessages,
+                                    sharedInstanceAccessEvents = sharedInstanceAccessEvents,
+                                    identityShareTextProvider = { debugViewModel.generateShareText(it) },
+                                    crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
+                                    onSetBlockUnknownSenders = settingsViewModel::setBlockUnknownSenders,
+                                    onSetAllowCallsFromContactsOnly = settingsViewModel::setAllowCallsFromContactsOnly,
+                                    onSetNotificationPrivacyLevel = settingsViewModel::setNotificationPrivacyLevel,
+                                    onSetAppLockEnabled = settingsViewModel::setAppLockEnabled,
+                                    onSetAppLockRelockInterval = settingsViewModel::setAppLockRelockInterval,
+                                    onSetNotificationsEnabled = settingsViewModel::setNotificationsEnabled,
+                                    onSetAllowVoiceCalls = settingsViewModel::setAllowVoiceCalls,
+                                    onToggleAutoAnnounce = settingsViewModel::toggleAutoAnnounce,
+                                    onSetAnnounceInterval = settingsViewModel::setAnnounceInterval,
+                                    onTriggerManualAnnounce = settingsViewModel::triggerManualAnnounce,
+                                    onSetLocationSharingEnabled = settingsViewModel::setLocationSharingEnabled,
+                                    onStopSharingWith = settingsViewModel::stopSharingWith,
+                                    onStopAllSharing = settingsViewModel::stopAllSharing,
+                                    onSetDefaultSharingDuration = settingsViewModel::setDefaultSharingDuration,
+                                    onSetLocationPrecisionRadius = settingsViewModel::setLocationPrecisionRadius,
+                                    onSetTelemetryCollectorEnabled = settingsViewModel::setTelemetryCollectorEnabled,
+                                    onSetTelemetryCollectorAddress = settingsViewModel::setTelemetryCollectorAddress,
+                                    onSetTelemetrySendInterval = settingsViewModel::setTelemetrySendInterval,
+                                    onSendTelemetryNow = settingsViewModel::sendTelemetryNow,
+                                    onSetTelemetryRequestEnabled = settingsViewModel::setTelemetryRequestEnabled,
+                                    onSetTelemetryRequestInterval = settingsViewModel::setTelemetryRequestInterval,
+                                    onRequestTelemetryNow = settingsViewModel::requestTelemetryNow,
+                                    onSetTelemetryHostModeEnabled = settingsViewModel::setTelemetryHostModeEnabled,
+                                    onSetTelemetryAllowedRequesters = settingsViewModel::setTelemetryAllowedRequesters,
+                                    onSetMapSourceHttpEnabled = settingsViewModel::setMapSourceHttpEnabled,
+                                    onSetMapSourceRmspEnabled = settingsViewModel::setMapSourceRmspEnabled,
+                                    onSetMapMarkerDeclutterEnabled = settingsViewModel::setMapMarkerDeclutterEnabled,
+                                    onSetDefaultDeliveryMethod = settingsViewModel::setDefaultDeliveryMethod,
+                                    onSetTryPropagationOnFail = settingsViewModel::setTryPropagationOnFail,
+                                    onSetAutoSelectPropagationNode = settingsViewModel::setAutoSelectPropagationNode,
+                                    onAddManualPropagationNode = settingsViewModel::addManualPropagationNode,
+                                    onSetAutoRetrieveEnabled = settingsViewModel::setAutoRetrieveEnabled,
+                                    onSetRetrievalIntervalSeconds = settingsViewModel::setRetrievalIntervalSeconds,
+                                    onSyncNow = settingsViewModel::syncNow,
+                                    onSetIncomingMessageSizeLimit = settingsViewModel::setIncomingMessageSizeLimit,
+                                    onSetSortMessagesBySentTime = settingsViewModel::setSortMessagesBySentTime,
+                                    onSetImageCompressionPreset = settingsViewModel::setImageCompressionPreset,
+                                    onSetBottomNavTabs = settingsViewModel::setBottomNavTabs,
+                                    onSetTheme = settingsViewModel::setTheme,
+                                    onSetThemeMode = settingsViewModel::setThemeMode,
+                                    onSetBatteryProfile = settingsViewModel::setBatteryProfile,
+                                    onSetTransportNodeEnabled = settingsViewModel::setTransportNodeEnabled,
+                                    onSetShareInstanceHostingEnabled = settingsViewModel::setShareInstanceHostingEnabled,
+                                    onRestartReticulum = settingsViewModel::restartService,
+                                    onSetCrashReportingEnabled = settingsViewModel::setCrashReportingEnabled,
+                                    onSetThreadsEnabled = settingsViewModel::setThreadsEnabled,
+                                    onSetAnnounceFilterEnabled = settingsViewModel::setAnnounceFilterEnabled,
+                                    onSetAutoStartOnBoot = settingsViewModel::setAutoStartOnBoot,
+                                    copyrightYear = BuildConfig.COPYRIGHT_YEAR,
+                                    onCanAuthenticateWithCredential = {
+                                        androidx.biometric.BiometricManager.from(context).canAuthenticate(
+                                            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                                androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                                        ) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                                    },
+                                    onCheckForUpdates = settingsViewModel::checkForUpdates,
+                                    onSetIncludePrereleaseUpdates = settingsViewModel::setIncludePrereleaseUpdates,
+                                    onToggleCardExpanded = settingsViewModel::toggleCardExpanded,
+                                    onToggleQrDialog = settingsViewModel::toggleQrDialog,
+                                    onToggleSharedInstanceBannerExpanded = settingsViewModel::toggleSharedInstanceBannerExpanded,
+                                    onTogglePreferOwnInstance = settingsViewModel::togglePreferOwnInstance,
+                                    onSaveRpcKey = settingsViewModel::saveRpcKey,
+                                    onCopySharedInstanceAccessConfig = settingsViewModel::copySharedInstanceAccessConfig,
+                                    onSwitchToSharedInstance = settingsViewModel::switchToSharedInstance,
+                                    onDismissSharedInstanceAvailable = settingsViewModel::dismissSharedInstanceAvailable,
                                     onNavigateToInterfaces = {
                                         navController.navigate("interface_management")
                                     },
@@ -2436,6 +2558,8 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.THEME_MANAGEMENT) {
+                                val themeManagementViewModel: ThemeManagementViewModel = hiltViewModel()
+                                val customThemes by themeManagementViewModel.themes.collectAsState(initial = emptyList())
                                 ThemeManagementScreen(
                                     onBackClick = { navController.popBackStack() },
                                     onCreateTheme = {
@@ -2447,15 +2571,28 @@ fun ColumbaNavigation(
                                     onApplyTheme = { themeId ->
                                         settingsViewModel.applyCustomTheme(themeId)
                                     },
+                                    themes = customThemes,
+                                    onDeleteTheme = themeManagementViewModel::deleteTheme,
                                 )
                             }
 
                             appComposable(AppDestination.THEME_EDITOR_NEW) {
+                                val themeEditorViewModel: ThemeEditorViewModel = hiltViewModel()
+                                val themeEditorState by themeEditorViewModel.state.collectAsState()
                                 ThemeEditorScreen(
                                     themeId = null,
                                     initialDarkTheme = settingsState.themeMode.resolveDark(isSystemInDarkTheme()),
                                     onBackClick = { navController.popBackStack() },
                                     onSave = { navController.popBackStack() },
+                                    state = themeEditorState,
+                                    selectedColor = themeEditorViewModel.getSelectedColor(),
+                                    onUpdateThemeName = themeEditorViewModel::updateThemeName,
+                                    onUpdateThemeDescription = themeEditorViewModel::updateThemeDescription,
+                                    onToggleHarmonizedMode = themeEditorViewModel::toggleHarmonizedMode,
+                                    onSelectColorRole = themeEditorViewModel::selectColorRole,
+                                    onUpdateSelectedColor = themeEditorViewModel::updateSelectedColor,
+                                    onSaveTheme = themeEditorViewModel::saveTheme,
+                                    onSaveAndApplyTheme = themeEditorViewModel::saveAndApplyTheme,
                                 )
                             }
 
@@ -2468,11 +2605,22 @@ fun ColumbaNavigation(
                             ) { backStackEntry ->
                                 val themeId = backStackEntry.arguments?.getLong("themeId")
 
+                                val themeEditorViewModel: ThemeEditorViewModel = hiltViewModel()
+                                val themeEditorState by themeEditorViewModel.state.collectAsState()
                                 ThemeEditorScreen(
                                     themeId = themeId,
                                     initialDarkTheme = settingsState.themeMode.resolveDark(isSystemInDarkTheme()),
                                     onBackClick = { navController.popBackStack() },
                                     onSave = { navController.popBackStack() },
+                                    state = themeEditorState,
+                                    selectedColor = themeEditorViewModel.getSelectedColor(),
+                                    onUpdateThemeName = themeEditorViewModel::updateThemeName,
+                                    onUpdateThemeDescription = themeEditorViewModel::updateThemeDescription,
+                                    onToggleHarmonizedMode = themeEditorViewModel::toggleHarmonizedMode,
+                                    onSelectColorRole = themeEditorViewModel::selectColorRole,
+                                    onUpdateSelectedColor = themeEditorViewModel::updateSelectedColor,
+                                    onSaveTheme = themeEditorViewModel::saveTheme,
+                                    onSaveAndApplyTheme = themeEditorViewModel::saveAndApplyTheme,
                                 )
                             }
 

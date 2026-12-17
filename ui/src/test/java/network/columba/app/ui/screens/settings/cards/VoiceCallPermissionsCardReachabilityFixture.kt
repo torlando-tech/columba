@@ -143,7 +143,7 @@ abstract class VoiceCallPermissionsCardReachabilityFixture {
                                 .padding(SCREEN_PADDING_DP),
                         verticalArrangement = Arrangement.spacedBy(CARD_SPACING_DP),
                     ) {
-                        cards.forEach { wrapper -> wrapper { recorder.Card() } }
+                        cards.forEach { wrapper -> wrapper { recorder.Card(permissions = permissions) } }
                     }
                 }
             }

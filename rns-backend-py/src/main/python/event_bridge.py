@@ -327,6 +327,35 @@ def deploy_bundled_interfaces(storage_path):
         )
         traceback.print_exc()
 
+    # TorClientInterface — SOCKS5 dialer for a TCP target the proxy resolves.
+    # Same deploy path as ColumbaRNodeInterface: inspect.getsource works for
+    # Chaquopy's in-zip loader, and the destination name matches
+    # `type = TorClientInterface`. Failure leaves direct TCP working.
+    try:
+        import tor_client_interface as _tor_mod
+        src = inspect.getsource(_tor_mod)
+        dest = os.path.join(interfaces_dir, "TorClientInterface.py")
+        with open(dest, "w") as f:
+            f.write(src)
+        RNS.log(
+            f"event_bridge: deployed TorClientInterface.py ({len(src)} bytes) to {dest}",
+            RNS.LOG_NOTICE,
+        )
+        print(
+            f"event_bridge: deployed TorClientInterface.py ({len(src)} bytes)",
+            flush=True,
+        )
+    except Exception as e:  # noqa: BLE001
+        RNS.log(
+            f"event_bridge: failed to deploy TorClientInterface.py: {e}",
+            RNS.LOG_ERROR,
+        )
+        print(
+            f"event_bridge: FAILED to deploy TorClientInterface.py: {e}",
+            flush=True,
+        )
+        traceback.print_exc()
+
 
 def install_rns_guards():
     """Keep a busy AutoInterface data port from killing the whole service.

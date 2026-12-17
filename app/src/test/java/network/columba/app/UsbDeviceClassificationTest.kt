@@ -31,6 +31,66 @@ class UsbDeviceClassificationTest {
     }
 
     @Test
+    fun `non serial device is never treated as an unconfigured RNode`() {
+        assertEquals(
+            UsbAttachmentKind.NOT_A_SERIAL_DEVICE,
+            classifyUsbAttachmentKind(
+                isSerialDevice = false,
+                pyxisDetected = false,
+                configuredRNodeMatched = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `non serial device stays unidentified even if VID and PID match a configured RNode`() {
+        assertEquals(
+            UsbAttachmentKind.NOT_A_SERIAL_DEVICE,
+            classifyUsbAttachmentKind(
+                isSerialDevice = false,
+                pyxisDetected = false,
+                configuredRNodeMatched = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `unconfigured serial device is offered the action screen`() {
+        assertEquals(
+            UsbAttachmentKind.UNCONFIGURED_SERIAL_DEVICE,
+            classifyUsbAttachmentKind(
+                isSerialDevice = true,
+                pyxisDetected = false,
+                configuredRNodeMatched = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `configured RNode match takes precedence over unconfigured serial device`() {
+        assertEquals(
+            UsbAttachmentKind.CONFIGURED_RNODE,
+            classifyUsbAttachmentKind(
+                isSerialDevice = true,
+                pyxisDetected = false,
+                configuredRNodeMatched = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `detected Pyxis board is identified`() {
+        assertEquals(
+            UsbAttachmentKind.PYXIS,
+            classifyUsbAttachmentKind(
+                isSerialDevice = true,
+                pyxisDetected = true,
+                configuredRNodeMatched = false,
+            ),
+        )
+    }
+
+    @Test
     fun `detach dismisses action screen for the same device`() {
         assertTrue(shouldDismissUsbAction("usb_device_action?usbDeviceId={usbDeviceId}", 42, 42))
     }

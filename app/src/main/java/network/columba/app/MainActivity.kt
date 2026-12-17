@@ -189,6 +189,12 @@ import network.columba.app.viewmodel.ThemeManagementViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
+import network.columba.app.ui.components.rememberBluetoothPermissionController
+import network.columba.app.viewmodel.BleConnectionsViewModel
+import network.columba.app.viewmodel.DiscoveredInterfacesViewModel
+import network.columba.app.viewmodel.InterfaceStatsViewModel
+import network.columba.app.viewmodel.MessageDetailViewModel
+import network.columba.app.viewmodel.OfflineMapsViewModel
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.security.AppLockController
 import network.columba.app.ui.screens.LockScreen
@@ -489,7 +495,15 @@ class MainActivity : FragmentActivity() {
                 unlockViewModel = unlockViewModel,
             )
         } else {
-            LockScreen(onRecover = { showingLockRecovery = true })
+            val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
+            val protection by appUnlockViewModel.protection.collectAsState()
+            LockScreen(
+                protection = protection,
+                onRefreshProtection = { appUnlockViewModel.refreshProtection() },
+                onCredentialUnlocked = { appUnlockViewModel.onCredentialUnlocked() },
+                unlockWithPassword = { appUnlockViewModel.unlockWithPassword(it) },
+                onRecover = { showingLockRecovery = true },
+            )
         }
     }
 
@@ -2244,6 +2258,8 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.DISCOVERED_INTERFACES) {
+                                val discoveredVm: DiscoveredInterfacesViewModel = hiltViewModel()
+                                val discoveredState by discoveredVm.state.collectAsState()
                                 DiscoveredInterfacesScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToTcpClientWizard = { host, port, name, ifacNet, ifacKey ->
@@ -2283,6 +2299,21 @@ fun ColumbaNavigation(
                                                 "&loraCr=${cr ?: -1}",
                                         )
                                     },
+                                    state = discoveredState,
+                                    onSetUserLocation = { lat, lon -> discoveredVm.setUserLocation(lat, lon) },
+                                    onLoadDiscoveredInterfaces = { discoveredVm.loadDiscoveredInterfaces() },
+                                    onToggleDiscovery = { discoveredVm.toggleDiscovery() },
+                                    onSetAutoconnectCount = { discoveredVm.setAutoconnectCount(it) },
+                                    onSetAutoconnectInterfaceMode = { discoveredVm.setAutoconnectInterfaceMode(it) },
+                                    onToggleAutoconnectIfacOnly = { discoveredVm.toggleAutoconnectIfacOnly() },
+                                    onApplyDiscoveryRestart = { discoveredVm.applyPendingDiscoveryRestart() },
+                                    onSetSortMode = { discoveredVm.setSortMode(it) },
+                                    onSetSearchQuery = { discoveredVm.setSearchQuery(it) },
+                                    onToggleTypeFilter = { discoveredVm.toggleTypeFilter(it) },
+                                    onToggleIfacOnlyFilter = { discoveredVm.toggleIfacOnlyFilter() },
+                                    onClearFilters = { discoveredVm.clearFilters() },
+                                    calculateDistance = { discoveredVm.calculateDistance(it) },
+                                    isAutoconnected = { discoveredVm.isAutoconnected(it) },
                                 )
                             }
 
@@ -2465,6 +2496,8 @@ fun ColumbaNavigation(
                                         },
                                     ),
                             ) { backStackEntry ->
+                                val interfaceStatsVm: InterfaceStatsViewModel = hiltViewModel()
+                                val interfaceStatsState by interfaceStatsVm.state.collectAsState()
                                 network.columba.app.ui.screens.InterfaceStatsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToEdit = { interfaceId, interfaceType ->
@@ -2477,6 +2510,9 @@ fun ColumbaNavigation(
                                             }
                                         navController.navigate(route)
                                     },
+                                    state = interfaceStatsState,
+                                    onToggleEnabled = { interfaceStatsVm.toggleEnabled() },
+                                    onRequestUsbPermission = { interfaceStatsVm.requestUsbPermission() },
                                 )
                             }
 
@@ -2625,8 +2661,36 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.BLE_CONNECTION_STATUS) {
+                                val bleVm: BleConnectionsViewModel = hiltViewModel()
+                                val bleUiState by bleVm.uiState.collectAsState()
+                                // Bluetooth enable result: state updates itself via flow
+                                val bluetoothEnableLauncher =
+                                    rememberLauncherForActivityResult(
+                                        contract = ActivityResultContracts.StartActivityForResult(),
+                                    ) { result ->
+                                        Log.d("BleConnectionStatus", "Bluetooth enable result: ${result.resultCode}")
+                                    }
+                                val btController =
+                                    rememberBluetoothPermissionController(
+                                        onEnableRequested = { _ ->
+                                            bleVm.getEnableBluetoothIntent()?.let { intent ->
+                                                bluetoothEnableLauncher.launch(intent)
+                                            }
+                                        },
+                                        onOpenSettingsRequested = { ctx ->
+                                            val intent = bleVm.getBluetoothSettingsIntent()
+                                            ctx.startActivity(intent)
+                                        },
+                                    )
                                 BleConnectionStatusScreen(
                                     onBackClick = { navController.popBackStack() },
+                                    uiState = bleUiState,
+                                    onRefresh = { bleVm.refresh() },
+                                    onDisconnect = { bleVm.disconnectPeer(it) },
+                                    onEnableBluetooth = btController.onEnableClick,
+                                    onOpenBluetoothSettings = btController.onOpenSettingsClick,
+                                    onScreenVisible = { bleVm.startPeriodicRefresh() },
+                                    onScreenHidden = { bleVm.stopPeriodicRefresh() },
                                 )
                             }
 
@@ -2850,9 +2914,13 @@ fun ColumbaNavigation(
                             ) { backStackEntry ->
                                 val messageId = backStackEntry.arguments?.getString("messageId").orEmpty()
 
+                                val messageDetailVm: MessageDetailViewModel = hiltViewModel()
+                                val messageDetail by messageDetailVm.message.collectAsState()
                                 MessageDetailScreen(
                                     messageId = messageId,
                                     onBackClick = { navController.popBackStack() },
+                                    message = messageDetail,
+                                    onLoadMessage = { messageDetailVm.loadMessage(it) },
                                 )
                             }
 
@@ -3015,12 +3083,22 @@ fun ColumbaNavigation(
 
                             // Offline Maps management screen
                             appComposable(AppDestination.OFFLINE_MAPS) {
+                                val offlineMapsVm: OfflineMapsViewModel = hiltViewModel()
+                                val offlineMapsState by offlineMapsVm.state.collectAsState()
                                 OfflineMapsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToDownload = { navController.navigate("offline_map_download") },
                                     onNavigateToUpdate = { regionId ->
                                         navController.navigate("offline_map_download?updateRegionId=$regionId")
                                     },
+                                    state = offlineMapsState,
+                                    onImportMbtilesFile = { offlineMapsVm.importMbtilesFile(it) },
+                                    onClearError = { offlineMapsVm.clearError() },
+                                    onClearImportSuccess = { offlineMapsVm.clearImportSuccess() },
+                                    onDeleteRegion = { offlineMapsVm.deleteRegion(it) },
+                                    onCheckForUpdates = { offlineMapsVm.checkForUpdates(it) },
+                                    onSetDefaultRegion = { offlineMapsVm.setDefaultRegion(it) },
+                                    onClearDefaultRegion = { offlineMapsVm.clearDefaultRegion() },
                                 )
                             }
 

@@ -1873,7 +1873,8 @@ internal fun FocusInterfaceContent(
         }
 
         // Radio parameters (if LoRa interface)
-        if (details.frequency != null) {
+        val frequencyHz = details.frequency
+        if (frequencyHz != null) {
             HorizontalDivider()
             Text(
                 text = stringResource(R.string.map_radio_parameters),
@@ -1882,7 +1883,7 @@ internal fun FocusInterfaceContent(
             )
             InterfaceDetailRow(
                 label = stringResource(R.string.map_frequency),
-                value = "%.3f MHz".format(details.frequency / 1_000_000.0),
+                value = "%.3f MHz".format(frequencyHz / 1_000_000.0),
             )
             details.bandwidth?.let { bw ->
                 InterfaceDetailRow(
@@ -1911,7 +1912,8 @@ internal fun FocusInterfaceContent(
         }
 
         // TCP parameters (if TCP interface)
-        if (details.reachableOn != null) {
+        val reachableOn = details.reachableOn
+        if (reachableOn != null) {
             HorizontalDivider()
             Text(
                 text = stringResource(R.string.map_network),
@@ -1920,7 +1922,7 @@ internal fun FocusInterfaceContent(
             )
             InterfaceDetailRow(
                 label = stringResource(R.string.map_host),
-                value = details.reachableOn,
+                value = reachableOn,
             )
             details.port?.let { port ->
                 InterfaceDetailRow(

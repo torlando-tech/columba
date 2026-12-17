@@ -7,7 +7,7 @@ import androidx.annotation.StringRes
  *
  * Producers (flashers, downloaders, TNC controller) never embed English display
  * text in callbacks or [RNodeFlasher.FlashState]; they reference a string
- * resource in this module's `res/values/strings.xml` plus positional format
+ * resource in the producing module's `res/values/strings.xml` plus positional format
  * args (dynamic data such as counts, sizes, and interpolated exception
  * messages). UI render sites resolve it with
  * `stringResource(id, *args.toTypedArray())`, so the rendered text is
@@ -28,7 +28,7 @@ sealed interface FlashText {
 }
 
 /** Convenience factory for [FlashText.Resource]. */
-internal fun flashText(
+fun flashText(
     @StringRes id: Int,
     vararg args: Any,
 ): FlashText = FlashText.Resource(id, args.toList())

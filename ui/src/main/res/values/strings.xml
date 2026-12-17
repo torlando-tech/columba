@@ -224,6 +224,9 @@
     <string name="pyxis_update_ok">OK</string>
     <string name="pyxis_update_copy_error">Copy error</string>
     <string name="pyxis_update_status_installed">Pyxis update installed</string>
+    <string name="flash_connecting_device">Connecting to device...</string>
+    <string name="esptool_configure_flash_failed">Failed to configure %1$d MiB SPI flash: %2$s</string>
+    <string name="nordic_flash_complete">Flashing complete!</string>
     <string name="pyxis_update_status_starting">Starting Pyxis update\u2026</string>
     <string name="pyxis_update_usb_scan_failed">Failed to scan USB devices: %1$s</string>
     <string name="pyxis_update_usb_permission_denied">USB permission denied</string>

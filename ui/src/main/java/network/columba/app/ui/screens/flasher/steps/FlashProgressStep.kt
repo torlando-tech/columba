@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
-import network.columba.app.rns.host.R as RnsHostR
 import network.columba.app.ui.components.ScrollableAlertDialog
 
 /**
@@ -266,7 +265,7 @@ private fun ManualResetContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    text = stringResource(RnsHostR.string.nordic_flash_complete),
+                    text = stringResource(R.string.nordic_flash_complete),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,

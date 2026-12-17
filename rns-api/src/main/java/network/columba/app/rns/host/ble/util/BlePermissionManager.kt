@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.content.ContextCompat
 
 /**
  * Manages BLE permissions across different Android versions.
@@ -69,8 +68,7 @@ object BlePermissionManager {
      */
     fun hasAllPermissions(context: Context): Boolean {
         return getRequiredPermissions().all { permission ->
-            ContextCompat.checkSelfPermission(context, permission) ==
-                PackageManager.PERMISSION_GRANTED
+            context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         }
     }
 
@@ -84,8 +82,7 @@ object BlePermissionManager {
         val requiredPermissions = getRequiredPermissions()
         val missingPermissions =
             requiredPermissions.filter { permission ->
-                ContextCompat.checkSelfPermission(context, permission) !=
-                    PackageManager.PERMISSION_GRANTED
+                context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
             }
 
         return when {

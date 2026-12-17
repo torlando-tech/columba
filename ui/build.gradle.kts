@@ -34,7 +34,7 @@ android {
                         recordTextsValue == null -> ""
                         recordTextsValue.toBooleanStrictOrNull() == false -> "-DrecordTexts=false "
                         else -> "-DrecordTexts=true "
-                    }
+                    } + "-Dcolumba.test.module=ui "
                 it.environment(
                     "JAVA_TOOL_OPTIONS",
                     recordTextsArg +
@@ -63,6 +63,12 @@ android {
         compose = true
     }
 
+    sourceSets {
+        getByName("test") {
+            java.directories.add(rootDir.resolve("test-fixtures/src/test/java").path)
+            kotlin.directories.add(rootDir.resolve("test-fixtures/src/test/java").path)
+        }
+    }
 }
 
 dependencies {

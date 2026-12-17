@@ -17,10 +17,10 @@ import java.util.Locale
  * Renders a component under Robolectric, walks the unmerged semantics tree in
  * document order collecting every visible string (Text, EditableText and
  * ContentDescription semantics), and compares the result against a golden
- * JSON file under `app/src/test/resources/goldens/`.
+ * JSON file under the module's `src/test/resources/goldens/`.
  *
  * Record mode: run the unit-test task with `-PrecordTexts` (wired through
- * `app/build.gradle.kts` as the `recordTexts` system property) to (re)write
+ * `app/build.gradle.kts` / `ui/build.gradle.kts` as the `recordTexts` system property) to (re)write
  * the golden files instead of asserting against them.
  */
 object TextGoldens {
@@ -106,13 +106,16 @@ object TextGoldens {
     private fun goldenDir(): File {
         val cwd = File("").absoluteFile
         val local = File(cwd, "src/test/resources/goldens")
-        if (File(cwd, "settings.gradle.kts").exists()) return File(cwd, "app/src/test/resources/goldens")
+        val moduleDir = if (System.getProperty("columba.test.module") == "ui") "ui" else "app"
+        if (File(cwd, "settings.gradle.kts").exists()) {
+            return File(cwd, "$moduleDir/src/test/resources/goldens")
+        }
         if (local.isDirectory || File(cwd, "src").isDirectory) return local
         var dir: File = cwd
         while (File(dir, "settings.gradle.kts").let { !it.exists() } && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/goldens")
+        return File(dir, "$moduleDir/src/test/resources/goldens")
     }
 
     private fun toJson(values: List<String>): String =

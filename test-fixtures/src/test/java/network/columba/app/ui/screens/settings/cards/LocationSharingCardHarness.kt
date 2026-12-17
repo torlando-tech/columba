@@ -194,7 +194,7 @@ fun assertTreeLacksContent(
 }
 
 /**
- * Record-or-compare against `app/src/test/resources/semantics/<name>.txt`, header line
+ * Record-or-compare against the module's `src/test/resources/semantics/<name>.txt`, header line
  * included — the `# <state>` line is part of the golden, so a re-record that changes the
  * described state changes the file byte-for-byte and shows up in review.
  */
@@ -233,11 +233,18 @@ fun harnessRecordRequested(): Boolean {
     return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
 }
 
-/** Resolves the snapshot dir from the repo root, whatever the test task's working dir is. */
+/** Resolves the module's snapshot dir from the repo root or module dir. */
 fun semanticsSnapshotFile(name: String): File {
-    var dir = File("").absoluteFile
-    while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
+    val cwd = File("").absoluteFile
+    val local = File(cwd, "src/test/resources/semantics/$name.txt")
+    val moduleDir = if (System.getProperty("columba.test.module") == "ui") "ui" else "app"
+    if (File(cwd, "settings.gradle.kts").exists()) {
+        return File(cwd, "$moduleDir/src/test/resources/semantics/$name.txt")
+    }
+    if (local.isFile || File(cwd, "src").isDirectory) return local
+    var dir: File = cwd
+    while (File(dir, "settings.gradle.kts").let { !it.exists() } && dir.parentFile != null) {
         dir = dir.parentFile
     }
-    return File(dir, "app/src/test/resources/semantics/$name.txt")
+    return File(dir, "$moduleDir/src/test/resources/semantics/$name.txt")
 }

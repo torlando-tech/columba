@@ -3,8 +3,7 @@ package network.columba.app.test
 import network.columba.app.viewmodel.InterfaceStatsState
 
 /**
- * MIGRATED-COPY of the :app `InterfaceStatsTestFixtures` state builders for the moved
- * `InterfaceStatsScreen` harness classes (layers A, B and C of
+ * Shared state builders for the `InterfaceStatsScreen` harness classes (layers A, B and C of
  * `.scratch/ui-extraction-harness/plan-harness.md`). The Room-entity and ViewModel-stub
  * helpers stay :app-test-only; :ui tests render from state alone.
  */

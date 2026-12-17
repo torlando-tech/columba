@@ -125,7 +125,7 @@ data class OnboardingScreenTestFixtures(
 }
 
 /**
- * MIGRATED-COPY shape of `:app`'s `NotificationPrivacyChooser` (which stays in
+ * Local stand-in shape for `:app`'s `NotificationPrivacyChooser` (which stays in
  * `:app` — see the extraction seam decisions): the same radio-row structure the
  * real component renders, with the level labels as literals so the accessibility
  * tree the semantics goldens pin is identical without an `:app` dependency.

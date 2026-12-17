@@ -195,6 +195,8 @@ import network.columba.app.viewmodel.MigrationViewModel
 import network.columba.app.viewmodel.MyIdentityState
 import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.NotificationSettingsViewModel
+import network.columba.app.viewmodel.OfflineMapDownloadActions
+import network.columba.app.viewmodel.OfflineMapDownloadViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 import network.columba.app.viewmodel.PropagationNodesViewModel
 import network.columba.app.viewmodel.ThemeEditorViewModel
@@ -3328,7 +3330,30 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val updateRegionId = backStackEntry.arguments?.getLong("updateRegionId") ?: -1L
+                                val wizardViewModel: OfflineMapDownloadViewModel = hiltViewModel()
+                                val wizardState by wizardViewModel.state.collectAsState()
+                                val wizardActions =
+                                    remember(wizardViewModel) {
+                                        OfflineMapDownloadActions(
+                                            initForUpdate = wizardViewModel::initForUpdate,
+                                            previousStep = wizardViewModel::previousStep,
+                                            nextStep = wizardViewModel::nextStep,
+                                            setLocation = wizardViewModel::setLocation,
+                                            setLocationFromCurrent = wizardViewModel::setLocationFromCurrent,
+                                            setAddressQuery = wizardViewModel::setAddressQuery,
+                                            searchAddress = wizardViewModel::searchAddress,
+                                            selectAddressResult = wizardViewModel::selectAddressResult,
+                                            enableHttp = wizardViewModel::enableHttp,
+                                            setRadiusOption = wizardViewModel::setRadiusOption,
+                                            setZoomRange = wizardViewModel::setZoomRange,
+                                            setName = wizardViewModel::setName,
+                                            clearError = wizardViewModel::clearError,
+                                            cancelDownload = wizardViewModel::cancelDownload,
+                                        )
+                                    }
                                 OfflineMapDownloadScreen(
+                                    state = wizardState,
+                                    actions = wizardActions,
                                     onNavigateBack = { navController.popBackStack() },
                                     onDownloadComplete = {
                                         navController.completeCurrentFlow(AppDestination.OFFLINE_MAP_DOWNLOAD)

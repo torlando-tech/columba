@@ -66,12 +66,13 @@ def manifest(root):
     for rel_root in MANIFEST_ROOTS:
         ui_root = root / rel_root
         if not ui_root.is_dir():
-            # Tolerate trees older than the :ui module (mirrors
-            # check_layerb_coverage's absent-root handling); the gate still
-            # fails if NO manifest root exists at all, and always fails on a
-            # missing :app root.
-            if rel_root.startswith("ui/"):
-                continue  # :ui module root not yet populated for this subtree
+            # A root that has not been populated contributes no manifest files
+            # (mirrors check_layerb_coverage's absent-root handling); the gate
+            # still fails if NO manifest root exists at all. The :app components
+            # root disappears once its last files move to :ui, so it is tolerated
+            # alongside the :ui roots.
+            if any((root / other).is_dir() for other in MANIFEST_ROOTS):
+                continue
             raise OSError(f"UI source root missing: {rel_root}")
         present_roots += 1
         for path in sorted(ui_root.rglob("*.kt")):

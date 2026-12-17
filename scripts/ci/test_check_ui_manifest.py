@@ -138,6 +138,23 @@ class UiManifestGateTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("waiver rows applied, 0 stale", out)
 
+    def test_absent_root_is_tolerated_when_another_manifest_root_exists(self):
+        # The :app components root disappears once its last files move to :ui;
+        # the gate must still scan the remaining roots instead of exiting 2.
+        components = self.tree / "app/src/main/java/network/columba/app/ui/components"
+        (components / "ExampleChip.kt").unlink()
+        components.rmdir()
+        (self.tree / "app/src/main/java/network/columba/app/ui/screens/ExampleScreen.kt").unlink()
+        self.add_test_files(
+            "ExampleScreenSemanticsTest.kt",
+            "ExampleScreenTest.kt",
+            "ExampleScreenFontScaleTest.kt",
+            "ExampleScreenLandscapeTest.kt",
+        )
+        code, out, err = self.check()
+        self.assertEqual(0, code, err)
+        self.assertIn("✓ UI manifest OK", out)
+
     def test_stale_waiver_fails_even_when_no_gap_exists(self):
         # Fully covered tree, but the ledger still claims a B,C gap.
         self.add_test_files(

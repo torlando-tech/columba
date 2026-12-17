@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens.offlinemaps
 
 import android.app.Application
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,20 +22,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.Runs
-import io.mockk.every
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.AddressSearchResult
 import network.columba.app.viewmodel.DownloadProgress
 import network.columba.app.viewmodel.DownloadWizardStep
+import network.columba.app.viewmodel.OfflineMapDownloadActions
 import network.columba.app.viewmodel.OfflineMapDownloadState
-import network.columba.app.viewmodel.OfflineMapDownloadViewModel
 import network.columba.app.viewmodel.RadiusOption
 import network.columba.app.viewmodel.UiMessage
 import org.junit.Assert.assertEquals
@@ -1495,9 +1489,13 @@ class OfflineMapDownloadScreenTest {
     fun screen_confirmStepBannerEnableReachesTheViewModel() {
         renderWizard(
             OfflineMapDownloadState(step = DownloadWizardStep.CONFIRM, name = "Home Area", httpEnabled = false),
-            configure = {
-                every { it.enableHttp() } answers { wizardState.value = wizardState.value.copy(httpEnabled = true) }
-            },
+            actions =
+                OfflineMapDownloadActions(
+                    enableHttp = {
+                        enableHttpFires++
+                        wizardState.value = wizardState.value.copy(httpEnabled = true)
+                    },
+                ),
         )
 
         composeTestRule
@@ -1505,7 +1503,7 @@ class OfflineMapDownloadScreenTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { wizardViewModel.enableHttp() }
+        assertEquals(1, enableHttpFires)
         // HTTP on again is what the banner exists for, so the banner must have left with it.
         composeTestRule
             .onNodeWithText(resText(R.string.offline_map_download_http_required_title))
@@ -1551,28 +1549,47 @@ class OfflineMapDownloadScreenTest {
         composeTestRule.onNodeWithText(resText(R.string.offline_map_download_status_downloading)).assertDoesNotExist()
     }
 
-    // ========== Wizard seam: OfflineMapDownloadScreen <-> OfflineMapDownloadViewModel ==========
+    // ========== Wizard seam: OfflineMapDownloadScreen <-> OfflineMapDownloadActions ==========
 
-    private lateinit var wizardViewModel: OfflineMapDownloadViewModel
-    private lateinit var wizardState: MutableStateFlow<OfflineMapDownloadState>
+    private lateinit var wizardState: MutableState<OfflineMapDownloadState>
+
+    /** Default recording actions: each callback appends to the step-level recorders below. */
+    private fun wizardActions() =
+        OfflineMapDownloadActions(
+            initForUpdate = { initForUpdates += it },
+            setLocation = { lat, lon -> locationSets += lat to lon },
+            setLocationFromCurrent = {},
+            setAddressQuery = { addressQueries += it },
+            searchAddress = { searchFires++ },
+            selectAddressResult = { selectedResults += it },
+            enableHttp = { enableHttpFires++ },
+            setRadiusOption = { radiusChanges += it },
+            setZoomRange = { min, max -> zoomRanges += min to max },
+            setName = { nameChanges += it },
+            nextStep = { nextFires++ },
+            clearError = { clearErrorFires++ },
+            cancelDownload = { cancelDownloadFires++ },
+        )
+
+    private val initForUpdates = mutableListOf<Long>()
+    private var clearErrorFires = 0
+    private var cancelDownloadFires = 0
 
     private fun renderWizard(
         state: OfflineMapDownloadState,
         onNavigateBack: () -> Unit = {},
         onDownloadComplete: () -> Unit = {},
         updateRegionId: Long? = null,
-        configure: (OfflineMapDownloadViewModel) -> Unit = {},
+        actions: OfflineMapDownloadActions = wizardActions(),
     ) {
-        wizardViewModel = mockk()
-        wizardState = MutableStateFlow(state)
-        every { wizardViewModel.state } returns wizardState
-        configure(wizardViewModel)
+        wizardState = mutableStateOf(state)
         composeTestRule.setContent {
             OfflineMapDownloadScreen(
+                state = wizardState.value,
+                actions = actions,
                 onNavigateBack = onNavigateBack,
                 onDownloadComplete = onDownloadComplete,
                 updateRegionId = updateRegionId,
-                viewModel = wizardViewModel,
             )
         }
     }
@@ -1623,9 +1640,6 @@ class OfflineMapDownloadScreenTest {
             ),
         )
 
-        every { wizardViewModel.enableHttp() } just Runs
-        every { wizardViewModel.nextStep() } just Runs
-
         composeTestRule
             .onNodeWithText(resText(R.string.offline_map_download_enable), substring = false)
             .performSemanticsAction(SemanticsActions.OnClick)
@@ -1633,8 +1647,8 @@ class OfflineMapDownloadScreenTest {
             .onNodeWithText(resText(R.string.offline_map_download_next))
             .performSemanticsAction(SemanticsActions.OnClick)
 
-        verify(exactly = 1) { wizardViewModel.enableHttp() }
-        verify(exactly = 1) { wizardViewModel.nextStep() }
+        assertEquals(1, enableHttpFires)
+        assertEquals(1, nextFires)
         // assertExists, not assertIsDisplayed: this card sits below the fold of the scrolling body at
         // the rule's window size, and layer C is what pins that it can be scrolled to.
         composeTestRule
@@ -1644,13 +1658,20 @@ class OfflineMapDownloadScreenTest {
 
     @Test
     fun screen_radiusStepChoicesReachTheViewModelAndRedrawTheStep() {
-        renderWizard(OfflineMapDownloadState(step = DownloadWizardStep.RADIUS))
-        every { wizardViewModel.setRadiusOption(any()) } answers {
-            wizardState.value = wizardState.value.copy(radiusOption = firstArg())
-        }
-        every { wizardViewModel.setZoomRange(any(), any()) } answers {
-            wizardState.value = wizardState.value.copy(minZoom = firstArg(), maxZoom = secondArg())
-        }
+        renderWizard(
+            OfflineMapDownloadState(step = DownloadWizardStep.RADIUS),
+            actions =
+                OfflineMapDownloadActions(
+                    setRadiusOption = { option ->
+                        radiusChanges += option
+                        wizardState.value = wizardState.value.copy(radiusOption = option)
+                    },
+                    setZoomRange = { min, max ->
+                        zoomRanges += min to max
+                        wizardState.value = wizardState.value.copy(minZoom = min, maxZoom = max)
+                    },
+                ),
+        )
 
         composeTestRule
             .onNodeWithText(RadiusOption.HUGE.label, substring = false)
@@ -1658,14 +1679,9 @@ class OfflineMapDownloadScreenTest {
         setSliderProgress(zoomSlider(current = 14f), 8f)
         composeTestRule.waitForIdle()
 
-        val radius = slot<RadiusOption>()
-        val minZoom = slot<Int>()
-        val maxZoom = slot<Int>()
-        verify(exactly = 1) { wizardViewModel.setRadiusOption(capture(radius)) }
-        verify(exactly = 1) { wizardViewModel.setZoomRange(capture(minZoom), capture(maxZoom)) }
         // The wizard must also redraw what it was told to keep: that is the user-visible half.
-        assertEquals(RadiusOption.HUGE, radius.captured)
-        assertEquals(0 to 8, minZoom.captured to maxZoom.captured)
+        assertEquals(listOf(RadiusOption.HUGE), radiusChanges)
+        assertEquals(listOf(0 to 8), zoomRanges)
         // assertExists, not assertIsDisplayed: at this window the zoom section is below the fold, and
         // the claim here is only that the redraw carries the value the ViewModel was told to keep.
         composeTestRule
@@ -1675,11 +1691,17 @@ class OfflineMapDownloadScreenTest {
 
     @Test
     fun screen_confirmStepNameFeedsTheViewModelAndArmsDownload() {
-        renderWizard(OfflineMapDownloadState(step = DownloadWizardStep.CONFIRM))
-        every { wizardViewModel.nextStep() } just Runs
-        every { wizardViewModel.setName(any()) } answers {
-            wizardState.value = wizardState.value.copy(name = firstArg())
-        }
+        renderWizard(
+            OfflineMapDownloadState(step = DownloadWizardStep.CONFIRM),
+            actions =
+                OfflineMapDownloadActions(
+                    setName = { name ->
+                        nameChanges += name
+                        wizardState.value = wizardState.value.copy(name = name)
+                    },
+                    nextStep = { nextFires++ },
+                ),
+        )
 
         val download =
             composeTestRule.onNodeWithText(resText(R.string.offline_map_download_download_button), substring = false)
@@ -1688,11 +1710,11 @@ class OfflineMapDownloadScreenTest {
         coordinateField(resText(R.string.offline_map_download_region_name_label)).performTextInput("Home Area")
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { wizardViewModel.setName("Home Area") }
+        assertEquals(listOf("Home Area"), nameChanges)
         download.assertIsEnabled()
         download.performSemanticsAction(SemanticsActions.OnClick)
 
-        verify(exactly = 1) { wizardViewModel.nextStep() }
+        assertEquals(1, nextFires)
     }
 
     @Test
@@ -1703,22 +1725,29 @@ class OfflineMapDownloadScreenTest {
                 latitude = 45.5122,
                 longitude = -122.6587,
             )
-        renderWizard(OfflineMapDownloadState())
-        every { wizardViewModel.setAddressQuery(any()) } answers {
-            wizardState.value = wizardState.value.copy(addressQuery = firstArg())
-        }
-        every { wizardViewModel.searchAddress() } answers {
-            wizardState.value = wizardState.value.copy(addressSearchResults = listOf(portland))
-        }
-        every { wizardViewModel.selectAddressResult(any()) } answers {
-            val result: AddressSearchResult = firstArg()
-            wizardState.value =
-                wizardState.value.copy(
-                    centerLatitude = result.latitude,
-                    centerLongitude = result.longitude,
-                    addressSearchResults = emptyList(),
-                )
-        }
+        renderWizard(
+            OfflineMapDownloadState(),
+            actions =
+                OfflineMapDownloadActions(
+                    setAddressQuery = { query ->
+                        addressQueries += query
+                        wizardState.value = wizardState.value.copy(addressQuery = query)
+                    },
+                    searchAddress = {
+                        searchFires++
+                        wizardState.value = wizardState.value.copy(addressSearchResults = listOf(portland))
+                    },
+                    selectAddressResult = { result ->
+                        selectedResults += result
+                        wizardState.value =
+                            wizardState.value.copy(
+                                centerLatitude = result.latitude,
+                                centerLongitude = result.longitude,
+                                addressSearchResults = emptyList(),
+                            )
+                    },
+                ),
+        )
 
         addressField().performTextInput("Portland")
         composeTestRule
@@ -1731,8 +1760,8 @@ class OfflineMapDownloadScreenTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { wizardViewModel.setAddressQuery("Portland") }
-        verify(exactly = 1) { wizardViewModel.selectAddressResult(portland) }
+        assertEquals(listOf("Portland"), addressQueries)
+        assertEquals(listOf(portland), selectedResults)
         composeTestRule
             .onNodeWithText(resText(R.string.offline_map_download_location_set, "45.5122", "-122.6587"))
             .assertExists()
@@ -1740,16 +1769,13 @@ class OfflineMapDownloadScreenTest {
 
     @Test
     fun screen_updateRegionIdInitialisesTheWizardOnce() {
-        val regionId = slot<Long>()
         renderWizard(
             OfflineMapDownloadState(),
             updateRegionId = 7L,
-            configure = { every { it.initForUpdate(any()) } just Runs },
         )
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { wizardViewModel.initForUpdate(capture(regionId)) }
-        assertEquals(7L, regionId.captured)
+        assertEquals(listOf(7L), initForUpdates)
 
         // A region id is a one-shot initialisation, not a subscription: had the screen kept calling
         // `initForUpdate` on every wizard-state change, this is where a user's in-progress edits would
@@ -1757,7 +1783,7 @@ class OfflineMapDownloadScreenTest {
         wizardState.value = OfflineMapDownloadState(step = DownloadWizardStep.CONFIRM, name = "Edited Area")
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { wizardViewModel.initForUpdate(any()) }
+        assertEquals(1, initForUpdates.size)
         composeTestRule.onNodeWithText(resText(R.string.offline_map_download_name_title)).assertIsDisplayed()
     }
 
@@ -1767,7 +1793,7 @@ class OfflineMapDownloadScreenTest {
         renderWizard(OfflineMapDownloadState())
         composeTestRule.waitForIdle()
 
-        verify(exactly = 0) { wizardViewModel.initForUpdate(any()) }
+        assertEquals(0, initForUpdates.size)
         composeTestRule
             .onNodeWithText(resText(R.string.offline_map_download_location_subtitle))
             .assertExists()
@@ -1797,21 +1823,20 @@ class OfflineMapDownloadScreenTest {
     fun screen_errorMessageIsSnackBarredAndClearedOnlyAfterItHasBeenShown() {
         renderWizard(
             OfflineMapDownloadState(errorMessage = UiMessage.Raw("Tile fetch failed")),
-            configure = { every { it.clearError() } just Runs },
         )
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Tile fetch failed").assertIsDisplayed()
         // `showSnackbar` suspends until the snackbar has left the screen, so while it is up the error
         // must still belong to the ViewModel: clearing it here would drop the message unseen.
-        verify(exactly = 0) { wizardViewModel.clearError() }
+        assertEquals(0, clearErrorFires)
 
         // SnackbarDuration.Short plus the snackbar's own enter and exit animations.
         val snackbarSettleMs = 6_000L
         composeTestRule.mainClock.advanceTimeBy(snackbarSettleMs)
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { wizardViewModel.clearError() }
+        assertEquals(1, clearErrorFires)
     }
 
     @Test
@@ -1830,7 +1855,6 @@ class OfflineMapDownloadScreenTest {
             onNavigateBack = { exits++ },
         )
 
-        every { wizardViewModel.cancelDownload() } just Runs
         openCancelDialog()
         composeTestRule
             .onNodeWithText(resText(R.string.offline_map_download_cancel_dialog_continue), substring = false)
@@ -1838,7 +1862,7 @@ class OfflineMapDownloadScreenTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText(resText(R.string.offline_map_download_cancel_dialog_title)).assertDoesNotExist()
-        verify(exactly = 0) { wizardViewModel.cancelDownload() }
+        assertEquals(0, cancelDownloadFires)
         assertEquals(0, exits)
 
         openCancelDialog()
@@ -1847,7 +1871,7 @@ class OfflineMapDownloadScreenTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         composeTestRule.waitForIdle()
 
-        verify(exactly = 1) { wizardViewModel.cancelDownload() }
+        assertEquals(1, cancelDownloadFires)
         assertEquals(1, exits)
         composeTestRule.onNodeWithText(resText(R.string.offline_map_download_cancel_dialog_title)).assertDoesNotExist()
     }

@@ -15,7 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.rns.host.ble.util.BlePermissionManager
 
 /**

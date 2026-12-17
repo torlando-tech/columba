@@ -24,7 +24,7 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.util.LocationPermissionManager
 
 /**

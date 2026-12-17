@@ -116,6 +116,30 @@ class MicronImageBlockSemanticsTest {
     @Test
     fun snapshot_longPressActionSheetOfLoadedImage() {
         show(PageImageStatus.LOADED, file = imageFile)
+        // Determinism guard shared with MicronImageBlockTest: after a dialog-heavy class has
+        // run in the same forked JVM, the first composition can sit on a zero-size layout pass
+        // and `down(center)` on an empty node is silently a no-op. Wait for real bounds, and
+        // re-inject once if the sheet is still absent.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule
+                .onAllNodesWithTag(LOADED_TAG)
+                .fetchSemanticsNodes()
+                .firstOrNull()
+                ?.boundsInRoot
+                ?.let { !it.isEmpty } == true
+        }
+        performLongPress()
+        if (composeRule.onAllNodesWithTag(SHEET_TAG).fetchSemanticsNodes().isEmpty()) {
+            performLongPress()
+        }
+        composeRule.waitForIdle()
+
+        val tree = composeRule.onAllNodesWithTag(SHEET_TAG)[0].snapshotTree()
+        expects(tree, ALT, saveToGallery(), reloadImage(), copyImageLink())
+        assertGolden("MicronImageBlock-actionSheet", tree)
+    }
+
+    private fun performLongPress() {
         // A long press by event time: down, past ViewConfiguration's long-press timeout, up.
         composeRule.onNodeWithTag(LOADED_TAG).performTouchInput {
             down(center)
@@ -123,10 +147,6 @@ class MicronImageBlockSemanticsTest {
             up()
         }
         composeRule.waitForIdle()
-
-        val tree = composeRule.onAllNodesWithTag(SHEET_TAG)[0].snapshotTree()
-        expects(tree, ALT, saveToGallery(), reloadImage(), copyImageLink())
-        assertGolden("MicronImageBlock-actionSheet", tree)
     }
 
     private fun show(

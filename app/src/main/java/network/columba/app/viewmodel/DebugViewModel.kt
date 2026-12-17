@@ -24,36 +24,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import javax.inject.Inject
 
-@androidx.compose.runtime.Immutable
-data class DebugInfo(
-    val isLoading: Boolean = true,
-    val initialized: Boolean = false,
-    val reticulumAvailable: Boolean = false,
-    val storagePath: String = "",
-    val interfaceCount: Int = 0,
-    val interfaces: List<InterfaceInfo> = emptyList(),
-    val error: UiMessage? = null,
-    val transportEnabled: Boolean = false,
-    val multicastLockHeld: Boolean = false,
-    val wakeLockHeld: Boolean = false,
-    // Process persistence debug info
-    val heartbeatAgeSeconds: Long = -1,
-    val healthCheckRunning: Boolean = false,
-    val networkMonitorRunning: Boolean = false,
-    val maintenanceRunning: Boolean = false,
-    val lastLockRefreshAgeSeconds: Long = -1,
-    val failedInterfaceCount: Int = 0,
-)
-
-@androidx.compose.runtime.Immutable
-data class InterfaceInfo(
-    val name: String,
-    val type: String,
-    val online: Boolean,
-    // Error message if interface failed to initialize
-    val error: String? = null,
-)
-
 /**
  * Determines if an interface row should be clickable in the UI.
  * Clickable when offline or when it has an error.
@@ -84,13 +54,6 @@ internal fun InterfaceInfo.getIconType(): InterfaceIconType =
         error != null -> InterfaceIconType.ERROR
         else -> InterfaceIconType.WARNING
     }
-
-@androidx.compose.runtime.Immutable
-data class TestAnnounceResult(
-    val success: Boolean,
-    val hexHash: String? = null,
-    val error: String? = null,
-)
 
 @Suppress("TooManyFunctions") // Debug-related utilities naturally group together
 @HiltViewModel

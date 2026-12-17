@@ -115,6 +115,7 @@ import network.columba.app.rns.host.ReticulumService
 import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.components.LocalWindowSize
+import network.columba.app.ui.components.rememberBluetoothPermissionController
 import network.columba.app.ui.components.OfflineModeBanner
 import network.columba.app.ui.screens.AnnounceDetailScreen
 import network.columba.app.ui.screens.AnnounceFilterScreen
@@ -165,10 +166,15 @@ import network.columba.app.viewmodel.MessagingViewModel
 import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
 import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.viewmodel.AnnounceStreamViewModel
+import network.columba.app.viewmodel.IdentityManagerViewModel
+import network.columba.app.viewmodel.ManagedIdentity
+import network.columba.app.viewmodel.MigrationViewModel
+import network.columba.app.viewmodel.MyIdentityState
 import network.columba.app.viewmodel.NewCallPickerViewModel
 import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NotificationSettingsViewModel
@@ -181,6 +187,33 @@ import network.columba.app.rns.api.model.CallState
 import network.columba.app.security.AppLockController
 import network.columba.app.ui.screens.LockScreen
 import javax.inject.Inject
+
+// Collects the :app-resident IdentityUnlockViewModel and wires the hoisted
+// screen's state+callbacks seam.
+@Composable
+private fun IdentityUnlockDestination(
+    onResolved: () -> Unit,
+    onCancel: (() -> Unit)?,
+    unlockViewModel: IdentityUnlockViewModel,
+) {
+    val uiState by unlockViewModel.uiState.collectAsState()
+    val activeIdentity by unlockViewModel.activeIdentity.collectAsState()
+    val startFreshRequiresPassword by unlockViewModel.startFreshRequiresPassword.collectAsState()
+    IdentityUnlockScreen(
+        onResolved = onResolved,
+        onCancel = onCancel,
+        uiState = uiState,
+        activeIdentityName = activeIdentity?.displayName,
+        activeIdentityHash = activeIdentity?.identityHash,
+        startFreshRequiresPassword = startFreshRequiresPassword,
+        onImportIdentityFile = unlockViewModel::importIdentityFile,
+        onDismissError = unlockViewModel::dismissError,
+        onCancelHashMismatch = unlockViewModel::cancelHashMismatch,
+        onContinuePortableImport = unlockViewModel::continuePortableImport,
+        onStartFresh = unlockViewModel::startFresh,
+        onConfirmStartFresh = unlockViewModel::confirmStartFresh,
+    )
+}
 
 /**
  * Main activity for the Columba LXMF Messenger application.
@@ -440,12 +473,14 @@ class MainActivity : FragmentActivity() {
         var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
         if (showingLockRecovery) {
             val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
-            IdentityUnlockScreen(
+            val unlockViewModel: IdentityUnlockViewModel = hiltViewModel()
+            IdentityUnlockDestination(
                 onResolved = {
                     showingLockRecovery = false
                     appUnlockViewModel.onRecoveryResolved()
                 },
                 onCancel = { showingLockRecovery = false },
+                unlockViewModel = unlockViewModel,
             )
         } else {
             LockScreen(onRecover = { showingLockRecovery = true })
@@ -1399,6 +1434,67 @@ fun ColumbaNavigation(
         )
     }
 
+    // The Identity/Network Status tab's navigation destination: collects the
+    // :app-resident ViewModels and wires IdentityScreen's state+callbacks seam.
+    @Composable
+    fun IdentityNetworkStatusDestination(onBackClick: () -> Unit) {
+        val debugViewModel: DebugViewModel = hiltViewModel()
+        val bleConnectionsViewModel: network.columba.app.viewmodel.BleConnectionsViewModel =
+            hiltViewModel()
+        val debugInfo by debugViewModel.debugInfo.collectAsState()
+        val networkStatus by debugViewModel.networkStatus.collectAsState()
+        val testResult by debugViewModel.testAnnounceResult.collectAsState()
+        val isRestarting by debugViewModel.isRestarting.collectAsState()
+        val bleConnectionsState by bleConnectionsViewModel.uiState.collectAsState()
+        // The Bluetooth permission controller stays :app-resident (it needs
+        // :rns-host's BlePermissionManager); the moved IdentityScreen consumes
+        // its two outcomes as plain callbacks.
+        val btEnableLauncher =
+            rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                // Bluetooth state will be updated automatically via flow
+                Log.d("IdentityScreen", "Bluetooth enable result: ${result.resultCode}")
+            }
+        val btController = rememberBluetoothPermissionController(
+            onEnableRequested = { _ ->
+                bleConnectionsViewModel.getEnableBluetoothIntent()?.let { intent ->
+                    btEnableLauncher.launch(intent)
+                }
+            },
+            onOpenSettingsRequested = { ctx ->
+                ctx.startActivity(bleConnectionsViewModel.getBluetoothSettingsIntent())
+            },
+        )
+        IdentityScreen(
+            onBackClick = onBackClick,
+            debugInfo = debugInfo,
+            networkStatus = networkStatus,
+            testResult = testResult,
+            isRestarting = isRestarting,
+            isSharedInstance = settingsState.isSharedInstance,
+            sharedInstanceOnline = settingsState.sharedInstanceOnline,
+            bleConnectionsState = bleConnectionsState,
+            onRefreshDebugInfo = debugViewModel::refreshDebugInfo,
+            onShutdownService = debugViewModel::shutdownService,
+            onRestartService = debugViewModel::restartService,
+            onCreateTestAnnounce = debugViewModel::createTestAnnounce,
+            onClearTestResult = debugViewModel::clearTestResult,
+            onFindInterfaceId = { debugViewModel.findInterfaceIdByName(it) },
+            onEnableBluetooth = btController.onEnableClick,
+            onOpenBluetoothSettings = btController.onOpenSettingsClick,
+            onNavigateToBleStatus = {
+                navController.navigate("ble_connection_status")
+            },
+            onNavigateToInterfaceStats = { interfaceId ->
+                navController.navigate("interface_stats/$interfaceId")
+            },
+            onNavigateToInterfaceManagement = {
+                navController.navigate("interface_management")
+            },
+        )
+    }
+
     // The Contacts tab's navigation destination: collects the :app-resident
     // ViewModels and wires ContactsScreen's state+callbacks seam. The Network
     // tab's announce stream stays :app-resident (AnnounceStreamViewModel +
@@ -1488,7 +1584,8 @@ fun ColumbaNavigation(
                                 OnboardingBinding(navController)
                             }
                             appComposable(AppDestination.IDENTITY_UNLOCK) {
-                                network.columba.app.ui.screens.IdentityUnlockScreen(
+                                val unlockViewModel: IdentityUnlockViewModel = hiltViewModel()
+                                IdentityUnlockDestination(
                                     onResolved = {
                                         // ColumbaApplication bailed out of Reticulum init when
                                         // the key decrypt failed at cold-start. Now that the
@@ -1501,6 +1598,8 @@ fun ColumbaNavigation(
                                             popUpTo(Screen.IdentityUnlock.route) { inclusive = true }
                                         }
                                     },
+                                    onCancel = null,
+                                    unlockViewModel = unlockViewModel,
                                 )
                             }
 
@@ -1743,18 +1842,8 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.IDENTITY) {
-                                IdentityScreen(
+                                IdentityNetworkStatusDestination(
                                     onBackClick = { navController.popBackStack() },
-                                    settingsViewModel = settingsViewModel,
-                                    onNavigateToBleStatus = {
-                                        navController.navigate("ble_connection_status")
-                                    },
-                                    onNavigateToInterfaceStats = { interfaceId ->
-                                        navController.navigate("interface_stats/$interfaceId")
-                                    },
-                                    onNavigateToInterfaceManagement = {
-                                        navController.navigate("interface_management")
-                                    },
                                 )
                             }
 
@@ -2405,15 +2494,87 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val base32Key = backStackEntry.arguments?.getString("base32Key")
+                                val identityManagerViewModel: IdentityManagerViewModel = hiltViewModel()
+                                val managedIdentities by identityManagerViewModel.identities.collectAsState()
+                                val activeManaged by identityManagerViewModel.activeIdentity.collectAsState()
+                                val managerUiState by identityManagerViewModel.uiState.collectAsState()
                                 IdentityManagerScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     prefilledBase32Key = base32Key,
+                                    identities =
+                                        managedIdentities.map { entity ->
+                                            ManagedIdentity(
+                                                identityHash = entity.identityHash,
+                                                displayName = entity.displayName,
+                                                filePath = entity.filePath,
+                                                lastUsedTimestamp = entity.lastUsedTimestamp,
+                                            )
+                                        },
+                                    activeIdentity =
+                                        activeManaged?.let { entity ->
+                                            ManagedIdentity(
+                                                identityHash = entity.identityHash,
+                                                displayName = entity.displayName,
+                                                filePath = entity.filePath,
+                                                lastUsedTimestamp = entity.lastUsedTimestamp,
+                                            )
+                                        },
+                                    uiState = managerUiState,
+                                    onCreateIdentity = identityManagerViewModel::createNewIdentity,
+                                    onSwitchToIdentity = { hash, password ->
+                                        if (password == null) {
+                                            identityManagerViewModel.switchToIdentity(hash)
+                                        } else {
+                                            identityManagerViewModel.switchToIdentity(hash, password)
+                                        }
+                                    },
+                                    onDeleteIdentity = identityManagerViewModel::deleteIdentity,
+                                    onRenameIdentity = identityManagerViewModel::renameIdentity,
+                                    onImportIdentity = identityManagerViewModel::importIdentity,
+                                    onImportIdentityFromBase32 = identityManagerViewModel::importIdentityFromBase32,
+                                    onImportIdentityFromBackup = identityManagerViewModel::importIdentityFromBackup,
+                                    onRequestExport = { hash, filePath, asText ->
+                                        identityManagerViewModel.requestExport(hash, filePath, asText)
+                                    },
+                                    onContinueExport = { hash, filePath, asText, password ->
+                                        identityManagerViewModel.continueExport(hash, filePath, asText, password)
+                                    },
+                                    onContinueEncryptedImport = identityManagerViewModel::continueEncryptedImport,
+                                    onSetPasswordProtection = identityManagerViewModel::setPasswordProtection,
+                                    onChangeProtectionPassword = identityManagerViewModel::changeProtectionPassword,
+                                    onRemovePasswordProtection = identityManagerViewModel::removePasswordProtection,
+                                    onIsIdentityPasswordProtected = { hash ->
+                                        identityManagerViewModel.isIdentityPasswordProtected(hash)
+                                    },
+                                    onSaveExportedIdentityToFile = identityManagerViewModel::saveExportedIdentityToFile,
+                                    onResetUiState = identityManagerViewModel::resetUiState,
                                 )
                             }
 
                             appComposable(AppDestination.MIGRATION) {
+                                val migrationViewModel: MigrationViewModel = hiltViewModel()
+                                val migrationContext = androidx.compose.ui.platform.LocalContext.current
+                                val migrationUiState by migrationViewModel.uiState.collectAsState()
+                                val exportProgress by migrationViewModel.exportProgress.collectAsState()
+                                val importProgress by migrationViewModel.importProgress.collectAsState()
+                                val exportPreview by migrationViewModel.exportPreview.collectAsState()
+                                val includeAttachments by migrationViewModel.includeAttachments.collectAsState()
                                 MigrationScreen(
                                     onNavigateBack = { navController.popBackStack() },
+                                    uiState = migrationUiState,
+                                    exportProgress = exportProgress,
+                                    importProgress = importProgress,
+                                    exportPreview = exportPreview,
+                                    includeAttachments = includeAttachments,
+                                    onSaveExportToFile = { migrationViewModel.saveExportToFile(migrationContext.contentResolver, it) },
+                                    onPreviewImport = { uri, password -> migrationViewModel.previewImport(uri, password) },
+                                    onImportData = { uri, password -> migrationViewModel.importData(uri, password) },
+                                    onExportData = migrationViewModel::exportData,
+                                    onSetIncludeAttachments = migrationViewModel::setIncludeAttachments,
+                                    onExportSaveDialogLaunched = migrationViewModel::onExportSaveDialogLaunched,
+                                    onResetState = migrationViewModel::resetState,
+                                    onSubmitIdentityPassword = migrationViewModel::submitIdentityPassword,
+                                    onIdentityPasswordDismissed = migrationViewModel::onIdentityPasswordDismissed,
                                     onImportComplete = {
                                         // Service restart is handled by MigrationViewModel,
                                         // just navigate to chats after import completes
@@ -2431,28 +2592,36 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.MY_IDENTITY) {
+                                // Collect the :app-resident ViewModels and map their
+                                // flows into MyIdentityScreen's state+callbacks seam.
+                                val debugViewModel: DebugViewModel = hiltViewModel()
+                                val identityHash by debugViewModel.identityHash.collectAsState()
+                                val destinationHash by debugViewModel.destinationHash.collectAsState()
+                                val publicKey by debugViewModel.publicKey.collectAsState()
+                                val qrCodeData by debugViewModel.qrCodeData.collectAsState()
+                                val myIdentityState =
+                                    MyIdentityState(
+                                        displayName = settingsState.displayName,
+                                        defaultDisplayName = settingsState.defaultDisplayName,
+                                        iconName = settingsState.iconName,
+                                        iconForegroundColor = settingsState.iconForegroundColor,
+                                        iconBackgroundColor = settingsState.iconBackgroundColor,
+                                        identityHash = identityHash,
+                                        destinationHash = destinationHash,
+                                        publicKey = publicKey,
+                                        qrCodeData = qrCodeData,
+                                    )
                                 MyIdentityScreen(
                                     onNavigateBack = { navController.popBackStack() },
-                                    settingsViewModel = settingsViewModel,
-                                    onNavigateToIdentityManager = {
-                                        navController.navigate("identity_manager")
-                                    },
+                                    state = myIdentityState,
+                                    onSaveDisplayName = settingsViewModel::updateDisplayName,
+                                    onSaveIconAppearance = settingsViewModel::updateIconAppearance,
                                 )
                             }
 
                             appComposable(AppDestination.NETWORK_STATUS) {
-                                IdentityScreen(
+                                IdentityNetworkStatusDestination(
                                     onBackClick = { navController.popBackStack() },
-                                    settingsViewModel = settingsViewModel,
-                                    onNavigateToBleStatus = {
-                                        navController.navigate("ble_connection_status")
-                                    },
-                                    onNavigateToInterfaceStats = { interfaceId ->
-                                        navController.navigate("interface_stats/$interfaceId")
-                                    },
-                                    onNavigateToInterfaceManagement = {
-                                        navController.navigate("interface_management")
-                                    },
                                 )
                             }
 

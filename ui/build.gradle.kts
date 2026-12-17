@@ -83,6 +83,8 @@ dependencies {
     // Copied from :app — migrated components use material/lucide icons.
     implementation("com.composables:icons-lucide-android:2.2.1")
     implementation(libs.zxing.core)
+    // Copied from :app — ExportCredentialPrompt (migration/export device-credential gate).
+    implementation("androidx.biometric:biometric:1.4.0")
     // Copied from :app — MarkdownMessageText renders markdown via mikepenz renderer.
     implementation(libs.markdown.renderer.m3)
     implementation(libs.markdown.renderer.code)

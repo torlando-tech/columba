@@ -160,6 +160,9 @@ import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
 import network.columba.app.nomadnet.NomadNetShortcutPinner
 import network.columba.app.viewmodel.AnnounceStreamViewModel
+import network.columba.app.viewmodel.FlasherViewModel
+import network.columba.app.viewmodel.PyxisUpdaterViewModel
+import network.columba.app.viewmodel.RNodeWizardViewModel
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.CallViewModel
@@ -2177,11 +2180,14 @@ fun ColumbaNavigation(
                                         },
                                     ),
                             ) { backStackEntry ->
+                                val pyxisViewModel: PyxisUpdaterViewModel = hiltViewModel()
                                 PyxisUpdaterScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     initialPackageUri = backStackEntry.arguments?.getString("packageUri"),
                                     initialDeviceId =
                                         backStackEntry.arguments?.getInt("usbDeviceId")?.takeIf { it >= 0 },
+                                    state = pyxisViewModel.state.collectAsState().value,
+                                    actions = pyxisViewModel,
                                 )
                             }
 
@@ -2219,6 +2225,7 @@ fun ColumbaNavigation(
                                 val skipDetection = backStackEntry.arguments?.getBoolean("skipDetection") ?: false
                                 val tncConfigOnly = backStackEntry.arguments?.getBoolean("tncConfigOnly") ?: false
                                 val usbDeviceId = backStackEntry.arguments?.getInt("usbDeviceId") ?: -1
+                                val flasherViewModel: FlasherViewModel = hiltViewModel()
                                 RNodeFlasherScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onComplete = { navController.popBackStack() },
@@ -2228,6 +2235,8 @@ fun ColumbaNavigation(
                                     skipDetection = skipDetection,
                                     tncConfigOnly = tncConfigOnly,
                                     preselectedUsbDeviceId = if (usbDeviceId > 0) usbDeviceId else null,
+                                    state = flasherViewModel.state.collectAsState().value,
+                                    actions = flasherViewModel,
                                 )
                             }
 
@@ -2468,6 +2477,7 @@ fun ColumbaNavigation(
                                 val loraBandwidth = backStackEntry.arguments?.getInt("loraBandwidth") ?: -1
                                 val loraSf = backStackEntry.arguments?.getInt("loraSf") ?: -1
                                 val loraCr = backStackEntry.arguments?.getInt("loraCr") ?: -1
+                                val wizardViewModel: RNodeWizardViewModel = hiltViewModel()
                                 network.columba.app.ui.screens.rnode.RNodeWizardScreen(
                                     editingInterfaceId = if (interfaceId >= 0) interfaceId else null,
                                     repairPairing = repairPairing,
@@ -2489,6 +2499,8 @@ fun ColumbaNavigation(
                                             navController.completeCurrentFlow(AppDestination.RNODE_WIZARD)
                                         }
                                     },
+                                    state = wizardViewModel.state.collectAsState().value,
+                                    actions = wizardViewModel,
                                 )
                             }
 

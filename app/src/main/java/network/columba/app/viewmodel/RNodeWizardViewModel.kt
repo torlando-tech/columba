@@ -65,212 +65,24 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
 import java.util.regex.Pattern
+import network.columba.app.rns.host.ble.util.BlePermissionManager
+import network.columba.app.ui.screens.rnode.RNodeWizardActions
 import javax.inject.Inject
-
-/**
- * Wizard step enumeration.
- */
-enum class WizardStep {
-    DEVICE_DISCOVERY,
-    REGION_SELECTION,
-    MODEM_PRESET,
-    FREQUENCY_SLOT,
-    REVIEW_CONFIGURE,
-}
-
-/**
- * Connection type for RNode devices.
- */
-enum class RNodeConnectionType {
-    BLUETOOTH, // Classic or BLE Bluetooth
-    TCP_WIFI, // TCP over WiFi
-    USB_SERIAL, // USB Serial (CDC-ACM, FTDI, CP210x, CH340, etc.)
-}
-
-/** Default interface name - used to detect if user has customized it */
-private const val DEFAULT_INTERFACE_NAME = "RNode LoRa"
-
-/**
- * Regulatory limits for a frequency region.
- * Used to validate user input against regional regulations.
- */
-data class RegionLimits(
-    val maxTxPower: Int,
-    val minFrequency: Long,
-    val maxFrequency: Long,
-    val dutyCycle: Int,
-)
-
-/**
- * Control-flow phase of USB-assisted Bluetooth pairing. The UI renders
- * [RNodeWizardState.usbPairingStatus]; comparisons check this phase instead
- * of the display text (i18n ticket 02).
- */
-enum class UsbPairingPhase { AwaitingPin, Scanning, Pairing, Done, Failed }
-
-/**
- * State for the RNode setup wizard.
- */
-@androidx.compose.runtime.Immutable
-data class RNodeWizardState(
-    // Wizard navigation
-    val currentStep: WizardStep = WizardStep.DEVICE_DISCOVERY,
-    // Edit mode
-    val editingInterfaceId: Long? = null,
-    val isEditMode: Boolean = false,
-    val isPairingRepairMode: Boolean = false,
-    val pairingRepairDeviceName: String? = null,
-    val pairingRepairDeviceAddress: String? = null,
-    // Transport mode - sends TNC KISS commands instead of saving interface config
-    val transportMode: Boolean = false,
-    val transportConfiguring: Boolean = false,
-    val transportConfigError: UiMessage? = null,
-    // Step 1: Device Discovery
-    val connectionType: RNodeConnectionType = RNodeConnectionType.BLUETOOTH,
-    val isScanning: Boolean = false,
-    val discoveredDevices: List<DiscoveredRNode> = emptyList(),
-    val selectedDevice: DiscoveredRNode? = null,
-    val scanError: UiMessage? = null,
-    val showManualEntry: Boolean = false,
-    val manualDeviceName: String = "",
-    val manualDeviceNameError: UiMessage? = null,
-    val manualDeviceNameWarning: UiMessage? = null,
-    val manualBluetoothType: BluetoothType = BluetoothType.CLASSIC,
-    val isPairingInProgress: Boolean = false,
-    val pairingError: UiMessage? = null,
-    val pairingTimeRemaining: Int = 0,
-    val lastPairingDeviceAddress: String? = null,
-    val isWaitingForReconnect: Boolean = false,
-    val reconnectDeviceName: String? = null,
-    // TCP/WiFi connection fields
-    val tcpHost: String = "",
-    val tcpPort: String = "7633",
-    val isTcpValidating: Boolean = false,
-    val tcpValidationSuccess: Boolean? = null,
-    val tcpValidationError: UiMessage? = null,
-    // USB Serial connection fields
-    val usbDevices: List<network.columba.app.data.model.DiscoveredUsbDevice> = emptyList(),
-    val selectedUsbDevice: network.columba.app.data.model.DiscoveredUsbDevice? = null,
-    val isUsbScanning: Boolean = false,
-    val usbScanError: UiMessage? = null,
-    val isRequestingUsbPermission: Boolean = false,
-    // Bluetooth pairing via USB mode
-    val isUsbPairingMode: Boolean = false,
-    val usbBluetoothPin: String? = null,
-    val usbPairingStatus: UiMessage? = null,
-    val usbPairingPhase: UsbPairingPhase? = null,
-    val showManualPinEntry: Boolean = false,
-    val manualPinInput: String = "",
-    // USB-assisted Bluetooth pairing (from Bluetooth tab)
-    val isUsbAssistedPairingActive: Boolean = false,
-    val usbAssistedPairingDevices: List<network.columba.app.data.model.DiscoveredRNode> = emptyList(),
-    val usbAssistedPairingPin: String? = null,
-    // Companion Device Association (Android 12+)
-    val isAssociating: Boolean = false,
-    val pendingAssociationIntent: IntentSender? = null,
-    val associationError: UiMessage? = null,
-    // Step 2: Region/Frequency Selection
-    val searchQuery: String = "",
-    val selectedCountry: String? = null,
-    // Legacy: popular local presets
-    val selectedPreset: RNodeRegionalPreset? = null,
-    // New: frequency band selection
-    val selectedFrequencyRegion: FrequencyRegion? = null,
-    val isCustomMode: Boolean = false,
-    // Collapsible section for local presets
-    val showPopularPresets: Boolean = false,
-    // Step 3: Modem Preset Selection
-    val selectedModemPreset: ModemPreset = ModemPreset.DEFAULT,
-    // Step 4: Frequency Slot Selection
-    // Default Meshtastic slot
-    val selectedSlot: Int = 20,
-    // Set when a preset is selected that doesn't align with slots
-    val customFrequency: Long? = null,
-    // The preset selected on slot page
-    val selectedSlotPreset: RNodeRegionalPreset? = null,
-    // Step 5: Review & Configure
-    val interfaceName: String = DEFAULT_INTERFACE_NAME,
-    // US default
-    val frequency: String = "914875000",
-    // Long Fast default
-    val bandwidth: String = "250000",
-    // Long Fast default
-    val spreadingFactor: String = "11",
-    // Long Fast default (4/5)
-    val codingRate: String = "5",
-    // Safe default for all devices
-    val txPower: String = "17",
-    val stAlock: String = "",
-    val ltAlock: String = "",
-    val interfaceMode: String = "boundary",
-    val showAdvancedSettings: Boolean = false,
-    // Display logo on RNode screen
-    val enableFramebuffer: Boolean = true,
-    // IFAC (Interface Access Code) authentication
-    val networkName: String = "",
-    val passphrase: String = "",
-    val passphraseVisible: Boolean = false,
-    // Network transport restriction (TCP-only field; ignored when connectionType != TCP_WIFI)
-    val networkRestriction: String = NetworkRestriction.ANY.value,
-    // Validation errors
-    val nameError: UiMessage? = null,
-    val frequencyError: UiMessage? = null,
-    val bandwidthError: UiMessage? = null,
-    val txPowerError: UiMessage? = null,
-    val spreadingFactorError: UiMessage? = null,
-    val codingRateError: UiMessage? = null,
-    val stAlockError: UiMessage? = null,
-    val ltAlockError: UiMessage? = null,
-    // Regulatory warning
-    val showRegulatoryWarning: Boolean = false,
-    val regulatoryWarningMessage: UiMessage? = null,
-    // Save state
-    val isSaving: Boolean = false,
-    val saveError: UiMessage? = null,
-    val saveSuccess: Boolean = false,
-    // Pending LoRa params from discovered interfaces (applied when reaching Review step)
-    val pendingFrequency: Long? = null,
-    val pendingBandwidth: Int? = null,
-    val pendingSpreadingFactor: Int? = null,
-    val pendingCodingRate: Int? = null,
-    val hasPendingParams: Boolean = false,
-    // Track if user skipped region selection (for back navigation)
-    val skippedRegionSelection: Boolean = false,
-) {
-    /**
-     * Returns the appropriate interface name for a device.
-     * If user hasn't customized the name (still default), generates "RNode <identifier> <BLE|BT>".
-     * Otherwise preserves the user's custom name.
-     */
-    fun defaultInterfaceNameFor(device: DiscoveredRNode): String =
-        if (interfaceName == DEFAULT_INTERFACE_NAME) {
-            val identifier =
-                device.name
-                    .removePrefix("RNode ")
-                    .trim()
-                    .ifEmpty { device.name }
-            val suffix = if (device.type == BluetoothType.BLE) "BLE" else "BT"
-            "RNode $identifier $suffix"
-        } else {
-            interfaceName
-        }
-
-    fun interfaceNameAfterSelecting(device: DiscoveredRNode): String =
-        if (isPairingRepairMode) interfaceName else defaultInterfaceNameFor(device)
-}
-
 /**
  * ViewModel for the RNode setup wizard.
  */
 @HiltViewModel
-@Suppress("LargeClass")
+@Suppress("LargeClass", "TooManyFunctions")
 class RNodeWizardViewModel
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
         private val interfaceRepository: InterfaceRepository,
         private val configManager: InterfaceConfigManager,
-    ) : ViewModel() {
+    ) : ViewModel(),
+        RNodeWizardActions {
+        override fun blePermissionsGranted(): Boolean = BlePermissionManager.hasAllPermissions(context)
+
         private val flasher by lazy {
             network.columba.app.rns.host.flasher
                 .RNodeFlasher(context)
@@ -361,9 +173,9 @@ class RNodeWizardViewModel
          * Initialize wizard for editing an existing RNode interface.
          */
         @Suppress("LongMethod", "CyclomaticComplexMethod") // Complex config mapping is inherent
-        fun loadExistingConfig(
+        override fun loadExistingConfig(
             interfaceId: Long,
-            repairPairing: Boolean = false,
+            repairPairing: Boolean,
         ) {
             if (repairPairing) {
                 _state.update {
@@ -558,7 +370,7 @@ class RNodeWizardViewModel
          * Set initial LoRa radio params from a discovered interface.
          * These will be applied when the user reaches the Review step.
          */
-        fun setInitialRadioParams(
+        override fun setInitialRadioParams(
             frequency: Long?,
             bandwidth: Int?,
             spreadingFactor: Int?,
@@ -584,7 +396,7 @@ class RNodeWizardViewModel
          * Apply pending LoRa params to the current configuration.
          * Called when entering the Review step to populate fields with discovered values.
          */
-        fun applyPendingParams() {
+        override fun applyPendingParams() {
             val currentState = _state.value
             if (!currentState.hasPendingParams) return
 
@@ -610,7 +422,7 @@ class RNodeWizardViewModel
 
         // ========== NAVIGATION ==========
 
-        fun goToStep(step: WizardStep) {
+        override fun goToStep(step: WizardStep) {
             // Apply pending params when transitioning to Review step
             if (step == WizardStep.REVIEW_CONFIGURE) {
                 applyPendingParams()
@@ -618,7 +430,7 @@ class RNodeWizardViewModel
             _state.update { it.copy(currentStep = step) }
         }
 
-        fun goToNextStep() {
+        override fun goToNextStep() {
             val currentState = _state.value
             if (pairingRepairCannotAdvance(currentState)) {
                 return
@@ -678,7 +490,7 @@ class RNodeWizardViewModel
             _state.update { it.copy(currentStep = nextStep) }
         }
 
-        fun goToPreviousStep() {
+        override fun goToPreviousStep() {
             val currentState = _state.value
             val prevStep =
                 when (currentState.currentStep) {
@@ -708,11 +520,11 @@ class RNodeWizardViewModel
         }
 
         /** Consumes the one-shot save completion before navigation removes this screen. */
-        fun consumeSaveSuccess() {
+        override fun consumeSaveSuccess() {
             _state.update { it.copy(saveSuccess = false) }
         }
 
-        fun canProceed(): Boolean {
+        override fun canProceed(): Boolean {
             val state = _state.value
             return when (state.currentStep) {
                 WizardStep.DEVICE_DISCOVERY -> canProceedFromDeviceDiscovery(state)
@@ -746,8 +558,10 @@ class RNodeWizardViewModel
             when (state.connectionType) {
                 RNodeConnectionType.TCP_WIFI -> state.tcpHost.isNotBlank()
                 RNodeConnectionType.BLUETOOTH -> canProceedWithBluetooth(state)
-                RNodeConnectionType.USB_SERIAL ->
-                    state.selectedUsbDevice != null && state.selectedUsbDevice.hasPermission
+                RNodeConnectionType.USB_SERIAL -> {
+                    val selectedUsbDevice = state.selectedUsbDevice
+                    selectedUsbDevice != null && selectedUsbDevice.hasPermission
+                }
             }
 
         private fun canProceedWithBluetooth(state: RNodeWizardState): Boolean {
@@ -839,7 +653,7 @@ class RNodeWizardViewModel
         /**
          * Get the number of available frequency slots for the current region/bandwidth.
          */
-        fun getNumSlots(): Int {
+        override fun getNumSlots(): Int {
             val region = _state.value.selectedFrequencyRegion ?: return 0
             val bandwidth = _state.value.selectedModemPreset.bandwidth
             return FrequencySlotCalculator.getNumSlots(region, bandwidth)
@@ -848,7 +662,7 @@ class RNodeWizardViewModel
         /**
          * Calculate the frequency for a given slot.
          */
-        fun getFrequencyForSlot(slot: Int): Long {
+        override fun getFrequencyForSlot(slot: Int): Long {
             val region = _state.value.selectedFrequencyRegion ?: return 0
             val bandwidth = _state.value.selectedModemPreset.bandwidth
             return FrequencySlotCalculator.calculateFrequency(region, bandwidth, slot)
@@ -857,7 +671,7 @@ class RNodeWizardViewModel
         /**
          * Get community slots for the current region.
          */
-        fun getCommunitySlots(): List<network.columba.app.data.model.CommunitySlot> {
+        override fun getCommunitySlots(): List<network.columba.app.data.model.CommunitySlot> {
             val region = _state.value.selectedFrequencyRegion ?: return emptyList()
             return CommunitySlots.forRegion(region.id)
         }
@@ -866,7 +680,7 @@ class RNodeWizardViewModel
          * Select a frequency slot.
          * Clears any custom frequency selection.
          */
-        fun selectSlot(slot: Int) {
+        override fun selectSlot(slot: Int) {
             val numSlots = getNumSlots()
             if (slot in 0 until numSlots) {
                 _state.update {
@@ -883,7 +697,7 @@ class RNodeWizardViewModel
          * Select a preset frequency directly (bypassing slot calculation).
          * Used when a preset's frequency doesn't align with slot boundaries.
          */
-        fun selectPresetFrequency(preset: RNodeRegionalPreset) {
+        override fun selectPresetFrequency(preset: RNodeRegionalPreset) {
             _state.update {
                 it.copy(
                     customFrequency = preset.frequency,
@@ -897,7 +711,7 @@ class RNodeWizardViewModel
          * These are community-tested configurations that can be used as slot suggestions.
          */
         @Suppress("CyclomaticComplexMethod", "ReturnCount")
-        fun getPopularPresetsForRegion(): List<RNodeRegionalPreset> {
+        override fun getPopularPresetsForRegion(): List<RNodeRegionalPreset> {
             val region = _state.value.selectedFrequencyRegion ?: return emptyList()
 
             // For 433 MHz bands, filter specifically for 433 MHz presets
@@ -987,7 +801,7 @@ class RNodeWizardViewModel
         // ========== STEP 1: DEVICE DISCOVERY ==========
 
         @SuppressLint("MissingPermission")
-        fun startDeviceScan() {
+        override fun startDeviceScan() {
             // Check for Bluetooth availability early before starting scan
             if (bluetoothAdapter == null) {
                 setScanError(UiMessage.Text(R.string.rnode_wizard_bt_unavailable))
@@ -1154,7 +968,7 @@ class RNodeWizardViewModel
          * Set the Bluetooth type for a device (user manual selection).
          * This caches the selection for future scans.
          */
-        fun setDeviceType(
+        override fun setDeviceType(
             device: DiscoveredRNode,
             type: BluetoothType,
         ) {
@@ -1367,7 +1181,7 @@ class RNodeWizardViewModel
          * Cancel the ongoing reconnect scan.
          * Called when user wants to stop waiting for the device.
          */
-        fun cancelReconnectScan() {
+        override fun cancelReconnectScan() {
             Log.d(TAG, "User cancelled reconnect scan")
             _state.update {
                 it.copy(
@@ -1378,7 +1192,7 @@ class RNodeWizardViewModel
             }
         }
 
-        fun selectDevice(device: DiscoveredRNode) {
+        override fun selectDevice(device: DiscoveredRNode) {
             if (!isEligibleRepairDevice(device)) return
             _state.update {
                 it.copy(
@@ -1481,7 +1295,7 @@ class RNodeWizardViewModel
         /**
          * Check if CompanionDeviceManager is available.
          */
-        fun isCompanionDeviceAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && companionDeviceManager != null
+        override fun isCompanionDeviceAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && companionDeviceManager != null
 
         /**
          * Request device association via CompanionDeviceManager.
@@ -1495,7 +1309,7 @@ class RNodeWizardViewModel
          * @param onFallback Called if CDM is not available (pre-Android 12)
          */
         @SuppressLint("MissingPermission")
-        fun requestDeviceAssociation(
+        override fun requestDeviceAssociation(
             device: DiscoveredRNode,
             onFallback: () -> Unit,
         ) {
@@ -1659,14 +1473,14 @@ class RNodeWizardViewModel
         /**
          * Called when the UI has launched the association IntentSender.
          */
-        fun onAssociationIntentLaunched() {
+        override fun onAssociationIntentLaunched() {
             _state.update { it.copy(pendingAssociationIntent = null) }
         }
 
         /**
          * Called when the user cancels the association picker.
          */
-        fun onAssociationCancelled() {
+        override fun onAssociationCancelled() {
             Log.d(TAG, "User cancelled association")
             _state.update {
                 it.copy(
@@ -1679,11 +1493,11 @@ class RNodeWizardViewModel
         /**
          * Clear association error.
          */
-        fun clearAssociationError() {
+        override fun clearAssociationError() {
             _state.update { it.copy(associationError = null) }
         }
 
-        fun showManualEntry() {
+        override fun showManualEntry() {
             if (_state.value.isPairingRepairMode) return
             _state.update {
                 it.copy(
@@ -1693,7 +1507,7 @@ class RNodeWizardViewModel
             }
         }
 
-        fun hideManualEntry() {
+        override fun hideManualEntry() {
             _state.update {
                 it.copy(
                     showManualEntry = false,
@@ -1701,7 +1515,7 @@ class RNodeWizardViewModel
             }
         }
 
-        fun updateManualDeviceName(name: String) {
+        override fun updateManualDeviceName(name: String) {
             val (error, warning) = validateManualDeviceName(name)
             _state.update {
                 it.copy(
@@ -1728,7 +1542,7 @@ class RNodeWizardViewModel
         private fun DeviceNameValidator.DeviceNameError.toUiMessage(): UiMessage =
             UiMessage.Text(reason.messageResource(), args)
 
-        fun updateManualBluetoothType(type: BluetoothType) {
+        override fun updateManualBluetoothType(type: BluetoothType) {
             _state.update { it.copy(manualBluetoothType = type) }
         }
 
@@ -1738,7 +1552,7 @@ class RNodeWizardViewModel
          * Set the connection type (Bluetooth or TCP/WiFi).
          * Clears device selection when switching modes.
          */
-        fun setConnectionType(type: RNodeConnectionType) {
+        override fun setConnectionType(type: RNodeConnectionType) {
             if (_state.value.isPairingRepairMode) return
             _state.update {
                 // Auto-generate interface name based on connection type if not manually customized
@@ -1786,7 +1600,7 @@ class RNodeWizardViewModel
          * Update the TCP host (IP address or hostname).
          * Clears any previous validation result.
          */
-        fun updateTcpHost(host: String) {
+        override fun updateTcpHost(host: String) {
             _state.update {
                 it.copy(
                     tcpHost = host,
@@ -1800,7 +1614,7 @@ class RNodeWizardViewModel
          * Update the TCP port.
          * Clears any previous validation result.
          */
-        fun updateTcpPort(port: String) {
+        override fun updateTcpPort(port: String) {
             _state.update {
                 it.copy(
                     tcpPort = port,
@@ -1814,7 +1628,7 @@ class RNodeWizardViewModel
          * Validate the TCP connection by attempting to connect to the RNode.
          * Uses a 5-second timeout for the connection attempt.
          */
-        fun validateTcpConnection() {
+        override fun validateTcpConnection() {
             val state = _state.value
             val host = state.tcpHost.trim()
             val port = state.tcpPort.toIntOrNull() ?: 7633
@@ -1890,7 +1704,7 @@ class RNodeWizardViewModel
         /**
          * Scan for connected USB serial devices.
          */
-        fun scanUsbDevices() {
+        override fun scanUsbDevices() {
             viewModelScope.launch {
                 _state.update { it.copy(isUsbScanning = true, usbScanError = null) }
 
@@ -1945,7 +1759,7 @@ class RNodeWizardViewModel
          * Select a USB device.
          * If permission is needed, requests it first.
          */
-        fun selectUsbDevice(device: network.columba.app.data.model.DiscoveredUsbDevice) {
+        override fun selectUsbDevice(device: network.columba.app.data.model.DiscoveredUsbDevice) {
             if (_state.value.isPairingRepairMode) return
             if (device.hasPermission) {
                 _state.update {
@@ -1969,7 +1783,7 @@ class RNodeWizardViewModel
         /**
          * Request USB permission for a device.
          */
-        fun requestUsbPermission(device: network.columba.app.data.model.DiscoveredUsbDevice) {
+        override fun requestUsbPermission(device: network.columba.app.data.model.DiscoveredUsbDevice) {
             _state.update { it.copy(isRequestingUsbPermission = true) }
 
             usbBridge.requestPermission(device.deviceId) { granted ->
@@ -2015,7 +1829,7 @@ class RNodeWizardViewModel
          * Pre-select a USB device from USB intent handling.
          * This is called when a USB device is plugged in and the app is opened.
          */
-        fun preselectUsbDevice(
+        override fun preselectUsbDevice(
             deviceId: Int,
             vendorId: Int,
             productId: Int,
@@ -2074,7 +1888,7 @@ class RNodeWizardViewModel
          * RNode will respond with CMD_BT_PIN containing the 6-digit PIN.
          */
         @Suppress("LongMethod")
-        fun enterUsbBluetoothPairingMode() {
+        override fun enterUsbBluetoothPairingMode() {
             val device = _state.value.selectedUsbDevice ?: return
 
             viewModelScope.launch {
@@ -2858,7 +2672,7 @@ class RNodeWizardViewModel
         /**
          * Exit USB Bluetooth pairing mode.
          */
-        fun exitUsbBluetoothPairingMode() {
+        override fun exitUsbBluetoothPairingMode() {
             viewModelScope.launch {
                 stopAllPairingScans()
 
@@ -2897,14 +2711,14 @@ class RNodeWizardViewModel
         /**
          * Clear USB-related errors.
          */
-        fun clearUsbError() {
+        override fun clearUsbError() {
             _state.update { it.copy(usbScanError = null) }
         }
 
         /**
          * Update manual PIN input field.
          */
-        fun updateManualPinInput(pin: String) {
+        override fun updateManualPinInput(pin: String) {
             // Only allow digits, max 6 characters
             val filtered = pin.filter { it.isDigit() }.take(6)
             _state.update { it.copy(manualPinInput = filtered) }
@@ -2915,7 +2729,7 @@ class RNodeWizardViewModel
          * Called when user enters the PIN shown on RNode's display.
          */
         @SuppressLint("MissingPermission")
-        fun submitManualPin() {
+        override fun submitManualPin() {
             val pin = _state.value.manualPinInput
             if (pin.length != 6) {
                 _state.update {
@@ -3113,7 +2927,7 @@ class RNodeWizardViewModel
         /**
          * Cancel manual PIN entry and exit pairing mode.
          */
-        fun cancelManualPinEntry() {
+        override fun cancelManualPinEntry() {
             viewModelScope.launch {
                 stopAllPairingScans()
 
@@ -3139,7 +2953,7 @@ class RNodeWizardViewModel
          * This uses the same state and code path as the USB tab's pairing flow,
          * just auto-discovers and selects the USB device first.
          */
-        fun startUsbAssistedPairing() {
+        override fun startUsbAssistedPairing() {
             if (_state.value.isPairingRepairMode) return
             launchUsbAssistedPairing()
         }
@@ -3249,7 +3063,7 @@ class RNodeWizardViewModel
 
         @SuppressLint("MissingPermission")
         @Suppress("LongMethod", "CyclomaticComplexMethod")
-        fun initiateBluetoothPairing(device: DiscoveredRNode) {
+        override fun initiateBluetoothPairing(device: DiscoveredRNode) {
             if (!isEligibleRepairDevice(device)) return
             lockRepairDeviceAddress(device)
             viewModelScope.launch {
@@ -3408,14 +3222,14 @@ class RNodeWizardViewModel
             }
         }
 
-        fun clearPairingError() {
+        override fun clearPairingError() {
             _state.update { it.copy(pairingError = null) }
         }
 
         /**
          * Retry pairing with the last device that failed pairing.
          */
-        fun retryPairing() {
+        override fun retryPairing() {
             val address = _state.value.lastPairingDeviceAddress ?: return
             val device = _state.value.discoveredDevices.find { it.address == address } ?: return
             clearPairingError()
@@ -3424,11 +3238,11 @@ class RNodeWizardViewModel
 
         // ========== STEP 2: REGION SELECTION ==========
 
-        fun updateSearchQuery(query: String) {
+        override fun updateSearchQuery(query: String) {
             _state.update { it.copy(searchQuery = query) }
         }
 
-        fun selectCountry(country: String?) {
+        override fun selectCountry(country: String?) {
             _state.update {
                 it.copy(
                     selectedCountry = country,
@@ -3438,7 +3252,7 @@ class RNodeWizardViewModel
             }
         }
 
-        fun selectPreset(preset: RNodeRegionalPreset) {
+        override fun selectPreset(preset: RNodeRegionalPreset) {
             val ltAlock = preset.longTermAirtimeLimit?.toString()
             val presetTx = preset.txPower?.toString()
             _state.update {
@@ -3467,7 +3281,7 @@ class RNodeWizardViewModel
             }
         }
 
-        fun enableCustomMode() {
+        override fun enableCustomMode() {
             _state.update {
                 it.copy(
                     isCustomMode = true,
@@ -3515,7 +3329,7 @@ class RNodeWizardViewModel
 
         // ========== FREQUENCY REGION SELECTION ==========
 
-        fun selectFrequencyRegion(region: FrequencyRegion) {
+        override fun selectFrequencyRegion(region: FrequencyRegion) {
             // Frequency and airtime limits are owned by the region, so selecting a region
             // resets them to its defaults. TX power is a user preference that stays within
             // the region ceiling, so a value the user already entered survives the region
@@ -3535,13 +3349,13 @@ class RNodeWizardViewModel
             applyFrequencyRegionSettings()
         }
 
-        fun getFrequencyRegions(): List<FrequencyRegion> = FrequencyRegions.regions
+        override fun getFrequencyRegions(): List<FrequencyRegion> = FrequencyRegions.regions
 
         /**
          * Get the regulatory limits for the currently selected region.
          * Returns null if no region is selected.
          */
-        fun getRegionLimits(): RegionLimits? {
+        override fun getRegionLimits(): RegionLimits? {
             val region = _state.value.selectedFrequencyRegion ?: return null
             return RegionLimits(
                 maxTxPower = region.maxTxPower,
@@ -3551,66 +3365,66 @@ class RNodeWizardViewModel
             )
         }
 
-        fun togglePopularPresets() {
+        override fun togglePopularPresets() {
             _state.update { it.copy(showPopularPresets = !it.showPopularPresets) }
         }
 
         // ========== MODEM PRESET SELECTION ==========
 
-        fun selectModemPreset(preset: ModemPreset) {
+        override fun selectModemPreset(preset: ModemPreset) {
             _state.update { it.copy(selectedModemPreset = preset) }
         }
 
-        fun getModemPresets(): List<ModemPreset> = ModemPreset.entries
+        override fun getModemPresets(): List<ModemPreset> = ModemPreset.entries
 
-        fun getFilteredCountries(): List<String> {
+        override fun getFilteredCountries(): List<String> {
             val query = _state.value.searchQuery.lowercase()
             return RNodeRegionalPresets.getCountries().filter {
                 it.lowercase().contains(query)
             }
         }
 
-        fun getPresetsForSelectedCountry(): List<RNodeRegionalPreset> {
+        override fun getPresetsForSelectedCountry(): List<RNodeRegionalPreset> {
             val country = _state.value.selectedCountry ?: return emptyList()
             return RNodeRegionalPresets.getPresetsForCountry(country)
         }
 
         // ========== STEP 4: REVIEW & CONFIGURE ==========
 
-        fun updateInterfaceName(name: String) {
+        override fun updateInterfaceName(name: String) {
             _state.update { it.copy(interfaceName = name, nameError = null) }
         }
 
-        fun updateFrequency(value: String) {
+        override fun updateFrequency(value: String) {
             userModifiedFields.add("frequency")
             val region = _state.value.selectedFrequencyRegion
             val result = RNodeConfigValidator.validateFrequency(value, region)
             _state.update { it.copy(frequency = value, frequencyError = result.error?.toUiMessage()) }
         }
 
-        fun updateBandwidth(value: String) {
+        override fun updateBandwidth(value: String) {
             val result = RNodeConfigValidator.validateBandwidth(value)
             _state.update { it.copy(bandwidth = value, bandwidthError = result.error?.toUiMessage()) }
         }
 
-        fun updateSpreadingFactor(value: String) {
+        override fun updateSpreadingFactor(value: String) {
             val result = RNodeConfigValidator.validateSpreadingFactor(value)
             _state.update { it.copy(spreadingFactor = value, spreadingFactorError = result.error?.toUiMessage()) }
         }
 
-        fun updateCodingRate(value: String) {
+        override fun updateCodingRate(value: String) {
             val result = RNodeConfigValidator.validateCodingRate(value)
             _state.update { it.copy(codingRate = value, codingRateError = result.error?.toUiMessage()) }
         }
 
-        fun updateTxPower(value: String) {
+        override fun updateTxPower(value: String) {
             userModifiedFields.add("txPower")
             val region = _state.value.selectedFrequencyRegion
             val result = RNodeConfigValidator.validateTxPower(value, region)
             _state.update { it.copy(txPower = value, txPowerError = result.error?.toUiMessage()) }
         }
 
-        fun updateStAlock(value: String) {
+        override fun updateStAlock(value: String) {
             userModifiedFields.add("stAlock")
             val region = _state.value.selectedFrequencyRegion
             val result = RNodeConfigValidator.validateAirtimeLimit(value, region)
@@ -3618,7 +3432,7 @@ class RNodeWizardViewModel
             updateRegulatoryWarning()
         }
 
-        fun updateLtAlock(value: String) {
+        override fun updateLtAlock(value: String) {
             userModifiedFields.add("ltAlock")
             val region = _state.value.selectedFrequencyRegion
             val result = RNodeConfigValidator.validateAirtimeLimit(value, region)
@@ -3626,27 +3440,27 @@ class RNodeWizardViewModel
             updateRegulatoryWarning()
         }
 
-        fun updateInterfaceMode(mode: String) {
+        override fun updateInterfaceMode(mode: String) {
             _state.update { it.copy(interfaceMode = mode) }
         }
 
-        fun toggleAdvancedSettings() {
+        override fun toggleAdvancedSettings() {
             _state.update { it.copy(showAdvancedSettings = !it.showAdvancedSettings) }
         }
 
-        fun updateEnableFramebuffer(enabled: Boolean) {
+        override fun updateEnableFramebuffer(enabled: Boolean) {
             _state.update { it.copy(enableFramebuffer = enabled) }
         }
 
-        fun updateNetworkName(value: String) {
+        override fun updateNetworkName(value: String) {
             _state.update { it.copy(networkName = value) }
         }
 
-        fun updatePassphrase(value: String) {
+        override fun updatePassphrase(value: String) {
             _state.update { it.copy(passphrase = value) }
         }
 
-        fun togglePassphraseVisible() {
+        override fun togglePassphraseVisible() {
             _state.update { it.copy(passphraseVisible = !it.passphraseVisible) }
         }
 
@@ -3655,7 +3469,7 @@ class RNodeWizardViewModel
          * Field is preserved across all connection modes; the runtime filter ignores it for
          * non-IP modes (`classic`, `ble`, `usb`).
          */
-        fun updateNetworkRestriction(value: String) {
+        override fun updateNetworkRestriction(value: String) {
             _state.update { it.copy(networkRestriction = value) }
         }
 
@@ -3722,7 +3536,7 @@ class RNodeWizardViewModel
         }
 
         @Suppress("CyclomaticComplexMethod", "LongMethod")
-        fun saveConfiguration() {
+        override fun saveConfiguration() {
             if (!validateConfiguration()) return
             if (!hasRequiredBluetoothEditIdentity(_state.value)) {
                 _state.update {
@@ -3756,9 +3570,10 @@ class RNodeWizardViewModel
                     var existingNames = interfaceRepository.allInterfaces.first().map { it.name }
 
                     // When editing, exclude the original interface from duplicate check
-                    if (state.editingInterfaceId != null) {
+                    val editingInterfaceId0 = state.editingInterfaceId
+                    if (editingInterfaceId0 != null) {
                         val originalInterface =
-                            interfaceRepository.getInterfaceById(state.editingInterfaceId).first()
+                            interfaceRepository.getInterfaceById(editingInterfaceId0).first()
                         originalInterface?.name?.let { originalName ->
                             existingNames =
                                 existingNames.filter {
@@ -3816,10 +3631,11 @@ class RNodeWizardViewModel
                         }
                         RNodeConnectionType.BLUETOOTH -> {
                             // Bluetooth mode
+                            val selectedDevice = state.selectedDevice
                             val (name, mode) =
-                                if (state.selectedDevice != null) {
-                                    state.selectedDevice.name to
-                                        when (state.selectedDevice.type) {
+                                if (selectedDevice != null) {
+                                    selectedDevice.name to
+                                        when (selectedDevice.type) {
                                             BluetoothType.CLASSIC -> "classic"
                                             BluetoothType.BLE -> "ble"
                                             BluetoothType.UNKNOWN -> "classic"
@@ -3871,11 +3687,12 @@ class RNodeWizardViewModel
                                     ?: NetworkRestriction.ANY,
                         )
 
-                    if (state.isPairingRepairMode && !hasCurrentAndroidBond(state.selectedDevice!!)) {
+                    val selectedDevice = state.selectedDevice
+                    if (state.isPairingRepairMode && selectedDevice != null && !hasCurrentAndroidBond(selectedDevice)) {
                         _state.update {
                             it.copy(
                                 isSaving = false,
-                                selectedDevice = state.selectedDevice.copy(isPaired = false),
+                                selectedDevice = selectedDevice.copy(isPaired = false),
                                 pairingError = UiMessage.Text(R.string.rnode_wizard_pairing_lost),
                                 saveError = UiMessage.Text(R.string.rnode_wizard_save_pairing_lost),
                             )
@@ -3883,10 +3700,11 @@ class RNodeWizardViewModel
                         return@launch
                     }
 
-                    if (state.editingInterfaceId != null) {
+                    val editingInterfaceId1 = state.editingInterfaceId
+                    if (editingInterfaceId1 != null) {
                         // Update existing interface
-                        interfaceRepository.updateInterface(state.editingInterfaceId, config)
-                        Log.d(TAG, "Updated RNode interface: ${state.editingInterfaceId}")
+                        interfaceRepository.updateInterface(editingInterfaceId1, config)
+                        Log.d(TAG, "Updated RNode interface: $editingInterfaceId1")
                     } else {
                         // Insert new interface
                         interfaceRepository.insertInterface(config)
@@ -3913,21 +3731,21 @@ class RNodeWizardViewModel
             }
         }
 
-        fun clearSaveError() {
+        override fun clearSaveError() {
             _state.update { it.copy(saveError = null) }
         }
 
-        fun clearTransportConfigError() {
+        override fun clearTransportConfigError() {
             _state.update { it.copy(transportConfigError = null) }
         }
 
         // ==================== Transport Mode ====================
 
-        fun enableTransportMode() {
+        override fun enableTransportMode() {
             _state.update { it.copy(transportMode = true) }
         }
 
-        fun applyTransportMode() {
+        override fun applyTransportMode() {
             val state = _state.value
             val usbDevice = state.selectedUsbDevice ?: return
 
@@ -3982,7 +3800,7 @@ class RNodeWizardViewModel
          * Get the effective device name for display.
          * For TCP mode, shows the host:port. For USB, shows USB device name. For Bluetooth, shows device name.
          */
-        fun getEffectiveDeviceName(): UiMessage {
+        override fun getEffectiveDeviceName(): UiMessage {
             val state = _state.value
             return when (state.connectionType) {
                 RNodeConnectionType.TCP_WIFI -> {
@@ -4029,7 +3847,7 @@ class RNodeWizardViewModel
         /**
          * Get the connection type string for display.
          */
-        fun getConnectionTypeString(): UiMessage {
+        override fun getConnectionTypeString(): UiMessage {
             val state = _state.value
             return when (state.connectionType) {
                 RNodeConnectionType.TCP_WIFI -> UiMessage.Text(R.string.rnode_wizard_conn_tcp)
@@ -4047,12 +3865,12 @@ class RNodeWizardViewModel
         /**
          * Check if currently in TCP/WiFi mode.
          */
-        fun isTcpMode(): Boolean = _state.value.connectionType == RNodeConnectionType.TCP_WIFI
+        override fun isTcpMode(): Boolean = _state.value.connectionType == RNodeConnectionType.TCP_WIFI
 
         /**
          * Check if currently in USB Serial mode.
          */
-        fun isUsbMode(): Boolean = _state.value.connectionType == RNodeConnectionType.USB_SERIAL
+        override fun isUsbMode(): Boolean = _state.value.connectionType == RNodeConnectionType.USB_SERIAL
 
         /**
          * Cleanup when ViewModel is cleared.

@@ -1,0 +1,9 @@
+# one row resolved from a two-arg resource, one row of raw exception text
+Printing with useUnmergedTree = 'false'
+Node
+ |-Node
+ | Text = '[Failed to configure 16 MiB SPI flash: device busy]'
+ | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+ |-Node
+   Text = '[esptool: invalid magic byte 0xE9]'
+   Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -38,20 +38,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
- * Data class representing a USB device.
- */
-data class UsbDeviceInfo(
-    val deviceId: Int,
-    val vendorId: Int,
-    val productId: Int,
-    val deviceName: String,
-    val manufacturerName: String?,
-    val productName: String?,
-    val serialNumber: String?,
-    val driverType: String,
-)
-
-/**
  * Listener interface for USB connection state changes.
  */
 interface UsbConnectionListener {

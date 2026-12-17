@@ -48,8 +48,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // :data / :rns-api (now :ui dependencies with the map/misc move) declare
-        // core library desugaring in their AAR metadata.
+        // :data / :rns-api / :rns-host (dependencies since the map/misc and
+        // flasher moves) declare core library desugaring in their AAR metadata.
         isCoreLibraryDesugaringEnabled = true
     }
 
@@ -73,7 +73,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.material3.windowsizeclass) // copied from app/build.gradle.kts (LocalWindowSize)
     implementation("androidx.compose.material:material-icons-extended") // copied from app/build.gradle.kts
-    implementation(project(":rns-api")) // NetworkStatus for OfflineModeBanner; module dep copied from app/build.gradle.kts
+    implementation(project(":rns-api")) // NetworkStatus + flasher/USB value types; module dep copied from app/build.gradle.kts
     implementation(project(":rns-stats")) // InterfaceHistoryPoint + TrafficSpeedChart for InterfaceStatsScreen
     implementation(project(":data"))
     // LocationCompat (moved from :app util). androidx.fragment is excluded:
@@ -97,8 +97,6 @@ dependencies {
     // Copied from :app — migrated components use material/lucide icons.
     implementation("com.composables:icons-lucide-android:2.2.1")
     implementation(libs.zxing.core)
-    // Copied from :app — ExportCredentialPrompt (migration/export device-credential gate).
-    implementation("androidx.biometric:biometric:1.4.0")
     // Copied from :app — QrScannerScreen's CameraX preview and analysis pipeline.
     implementation(libs.cameraX.core)
     implementation(libs.cameraX.camera2)

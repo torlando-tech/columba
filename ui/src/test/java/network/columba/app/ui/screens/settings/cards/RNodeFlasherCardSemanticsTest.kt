@@ -41,7 +41,7 @@ import java.io.File
  * the recorded tree is the card, not a viewport slice (plan §2.1 item 4).
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts` to
- * rewrite the files under `app/src/test/resources/semantics/` instead of asserting; compare runs must
+ * rewrite the files under `ui/src/test/resources/semantics/` instead of asserting; compare runs must
  * omit the flag entirely (plan §7.0 "vacuous-compare hazard").
  */
 @RunWith(RobolectricTestRunner::class)
@@ -153,7 +153,7 @@ class RNodeFlasherCardSemanticsTest {
     }
 
     /**
-     * Record-or-compare against `app/src/test/resources/semantics/<name>.txt`, header line included —
+     * Record-or-compare against `ui/src/test/resources/semantics/<name>.txt`, header line included —
      * the `# <state>` line is part of the golden, so a re-record that changes the described state
      * changes the file byte-for-byte and shows up in review.
      */

@@ -1,81 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="theme_selection_description">Choose your preferred color theme. Theme mode follows your system settings by default and can be overridden below.</string>
-    <string name="theme_mode_title">Theme Mode</string>
-    <string name="theme_mode_system">System</string>
-    <string name="theme_mode_light">Light</string>
-    <string name="theme_mode_dark">Dark</string>
-    <string name="selected">Selected</string>
-    <string name="call_history_loading">Loading call history</string>
-    <string name="call_history_retry">Retry</string>
-    <string name="call_direction_incoming">Incoming</string>
-    <string name="call_direction_outgoing">Outgoing</string>
-    <string name="call_outcome_in_progress">In progress</string>
-    <string name="call_outcome_connected_ended">Connected then ended</string>
-    <string name="call_outcome_missed">Missed</string>
-    <string name="call_outcome_declined">Declined</string>
-    <string name="call_outcome_rejected">Declined by peer</string>
-    <string name="call_outcome_busy">Busy</string>
-    <string name="call_outcome_cancelled">Cancelled</string>
-    <string name="call_outcome_not_connected">Not connected</string>
-    <string name="call_outcome_failed">Failed</string>
-    <string name="call_outcome_interrupted">Interrupted</string>
     <string name="call_outcome_unknown">Unknown</string>
-    <string name="call_peer_fallback">Peer %1$s</string>
-    <string name="call_duration_minutes_seconds">%1$d:%2$02d</string>
-    <string name="call_duration_unavailable">Unavailable</string>
-    <string name="call_details_title">Call details</string>
-    <string name="call_details_not_found">Call record not found</string>
-    <string name="call_details_error">Couldn’t load call details</string>
-    <string name="call_details_action_error">The action failed. Check the current block state before retrying.</string>
-    <string name="call_details_call_again">Call again</string>
     <string name="call_details_view_peer">View peer details</string>
-    <string name="call_details_block">Block peer</string>
-    <string name="call_details_unblock">Unblock peer</string>
-    <string name="call_details_delete">Delete call record</string>
-    <string name="call_details_delete_title">Delete call record?</string>
-    <string name="call_details_delete_message">Permanently delete the call with %1$s from %2$s?</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
-    <string name="navigate_up">Navigate up</string>
-    <string name="call_error_invalid_identity">This call record does not contain a valid remote identity.</string>
-    <string name="call_error_local_identity_changed">Switch back to the local identity that made this call before calling again.</string>
-    <string name="call_error_remote_identity_unavailable">The remote identity could not be verified safely.</string>
-    <string name="call_error_blocked_identity">Unblock this identity before calling again.</string>
-    <string name="call_error_destination_unavailable">No approved telephony destination is currently available for this identity.</string>
-    <string name="call_error_microphone_permission">Microphone permission is required to start a voice call.</string>
-    <string name="call_error_service_failure">The call service could not start this call. Your call details were preserved.</string>
-    <string name="call_details_runtime_recovery_required">Runtime block recovery did not complete. Calling is disabled until block state is reconciled.</string>
-    <string name="call_status_transmitting">Transmitting</string>
-    <string name="call_status_listening">Listening</string>
-    <string name="call_details_call_again_failed_title">Couldn’t start call</string>
-    <string name="call_details_also_blackhole">Also blackhole this identity</string>
-    <string name="call_details_block_title">Block this identity?</string>
-    <string name="call_details_unblock_title">Unblock this identity?</string>
-    <string name="call_details_block_confirmation">Block %1$s (%2$s…) across known and future call and delivery destinations?</string>
-    <string name="call_details_unblock_confirmation">Unblock %1$s (%2$s…) across known call and delivery destinations?</string>
-    <string name="call_details_direction">Direction</string>
-    <string name="call_details_outcome">Outcome</string>
     <string name="call_details_profile">Quality profile</string>
-    <string name="call_details_attempted">Attempted</string>
-    <string name="call_details_ringing">Ringing</string>
-    <string name="call_details_connected">Connected</string>
-    <string name="call_details_ended">Ended</string>
-    <string name="call_details_duration">Connected duration</string>
-    <string name="call_details_local_identity">Local identity</string>
-    <string name="call_details_remote_identity">Remote identity</string>
-    <string name="call_details_failure_reason">Reason</string>
-    <string name="call_details_inferred_ending">Ending inferred after service recovery</string>
-    <string name="call_details_recovery_pending">Recovering call status</string>
-    <string name="call_details_identity_changed">The active local identity changed. Block actions are unavailable for this record.</string>
-    <string name="call_details_not_reached">Not reached</string>
-    <string name="call_failure_network_unavailable">Network unavailable</string>
-    <string name="call_failure_local_identity_unavailable">Local identity unavailable</string>
-    <string name="call_failure_microphone_permission">Microphone permission denied</string>
-    <string name="call_failure_another_call_active">Another call is active</string>
-    <string name="call_failure_invalid_peer">Invalid peer identity</string>
-    <string name="call_failure_service_startup">Call service startup failed</string>
-    <string name="call_failure_unknown">Unknown failure</string>
     <string name="codec_profile_latency_low">Low Latency</string>
     <string name="codec_profile_latency_ultra_low">Ultra Low Latency</string>
 
@@ -84,13 +13,6 @@
          coexist on a phone with distinct launcher labels. -->
 
     <!-- Incoming call screen -->
-    <string name="incoming_voice_call">Incoming Voice Call</string>
-    <string name="call_answer">Answer</string>
-    <string name="call_decline">Decline</string>
-    <string name="call_answer_content_description">Answer call</string>
-    <string name="call_decline_content_description">Decline call</string>
-    <string name="error_no_file_manager">No file manager app found on this device</string>
-    <string name="error_no_app_for_link">No app found to open link</string>
     <string name="voice_message_quality_codec2_1200">Codec2 1200</string>
     <string name="voice_message_quality_codec2_1200_description">Very low bandwidth voice</string>
     <string name="voice_message_quality_codec2_2400">Codec2 2400</string>
@@ -108,7 +30,6 @@
     <!-- Locate on Map -->
 
     <!-- Service restart banner -->
-    <string name="service_restart_banner">Restarting Reticulum service\u2026</string>
 
     <!-- Offline mode banner -->
 
@@ -117,22 +38,10 @@
     <string name="view_interface_details">View interface details</string>
     <string name="interface_actions">Interface actions</string>
     <string name="edit_interface">Edit interface</string>
-    <string name="rnode_pairing_required">Pairing required</string>
-    <string name="repair_rnode_pairing">Repair</string>
-    <string name="rnode_paired_in_android">Paired in Android</string>
-    <string name="rnode_pairing_repair_explanation">Android’s saved pairing for %1$s is missing or was rejected by the RNode.</string>
-    <string name="rnode_pairing_repair_pairing_mode">Hold USR for five seconds to enter pairing mode.</string>
-    <string name="rnode_pairing_repair_select_device">Then select the RNode below and complete Android’s pairing prompt.</string>
-    <string name="rnode_pairing_repair_identity_unavailable">This interface has no saved Bluetooth identity. Open Edit, select the original RNode, and save once before using Repair.</string>
 
     <!-- Precise location permission prompt (issue #855) -->
-    <string name="enable_precise_location">Enable Precise Location</string>
-    <string name="precise_location_settings_hint">Open Permissions → Location and turn on \"Use precise location\".</string>
 
     <!-- Interface mode selector (RNS config "mode" key) -->
-    <string name="autoconnect_mode_label">Auto-connect interface mode</string>
-    <string name="discovery_apply_changes">Apply changes (restarts Reticulum)</string>
-    <string name="autoconnect_mode_default">Default (let RNS decide)</string>
     <string name="interface_mode_full">Full (all features enabled)</string>
     <string name="interface_mode_gateway">Gateway (path discovery for others)</string>
     <string name="interface_mode_access_point">Access Point (quiet unless active)</string>
@@ -150,42 +59,9 @@
     <string name="interface_restriction_cellular_only">Cellular only</string>
     <string name="interface_restriction_wifi_only_paused">Wi-Fi only · paused</string>
     <string name="interface_restriction_cellular_only_paused">Cellular only · paused</string>
-    <string name="interface_restriction_no_network">No network · paused</string>
     <string name="interface_status_restricted">Restricted</string>
 
     <!-- Pyxis USB updater -->
-    <string name="pyxis_update_title">Update Pyxis</string>
-    <string name="pyxis_update_back">Back</string>
-    <string name="pyxis_update_package_title">Pyxis update package</string>
-    <string name="pyxis_update_package_verifying">Verifying package\u2026</string>
-    <string name="pyxis_update_package_default_name">Pyxis package</string>
-    <string name="pyxis_update_package_version">Version: %1$s</string>
-    <string name="pyxis_update_package_application_size">Application: %1$.2f MiB</string>
-    <string name="pyxis_update_package_target">Target: T-Deck Plus / ESP32-S3</string>
-    <string name="pyxis_update_package_prompt">Choose a Pyxis update package (.pyxis or .pyxis.zip) from your device.</string>
-    <string name="pyxis_update_package_choose">Choose package</string>
-    <string name="pyxis_update_package_choose_another">Choose another package</string>
-    <string name="pyxis_update_verify_title">Verify your update package</string>
-    <string name="pyxis_update_verify_body">Columba verifies the package format and SHA-256 hashes, but Pyxis packages are not cryptographically signed. Install only firmware you trust, whether you downloaded it, received it as an attachment, or built it yourself.</string>
-    <string name="pyxis_update_usb_device_title">USB device</string>
-    <string name="pyxis_update_usb_refresh">Refresh USB devices</string>
-    <string name="pyxis_update_usb_connect_prompt">Connect the T-Deck Plus to this phone with a USB OTG data cable, then refresh.</string>
-    <string name="pyxis_update_usb_device_details">VID %1$04x · PID %2$04x · %3$s</string>
-    <string name="pyxis_update_usb_permission_waiting">Waiting for USB permission\u2026</string>
-    <string name="pyxis_update_installing">Installing update</string>
-    <string name="pyxis_update_progress">%1$d%% — %2$s</string>
-    <string name="pyxis_update_keep_connected">Keep the USB cable connected and do not power off either device.</string>
-    <string name="pyxis_update_installed">Update installed</string>
-    <string name="pyxis_update_installed_body">Pyxis was rebooted with the updated firmware. Settings and message history were preserved.</string>
-    <string name="pyxis_update_flash_usb">Flash Pyxis over USB</string>
-    <string name="pyxis_update_usb_description">USB recovery flashing works without Wi-Fi or internet access.</string>
-    <string name="pyxis_update_confirm_title">Install this Pyxis update?</string>
-    <string name="pyxis_update_confirm_body">The package format, image hashes, target hardware, and flash layout were verified. Columba cannot verify who created the package, so continue only if you trust its contents. The updater writes only OTA metadata and the application slot; NVS and LittleFS are preserved.</string>
-    <string name="pyxis_update_install">Install</string>
-    <string name="pyxis_update_cancel">Cancel</string>
-    <string name="pyxis_update_failed_title">Pyxis update failed</string>
-    <string name="pyxis_update_ok">OK</string>
-    <string name="pyxis_update_copy_error">Copy error</string>
     <string name="pyxis_update_status_installed">Pyxis update installed</string>
     <string name="pyxis_update_status_starting">Starting Pyxis update\u2026</string>
     <string name="pyxis_update_usb_scan_failed">Failed to scan USB devices: %1$s</string>
@@ -195,79 +71,14 @@
     <string name="pyxis_update_package_invalid">Invalid Pyxis update package</string>
     <string name="pyxis_update_package_validation_failed">Package could not be verified: %1$s</string>
     <string name="pyxis_update_failed">Pyxis update failed</string>
-    <string name="pyxis_update_attachment_action">Update Pyxis</string>
-    <string name="firmware_flashers_title">Firmware Flashers</string>
-    <string name="firmware_flashers_description">Flash RNode firmware or install Pyxis updates over USB.</string>
-    <string name="firmware_flashers_pyxis_preserves_data">Pyxis updates preserve device settings, identities, and conversations.</string>
-    <string name="firmware_flashers_open_rnode">Open RNode Flasher</string>
-    <plurals name="transfer_receiving_directly">
-        <item quantity="one">Receiving a message directly</item>
-        <item quantity="other">Receiving %1$d messages directly</item>
-    </plurals>
-    <plurals name="transfer_direct_also_active">
-        <item quantity="one">1 direct transfer also active</item>
-        <item quantity="other">%1$d direct transfers also active</item>
-    </plurals>
-    <string name="nomadnet_identify_dialog_title">Identify to Node</string>
-    <string name="nomadnet_identify_dialog_title_identified">Node Identification</string>
-    <string name="nomadnet_identify_dialog_body">This will reveal your identity to the node operator. The page will refresh after identifying.</string>
-    <string name="nomadnet_identify_dialog_body_identified">You are identified to this node.</string>
-    <string name="nomadnet_identify_always_toggle">Always identify to this node</string>
-    <string name="nomadnet_identify_always_subtitle">Automatically identify when browsing this site</string>
-    <string name="nomadnet_identify_button">Identify</string>
-    <string name="nomadnet_identify_done_button">Done</string>
-    <string name="nomadnet_identify_cancel_button">Cancel</string>
-    <string name="nomadnet_identify_cd">Identify to node</string>
-    <string name="nomadnet_identify_manage_cd">Manage identification</string>
-    <string name="nomadnet_node_detail_auto_identify_title">Auto-Identify</string>
-    <string name="nomadnet_node_detail_auto_identify_subtitle">Automatically identify to this node</string>
-    <string name="nomadnet_auto_identify_enabled_snackbar">Always identifying to this node</string>
-    <string name="nomadnet_auto_identify_disabled_snackbar">Stopped auto-identifying to this node</string>
-    <string name="nomadnet_add_to_home_screen">Add to home screen</string>
-    <string name="nomadnet_add_to_home_screen_unsupported">Your launcher does not support home screen shortcuts</string>
-    <string name="nomadnet_home_title">NomadNet</string>
-    <string name="nomadnet_home_address_hint">&#60;hash&#62;:/page/index.mu</string>
-    <string name="nomadnet_home_go">Go</string>
-    <string name="nomadnet_home_continue_title">Continue</string>
-    <string name="nomadnet_saved_sites_title">Saved sites</string>
-    <string name="nomadnet_saved_sites_empty">No saved sites yet. Open a page, then tap the bookmark icon to keep it here.</string>
-    <string name="nomadnet_saved_site_open">Open</string>
-    <string name="nomadnet_saved_site_remove">Remove</string>
-    <string name="nomadnet_saved_site_removed">Removed from saved sites</string>
-    <string name="nomadnet_undo">Undo</string>
-    <string name="nomadnet_bookmark_add_cd">Save page</string>
-    <string name="nomadnet_bookmark_remove_cd">Remove saved page</string>
-    <string name="nomadnet_menu_cd">Menu</string>
     <!-- New call (manual destination entry) -->
     <string name="back">Back</string>
-    <string name="new_call_title">New call</string>
-    <string name="new_call_find_by_identity_hash">Find by identity hash</string>
-    <string name="new_call_find_by_lxst_destination_hash">Find by LXST destination hash</string>
-    <string name="new_call_identity_hash_placeholder">Identity hash</string>
-    <string name="new_call_lxst_destination_hash_placeholder">LXST destination hash</string>
-    <string name="new_call_derive_and_lookup">Derive &amp; look up</string>
-    <string name="new_call_lookup_destination">Look up destination</string>
-    <string name="new_call_searching_local_db">Searching local announces…</string>
-    <string name="new_call_announce_found_hint">Announce found. Tap the card for node details.</string>
-    <string name="new_call_start_call">Start call</string>
-    <string name="new_call_announce_not_found">No announce found for this destination</string>
-    <string name="new_call_search_network">Search Network</string>
-    <string name="new_call_searching_network">Searching network…</string>
-    <string name="new_call_search_network_explainer">Submit a path request to the network for this destination</string>
-    <string name="new_call_recent">Recent</string>
-    <string name="new_call_invalid_identity_hash">Enter a valid 32-character identity hash</string>
-    <string name="new_call_invalid_destination_hash">Enter a valid 32-character destination hash</string>
-    <string name="new_call_network_request_failed">Network path request failed</string>
     <string name="crash_reporting_title">Crash Reports</string>
-    <string name="crash_reporting_privacy_description">With your permission, Columba sends crash types, code locations, app versions and coarse memory diagnostics to Sentry. Message contents, contacts, keys and peer identifiers are excluded. Sentry receives your network IP when reports are uploaded. Off by default; change this anytime in Settings → Advanced.</string>
 
     <!-- Interface config paste / share -->
     <string name="interface_paste_config">Paste configuration</string>
-    <string name="interface_paste_config_description">Import interfaces copied from rns.fyi, rns.recipes or a friend</string>
     <string name="copy_interface_config">Copy config</string>
     <string name="share_interface_config">Share config</string>
-    <string name="interface_config_copied">Config copied to clipboard</string>
-    <string name="interface_config_clip_label">Reticulum interface %1$s</string>
     <!-- Sample INI syntax shown as the empty-field hint; never translated. -->
     <string name="notif_channel_messages">Messages</string>
     <string name="notif_channel_messages_desc">Notifications for received messages</string>
@@ -277,10 +88,6 @@
     <string name="notif_channel_ble_desc">Notifications for Bluetooth connection events</string>
     <string name="notif_announce_from">Announce from %1$s</string>
     <string name="notif_via_hops">via %1$s · %2$s</string>
-    <plurals name="notif_hops">
-        <item quantity="one">1 hop</item>
-        <item quantity="other">%d hops</item>
-    </plurals>
     <string name="notif_ble_peer_connected">BLE Peer Connected</string>
     <string name="notif_ble_connected_to">Connected to %1$s</string>
     <string name="notif_ble_peer_disconnected">BLE Peer Disconnected</string>
@@ -290,13 +97,6 @@
     <string name="notif_call_incoming_title">Incoming Voice Call</string>
     <string name="notif_call_action_decline">Decline</string>
     <string name="notif_call_action_answer">Answer</string>
-    <string name="nav_chats">Chats</string>
-    <string name="nav_voice">Voice</string>
-    <string name="nav_announces">Announces</string>
-    <string name="nav_contacts">Contacts</string>
-    <string name="nav_map">Map</string>
-    <string name="nav_nomadnet">NomadNet</string>
-    <string name="nav_settings">Settings</string>
     <string name="toast_press_back_to_exit">Press back again to exit</string>
     <string name="flasher_scan_failed">Failed to scan devices: %1$s</string>
     <string name="flasher_detect_unidentified">Could not identify device. You can proceed with manual board selection.</string>
@@ -308,149 +108,14 @@
     <string name="flasher_custom_read_failed">Failed to read custom firmware</string>
     <string name="flasher_custom_save_failed">Failed to save custom firmware</string>
     <!-- Firmware flasher screens (i18n ticket 19) -->
-    <string name="flasher_title_rnode_flasher">RNode Flasher</string>
-    <string name="flasher_title_configure_transport">Configure Transport</string>
-    <string name="flasher_title_detecting_device">Detecting Device</string>
-    <string name="flasher_title_select_firmware">Select Firmware</string>
-    <string name="flasher_title_flashing">Flashing...</string>
     <string name="flasher_title_complete">Complete</string>
-    <string name="flasher_cd_close">Close</string>
-    <string name="flasher_cd_back">Back</string>
-    <string name="flasher_dialog_error_title">Error</string>
-    <string name="flasher_ok">OK</string>
-    <string name="flasher_dialog_exit_title">Exit Flasher?</string>
-    <string name="flasher_dialog_exit_text">Are you sure you want to exit? Any unsaved progress will be lost.</string>
-    <string name="flasher_btn_exit">Exit</string>
-    <string name="flasher_btn_cancel">Cancel</string>
-    <string name="flasher_btn_continue">Continue</string>
-    <string name="flasher_btn_start_flashing">Start Flashing</string>
-    <string name="flasher_btn_next">Next</string>
-    <string name="flasher_title_device_detection">Device Detection</string>
-    <string name="flasher_detecting_subtitle">Identifying your RNode device</string>
-    <string name="flasher_detected">Device Detected</string>
-    <string name="flasher_device_information">Device Information</string>
-    <string name="flasher_label_board">Board</string>
-    <string name="flasher_label_platform">Platform</string>
-    <string name="flasher_label_mcu">MCU</string>
-    <string name="flasher_label_firmware">Firmware</string>
-    <string name="flasher_label_frequency_band">Frequency Band</string>
-    <string name="flasher_label_serial">Serial</string>
-    <string name="flasher_label_status">Status</string>
-    <string name="flasher_status_provisioned">Provisioned</string>
-    <string name="flasher_status_not_provisioned">Not Provisioned</string>
-    <string name="flasher_board_unknown">Board type unknown (EEPROM may be wiped)</string>
-    <string name="flasher_title_select_board_type">Select Board Type</string>
-    <string name="flasher_board_unknown_hint">Since the board type couldn\'t be determined automatically, please select it manually in the next step.</string>
-    <string name="flasher_btn_continue_manual">Continue with Manual Selection</string>
-    <string name="flasher_title_manual_selection">Manual Selection</string>
-    <string name="flasher_detection_failed">Detection Failed</string>
-    <string name="flasher_manual_selection_hint">If your device wasn\'t detected automatically, you can manually select the board type in the next step.</string>
-    <string name="flasher_title_select_usb_device">Select USB Device</string>
-    <string name="flasher_connect_usb_hint">Connect your RNode device via USB</string>
-    <string name="flasher_cd_refresh_devices">Refresh devices</string>
-    <string name="flasher_waiting_usb_permission">Waiting for USB permission...</string>
-    <string name="flasher_unknown_device">Unknown Device</string>
-    <string name="flasher_cd_selected">Selected</string>
     <string name="flasher_no_usb_devices">No USB devices found</string>
-    <string name="flasher_no_usb_devices_hint">Connect an RNode device via USB and tap refresh</string>
-    <string name="flasher_title_firmware_selection">Firmware Selection</string>
-    <string name="flasher_firmware_selection_subtitle">Choose the firmware to flash</string>
-    <string name="flasher_about_microreticulum">About microReticulum</string>
-    <string name="flasher_microreticulum_info">microReticulum runs an embedded Reticulum transport stack on the device itself. It operates as a standalone transport node and will not pair with Columba as a radio interface.\n\nAfter flashing, you will be prompted to configure the radio parameters for transport mode.</string>
-    <string name="flasher_title_board_type">Board Type</string>
-    <string name="flasher_select_board">Select board</string>
-    <string name="flasher_required">(Required)</string>
-    <string name="flasher_band_confirm_warning">⚠️ Click a frequency band to confirm your selection</string>
-    <string name="flasher_band_select_hint">Select the frequency band that matches your regional regulations</string>
-    <string name="flasher_downloading_firmware">Downloading firmware...</string>
-    <string name="flasher_title_firmware_version">Firmware Version</string>
-    <string name="flasher_select_board_first">Select a board type first</string>
-    <string name="flasher_no_firmware_available">No firmware available. Connect to the internet to download.</string>
-    <string name="flasher_cached_firmware">Cached firmware:</string>
-    <string name="flasher_available_for_download">Available for download:</string>
-    <string name="flasher_select_version">Select version</string>
-    <string name="flasher_selected_firmware_info">Selected: %1$s v%2$s</string>
-    <string name="flasher_selected_firmware_band_platform">Band: %1$s | Platform: %2$s</string>
-    <string name="flasher_will_download_version">Will download: v%1$s</string>
-    <string name="flasher_will_download_note">Firmware will be downloaded when you proceed</string>
-    <string name="flasher_select_version_to_continue">Select a firmware version above to continue</string>
-    <string name="flasher_title_firmware_source">Firmware Source</string>
-    <string name="flasher_title_custom_firmware">Custom Firmware</string>
-    <string name="flasher_download_from_url">Download from URL:</string>
-    <string name="flasher_firmware_zip_url_label">Firmware .zip URL</string>
-    <string name="flasher_firmware_url_placeholder">https://example.com/firmware.zip</string>
-    <string name="flasher_will_download_at_flash">Will download when flashing starts</string>
-    <string name="flasher_or_pick_local_file">Or pick a local file:</string>
-    <string name="flasher_btn_pick_zip">Pick .zip file</string>
-    <string name="flasher_file_selected">File selected: %1$s</string>
-    <string name="flasher_custom_firmware_fallback">custom firmware</string>
-    <string name="flasher_already_flashed">Already Flashed?</string>
-    <string name="flasher_already_flashed_hint">If you\'ve already flashed the firmware externally, you can skip to provisioning the EEPROM.</string>
-    <string name="flasher_btn_provision_only">Provision Only (Skip Flashing)</string>
-    <string name="flasher_title_flashing_firmware">Flashing Firmware</string>
-    <string name="flasher_do_not_disconnect">Do not disconnect the device while flashing is in progress.</string>
-    <string name="flasher_title_reset_required">Reset Required</string>
-    <string name="flasher_reset_instructions">Press the RESET (RST) button on your device, then tap the button below to continue with provisioning.</string>
-    <string name="flasher_btn_device_reset">I\'ve Reset the Device</string>
-    <string name="flasher_title_provisioning">Provisioning Device</string>
-    <string name="flasher_provisioning_note">Setting up device identity and firmware verification. This may take a moment.</string>
-    <string name="flasher_dialog_cancel_title">Cancel Flashing?</string>
-    <string name="flasher_dialog_cancel_text">Interrupting the flash process may leave your device in an unusable state. You may need to use the bootloader to recover.</string>
-    <string name="flasher_btn_cancel_flash">Cancel Flash</string>
-    <string name="flasher_btn_continue_flashing">Continue Flashing</string>
-    <string name="flasher_unknown_state">Unknown state</string>
-    <string name="flasher_flash_success_heading">Flash Successful!</string>
-    <string name="flasher_updated_successfully">Your RNode has been updated successfully</string>
-    <string name="flasher_label_band">Band</string>
-    <string name="flasher_btn_configure_rnode">Configure RNode</string>
-    <string name="flasher_btn_flash_another">Flash Another Device</string>
-    <string name="flasher_btn_done">Done</string>
-    <string name="flasher_flash_failed">Flash Failed</string>
-    <string name="flasher_error_details">Error Details</string>
-    <string name="flasher_recovery_tips">Recovery Tips</string>
-    <string name="flasher_recovery_tips_list">1. Try disconnecting and reconnecting the device\n2. Ensure the USB cable supports data transfer\n3. Put the device into bootloader mode manually\n4. Try using a different USB port</string>
-    <string name="flasher_btn_try_again">Try Again</string>
-    <string name="flasher_flash_cancelled">Flash Cancelled</string>
-    <string name="flasher_cancelled_note">The flash operation was cancelled before completion</string>
-    <string name="flasher_inconsistent_warning">Your device may be in an inconsistent state. Consider reflashing to ensure proper operation.</string>
-    <string name="flasher_title_transport_configuration">Transport Configuration</string>
-    <string name="flasher_tnc_title_flash_successful">Flash Successful</string>
-    <string name="flasher_tnc_configure_transport_mode">Configure transport mode</string>
-    <string name="flasher_tnc_standalone_note">microReticulum operates as a standalone transport node. Select your region and modem preset below. These settings are saved to the device.</string>
-    <string name="flasher_tnc_region">Region</string>
-    <string name="flasher_tnc_show_all_regions">Show all regions</string>
-    <string name="flasher_tnc_show_fewer">Show fewer</string>
-    <string name="flasher_tnc_tx_power">TX: %1$d dBm (max %2$d)</string>
-    <string name="flasher_tnc_modem_preset">Modem Preset</string>
-    <string name="flasher_tnc_advanced_settings">Advanced Settings</string>
-    <string name="flasher_tnc_frequency_mhz">Frequency (MHz)</string>
-    <string name="flasher_tnc_bw_khz">BW (kHz)</string>
-    <string name="flasher_tnc_sf">SF (7-12)</string>
-    <string name="flasher_tnc_cr">CR (5-8)</string>
-    <string name="flasher_tnc_tx_power_dbm">TX Power (dBm)</string>
-    <string name="flasher_tnc_configuring">Configuring...</string>
-    <string name="flasher_tnc_apply">Apply Configuration</string>
-    <string name="flasher_tnc_skip">Skip (configure later)</string>
-    <string name="flasher_tnc_recommended">Recommended</string>
-    <string name="flasher_step_indicator_device">Device</string>
-    <string name="flasher_step_indicator_detect">Detect</string>
-    <string name="flasher_step_indicator_firmware">Firmware</string>
-    <string name="flasher_step_indicator_flash">Flash</string>
-    <string name="flasher_step_indicator_done">Done</string>
     <!-- ViewModels: messaging, contacts, chats, settings, announce (i18n ticket 06) -->
     <string name="error_unknown">Unknown error</string>
     <string name="ble_failed_to_refresh">Failed to refresh</string>
     <string name="location_sharing_off_settings_hint">Location sharing is off. Enable it in Settings → Location Sharing.</string>
     <string name="location_sharing_off_group_hint">Location sharing is off. Enable it above (master toggle) to share with a group.</string>
     <string name="attachment_too_large_to_send">Attachment too large to send (%1$s). Maximum is %2$s.</string>
-    <plurals name="images_all_failed_to_compress">
-        <item quantity="one">All %1$d images failed to compress</item>
-        <item quantity="other">All %1$d images failed to compress</item>
-    </plurals>
-    <plurals name="images_some_failed_to_compress">
-        <item quantity="one">%1$d of %2$d images failed to compress</item>
-        <item quantity="other">%1$d of %2$d images failed to compress</item>
-    </plurals>
     <!-- ViewModels: RNode wizard, flasher, TCP client, validators (i18n ticket 07) -->
     <string name="rnode_val_name_required">Interface name is required</string>
     <string name="rnode_val_invalid_number">Invalid number</string>
@@ -535,164 +200,14 @@
     <string name="rnode_wizard_conn_bt_classic">Bluetooth Classic</string>
     <string name="rnode_wizard_conn_bt_le">Bluetooth LE</string>
     <string name="rnode_wizard_conn_bt">Bluetooth</string>
-    <string name="rnode_wizard_driver_unknown">Unknown</string>
     <!-- RNode + TCP client wizard screens (i18n ticket 18) -->
-    <string name="rnode_wizard_repair_title">Repair RNode Pairing</string>
-    <string name="rnode_wizard_title_configure_transport">Configure Transport</string>
-    <string name="rnode_wizard_title_change_device">Change RNode Device</string>
-    <string name="rnode_wizard_title_select_device">Select RNode Device</string>
-    <string name="rnode_wizard_title_choose_region">Choose Region</string>
-    <string name="rnode_wizard_modem_preset_title">Select Modem Preset</string>
-    <string name="rnode_wizard_slot_title">Select Frequency Slot</string>
-    <string name="rnode_wizard_title_review_transport">Review Transport Config</string>
-    <string name="rnode_wizard_title_review">Review Settings</string>
-    <string name="rnode_wizard_btn_enable_transport">Enable Transport</string>
-    <string name="rnode_wizard_btn_update">Update</string>
-    <string name="rnode_wizard_btn_save">Save</string>
-    <string name="rnode_wizard_btn_next">Next</string>
-    <string name="rnode_wizard_cd_back">Back</string>
-    <string name="rnode_wizard_dialog_error_title">Error</string>
-    <string name="rnode_wizard_ok">OK</string>
-    <string name="rnode_wizard_transport_failed_title">Transport Configuration Failed</string>
-    <string name="rnode_wizard_connection_method">Connection Method</string>
-    <string name="rnode_wizard_tcp_desc">Connect to an RNode device over WiFi/TCP (port 7633).</string>
-    <string name="rnode_wizard_tcp_host_label">IP Address or Hostname</string>
-    <string name="rnode_wizard_tcp_host_placeholder">e.g., 10.0.0.1 or rnode.local</string>
-    <string name="rnode_wizard_tcp_test">Test Connection</string>
-    <string name="rnode_wizard_cd_success">Success</string>
-    <string name="rnode_wizard_tcp_connected">Connected</string>
-    <string name="rnode_wizard_cd_failed">Failed</string>
-    <string name="rnode_wizard_tcp_hint">The RNode must be connected to the same network and have WiFi/TCP enabled. Default port is 7633.</string>
-    <string name="rnode_wizard_dismiss">Dismiss</string>
-    <string name="rnode_wizard_retry">Retry</string>
-    <string name="rnode_wizard_pairing_in_progress">Pairing...</string>
-    <string name="rnode_wizard_pairing_pin_hint">Enter the PIN code shown on your RNode display</string>
-    <string name="rnode_wizard_waiting_reconnect">Waiting for RNode to reconnect...</string>
-    <string name="rnode_wizard_looking_for">Looking for: %1$s</string>
-    <string name="rnode_wizard_cancel">Cancel</string>
-    <string name="rnode_wizard_current_device">Current Device</string>
-    <string name="rnode_wizard_or_select_other">Or select a different device:</string>
-    <string name="rnode_wizard_manual_entry_title">Enter device manually</string>
-    <string name="rnode_wizard_manual_entry_desc">If your device isn\'t listed</string>
-    <string name="rnode_wizard_trouble_pairing">Having trouble pairing?</string>
-    <string name="rnode_wizard_pair_via_usb">Pair via USB</string>
-    <string name="rnode_wizard_pair_via_usb_desc">Connect RNode via USB to securely configure Bluetooth pairing</string>
-    <string name="rnode_wizard_scan_again">Scan Again</string>
-    <string name="rnode_wizard_bt_device_name">Bluetooth Device Name</string>
-    <string name="rnode_wizard_bt_device_name_placeholder">e.g., RNode 1234</string>
-    <string name="rnode_wizard_connection_type">Connection Type</string>
-    <string name="rnode_wizard_bt_type_hint">ESP32-S3 and nRF52840 devices support BLE. ESP32 (original) devices support Bluetooth Classic.</string>
-    <string name="rnode_wizard_cancel_manual_entry">Cancel manual entry</string>
-    <string name="rnode_wizard_unknown_type">Unknown type</string>
-    <string name="rnode_wizard_type_classic">Classic</string>
-    <string name="rnode_wizard_selected">Selected</string>
-    <string name="rnode_wizard_pair">Pair</string>
-    <string name="rnode_wizard_select_conn_type">Select connection type:</string>
-    <string name="rnode_wizard_rescan_hint">Power on device and rescan to auto-detect type.</string>
-    <string name="rnode_wizard_usb_desc">Connect RNode via USB cable. Supports FTDI, CP210x, CH340, and CDC-ACM devices.</string>
-    <string name="rnode_wizard_enter_bt_pairing">Enter Bluetooth Pairing Mode</string>
-    <string name="rnode_wizard_enter_bt_pairing_desc">Pair RNode with your phone via Bluetooth</string>
-    <string name="rnode_wizard_rescan_usb">Rescan USB Devices</string>
-    <string name="rnode_wizard_permitted">Permitted</string>
-    <string name="rnode_wizard_grant">Grant</string>
-    <string name="rnode_wizard_bt_pairing_mode">Bluetooth Pairing Mode</string>
-    <string name="rnode_wizard_pin_code_label">PIN Code:</string>
-    <string name="rnode_wizard_scanning_pair">Scanning for RNodes to pair...</string>
-    <string name="rnode_wizard_enter_pin_manual">Enter the 6-digit PIN shown on your RNode\'s display:</string>
-    <string name="rnode_wizard_pin_code">PIN Code</string>
-    <string name="rnode_wizard_submit">Submit</string>
-    <string name="rnode_wizard_exit_pairing">Exit Pairing Mode</string>
-    <string name="rnode_wizard_waiting_pin_default">Waiting for PIN from RNode...</string>
-    <string name="rnode_wizard_scanning_bt">Scanning for RNode devices...</string>
-    <string name="rnode_wizard_slot_desc">Choose a frequency slot within the %1$s band. Avoid Meshtastic frequencies to prevent interference.</string>
-    <string name="rnode_wizard_meshtastic_warning_title">Meshtastic Interference</string>
-    <string name="rnode_wizard_meshtastic_warning_body">Slot %1$d overlaps with Meshtastic. Choose a different slot to avoid interference.</string>
-    <string name="rnode_wizard_frequency_spectrum">Frequency Spectrum</string>
-    <string name="rnode_wizard_slot_number">Slot Number</string>
-    <string name="rnode_wizard_popular_frequencies">Popular RNode Frequencies</string>
-    <string name="rnode_wizard_popular_desc">Community-tested configurations for your region</string>
-    <string name="rnode_wizard_meshtastic_frequencies">Meshtastic Frequencies (Avoid)</string>
-    <string name="rnode_wizard_meshtastic_desc">These frequencies are used by Meshtastic networks</string>
-    <string name="rnode_wizard_community_preset">Community preset frequency</string>
-    <string name="rnode_wizard_of_available_slots">of %1$d available slots</string>
-    <string name="rnode_wizard_meshtastic">Meshtastic</string>
-    <string name="rnode_wizard_decrease_slot">Decrease slot</string>
-    <string name="rnode_wizard_increase_slot">Increase slot</string>
-    <string name="rnode_wizard_single_slot">Only one frequency slot available for this region/preset combination</string>
-    <string name="rnode_wizard_modem_desc">Choose a preset that matches your range and speed needs. These are compatible with Meshtastic naming conventions.</string>
-    <string name="rnode_wizard_recommended">Recommended</string>
-    <string name="rnode_wizard_region_title">Select Frequency Region</string>
-    <string name="rnode_wizard_region_desc">Choose your region to set the correct frequency band and power limits.</string>
-    <string name="rnode_wizard_custom_title">Custom Settings</string>
-    <string name="rnode_wizard_custom_desc">Configure all parameters manually</string>
-    <string name="rnode_wizard_search_countries">Search countries</string>
-    <string name="rnode_wizard_back_to_countries">Back to countries</string>
-    <string name="rnode_wizard_popular_presets">Popular Local Presets</string>
-    <string name="rnode_wizard_collapse">Collapse</string>
-    <string name="rnode_wizard_expand">Expand</string>
     <string name="rnode_wizard_default">Default</string>
-    <string name="rnode_wizard_review_connection">Connection</string>
-    <string name="rnode_wizard_review_usb_device">USB Device</string>
-    <string name="rnode_wizard_review_device">Device</string>
-    <string name="rnode_wizard_interface_name">Interface Name</string>
-    <string name="rnode_wizard_review_region_label">Frequency Region</string>
-    <string name="rnode_wizard_review_modem_label">Modem Preset</string>
-    <string name="rnode_wizard_review_slot_label">Frequency Slot</string>
-    <string name="rnode_wizard_review_preset_label">Popular Preset</string>
-    <string name="rnode_wizard_advanced_settings">Advanced Settings</string>
-    <string name="rnode_wizard_radio_settings">Radio Settings</string>
-    <string name="rnode_wizard_frequency_hz">Frequency (Hz)</string>
-    <string name="rnode_wizard_bandwidth_hz">Bandwidth (Hz)</string>
-    <string name="rnode_wizard_max_dbm">Max: %1$d dBm</string>
-    <string name="rnode_wizard_airtime_limits">Airtime Limits</string>
-    <string name="rnode_wizard_short_term" formatted="false">Short-term (%)</string>
-    <string name="rnode_wizard_long_term" formatted="false">Long-term (%)</string>
-    <string name="rnode_wizard_max_pct">Max: %1$d%%</string>
-    <string name="rnode_wizard_optional">Optional</string>
-    <string name="rnode_wizard_duty_limit_note">Regional duty cycle limit: %1$d%%. Values above this are not allowed.</string>
-    <string name="rnode_wizard_airtime_hint">Limits duty cycle to prevent overuse. Leave empty for no limit.</string>
-    <string name="rnode_wizard_tcp_only_hint">TCP-only field — does not apply to Bluetooth or USB connections.</string>
-    <string name="rnode_wizard_ifac_desc">Leave blank unless the RNode network requires an IFAC network name and passphrase. Only interfaces with matching credentials can communicate.</string>
-    <string name="rnode_wizard_display_logo">Display Logo on RNode</string>
-    <string name="rnode_wizard_display_logo_desc">Show Columba logo on RNode\'s display when connected</string>
-    <string name="rnode_wizard_duty_cycle_limit">Duty Cycle Limit: %1$d%%</string>
-    <string name="rnode_wizard_duty_strict">This region has very strict limits. Airtime limits (%1$d%%) applied automatically in Advanced Settings.</string>
-    <string name="rnode_wizard_duty_limited">This region requires limiting transmission time. Airtime limits (%1$d%%) applied automatically in Advanced Settings.</string>
-    <string name="tcp_wizard_default_name">TCP Connection</string>
-    <string name="tcp_wizard_title_review">Review Settings</string>
-    <string name="tcp_wizard_cd_back">Back</string>
-    <string name="tcp_wizard_next">Next</string>
-    <string name="tcp_wizard_save">Save</string>
-    <string name="tcp_wizard_error_title">Error</string>
-    <string name="tcp_wizard_ok">OK</string>
-    <string name="tcp_wizard_choose_server">Choose Server</string>
-    <string name="tcp_wizard_choose_server_desc">Select a community server or enter custom connection details.</string>
-    <string name="tcp_wizard_custom">Custom</string>
-    <string name="tcp_wizard_custom_desc">Enter server details manually</string>
-    <string name="tcp_wizard_selected">Selected</string>
-    <string name="tcp_wizard_server">Server</string>
-    <string name="tcp_wizard_custom_server">Custom Server</string>
-    <string name="tcp_wizard_interface_name">Interface Name</string>
-    <string name="tcp_wizard_target_host">Target Host</string>
-    <string name="tcp_wizard_target_host_placeholder">hostname or IP address</string>
-    <string name="tcp_wizard_target_port">Target Port</string>
-    <string name="tcp_wizard_bootstrap">Bootstrap Interface</string>
-    <string name="tcp_wizard_bootstrap_desc">Auto-disconnect once better connections are discovered</string>
-    <string name="tcp_wizard_tor">Connect via Tor (Orbot)</string>
-    <string name="tcp_wizard_tor_desc">Route through SOCKS5 proxy. Required for .onion addresses. Orbot must be installed and connected.</string>
-    <string name="tcp_wizard_socks_host">SOCKS5 Proxy Host</string>
-    <string name="tcp_wizard_socks_port">SOCKS5 Proxy Port</string>
-    <string name="tcp_wizard_kiss_framing_title">KISS Framing (TNC / Modem)</string>
-    <string name="tcp_wizard_kiss_framing_description">Use only when connecting to a software TNC or soundmodem that exposes KISS-over-TCP. Do NOT enable for Reticulum TCPServerInterface or Backbone connections — it disables the internal reliability and recovery mechanisms.</string>
-    <string name="tcp_wizard_fixed_mtu">Fixed MTU (bytes)</string>
-    <string name="tcp_wizard_fixed_mtu_hint">Optional. Leave blank to let Reticulum pick the link MTU, or set the MTU the modem requires (for example 500).</string>
     <string name="flasher_usb_permission_denied">USB permission denied</string>
     <string name="flasher_load_firmware_failed">Failed to load firmware: %1$s</string>
     <string name="tcp_client_save_failed">Failed to save configuration</string>
     <!-- ViewModels + helpers: identity manager, identity unlock, migration (i18n ticket 08) -->
     <string name="identity_creating">Creating identity...</string>
     <string name="identity_switching">Switching identity...</string>
-    <string name="identity_switch_password_body">This identity is password-protected. Enter its password to switch to it.</string>
     <string name="identity_restarting_service">Restarting service...</string>
     <string name="identity_deleting">Deleting identity...</string>
     <string name="identity_renaming">Renaming identity...</string>
@@ -813,9 +328,6 @@
     <string name="discovered_update_autoconnect_mode_failed">Failed to update autoconnect interface mode: %1$s</string>
     <string name="discovered_apply_settings_failed">Failed to apply discovery settings: %1$s</string>
     <string name="discovered_update_ifac_only_failed">Failed to update IFAC-only setting: %1$s</string>
-    <string name="discovered_filter_tcp">TCP</string>
-    <string name="discovered_filter_radio">Radio</string>
-    <string name="discovered_filter_i2p">I2P</string>
     <string name="discovered_filter_other">Other</string>
     <string name="map_marker_peer_fallback">Peer %1$s</string>
     <string name="map_marker_unknown_peer">Unknown Peer</string>
@@ -829,22 +341,6 @@
     <!-- TimeUtils relative time -->
     <string name="time_relative_just_now">Just now</string>
     <string name="time_since_just_now">just now</string>
-    <plurals name="time_minutes_ago">
-        <item quantity="one">%1$d minute ago</item>
-        <item quantity="other">%1$d minutes ago</item>
-    </plurals>
-    <plurals name="time_hours_ago">
-        <item quantity="one">%1$d hour ago</item>
-        <item quantity="other">%1$d hours ago</item>
-    </plurals>
-    <plurals name="time_days_ago">
-        <item quantity="one">%1$d day ago</item>
-        <item quantity="other">%1$d days ago</item>
-    </plurals>
-    <plurals name="time_weeks_ago">
-        <item quantity="one">%1$d week ago</item>
-        <item quantity="other">%1$d weeks ago</item>
-    </plurals>
     <string name="label_unknown">Unknown</string>
     <!-- DestinationHashValidator -->
     <!-- InputValidator -->
@@ -855,9 +351,6 @@
     <string name="camera_permission_rationale">"Columba needs camera access to:\n• Scan QR codes to add contacts\n• Read identity information from QR codes\n\nYour camera is only used for QR code scanning and no photos are stored.\n"</string>
     <string name="location_permission_rationale">"Columba collects your device's location (precise or approximate, depending on what you grant) to:\n\n• Show your position on the map\n• Calculate distance and direction to contacts\n• Share your location with contacts you choose, for as long as you choose\n• Power Group Tracker: automatically send your location to the group host you choose, who may share it with your group\n• Choose an area for offline maps\n• Sort nearby interfaces by distance\n\nGroup Tracker and active Location Sharing sessions can also keep sending while the app is closed or not in use. When Group Tracker is on, Columba also receives locations shared by your group. Location is encrypted and sent only to the contacts or group host you choose. It is never stored on a central server. You can stop sharing at any time.\n"</string>
     <string name="location_precise_rationale">"Columba collects your precise location to share accurate positions with the contacts or group host you choose.\n\nWithout precise access, shared positions are approximate and can be off by a kilometre or more. You can still use Columba with approximate location.\n\nThe same Location permission also enables the map, distance to contacts, Location Sharing, Group Tracker, and offline-map setup. Each feature explains its use when you enable it."</string>
-    <string name="location_group_tracker_rationale">"Group Tracker automatically sends your location to the group host you choose so your group can see where each other is. It can keep sending while the app is closed or not in use, at the interval you set.\n\nWhen Group Tracker is on, Columba also receives locations shared by your group. Your location is encrypted and sent to your group host; that host may share it with your group. You can stop Group Tracker at any time.\n\nThe same Location permission also enables the map, distance to contacts, Location Sharing, and offline-map setup. Each feature explains its use when you enable it."</string>
-    <string name="location_group_tracker_title">How Group Tracker uses your location</string>
-    <string name="location_precise_title">Precise Location</string>
     <!-- FileUtils / ImageUtils -->
     <!-- LocalHotspotManager -->
     <string name="hotspot_error_policy">Hotspot is not allowed by device policy</string>
@@ -892,7 +385,6 @@
     <string name="page_image_too_large">Image too large (%1$d bytes; cap %2$d)</string>
     <string name="page_image_not_webp">Not a WebP image (rejected)</string>
     <string name="page_image_error_loading">Error loading image</string>
-    <string name="page_image_invalid_url">Invalid image URL</string>
     <!-- VoiceMessageRecorder -->
     <string name="voice_recording_failed">Recording failed</string>
     <string name="voice_start_failed">Unable to start recording</string>
@@ -904,9 +396,6 @@
     <string name="tile_rmsp_no_tiles">No tiles received from RMSP server</string>
     <string name="tile_rmsp_download_failed">RMSP download failed</string>
     <!-- MapStylePreference -->
-    <string name="map_style_auto">Auto</string>
-    <string name="map_style_light">Light</string>
-    <string name="map_style_dark">Dark</string>
     <!-- ImageCompressionPreset -->
     <string name="compression_preset_low">Low</string>
     <string name="compression_preset_medium">Medium</string>
@@ -919,82 +408,15 @@
     <string name="compression_desc_original">25MB max - minimal compression for fast networks</string>
     <string name="compression_desc_auto">Automatically select based on enabled interfaces</string>
     <!-- ModemPreset -->
-    <string name="modem_preset_short_turbo">Short Turbo</string>
-    <string name="modem_preset_short_fast">Short Fast</string>
-    <string name="modem_preset_short_slow">Short Slow</string>
-    <string name="modem_preset_medium_fast">Medium Fast</string>
-    <string name="modem_preset_medium_slow">Medium Slow</string>
-    <string name="modem_preset_long_fast">Long Fast</string>
-    <string name="modem_preset_long_moderate">Long Moderate</string>
-    <string name="modem_preset_long_slow">Long Slow</string>
-    <string name="modem_desc_short_turbo">Fastest speed, very short range</string>
-    <string name="modem_desc_short_fast">Fast speed, short range</string>
-    <string name="modem_desc_short_slow">Moderate speed, short range</string>
-    <string name="modem_desc_medium_fast">Balanced speed and range</string>
-    <string name="modem_desc_medium_slow">Slower speed, medium range</string>
-    <string name="modem_desc_long_fast">Good balance of speed and range</string>
-    <string name="modem_desc_long_moderate">Better range, slower speed</string>
-    <string name="modem_desc_long_slow">Maximum range, slowest speed</string>
     <!-- FrequencyRegion descriptions -->
     <string name="region_desc_us_915">902-928 MHz ISM band</string>
-    <string name="region_desc_br_902">902-907.5 MHz (limited band)</string>
-    <string name="region_desc_eu_868_l" formatted="false">Sub-band L: 1% duty cycle, 25 mW (UK, IT, NL presets)</string>
-    <string name="region_desc_eu_868_m" formatted="false">Sub-band M: 1% duty cycle, 25 mW (LoRaWAN default)</string>
     <string name="region_desc_eu_868_p" formatted="false">Sub-band P: 10% duty cycle, 500 mW (best for LoRa)</string>
-    <string name="region_desc_eu_868_q" formatted="false">Sub-band Q: 1% duty cycle, 25 mW</string>
-    <string name="region_desc_eu_433" formatted="false">433-434 MHz ISM, 10% duty cycle</string>
-    <string name="region_desc_ru_868">868.7-869.2 MHz</string>
-    <string name="region_desc_ua_868" formatted="false">868-868.6 MHz, 1% duty cycle (very restrictive)</string>
-    <string name="region_desc_au_915">915-928 MHz ISM band</string>
     <string name="region_desc_nz_865">864-868 MHz alternative band</string>
-    <string name="region_desc_jp_920">920.8-927.8 MHz ARIB STD-T108</string>
-    <string name="region_desc_kr_920">920-923 MHz</string>
-    <string name="region_desc_tw_920">920-925 MHz LP0002</string>
-    <string name="region_desc_cn_470">470-510 MHz</string>
-    <string name="region_desc_in_865">865-867 MHz</string>
-    <string name="region_desc_th_920">920-925 MHz NBTC</string>
-    <string name="region_desc_sg_923">917-925 MHz IMDA</string>
-    <string name="region_desc_my_919">919-924 MHz MCMC</string>
-    <string name="region_desc_ph_915">915-918 MHz NTC</string>
-    <string name="region_desc_lora_24">2.4 GHz ISM (worldwide, short range)</string>
     <!-- CommunitySlots descriptions -->
     <string name="community_slot_desc_default">⚠️ Avoid - Meshtastic interference</string>
     <string name="community_slot_desc_nova">⚠️ Avoid - Northern Virginia Meshtastic mesh</string>
     <!-- RNodeRegionalPresets descriptions -->
-    <string name="preset_desc_au_default">915-928 MHz AU band (default)</string>
-    <string name="preset_desc_au_sydney">Sydney long-range configuration</string>
-    <string name="preset_desc_au_brisbane">Brisbane configuration</string>
-    <string name="preset_desc_au_western_sydney">Western Sydney configuration</string>
-    <string name="preset_desc_eu868">868 MHz EU band</string>
-    <string name="preset_desc_be_duffel">Duffel configuration</string>
-    <string name="preset_desc_fi_turku">Turku configuration</string>
-    <string name="preset_desc_de_darmstadt">Darmstadt configuration</string>
-    <string name="preset_desc_de_wiesbaden">Wiesbaden configuration</string>
-    <string name="preset_desc_de_ruhrgebiet">Ruhrgebiet configuration (869.4625 MHz, region-default TX, 10% LT airtime)</string>
-    <string name="preset_desc_it_salerno">Salerno configuration</string>
-    <string name="preset_desc_it_brescia">Brescia configuration</string>
-    <string name="preset_desc_it_treviso">Treviso configuration</string>
-    <string name="preset_desc_it_genova">Genova 433 MHz configuration</string>
-    <string name="preset_desc_as923">920 MHz AS923 band</string>
-    <string name="preset_desc_nl_rotterdam">Rotterdam Nesselande configuration</string>
-    <string name="preset_desc_be_brugge">Brugge (Bruges) configuration</string>
-    <string name="preset_desc_no_default">Norway narrowband</string>
-    <string name="preset_desc_es_default">869 MHz EU band</string>
-    <string name="preset_desc_es_madrid">Madrid configuration</string>
-    <string name="preset_desc_se_gothenburg">Gothenburg area configuration</string>
-    <string name="preset_desc_se_433">433 MHz band shared by Gothenburg, Borås, Älvsered</string>
-    <string name="preset_desc_se_morbylanga">Mörbylånga/Bredinge configuration</string>
-    <string name="preset_desc_ch_bern">Bern configuration</string>
-    <string name="preset_desc_gb_default">868 MHz UK band</string>
-    <string name="preset_desc_gb_st_helens">St. Helens configuration</string>
-    <string name="preset_desc_gb_edinburgh">Edinburgh 868 MHz configuration</string>
-    <string name="preset_desc_gb_edinburgh_2g4">Edinburgh 2.4 GHz configuration</string>
-    <string name="preset_desc_us_default">915 MHz ISM band (default)</string>
-    <string name="preset_desc_us_portsmouth">Portsmouth, NH configuration</string>
-    <string name="preset_desc_us_olympia">Olympia, WA configuration</string>
-    <string name="preset_desc_us_chicago">Chicago, IL configuration</string>
     <!-- InterfaceConfigDialog: dialog chrome -->
-    <string name="iface_cfg_enabled">Enabled</string>
     <string name="iface_cfg_update">Update</string>
 
     <!-- InterfaceTypeSelector -->
@@ -1031,48 +453,14 @@
     <!-- Interface management screens (ticket 14) -->
     <string name="iface_ok">OK</string>
     <string name="iface_error">Error</string>
-    <string name="iface_refresh">Refresh</string>
-    <string name="iface_clear">Clear</string>
-    <string name="iface_total">Total</string>
     <string name="iface_grant">Grant</string>
     <string name="iface_view_details">View details</string>
     <string name="iface_advanced">Advanced</string>
     <string name="iface_online">Online</string>
     <string name="iface_offline">Offline</string>
     <string name="iface_disabled">Disabled</string>
-    <string name="iface_restarting">Restarting...</string>
-    <string name="iface_off">Off</string>
-    <string name="iface_never">Never</string>
-    <string name="iface_just_now">just now</string>
-    <string name="iface_min_ago">%1$d min ago</string>
-    <plurals name="iface_hours_ago">
-        <item quantity="one">%1$d hour ago</item>
-        <item quantity="other">%1$d hours ago</item>
-    </plurals>
-    <plurals name="iface_days_ago">
-        <item quantity="one">%1$d day ago</item>
-        <item quantity="other">%1$d days ago</item>
-    </plurals>
-    <string name="iface_yes">yes</string>
-    <string name="iface_no">no</string>
     <string name="iface_discovery_title">Interface Discovery</string>
-    <string name="iface_type_rnode_lora">RNode LoRa</string>
-    <string name="iface_type_udp">UDP Interface</string>
     <string name="iface_shared_instance_host">Shared Instance host</string>
-    <plurals name="iface_peer_count">
-        <item quantity="one">1 peer</item>
-        <item quantity="other">%d peers</item>
-    </plurals>
-    <plurals name="iface_apps_connected">
-        <item quantity="one">1 app connected</item>
-        <item quantity="other">%d apps connected</item>
-    </plurals>
-    <string name="iface_mgmt_title">Network Interfaces</string>
-    <string name="iface_mgmt_apply_changes">Apply Changes</string>
-    <string name="iface_mgmt_apply_restart">Apply &amp; Restart</string>
-    <string name="iface_mgmt_apply_restart_message">Applying interface changes restarts Reticulum on this backend. You\'ll briefly disconnect from peers, and any in-progress transfers will be interrupted. This usually takes a few seconds.</string>
-    <string name="iface_mgmt_add_interface">Add Interface</string>
-    <string name="iface_mgmt_discovered">Discovered</string>
     <string name="iface_mgmt_card_type_desc">%1$s interface</string>
     <string name="iface_mgmt_ble_permission_required">BLE permission required</string>
     <string name="iface_mgmt_empty_title">No interfaces configured</string>
@@ -1085,12 +473,6 @@
     <string name="iface_mgmt_apply_failed_title">Failed to Apply Changes</string>
     <string name="iface_mgmt_apply_failed_detail">An error occurred while applying configuration changes:</string>
     <string name="iface_mgmt_apply_failed_saved">Your changes have been saved to the database. Try applying them again, or restart the app.</string>
-    <string name="iface_mgmt_select_type">Select Interface Type</string>
-    <string name="iface_mgmt_type_auto_desc">Automatically discover peers on local network</string>
-    <string name="iface_mgmt_type_tcp_client_desc">Connect to a remote Reticulum transport node</string>
-    <string name="iface_mgmt_type_ble_desc">Direct connection to Columba users and Linux ble-reticulum devices</string>
-    <string name="iface_mgmt_type_rnode_desc">Connects to separate RNode hardware via BLE or Bluetooth Classic</string>
-    <string name="iface_mgmt_type_tcp_server_desc">Accept incoming connections from other Reticulum nodes</string>
     <string name="iface_mgmt_interface_issue">Interface Issue</string>
     <string name="iface_mgmt_discovery_empty">Discovery enabled - no interfaces found yet</string>
     <string name="iface_mgmt_discovery_configure">Tap to configure RNS 1.1.x interface discovery</string>
@@ -1098,210 +480,19 @@
     <string name="iface_mgmt_badge_available">available</string>
     <string name="iface_mgmt_badge_unknown">unknown</string>
     <string name="iface_mgmt_badge_stale">stale</string>
-    <string name="iface_desc_scope">scope: %1$s</string>
-    <string name="iface_desc_tcp_server_yggdrasil">Yggdrasil · %1$s</string>
-    <string name="iface_desc_rnode_ble">BLE · %1$s</string>
-    <string name="iface_desc_rnode_ble_bare">BLE</string>
-    <string name="iface_desc_rnode_bluetooth">Bluetooth · %1$s</string>
-    <string name="iface_desc_rnode_bluetooth_bare">Bluetooth</string>
-    <string name="iface_desc_rnode_wifi">WiFi · %1$s:%2$d</string>
-    <string name="iface_desc_rnode_wifi_bare">WiFi</string>
-    <string name="iface_desc_rnode_usb">USB</string>
-    <string name="iface_desc_ble_named">"'%1$s' · max %2$d peers"</string>
-    <string name="iface_desc_ble_max">max %1$d peers</string>
-    <string name="iface_no_network">no network:%1$d</string>
-    <string name="iface_stats_title">Interface Stats</string>
-    <string name="iface_stats_go_back">Go Back</string>
-    <string name="iface_stats_edit">Edit Configuration</string>
-    <string name="iface_stats_status">Status</string>
-    <string name="iface_stats_badge_enabled">ENABLED</string>
-    <string name="iface_stats_badge_disabled">DISABLED</string>
-    <string name="iface_stats_badge_online">ONLINE</string>
-    <string name="iface_stats_badge_connecting">CONNECTING</string>
-    <string name="iface_stats_badge_offline">OFFLINE</string>
-    <string name="iface_stats_usb_permission_required">USB permission required</string>
-    <string name="iface_stats_usb_permission_hint">Grant permission to connect to the USB device</string>
-    <string name="iface_stats_grant_usb">Grant USB Permission</string>
-    <string name="iface_stats_connection">Connection</string>
-    <string name="iface_stats_type">Type</string>
-    <string name="iface_stats_host">Host</string>
-    <string name="iface_stats_usb_device">USB Device</string>
-    <string name="iface_stats_device">Device</string>
-    <string name="iface_stats_server">Server</string>
-    <string name="iface_stats_listen_port">Listen Port</string>
-    <string name="iface_stats_radio_settings">Radio Settings</string>
-    <string name="iface_stats_frequency">Frequency</string>
-    <string name="iface_stats_bandwidth">Bandwidth</string>
-    <string name="iface_stats_spreading_factor">Spreading Factor</string>
-    <string name="iface_stats_coding_rate">Coding Rate</string>
-    <string name="iface_stats_tx_power">TX Power</string>
-    <string name="iface_stats_mode">Mode</string>
-    <string name="iface_stats_traffic">Traffic Statistics</string>
-    <string name="iface_stats_received">Received</string>
-    <string name="iface_stats_transmitted">Transmitted</string>
-    <string name="iface_stats_rssi">RSSI</string>
-    <string name="iface_stats_snr">SNR</string>
-    <string name="iface_usb_disable_title">Disable Transport Mode?</string>
-    <string name="iface_usb_disable_message">This will clear the saved radio configuration and reset the device. It will return to normal host-controlled mode.</string>
-    <string name="iface_usb_disable">Disable</string>
-    <string name="iface_usb_disabling_title">Disabling Transport</string>
-    <string name="iface_usb_disabling_progress">Clearing configuration and resetting device...</string>
-    <string name="iface_usb_disabled_title">Transport Disabled</string>
-    <string name="iface_usb_disabled_message">Transport mode has been disabled. The device will restart in normal mode.</string>
-    <string name="iface_usb_disable_failed">Failed to disable transport mode. Make sure the device is connected and try again.</string>
-    <string name="iface_usb_title">USB Device Connected</string>
-    <string name="iface_usb_pyxis_detected">Pyxis detected</string>
-    <string name="iface_usb_firmware_version">Firmware %1$s</string>
-    <string name="iface_usb_esp32_connected">ESP32-S3 device connected</string>
-    <string name="iface_usb_what_to_do">What would you like to do?</string>
-    <string name="iface_usb_update_pyxis">Update Pyxis</string>
-    <string name="iface_usb_update_pyxis_desc">Install a verified Pyxis firmware package on this device</string>
-    <string name="iface_usb_pyxis_existing_desc">Update an existing Pyxis installation on a T-Deck Plus</string>
-    <string name="iface_usb_rnode_options">RNode options</string>
     <string name="iface_usb_flash_firmware">Flash RNode Firmware</string>
-    <string name="iface_usb_flash_firmware_desc">Update or install RNode firmware on this device</string>
     <string name="iface_usb_configure_rnode">Configure RNode</string>
-    <string name="iface_usb_configure_rnode_desc">Set up this device as a Reticulum interface</string>
     <string name="iface_usb_configure_transport">Configure Transport</string>
-    <string name="iface_usb_configure_transport_desc">Set radio parameters for standalone transport mode</string>
     <string name="iface_usb_disable_transport">Disable Transport</string>
-    <string name="iface_usb_disable_transport_desc">Clear saved config and return to normal mode</string>
-    <string name="iface_disc_title">Discovered Interfaces</string>
-    <string name="iface_disc_tcp_only">Only TCP interfaces can be added currently</string>
-    <string name="iface_disc_lora_copied">LoRa parameters copied</string>
-    <string name="iface_disc_active">Active - discovering interfaces</string>
-    <string name="iface_disc_autoconnect_info">RNS will discover and auto-connect up to %1$d interfaces from the network.</string>
-    <string name="iface_disc_autoconnect_off">Discovery is active but auto-connect is disabled. Useful for debugging.</string>
-    <string name="iface_disc_enable_info">Enable to automatically discover and connect to interfaces announced by other RNS nodes.</string>
-    <string name="iface_disc_autoconnect_limit">Auto-connect limit</string>
-    <string name="iface_disc_ifac_only_title">IFAC-protected interfaces only</string>
-    <string name="iface_disc_ifac_only_desc">Skip auto-connect for public interfaces; only join networks that announced IFAC credentials.</string>
-    <string name="iface_disc_bootstrap">Bootstrap Interfaces</string>
-    <string name="iface_disc_bootstrap_note">These interfaces will auto-detach once discovered interfaces connect.</string>
-    <string name="iface_disc_no_matches">No matches</string>
-    <string name="iface_disc_no_matches_desc">No discovered interfaces match the current search or filters.</string>
-    <string name="iface_disc_clear_filters">Clear filters</string>
-    <string name="iface_disc_search_placeholder">Search by name, type, host, or IFAC network</string>
-    <string name="iface_disc_clear_search">Clear search</string>
-    <string name="iface_disc_ifac_only_chip">IFAC only</string>
-    <string name="iface_disc_filter_count">%1$d of %2$d</string>
-    <string name="iface_disc_empty_title">No Discovered Interfaces</string>
-    <string name="iface_disc_empty_desc">Interfaces announced by other nodes will appear here once discovery is active.</string>
-    <string name="iface_disc_available">Available</string>
-    <string name="iface_disc_unknown">Unknown</string>
-    <string name="iface_disc_stale">Stale</string>
-    <string name="iface_disc_yggdrasil_title">Yggdrasil Network</string>
-    <string name="iface_disc_yggdrasil_body">Yggdrasil is an encrypted IPv6 mesh network. To connect to this interface, you need the Yggdrasil app installed and running on your device. It\'s available on F-Droid and Google Play.</string>
-    <string name="iface_disc_i2p_title">I2P Network</string>
-    <string name="iface_disc_i2p_body">I2P (Invisible Internet Project) is an anonymous overlay network. To connect to this interface, you need an I2P daemon running on your device. Install the I2P or i2pd app from F-Droid and start it before connecting.</string>
-    <string name="iface_disc_network_info">Network info</string>
-    <string name="iface_disc_type_yggdrasil">Yggdrasil</string>
-    <string name="iface_disc_type_backbone">Backbone (TCP)</string>
-    <string name="iface_disc_type_rnode">RNode (LoRa)</string>
-    <string name="iface_disc_type_weave">Weave (LoRa)</string>
-    <string name="iface_disc_type_kiss">KISS</string>
     <string name="iface_disc_connected">Connected</string>
-    <string name="iface_disc_transport_id">transport: %1$s...</string>
-    <string name="iface_disc_ifac_prefix">"IFAC: "</string>
-    <string name="iface_disc_last_heard">Last heard: %1$s</string>
-    <plurals name="iface_disc_hops">
-        <item quantity="one">1 hop</item>
-        <item quantity="other">%d hops</item>
-    </plurals>
-    <string name="iface_disc_add_to_config">Add to Config</string>
-    <string name="iface_disc_copy_params">Copy Params</string>
-    <string name="iface_disc_use_for_rnode">Use for RNode</string>
-    <string name="iface_disc_collapse_details">Collapse details</string>
-    <string name="iface_disc_expand_details">Expand details</string>
-    <string name="iface_disc_hide_fields">Hide announced fields</string>
-    <string name="iface_disc_show_fields">Show all announced fields</string>
-    <string name="iface_field_name">name</string>
-    <string name="iface_field_type">type</string>
-    <string name="iface_field_status">status</string>
-    <string name="iface_field_transport_node">transport node</string>
-    <string name="iface_field_hops">hops</string>
-    <string name="iface_field_heard_count">heard count</string>
-    <string name="iface_field_stamp_value">stamp value</string>
-    <string name="iface_field_network_id">network id</string>
-    <string name="iface_field_transport_id">transport id</string>
-    <string name="iface_field_discovery_hash">discovery hash</string>
-    <string name="iface_field_reachable_on">reachable on</string>
-    <string name="iface_field_port">port</string>
-    <string name="iface_field_frequency">frequency</string>
-    <string name="iface_field_bandwidth">bandwidth</string>
-    <string name="iface_field_spreading_factor">spreading factor</string>
-    <string name="iface_field_coding_rate">coding rate</string>
-    <string name="iface_field_modulation">modulation</string>
-    <string name="iface_field_channel">channel</string>
-    <string name="iface_field_latitude">latitude</string>
-    <string name="iface_field_longitude">longitude</string>
-    <string name="iface_field_height">height</string>
-    <string name="iface_field_ifac_network_name">ifac network name</string>
-    <string name="iface_field_ifac_passphrase">ifac passphrase</string>
-    <string name="iface_field_received_at">received at</string>
-    <string name="iface_field_discovered_at">discovered at</string>
-    <string name="iface_field_last_heard">last heard</string>
-    <string name="iface_disc_port">port %1$d</string>
-    <string name="iface_disc_open_in_maps">Open in maps</string>
-    <string name="iface_disc_distance_meters">%1$dm away</string>
-    <string name="iface_disc_distance_km">%1$.1f km away</string>
-    <string name="iface_disc_icon_yggdrasil">Yggdrasil network</string>
-    <string name="iface_disc_icon_tcp">TCP network</string>
-    <string name="iface_disc_icon_i2p">I2P network</string>
-    <string name="iface_disc_icon_radio">Radio interface</string>
-    <string name="iface_disc_icon_unknown">Unknown interface</string>
-    <string name="iface_clip_lora_header">LoRa Parameters from: %1$s</string>
-    <string name="iface_clip_frequency">Frequency: %1$s MHz</string>
-    <string name="iface_clip_bandwidth">Bandwidth: %1$s kHz</string>
-    <string name="iface_clip_spreading_factor">Spreading Factor: SF%1$d</string>
-    <string name="iface_clip_coding_rate">Coding Rate: 4/%1$d</string>
-    <string name="iface_clip_modulation">Modulation: %1$s</string>
     <!-- IconPickerDialog -->
-    <string name="icon_picker_title">Choose Profile Icon</string>
-    <string name="icon_picker_search_label">Search icons</string>
-    <string name="icon_picker_search_placeholder">e.g., star, heart, wifi</string>
-    <string name="icon_picker_search_desc">Search</string>
-    <string name="icon_picker_clear_search_desc">Clear search</string>
-    <string name="icon_picker_save">Save</string>
-    <string name="icon_picker_clear">Clear</string>
-    <string name="icon_picker_preview">Preview</string>
-    <string name="icon_picker_background">Background</string>
-    <string name="icon_picker_icon">Icon</string>
-    <string name="icon_picker_tap_color_hint">Tap a color to customize</string>
-    <string name="icon_picker_background_color_title">Background Color</string>
-    <string name="icon_picker_icon_color_title">Icon Color</string>
-    <string name="icon_picker_search_results">Search Results</string>
-    <string name="icon_picker_showing_first_100">" (showing first 100)"</string>
-    <string name="icon_picker_no_results">No icons found for \"%1$s\"</string>
-    <string name="icon_picker_collapse">Collapse</string>
-    <string name="icon_picker_expand">Expand</string>
-    <plurals name="icon_picker_icon_count">
-        <item quantity="one">%d icons</item>
-        <item quantity="other">%d icons</item>
-    </plurals>
-    <plurals name="icon_picker_search_hint">
-        <item quantity="one">Search to find any of %d icons</item>
-        <item quantity="other">Search to find any of %d icons</item>
-    </plurals>
     <!-- ColorPickerDialog -->
-    <string name="color_picker_hex_color">Hex Color</string>
-    <string name="color_picker_hue">Hue</string>
-    <string name="color_picker_saturation">Saturation</string>
-    <string name="color_picker_lightness">Lightness</string>
-    <string name="color_picker_confirm">Confirm</string>
     <!-- ImageQualitySelectionDialog -->
-    <plurals name="image_quality_send_images">
-        <item quantity="one">Send %d Images</item>
-        <item quantity="other">Send %d Images</item>
-    </plurals>
     <!-- BackgroundLocationPermissionBottomSheet.kt -->
     <!-- BlePermissionBottomSheet.kt -->
-    <string name="ble_perm_not_now">Not Now</string>
     <!-- LocationPermissionBottomSheet.kt -->
     <string name="loc_perm_not_now">Not Now</string>
     <!-- PermissionDeniedCard.kt -->
-    <string name="perm_denied_title">Permissions Required</string>
-    <string name="perm_denied_default_message">Bluetooth permissions have been denied. To use BLE features in Columba, please grant Bluetooth permissions in your device settings.\n\nWithout these permissions, Columba cannot discover or connect to nearby devices via Bluetooth.</string>
     <!-- BluetoothPermissionController.kt -->
     <string name="ble_ctrl_open_settings">Open Settings</string>
     <string name="ble_ctrl_grant_permissions">Grant Permissions</string>
@@ -1314,25 +505,12 @@
     <!-- QrCodeBottomSheet -->
 
     <!-- QrCodeComposables -->
-    <string name="qr_composables_no_data">No data to encode</string>
-    <string name="qr_composables_generate_failed">Failed to generate QR code</string>
-    <string name="qr_composables_qr_code">QR Code</string>
-    <string name="qr_composables_copy">Copy</string>
 
     <!-- IdentityQrCodeDialogContent -->
-    <string name="identity_qr_title">Your Identity</string>
-    <string name="identity_qr_close">Close</string>
-    <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
 
     <!-- SearchableTopAppBar -->
 
     <!-- SearchFilterSummary / SearchNoResultsState -->
-    <string name="search_filter_chip">Filtering: \"%1$s\"</string>
-    <plurals name="search_filter_match_count">
-        <item quantity="one">%1$d match</item>
-        <item quantity="other">%1$d matches</item>
-    </plurals>
-    <string name="search_no_results_title_nodes">No nodes match \"%1$s\"</string>
 
     <!-- SortModeSelector -->
     <string name="collapsible_card_collapse">Collapse</string>
@@ -1340,34 +518,17 @@
     <!-- MarkdownMessageText.kt -->
 
     <!-- MicronComposables.kt -->
-    <string name="micron_partial_load_failed">Failed to load partial</string>
-    <string name="micron_unable_to_open_link">Unable to open link</string>
 
     <!-- MicronImageBlock.kt -->
-    <string name="micron_img_default_alt">Image</string>
-    <string name="micron_img_placeholder_alt">image</string>
-    <string name="micron_img_access_denied">Access denied by node</string>
-    <string name="micron_img_save_to_gallery">Save to gallery</string>
-    <string name="micron_img_reload">Reload image</string>
-    <string name="micron_img_copy_link">Copy image link</string>
-    <string name="micron_img_tap_to_load">Tap to load image</string>
-    <string name="micron_img_loading">Loading...</string>
-    <string name="micron_img_loading_size">" (%1$s of %2$s)"</string>
-    <string name="micron_img_saved_to_gallery">Saved to gallery</string>
-    <string name="micron_img_save_failed">Could not save image</string>
 
     <!-- ProfileIcon.kt -->
     <string name="profile_icon_description">Profile icon</string>
 
     <!-- PropagationNodeReorderList.kt -->
-    <string name="prop_reorder_restriction_any">Any</string>
-    <string name="prop_reorder_remove">Remove</string>
 
     <!-- ReplyComponents.kt -->
 
     <!-- StarToggleButton.kt -->
-    <string name="star_toggle_remove">Remove from contacts</string>
-    <string name="star_toggle_save">Save to contacts</string>
     <!-- CodecProfile descriptions (labels reuse existing codec_profile_* names) -->
     <string name="signal_quality_rssi_excellent">Excellent (%1$d dBm)</string>
     <string name="signal_quality_rssi_good">Good (%1$d dBm)</string>
@@ -1399,11 +560,6 @@
     <string name="quality_path_failed">Connection failed</string>
     <string name="quality_path_no_link">No active link</string>
     <!-- PeerCard -->
-    <string name="peer_card_path_current">Current path %1$s</string>
-    <plurals name="peer_card_path_history">
-        <item quantity="one">Current path %1$s; also seen via %2$d other interface type in the past 30 days</item>
-        <item quantity="other">Current path %1$s; also seen via %2$d other interface types in the past 30 days</item>
-    </plurals>
     <string name="peer_card_iface_wifi">WiFi</string>
     <string name="peer_card_iface_internet">Internet</string>
     <string name="peer_card_iface_lora_rnode">LoRa/RNode</string>
@@ -1414,10 +570,6 @@
     <string name="peer_card_node_type_phone">Phone</string>
     <string name="peer_card_node_type_node">Node</string>
     <!-- SharingStatusChip -->
-    <plurals name="sharing_status_count">
-        <item quantity="one">Sharing with %1$d person</item>
-        <item quantity="other">Sharing with %1$d people</item>
-    </plurals>
     <!-- SyncStatusBottomSheet -->
     <!-- ReactionComponents -->
     <!-- Leftover component-owned defaults -->
@@ -1432,59 +584,9 @@
     <!-- MessagingScreen: composer -->
     <!-- MessagingScreen: empty state + timestamps -->
     <!-- MessagingScreen: pending file notification bubble -->
-    <plurals name="messaging_more_files">
-        <item quantity="one">+%1$d more file</item>
-        <item quantity="other">+%1$d more files</item>
-    </plurals>
     <!-- MessageDetailScreen -->
-    <string name="message_detail_title">Message Details</string>
-    <string name="message_detail_loading">Loading...</string>
-    <string name="message_detail_sent">Sent</string>
-    <string name="message_detail_received">Received</string>
-    <string name="message_detail_sent_by_sender">Sent by Sender</string>
-    <string name="message_detail_sender_local_time_note">Sender\'s local time (may differ from yours)</string>
-    <string name="message_detail_status">Status</string>
-    <string name="message_detail_delivery_method">Delivery Method</string>
-    <string name="message_detail_sent_via">Sent Via</string>
-    <string name="message_detail_error_details">Error Details</string>
-    <string name="message_detail_received_via">Received Via</string>
     <string name="message_detail_signal_strength">Signal Strength</string>
-    <string name="message_detail_signal_quality">Signal Quality</string>
-    <string name="message_detail_status_delivered">Delivered</string>
-    <string name="message_detail_status_delivered_sub">Message was successfully delivered to recipient</string>
-    <string name="message_detail_status_failed">Failed</string>
-    <string name="message_detail_status_failed_sub">Message delivery failed</string>
     <string name="message_detail_status_pending">Pending</string>
-    <string name="message_detail_status_pending_sub">Waiting for delivery confirmation</string>
-    <string name="message_detail_status_sent_sub">Message has been sent</string>
-    <string name="message_detail_method_opportunistic">Opportunistic</string>
-    <string name="message_detail_method_opportunistic_sub">Single packet delivery for small messages, no link required</string>
-    <string name="message_detail_direct">Direct</string>
-    <string name="message_detail_method_direct_sub">Link-based delivery with retries, supports large messages</string>
-    <string name="message_detail_method_propagated">Propagated</string>
-    <string name="message_detail_method_propagated_sub">Delivered via relay node for offline recipients</string>
-    <string name="message_detail_method_unknown">Unknown delivery method</string>
-    <string name="message_detail_hop_count">Hop Count</string>
-    <string name="message_detail_hops_unknown">Unknown</string>
-    <string name="message_detail_hops_unavailable">Hop count unavailable</string>
-    <string name="message_detail_hops_direct_sub">Message received directly from sender</string>
-    <plurals name="message_detail_hops">
-        <item quantity="one">%1$d hop</item>
-        <item quantity="other">%1$d hops</item>
-    </plurals>
-    <plurals name="message_detail_hops_subtitle">
-        <item quantity="one">Message traveled through %1$d relay</item>
-        <item quantity="other">Message traveled through %1$d relays</item>
-    </plurals>
-    <string name="message_detail_signature_title">Signature</string>
-    <string name="message_detail_signature_verified">Verified</string>
-    <string name="message_detail_signature_verified_detail">The signature matches the sender\'s identity.</string>
-    <string name="message_detail_signature_unknown">Sender identity unknown</string>
-    <string name="message_detail_signature_unknown_detail">The sender\'s public key is not available, so the signature has not been checked. It will be checked automatically when their identity announce is received. An unknown identity does not mean the signature is invalid.</string>
-    <string name="message_detail_signature_invalid">Invalid signature</string>
-    <string name="message_detail_signature_invalid_detail">The signature check failed against the sender\'s known identity. The message may be forged or altered. Do not trust its claimed sender.</string>
-    <string name="message_detail_signature_unverified">Signature not verified</string>
-    <string name="message_detail_signature_unverified_detail">No conclusive signature verification result is available for this message. The sender has not been authenticated. This is not a confirmed signature failure.</string>
     <!-- ChatsScreen -->
     <string name="chats_share_identity">Share Identity</string>
     <string name="chats_delete_conversation_body">Are you sure you want to delete your conversation with %1$s? This will permanently delete all messages.</string>
@@ -1495,108 +597,12 @@
     <string name="chats_block_confirm">Block</string>
     <!-- BlockedUsersScreen -->
     <!-- PropagationNodesScreen -->
-    <string name="propagation_nodes_title">Propagation Nodes</string>
-    <string name="propagation_add_node">Add propagation node</string>
-    <string name="propagation_currently_active">Currently active</string>
-    <string name="propagation_none_auto_selecting">None — auto-selecting</string>
-    <string name="propagation_empty_title">No preferred propagation nodes</string>
-    <string name="propagation_empty_body">Add relays to build a transport-aware priority list. The highest-priority node that matches the current transport is used; with none matching, the nearest announced relay is used.</string>
-    <string name="propagation_import_current">Import your current relay</string>
-    <string name="propagation_tab_saved_relays">Saved relays</string>
-    <string name="propagation_tab_from_announces">From announces</string>
-    <string name="propagation_tab_by_hash">By destination hash</string>
-    <string name="propagation_no_saved_relays">No saved propagation nodes yet. Star a relay (Save peer) to see it here.</string>
-    <string name="propagation_no_announces">No propagation-node announces on the network yet.</string>
-    <string name="propagation_destination_hash_hex">Destination hash (hex)</string>
-    <string name="propagation_nickname_optional">Nickname (optional)</string>
-    <string name="propagation_add">Add</string>
-    <string name="propagation_loading">Loading…</string>
-    <string name="propagation_added">Added</string>
-    <plurals name="propagation_candidate_hops">
-        <item quantity="one">%1$s · %2$d hop</item>
-        <item quantity="other">%1$s · %2$d hops</item>
-    </plurals>
     <!-- Shared UI labels (multi-screen) -->
     <string name="error_prefix">Error: %1$s</string>
-    <string name="search_placeholder_name_or_hash">Search by name or hash...</string>
-    <string name="filters_hide">Hide filters</string>
-    <string name="filters_show">Show filters</string>
     <!-- AnnounceStreamScreen -->
-    <string name="announce_sent_toast">Announce sent!</string>
-    <string name="announce_stream_title">Discovered Nodes</string>
-    <string name="announce_now">Announce now</string>
-    <string name="announce_more_options">More options</string>
-    <string name="announce_clear_all_menu">Clear All Announces</string>
-    <string name="announce_scroll_to_top">Scroll to top</string>
-    <string name="announce_start_chat">Start Chat</string>
-    <string name="announce_view_details">View Details</string>
-    <string name="announce_loading_network">Loading network...</string>
-    <string name="announce_empty_title">No nodes discovered yet</string>
-    <string name="announce_listening">Listening for announces...</string>
-    <string name="announce_delete_title">Delete Announce?</string>
-    <string name="announce_delete_body">Remove %1$s from the list? They will reappear when they announce again.</string>
-    <plurals name="announce_nodes_in_range">
-        <item quantity="one">%1$d node in range (active paths)</item>
-        <item quantity="other">%1$d nodes in range (active paths)</item>
-    </plurals>
     <!-- AnnounceDetailScreen -->
-    <string name="announce_node_details_title">Node Details</string>
-    <string name="announce_remove_from_saved">Remove from saved</string>
-    <string name="announce_save_peer">Save peer</string>
-    <string name="announce_node_not_found">Node not found</string>
-    <string name="announce_go_back">Go Back</string>
-    <string name="announce_current_relay">Current Relay</string>
-    <string name="announce_set_as_my_relay">Set as My Relay</string>
-    <string name="announce_in_priority_list">In priority list</string>
-    <string name="announce_add_to_priority_list">Add to priority list</string>
-    <string name="announce_view_messaging_destination">View messaging destination</string>
-    <string name="announce_view_telephony_destination">View telephony destination</string>
-    <string name="announce_browse_site">Browse Site</string>
-    <string name="announce_block">Block</string>
-    <string name="announce_destination_hash">Destination Hash</string>
-    <string name="announce_network_distance">Network Distance</string>
-    <string name="announce_signal_excellent">Excellent signal strength</string>
-    <string name="announce_signal_good">Good signal strength</string>
-    <string name="announce_signal_weak">Weak signal strength</string>
-    <string name="announce_transfer_size_limit">Transfer Size Limit</string>
-    <string name="announce_transfer_size_limit_sub">Maximum message size accepted by this relay</string>
-    <string name="announce_current_path">Current Path</string>
-    <string name="announce_current_path_sub">%1$s — latest Reticulum-selected route</string>
-    <string name="announce_seen_via">Seen Via — Last 30 Days</string>
-    <string name="announce_seen_via_sub">Interfaces Reticulum selected for this destination</string>
-    <string name="announce_destination_aspect">Destination Aspect</string>
-    <string name="announce_aspect_unknown">unknown</string>
-    <string name="announce_aspect_lxmf_delivery">LXMF messaging peer</string>
-    <string name="announce_aspect_lxst_telephony">LXST telephony destination</string>
-    <string name="announce_aspect_propagation">Message relay/propagation node</string>
-    <string name="announce_aspect_nomadnet">NomadNet content node</string>
-    <string name="announce_aspect_none">No aspect information available</string>
-    <string name="announce_aspect_other">Unknown service type</string>
     <string name="announce_last_seen">Last Seen</string>
-    <string name="announce_stamp_cost">Stamp Cost</string>
-    <string name="announce_stamp_cost_sub">Required proof-of-work difficulty</string>
-    <string name="announce_peering_cost">Peering Cost</string>
-    <string name="announce_peering_cost_sub">Cost for node peering</string>
-    <string name="announce_this_contact">this contact</string>
-    <string name="announce_this_peer">this peer</string>
-    <string name="announce_this_relay">this relay</string>
-    <string name="announce_remove_contact_title">Remove Contact?</string>
-    <string name="announce_remove_contact_body">Remove %1$s from your contacts? You can re-add them later from the Announce Stream.</string>
-    <string name="announce_remove">Remove</string>
-    <string name="announce_unset_relay_title">Unset as Your Relay?</string>
-    <string name="announce_unset_relay_body">\"%1$s\" will be removed from contacts.</string>
-    <string name="announce_remove_and_autoselect">Remove &amp; Auto-Select New</string>
-    <string name="announce_remove_only">Remove Only</string>
-    <plurals name="announce_hops_count">
-        <item quantity="one">%1$d hop</item>
-        <item quantity="other">%1$d hops</item>
-    </plurals>
-    <plurals name="announce_sighting_subtitle">
-        <item quantity="one">%1$s — %2$d hop</item>
-        <item quantity="other">%1$s — %2$d hops</item>
-    </plurals>
     <!-- ContactsScreen -->
-    <string name="contacts_clear_search">Clear search</string>
     <string name="contacts_identity_or_address">Identity or Address</string>
     <string name="contacts_full_lxma_hint">Full lxma:// URL or 32-character hex address</string>
     <string name="contacts_nickname_optional">Nickname (optional)</string>
@@ -1605,68 +611,9 @@
     <string name="contacts_clear_nickname">Clear nickname</string>
     <string name="contacts_clear_nickname_hint">Clearing the nickname will use the announce name if available</string>
     <string name="contacts_save">Save</string>
-    <plurals name="contacts_tab_my_contacts">
-        <item quantity="one">My Contacts (%1$d)</item>
-        <item quantity="other">My Contacts (%1$d)</item>
-    </plurals>
-    <plurals name="contacts_tab_network">
-        <item quantity="one">Network (%1$d)</item>
-        <item quantity="other">Network (%1$d)</item>
-    </plurals>
     <!-- MapScreen -->
-    <string name="map_layers">Map layers</string>
-    <string name="map_offline_maps">Offline Maps</string>
-    <string name="map_my_location">My location</string>
-    <string name="map_send_now">Send Now</string>
-    <string name="map_request_now">Request Now</string>
-    <string name="map_stop_sharing">Stop Sharing</string>
-    <string name="map_share_location">Share Location</string>
-    <string name="map_loading">Loading map...</string>
-    <string name="map_lora_parameters">LoRa Parameters</string>
-    <string name="map_lora_params_copied">LoRa parameters copied</string>
-    <string name="map_style">Map style</string>
-    <string name="map_show_on_map">Show on map</string>
-    <string name="map_detail_location">Location</string>
-    <string name="map_detail_altitude">Altitude</string>
-    <string name="map_radio_parameters">Radio Parameters</string>
-    <string name="map_frequency">Frequency</string>
-    <string name="map_bandwidth">Bandwidth</string>
-    <string name="map_spreading_factor">Spreading Factor</string>
-    <string name="map_coding_rate">Coding Rate</string>
-    <string name="map_modulation">Modulation</string>
-    <string name="map_network">Network</string>
-    <string name="map_host">Host</string>
-    <string name="map_port">Port</string>
-    <string name="map_status">Status</string>
     <string name="map_first_seen">First Seen</string>
-    <string name="map_last_heard">Last Heard</string>
-    <string name="map_hops">Hops</string>
-    <string name="map_copy_params">Copy Params</string>
-    <string name="map_use_for_rnode">Use for RNode</string>
-    <string name="map_location_permission_required">Location permission required</string>
-    <string name="map_location_permission_body">Enable location access to see your position on the map.</string>
-    <string name="map_dismiss">Dismiss</string>
-    <string name="map_no_source_title">No Map Source Enabled</string>
-    <string name="map_enable_http">Enable HTTP Map Source</string>
-    <string name="map_or">or</string>
-    <string name="map_download_offline_first">Download Offline Maps First</string>
-    <string name="announce_menu_unsave">Remove from Saved</string>
-    <string name="announce_menu_save">Save Peer</string>
-    <string name="map_focus_marker_label">Location</string>
-    <string name="map_just_now">Just now</string>
-    <string name="map_time_minutes_ago">%1$d min ago</string>
-    <plurals name="map_time_hours_ago">
-        <item quantity="one">%1$d hour ago</item>
-        <item quantity="other">%1$d hours ago</item>
-    </plurals>
-    <plurals name="map_time_days_ago">
-        <item quantity="one">%1$d day ago</item>
-        <item quantity="other">%1$d days ago</item>
-    </plurals>
     <!-- i18n ticket 15: identity screens (IdentityScreen / IdentityManagerScreen / MyIdentityScreen / QR dialogs) -->
-    <string name="identity_network_status">Network Status</string>
-    <string name="identity_reticulum_status">Reticulum Status</string>
-    <string name="identity_initialized">Initialized</string>
     <string name="identity_loading">Loading...</string>
     <string name="identity_yes">Yes</string>
     <string name="identity_no">No</string>
@@ -1678,7 +625,6 @@
     <string name="identity_interface_failed">Interface Failed</string>
     <string name="identity_interface_offline">Interface Offline</string>
     <string name="identity_interface_failed_to_start">This interface failed to start:</string>
-    <string name="identity_unknown_error">Unknown error</string>
     <string name="identity_interface_conflict">Another Reticulum app may be using this interface. Close other apps or disable this interface in Settings.</string>
     <string name="identity_interface_offline_desc">This interface is currently offline and not passing traffic.</string>
     <string name="identity_interface_offline_hint">Check that the device is powered on, in range, and properly configured.</string>
@@ -1693,10 +639,6 @@
     <string name="identity_test_announce_hash">Hash: %1$s</string>
     <string name="identity_dismiss">Dismiss</string>
     <string name="identity_error_sending_announce">Error sending announce</string>
-    <string name="identity_view_qr_code">View QR Code</string>
-    <string name="identity_display_name">Display Name</string>
-    <string name="identity_destination">Destination</string>
-    <string name="identity_tap_to_view_details">Tap to view full identity details and QR code for sharing</string>
     <string name="identity_ble_connections">BLE Connections</string>
     <string name="identity_ble_shared_disabled">BLE connections are not available while using a shared Reticulum instance. Only Columba\'s own instance can initiate Bluetooth LE connections.</string>
     <string name="identity_loading_connections">Loading connections...</string>
@@ -1714,352 +656,33 @@
     <string name="identity_ble_permissions_required">Bluetooth permissions required</string>
     <string name="identity_bluetooth_off">Bluetooth is turned off</string>
     <string name="identity_turn_on">Turn ON</string>
-    <string name="identity_share">Share</string>
-    <string name="identity_scan">Scan</string>
-    <string name="identity_hash">Identity Hash</string>
-    <string name="identity_copy">Copy</string>
-    <string name="identity_destination_hash_lxmf">Destination Hash (LXMF)</string>
-    <string name="identity_service_control">Service Control</string>
-    <string name="identity_service_control_shared">Service control is disabled while using a shared Reticulum instance. The network service is managed by another app (e.g., Sideband).</string>
-    <string name="identity_service_control_desc">Manually stop or restart the background Reticulum service.</string>
-    <string name="identity_shutdown">Shutdown</string>
-    <string name="identity_restart">Restart</string>
-    <string name="identity_shutdown_service_title">Shutdown Service?</string>
-    <string name="identity_shutdown_service_body">This will stop the background Reticulum service. You will not receive messages until you restart the app or manually restart the service.</string>
-    <string name="identity_manager_title">Identity Manager</string>
-    <string name="identity_navigate_back">Navigate back</string>
-    <string name="identity_paste_key_cd">Paste key</string>
-    <string name="identity_import_identity_cd">Import identity</string>
-    <string name="identity_create_identity_cd">Create identity</string>
-    <string name="identity_restarting_network_service">Restarting network service...</string>
-    <string name="identity_may_take_few_seconds">This may take a few seconds</string>
-    <string name="identity_no_identities_yet">No Identities Yet</string>
-    <string name="identity_empty_body">Create your first identity to start using Columba, or import an existing identity from a backup file.</string>
-    <string name="identity_create_new_identity">Create New Identity</string>
-    <string name="identity_import_from_file">Import from File</string>
-    <string name="identity_paste_key">Paste Key</string>
-    <string name="identity_active">Active</string>
-    <string name="identity_last_used">Last used: %1$s</string>
-    <string name="identity_never_used">Never used</string>
-    <string name="identity_more_options">More options</string>
-    <string name="identity_switch_to">Switch to</string>
-    <string name="identity_rename">Rename</string>
-    <string name="identity_export_as_file">Export as File</string>
-    <string name="identity_copy_key_as_text">Copy Key as Text</string>
-    <string name="identity_create_dialog_body">Enter a display name for this identity. You can use this to manage different personas or use cases.</string>
-    <string name="identity_create_placeholder">e.g., Work, Personal, Anonymous</string>
-    <string name="identity_create_action">CREATE</string>
-    <string name="identity_cancel_action">CANCEL</string>
-    <string name="identity_import_title">Import Identity</string>
-    <string name="identity_import_dialog_desc">This will restore the identity from the backup file you selected.</string>
-    <string name="identity_import_enter_name">Enter a display name for the imported identity.</string>
-    <string name="identity_import_placeholder">e.g., Backup, Restored Identity</string>
-    <string name="identity_import_action">IMPORT</string>
-    <string name="identity_import_backup_title">Import from Sideband Backup</string>
-    <string name="identity_import_backup_enter_name">Enter a display name for the identity extracted from the Sideband backup.</string>
-    <string name="identity_import_key_title">Import Key from Text</string>
-    <string name="identity_paste_key_desc">Paste a Base32-encoded identity key (e.g., from Sideband).</string>
-    <string name="identity_base32_key_label">Base32 Key</string>
-    <string name="identity_paste_key_placeholder">Paste identity key here...</string>
-    <string name="identity_paste_name_placeholder">e.g., Sideband Identity</string>
-    <string name="identity_key_title">Identity Key</string>
-    <string name="identity_key_export_desc">This key can be imported in Sideband or another Columba instance.</string>
-    <string name="identity_share_key_chooser">Share Identity Key</string>
-    <string name="identity_done_action">DONE</string>
-    <string name="identity_import_choose">Choose how to import your identity:</string>
-    <string name="identity_from_identity_file">From Identity File</string>
-    <string name="identity_from_sideband_backup">From Sideband Backup</string>
-    <string name="identity_paste_base32_key">Paste Base32 Key</string>
-    <string name="identity_switch_title">Switch Identity?</string>
-    <string name="identity_switch_body">Switching to \"%1$s\" will restart the network service.</string>
-    <string name="identity_switch_note">You will see only the conversations, contacts, and messages associated with this identity.</string>
-    <string name="identity_switch_current">Current: %1$s</string>
-    <string name="identity_none">None</string>
-    <string name="identity_switch_new">New: %1$s</string>
-    <string name="identity_switch_action">SWITCH</string>
-    <string name="identity_delete_title">Delete Identity?</string>
-    <string name="identity_delete_cannot_undo">This action cannot be undone</string>
-    <string name="identity_delete_body">Deleting \"%1$s\" will permanently remove:</string>
-    <string name="identity_delete_item_keys">- Identity keys</string>
-    <string name="identity_delete_item_conversations">- All conversations</string>
-    <string name="identity_delete_item_contacts">- All contacts</string>
-    <string name="identity_delete_item_messages">- All messages</string>
-    <string name="identity_delete_export_hint">Export this identity first if you want to back it up.</string>
-    <string name="identity_delete_action">DELETE</string>
-    <string name="identity_rename_title">Rename Identity</string>
-    <string name="identity_rename_enter">Enter a new display name:</string>
-    <string name="identity_rename_hash">Identity: %1$s...</string>
-    <string name="identity_save_action">SAVE</string>
-    <plurals name="identity_time_minutes_ago">
-        <item quantity="one">%1$d minute ago</item>
-        <item quantity="other">%1$d minutes ago</item>
-    </plurals>
-    <plurals name="identity_time_hours_ago">
-        <item quantity="one">%1$d hour ago</item>
-        <item quantity="other">%1$d hours ago</item>
-    </plurals>
-    <plurals name="identity_time_days_ago">
-        <item quantity="one">%1$d day ago</item>
-        <item quantity="other">%1$d days ago</item>
-    </plurals>
-    <string name="identity_my_identity_title">My Identity</string>
-    <string name="identity_icon_cd">Identity</string>
     <!-- App lock (identity key protection) -->
-    <string name="app_lock_title">App Lock</string>
-    <string name="app_lock_subtitle">Enter your password or use your screen lock to continue</string>
-    <string name="app_lock_subtitle_password">Enter your password to continue</string>
-    <string name="app_lock_unlock_button">Unlock</string>
     <string name="app_lock_wrong_password">Incorrect password</string>
-    <string name="app_lock_no_credential">No screen lock is set on this device. Set one up to use App Lock.</string>
-    <string name="app_lock_recover_identity">Can\'t unlock? Recover your identity</string>
-    <string name="app_lock_back_to_unlock">Back to unlock</string>
-    <string name="app_lock_open_security_settings">Open Security Settings</string>
-    <string name="app_lock_relock_immediately">Immediately</string>
-    <string name="app_lock_relock_1m">1 min</string>
-    <string name="app_lock_relock_5m">5 min</string>
-    <string name="app_lock_relock_15m">15 min</string>
-    <string name="app_lock_relock_60m">60 min</string>
-    <string name="app_lock_relock_never">Never</string>
-    <string name="app_lock_enabled_desc">Require unlock when returning to the app</string>
 
     <!-- Identity password protection -->
-    <string name="identity_password_protection_title">Password Protection</string>
-    <string name="identity_password_new">New password</string>
-    <string name="identity_password_confirm">Confirm password</string>
-    <string name="identity_password_old">Current password</string>
-    <string name="identity_password_set">Set Password</string>
-    <string name="identity_password_change">Change Password</string>
-    <string name="identity_password_remove">Remove Password</string>
     <string name="identity_password_set_done">Password protection enabled</string>
     <string name="identity_password_changed_done">Password changed</string>
     <string name="identity_password_removed_done">Password protection removed</string>
     <string name="identity_password_wrong">Incorrect password</string>
-    <string name="identity_password_no_recovery_hint">Forgotten passwords cannot be recovered. If you lose this password you lose access to this identity.</string>
 
     <!-- Export authentication -->
-    <string name="export_auth_biometric_title">Unlock export</string>
-    <string name="export_auth_biometric_subtitle">Authenticate to export this identity key</string>
-    <string name="export_auth_biometric_subtitle_migration">Authenticate to export your data, including private identity keys</string>
-    <string name="export_auth_password_title">Identity Password Required</string>
-    <string name="export_auth_password_body">This identity is password-protected. Enter its password to export the key.</string>
 
-    <string name="identity_display_name_identity">Display Name &amp; Identity</string>
-    <string name="identity_display_name_desc">Your display name is shown to other peers when you send announces and messages.</string>
-    <string name="identity_current_name">Current: %1$s</string>
-    <string name="identity_default_name">Default: %1$s</string>
-    <string name="identity_custom_display_name">Custom Display Name</string>
-    <string name="identity_leave_empty_default">Leave empty to use default</string>
-    <string name="identity_save">Save</string>
-    <string name="identity_view_qr">View QR</string>
-    <string name="identity_display_name_saved">Display name saved successfully</string>
-    <string name="identity_profile_icon">Profile Icon</string>
-    <string name="identity_profile_icon_desc">Customize your profile icon that others will see. This is compatible with Sideband and other Reticulum apps.</string>
-    <string name="identity_custom_icon">Custom Icon: %1$s</string>
-    <string name="identity_using_identicon">Using Identicon</string>
-    <string name="identity_change_icon_hint">Tap to change your custom icon</string>
-    <string name="identity_identicon_auto">Auto-generated from your identity</string>
-    <string name="identity_change_icon">Change Icon</string>
-    <string name="identity_choose_custom_icon">Choose Custom Icon</string>
-    <string name="identity_qr_code_cd">QR Code</string>
-    <string name="identity_share_your_identity">Share Your Identity</string>
-    <string name="identity_scan_to_add">Scan to add %1$s as a contact</string>
-    <string name="identity_generating_qr">Generating QR code...</string>
-    <string name="identity_full_screen">Full Screen</string>
-    <string name="identity_share_text">Add me on Reticulum:\n\n%1$s\n%2$s</string>
-    <string name="identity_share_chooser">Share identity</string>
-    <string name="identity_hide_advanced">Hide Advanced</string>
-    <string name="identity_show_advanced">Show Advanced</string>
-    <string name="identity_public_key">Public Key</string>
-    <string name="identity_what_is_identity_hash">What is an Identity Hash?</string>
-    <string name="identity_identity_hash_help">Your identity hash is a unique cryptographic fingerprint derived from your public key.\n\nThink of it like a username that:\n• Cannot be changed or duplicated\n• Proves messages came from you\n• Allows others to verify your identity</string>
-    <string name="identity_got_it">Got it</string>
-    <string name="identity_what_is_destination_hash">What is a Destination Hash?</string>
-    <string name="identity_destination_hash_help">Your LXMF destination hash is derived from your identity and is used for sending and receiving messages.\n\nThis is what peers use to:\n• Send you messages\n• Find you on the network\n• Add you as a contact</string>
-    <string name="identity_what_is_public_key">What is a Public Key?</string>
-    <string name="identity_public_key_help">Your public key is the cryptographic key that enables secure messaging.\n\nIt\'s safe to share publicly and allows others to:\n• Encrypt messages only you can read\n• Verify your identity\n• Establish secure communication</string>
-    <string name="identity_info_about">Info about %1$s</string>
-    <string name="identity_copy_about">Copy %1$s</string>
-    <string name="identity_share_header">Add me on Reticulum:</string>
-    <string name="identity_share_name">Name: %1$s</string>
-    <string name="identity_share_destination">Destination: %1$s</string>
-    <string name="identity_share_scan_use">Scan QR code or use:</string>
-    <string name="identity_copy_link">Copy Identity Link</string>
-    <string name="identity_destination_hash">Destination Hash</string>
-    <string name="identity_share_identity">Share Identity</string>
     <!-- i18n ticket 15: identity unlock screen -->
-    <string name="unlock_restore_title">Restore your identity</string>
-    <string name="unlock_restore_body">Your messages and contacts were restored from backup, but your identity keys couldn\'t come back across devices. Import the identity file you saved before switching phones to continue using the same identity — or start fresh with a new one.</string>
-    <string name="unlock_looking_for">Looking for: %1$s (%2$s…)</string>
-    <string name="unlock_import_button">Import identity file</string>
-    <string name="unlock_start_fresh">Start fresh</string>
-    <string name="unlock_why_button">Why did this happen?</string>
-    <string name="unlock_start_fresh_title">Start fresh?</string>
-    <string name="unlock_start_fresh_body">This removes your old identity and takes you through onboarding to create a new one. Your restored messages and contacts were tied to the old identity, so they\'ll disappear from the app — and peers on the other side of any existing conversations won\'t recognize the new identity. The app will restart to finish setting up.</string>
-    <string name="unlock_why_title">Why this happens</string>
-    <string name="unlock_why_body">Your identity\'s private key is wrapped with a hardware-backed Android Keystore key. Keystore keys are tied to the app\'s install ID and don\'t cross a factory reset or device swap — even when the app data is restored from cloud backup. That\'s why messages and contacts came back but the identity couldn\'t decrypt itself.\n\nImporting the identity file you exported before switching devices lets us re-wrap the same identity with this device\'s Keystore key.</string>
-    <string name="unlock_got_it">Got it</string>
-    <string name="unlock_try_again">Try again</string>
-    <string name="unlock_mismatch_title">Different identity</string>
-    <string name="unlock_mismatch_body">The file you picked holds a different identity than the one on this device.\n\nImported: %1$s…\nExisting: %2$s…\n\nThe file was not imported. Choose the original identity file that matches the restored identity.</string>
-    <string name="unlock_choose_another">Choose another file</string>
     <!-- i18n ticket 15: welcome screen -->
-    <string name="welcome_app_name">Columba</string>
-    <string name="welcome_title">Welcome to Columba</string>
-    <string name="welcome_subtitle">Secure mesh messaging over Reticulum</string>
-    <string name="welcome_choose_name">Choose Your Display Name</string>
-    <string name="welcome_name_desc">This name will be visible to other peers when you send messages and announces.</string>
-    <string name="welcome_display_name">Display Name</string>
-    <string name="welcome_anonymous_peer">Anonymous Peer</string>
-    <string name="welcome_continue_anonymous">Continue as Anonymous Peer</string>
-    <string name="welcome_continue">Continue</string>
-    <string name="welcome_skip">Skip</string>
-    <string name="welcome_restore_backup">Restore from backup</string>
-    <string name="welcome_change_later">You can change this later in Settings</string>
     <!-- i18n ticket 16: settings screen -->
-    <string name="settings_title">Settings</string>
-    <string name="settings_shared_instance_clip_label">Shared instance access configuration</string>
-    <string name="settings_access_config_copied">Access configuration copied to clipboard</string>
-    <string name="settings_host_config_unavailable">Host access configuration is unavailable</string>
-    <string name="settings_shared_instance_available">Shared instance available</string>
-    <string name="settings_switch">Switch</string>
-    <string name="settings_location_permission_toast">Go to Permissions &gt; Location to change</string>
-    <string name="settings_system_info_clip_label">System Info</string>
-    <string name="settings_system_info_copied">System info copied to clipboard</string>
-    <string name="settings_bug_report_clip_label">Bug Report</string>
-    <string name="settings_bug_report_copied_browser">Bug report copied to clipboard — browser opened</string>
-    <string name="settings_bug_report_copied_no_browser">No browser found — bug report copied to clipboard</string>
-    <string name="settings_grant_location_access">Grant Location Access</string>
-    <string name="settings_enable_group_tracker">Enable Group Tracker</string>
     <!-- i18n ticket 16: crash report dialogs -->
-    <string name="settings_crash_title">App Crashed</string>
-    <string name="settings_crash_message">The app crashed unexpectedly. Would you like to report this issue?</string>
-    <string name="settings_crash_exception">Exception: %1$s</string>
-    <string name="settings_crash_time">Time: %1$s</string>
-    <string name="settings_crash_report_note">Your bug report will include system info and recent logs. Sensitive data like identity hashes and IP addresses are automatically redacted.</string>
-    <string name="settings_crash_report_bug">Report Bug</string>
-    <string name="settings_crash_dismiss">Dismiss</string>
-    <string name="settings_crash_optin_title">Help improve Columba?</string>
-    <string name="settings_crash_optin_enable">Enable</string>
-    <string name="settings_crash_optin_not_now">Not now</string>
     <!-- i18n ticket 16: notification settings screen -->
-    <string name="settings_notifications_title">Notification Settings</string>
     <string name="settings_notifications_cd">Notifications</string>
     <string name="settings_notifications_enable">Enable Notifications</string>
     <string name="settings_notifications_enabled_hint">You will receive notifications based on your preferences below</string>
     <string name="settings_notifications_disabled_hint">All notifications are disabled</string>
-    <string name="settings_notification_types_title">Notification Types</string>
-    <string name="settings_notification_types_subtitle">Select which events you want to be notified about</string>
-    <string name="settings_notif_type_received_message">Received Message</string>
-    <string name="settings_notif_desc_received_message">Notify when you receive a new message</string>
-    <string name="settings_notif_type_saved_peer">Message from Saved Peer</string>
-    <string name="settings_notif_desc_saved_peer">Notify when you receive a message from a saved peer</string>
-    <string name="settings_notif_type_heard_announce">Heard Announce</string>
-    <string name="settings_notif_desc_heard_announce">Notify when you hear a new announce from a peer</string>
-    <string name="settings_notif_type_direct_only">Direct Only</string>
-    <string name="settings_notif_desc_direct_only">Only notify for direct (1-hop) announces from nearby peers</string>
-    <string name="settings_notif_type_exclude_tcp">Exclude TCP</string>
-    <string name="settings_notif_desc_exclude_tcp">Skip announces received via TCP interfaces</string>
-    <string name="settings_notif_type_ble_connected">BLE Peer Connected</string>
-    <string name="settings_notif_desc_ble_connected">Notify when a Bluetooth LE peer connects</string>
-    <string name="settings_notif_type_ble_disconnected">BLE Peer Disconnected</string>
-    <string name="settings_notif_desc_ble_disconnected">Notify when a Bluetooth LE peer disconnects</string>
     <!-- i18n ticket 16: theme editor and management screens -->
-    <string name="theme_create_title">Create Theme</string>
-    <string name="theme_edit_title">Edit Theme</string>
-    <string name="theme_save">Save</string>
-    <string name="theme_save_apply">Save &amp; Apply</string>
-    <string name="theme_name_label">Theme Name</string>
-    <string name="theme_name_placeholder">My Custom Theme</string>
-    <string name="theme_description_label">Description (Optional)</string>
-    <string name="theme_description_placeholder">Describe your theme...</string>
-    <string name="theme_colors_title">Theme Colors</string>
-    <string name="theme_harmonized_hint">Auto-generating harmonized colors from primary</string>
-    <string name="theme_custom_hint">Customize each color individually</string>
-    <string name="theme_auto_harmonize">Auto-harmonize colors</string>
-    <string name="theme_role_primary">Primary</string>
-    <string name="theme_role_secondary">Secondary</string>
-    <string name="theme_role_tertiary">Tertiary</string>
-    <string name="theme_role_surface">Surface</string>
-    <string name="theme_role_surface_variant">Surface Variant</string>
-    <string name="theme_change_color">Change Color</string>
-    <string name="theme_color_palette">Color Palette</string>
-    <string name="theme_preview_title">Theme Preview</string>
-    <string name="theme_light_mode">Light Mode</string>
-    <string name="theme_dark_mode">Dark Mode</string>
-    <string name="theme_pick_color">Pick %1$s Color</string>
-    <string name="theme_preview_top_bar">Top App Bar</string>
-    <string name="theme_custom_themes_title">Custom Themes</string>
-    <string name="theme_empty_title">No custom themes yet</string>
-    <string name="theme_empty_body">Create your first theme</string>
-    <string name="theme_delete_title">Delete Theme?</string>
-    <string name="theme_delete_body">Are you sure you want to delete \"%1$s\"? This action cannot be undone.</string>
-    <string name="theme_apply_theme">Apply Theme</string>
-    <string name="theme_edit">Edit</string>
-    <string name="theme_more_options">More options</string>
     <!-- i18n ticket 16: about card -->
-    <string name="about_title">About</string>
-    <string name="about_logo_cd">Columba Logo</string>
-    <string name="about_app_name">Columba</string>
-    <string name="about_tagline">Native Android messaging app using Bluetooth LE, TCP, or RNode (LoRa) over LXMF and Reticulum</string>
-    <string name="about_app_information">App Information</string>
-    <string name="about_version">Version</string>
-    <string name="about_build_number">Build Number</string>
-    <string name="about_build_type">Build Type</string>
-    <string name="about_git_commit">Git Commit</string>
-    <string name="about_build_date">Build Date</string>
-    <string name="about_device_information">Device Information</string>
-    <string name="about_android_version">Android Version</string>
-    <string name="about_api_level">API Level</string>
-    <string name="about_device_model">Device Model</string>
-    <string name="about_manufacturer">Manufacturer</string>
-    <string name="about_protocol_versions">Protocol Versions</string>
-    <string name="about_reticulum">Reticulum</string>
-    <string name="about_lxmf">LXMF</string>
-    <string name="about_ble_reticulum">BLE-Reticulum</string>
-    <string name="about_lxst">LXST</string>
-    <string name="about_identity">Identity</string>
-    <string name="about_identity_hash">Identity Hash</string>
-    <string name="about_links_resources">Links &amp; Resources</string>
-    <string name="about_github_repository">GitHub Repository</string>
-    <string name="about_report_issue">Report an Issue</string>
-    <string name="about_reticulum_link">About Reticulum</string>
-    <string name="about_license">MPL 2.0</string>
-    <string name="about_copyright">© 2025–%1$s Columba Contributors</string>
-    <string name="about_view_license">View License</string>
-    <string name="about_built_with">Built With</string>
-    <string name="about_attr_reticulum">Reticulum by Mark Qvist</string>
-    <string name="about_attr_lxmf">LXMF by Mark Qvist</string>
-    <string name="about_attr_material">Material Design 3</string>
-    <string name="about_attr_compose">Jetpack Compose</string>
     <!-- Translator credit: empty by default, so the English UI renders no line.
          Each values-<lang>/strings.xml provides the full sentence in its language. -->
-    <string name="about_translation_credit"/>
-    <string name="about_updates">Updates</string>
-    <string name="about_include_prereleases">Include pre-releases</string>
     <string name="about_check_for_updates">Check for Updates</string>
-    <string name="about_up_to_date">Up to date (v%1$s)</string>
-    <string name="about_update_available">Update available: %1$s</string>
-    <string name="about_view_release">View Release</string>
-    <string name="about_copy_system_info">Copy System Info</string>
-    <string name="about_report_bug">Report Bug</string>
 
     <!-- i18n ticket 17: settings cards — notifications, privacy, theme -->
-    <string name="settings_notif_card_title">Notifications</string>
-    <string name="settings_notif_card_enabled_hint">Manage notification preferences for messages, announces, and Bluetooth events.</string>
-    <string name="settings_notif_card_disabled_hint">All notifications are disabled. Enable to receive alerts for messages and events.</string>
-    <string name="settings_notif_card_manage">Manage Notifications</string>
-    <string name="settings_privacy_title">Privacy</string>
-    <string name="settings_privacy_messages_contacts_only">Messages from contacts only</string>
-    <string name="settings_privacy_messages_blocked_hint">Only contacts can message you. Messages from unknown senders are silently discarded.</string>
-    <string name="settings_privacy_messages_open_hint">Anyone can send you messages, including unknown senders.</string>
-    <string name="settings_privacy_calls_contacts_only">Calls from contacts only</string>
-    <string name="settings_privacy_calls_blocked_hint">Only contacts can call you. Other callers\' link attempts are silently dropped.</string>
-    <string name="settings_privacy_calls_open_hint">Anyone can call you, including unknown callers.</string>
-    <string name="settings_privacy_blocked_users">Blocked Users</string>
-    <string name="settings_theme_title">Theme</string>
-    <string name="settings_theme_custom_themes_button">Custom Themes</string>
-    <string name="settings_theme_builtin_themes">Built-in Themes</string>
-    <string name="settings_theme_custom_themes_section">Custom Themes</string>
     <string name="settings_theme_preview_label">Preview:</string>
     <string name="settings_theme_dark_mode">Dark mode</string>
     <string name="settings_theme_light_mode">Light mode</string>
@@ -2067,14 +690,6 @@
     <string name="settings_share_columba_title">Share Columba</string>
     <string name="settings_share_columba_description">Share the Columba app with someone nearby. The other person scans a QR code to download and install the app directly from your phone.</string>
     <string name="settings_share_columba_apk">Share Columba APK</string>
-    <string name="settings_migration_title">Data Migration</string>
-    <string name="settings_migration_description">Export your data (identities, messages, contacts) to transfer to another device or import from a previous backup.</string>
-    <string name="settings_migration_export_import">Export / Import Data</string>
-    <string name="settings_identity_title">Identity</string>
-    <string name="settings_identity_view_description">View and share your identity, edit your display name, and manage QR codes for contact sharing.</string>
-    <string name="settings_identity_manage_description">Create and manage multiple identities for different contexts (work, personal, anonymous).</string>
-    <string name="settings_identity_view">View My Identity</string>
-    <string name="settings_identity_manage">Manage Identities</string>
     <string name="settings_network_title">Network</string>
     <string name="settings_network_status_description">Monitor your Reticulum network status, active interfaces, BLE connections, and connection diagnostics.</string>
     <string name="settings_network_interfaces_shared_hint">Interface management is disabled while using a shared system instance.</string>
@@ -2083,40 +698,12 @@
     <string name="settings_network_manage_interfaces">Manage Interfaces</string>
     <string name="settings_network_ble_connections">BLE Connections</string>
     <!-- i18n ticket 17: settings cards — bottom navigation, image compression, battery -->
-    <string name="settings_bnav_title">Bottom Navigation</string>
-    <string name="settings_bnav_description">Choose which shortcuts appear in the bottom bar (max %1$d) and use the arrows to arrange them. Settings is always pinned to the end.</string>
-    <string name="settings_bnav_remove_to_add">Remove a tab to add another</string>
-    <string name="settings_bnav_add_shortcut">Add a shortcut:</string>
-    <string name="settings_bnav_pinned">Pinned</string>
-    <string name="settings_bnav_remove">Remove %1$s from bottom bar</string>
-    <string name="settings_bnav_move_up">Move %1$s up</string>
-    <string name="settings_bnav_move_down">Move %1$s down</string>
     <string name="settings_imgcomp_title">Image Compression</string>
     <string name="settings_imgcomp_description">Select compression level for image attachments. Auto mode detects your network type and selects the optimal preset.</string>
     <string name="settings_imgcomp_auto_label">Auto (%1$s)</string>
     <string name="settings_imgcomp_warning_cd">Warning</string>
     <string name="settings_imgcomp_slow_warning">Slow interfaces (LoRa/BLE) are enabled. Sending large images may take a very long time or fail.</string>
-    <string name="settings_battery_title">Battery &amp; Background</string>
-    <string name="settings_battery_profile_hint">Choose how aggressively Columba should run native Reticulum in the background. Changes apply immediately.</string>
-    <string name="settings_battery_exempted_hint">Battery optimization exemption granted. Columba can run more reliably in the background during deep idle.</string>
-    <string name="settings_battery_view_settings">View Battery Settings</string>
-    <string name="settings_battery_not_exempted_hint">Android battery optimization is still enabled. The battery profile above reduces background work, but Android may still delay or kill background networking unless Columba is exempted.</string>
-    <string name="settings_battery_request_exemption">Request Exemption</string>
-    <string name="settings_battery_open_manual">Open Battery Settings Manually</string>
     <!-- i18n ticket 17: settings cards — voice call permissions, map sources -->
-    <string name="settings_voice_title">Voice Call Permissions</string>
-    <string name="settings_voice_calls_disabled">Incoming voice calls are currently disabled. Outgoing calls still work.</string>
-    <string name="settings_voice_all_granted">All permissions granted. Incoming voice calls will show a full-screen call screen.</string>
-    <string name="settings_voice_perm_microphone">Microphone</string>
-    <string name="settings_voice_perm_overlay">Display over other apps</string>
-    <string name="settings_voice_perm_fullscreen">Full-screen notifications</string>
-    <string name="settings_voice_missing_permissions">Some permissions are missing. Without them, voice calls may not work correctly.</string>
-    <string name="settings_voice_desc_microphone">Required to capture audio during voice calls.</string>
-    <string name="settings_voice_desc_overlay">Required to show the call screen when the app is in the background.</string>
-    <string name="settings_voice_desc_fullscreen">Required on Android 14+ to launch the call screen from a notification.</string>
-    <string name="settings_voice_open_settings">Open Settings</string>
-    <string name="settings_voice_granted">Granted</string>
-    <string name="settings_voice_not_granted">Not granted</string>
     <string name="settings_map_title">Map</string>
     <string name="settings_map_description">Configure how map tiles are fetched. Offline maps take priority when available.</string>
     <string name="settings_map_sources">Sources</string>
@@ -2124,10 +711,6 @@
     <string name="settings_map_http_desc">Fetch tiles from the internet</string>
     <string name="settings_map_rmsp_title">RMSP (Mesh Network)</string>
     <string name="settings_map_rmsp_desc">Fetch tiles from Reticulum mesh</string>
-    <plurals name="settings_map_rmsp_servers_available">
-        <item quantity="one">%1$d server available</item>
-        <item quantity="other">%1$d servers available</item>
-    </plurals>
     <string name="settings_map_settings">Settings</string>
     <string name="settings_map_declutter_title">Marker declutter</string>
     <string name="settings_map_declutter_desc">Spread overlapping markers for readability</string>
@@ -2148,68 +731,10 @@
     <string name="settings_advanced_filter_title">Filter Announces</string>
     <string name="settings_advanced_filter_description">Drop Reticulum announces Columba never uses before any further processing, saving battery on busy networks. Requires a restart to apply.</string>
     <string name="settings_advanced_filter_options">Filter Options</string>
-    <string name="settings_announce_filter_title">Announce Filtering</string>
-    <string name="settings_announce_filter_master_description">Unlisted announce types are dropped at the interface edge, before further processing.</string>
-    <string name="settings_announce_filter_always_header">Always Received</string>
-    <string name="settings_announce_filter_contacts">Peers (LXMF delivery)</string>
-    <string name="settings_announce_filter_relays">Relays (LXMF Propagation Nodes)</string>
-    <string name="settings_announce_filter_optional_header">Optional</string>
-    <string name="settings_announce_filter_nodes">Sites (NomadNetwork Node)</string>
-    <string name="settings_announce_filter_nodes_description">Needed for discovering NomadNet sites to browse</string>
-    <string name="settings_announce_filter_calls">Voice Calls</string>
-    <string name="settings_announce_filter_calls_description">Needed for discovering audio destinations to call</string>
-    <string name="settings_announce_filter_discovery">Interface Discovery</string>
-    <string name="settings_announce_filter_discovery_description">Announces from Discoverable Interfaces</string>
-    <string name="settings_announce_filter_discovery_locked">Required while Interface Discovery is on</string>
-    <string name="settings_announce_filter_hops">Max Announce Hops</string>
-    <string name="settings_announce_filter_hops_unlimited">Unlimited</string>
-    <string name="settings_announce_filter_hops_dialog_title">Max Announce Hops</string>
-    <string name="settings_announce_filter_hops_unlimited_value">0 — Unlimited</string>
-    <string name="settings_announce_filter_hops_value">%1$d hops</string>
-    <string name="settings_announce_filter_hops_helper">Announces heard beyond this many hops are dropped before any further processing. 0–128.</string>
-    <string name="settings_announce_filter_hops_error_range">Enter a number between 0 and 128 (0 = unlimited)</string>
-    <string name="settings_announce_filter_hosting_header">Shared Instance</string>
-    <string name="settings_announce_filter_hosting_paused">Sharing your instance; filtering is paused so other connected apps may receive the announces they need.</string>
-    <string name="settings_announce_filter_while_hosting_title">Filter While Sharing</string>
-    <string name="settings_announce_filter_while_hosting_description">Keep filtering while hosting. Joined apps then only receive the types listed here. Add their aspects under Custom Types.</string>
-    <string name="settings_announce_filter_custom_header">Custom Types · While Sharing Only</string>
-    <string name="settings_announce_filter_custom_note">Kept when sharing turns off; dormant until on.</string>
-    <string name="settings_announce_filter_custom_add">Add Announce Type</string>
-    <string name="settings_announce_filter_custom_remove">Remove %1$s</string>
-    <string name="settings_announce_filter_add_scope_chip">Only in effect while sharing</string>
-    <string name="settings_announce_filter_add_label">Aspect string</string>
-    <string name="settings_announce_filter_add_helper">Copy this from the app\'s docs or announces. Lowercase, dot-separated. A typo silently blocks that app\'s traffic — no error.</string>
-    <string name="settings_announce_filter_add_invalid">Use lowercase letters, digits, dots, hyphens or underscores — e.g. myapp.feature</string>
-    <string name="settings_announce_filter_restart_hint">Restart required to apply</string>
-    <string name="settings_announce_filter_action_apply">Apply</string>
-    <string name="settings_announce_filter_action_add">Add</string>
-    <string name="settings_advanced_crash_optin_title">Help improve Columba?</string>
     <string name="settings_announce_title">Auto Announce</string>
-    <string name="settings_announce_description">Automatically announce your presence on the network at regular intervals. This helps other peers discover you.</string>
-    <plurals name="settings_announce_interval">
-        <item quantity="one">Announce Interval: %1$d hour</item>
-        <item quantity="other">Announce Interval: %1$d hours</item>
-    </plurals>
     <string name="settings_announce_custom">Custom</string>
     <string name="settings_announce_custom_value">Custom (%1$dh)</string>
-    <string name="settings_announce_last_hm">Last announce: %1$dh %2$dm ago</string>
-    <string name="settings_announce_last_m">Last announce: %1$dm ago</string>
-    <string name="settings_announce_last_now">Last announce: just now</string>
-    <string name="settings_announce_none">No announces sent yet</string>
-    <string name="settings_announce_next_soon">Next announce: soon</string>
-    <string name="settings_announce_next_hm">Next announce in: %1$dh %2$dm</string>
-    <string name="settings_announce_next_m">Next announce in: %1$dm</string>
     <string name="settings_announce_now">Announce Now</string>
-    <string name="settings_announce_announcing">Announcing...</string>
-    <string name="settings_announce_success_cd">Success</string>
-    <string name="settings_announce_sent">Announce sent!</string>
-    <string name="settings_announce_error_cd">Error</string>
-    <string name="settings_announce_custom_dialog_title">Custom Interval</string>
-    <string name="settings_announce_custom_prompt">Enter announce interval (1-12 hours):</string>
-    <string name="settings_announce_hours">Hours</string>
-    <string name="settings_announce_invalid_range">Value must be between 1 and 12</string>
-    <string name="settings_announce_confirm">Confirm</string>
-    <string name="settings_announce_cancel">Cancel</string>
     <!-- i18n ticket 17: settings cards — shared instance banner -->
     <string name="settings_shared_cd_mode">Instance Mode</string>
     <string name="settings_shared_header_conflict">Sharing Conflict — Another App is Hosting</string>
@@ -2235,54 +760,172 @@
     <string name="settings_shared_save">Save</string>
     <string name="settings_shared_rpc_key_hint">Paste full config or just the hex key</string>
     <!-- i18n ticket 17: settings cards — message delivery & retrieval -->
-    <string name="settings_delivery_title">Message Delivery &amp; Retrieval</string>
-    <string name="settings_delivery_description">Configure how messages are sent and retrieved via relay.</string>
-    <string name="settings_delivery_default_method">Default Delivery Method</string>
-    <string name="settings_delivery_direct">Direct (Link-based)</string>
-    <string name="settings_delivery_propagated">Propagated (Via Relay)</string>
-    <string name="settings_delivery_direct_desc">Establishes a link, unlimited size, with retries</string>
-    <string name="settings_delivery_propagated_desc">Stores message on relay for offline recipients</string>
-    <string name="settings_delivery_retry_title">Retry via Relay on Failure</string>
-    <string name="settings_delivery_retry_desc">If direct delivery fails, retry through relay</string>
-    <string name="settings_delivery_my_relay">My Relay</string>
-    <string name="settings_delivery_auto_select">Auto-select (preferred, then nearest)</string>
-    <string name="settings_delivery_auto_select_desc">Uses your preferred list by transport; falls back to the nearest relay.</string>
-    <string name="settings_delivery_currently">Currently: %1$s</string>
-    <plurals name="settings_delivery_hops_parens">
-        <item quantity="one">(%1$d hop)</item>
-        <item quantity="other">(%1$d hops)</item>
+    <!-- i18n ticket 17: settings cards — location sharing -->
+    <string name="settings_location_title">Location Sharing</string>
+    <string name="settings_location_description">Allow this app to share your location. When off, location sharing is blocked everywhere — including active sessions, conversations, and the group tracker.</string>
+    <string name="settings_location_bg_always">Background location: Always</string>
+    <string name="settings_location_bg_while_using">Background location: While using</string>
+    <string name="settings_location_bg_not_granted">Background location: Not granted</string>
+    <string name="settings_location_bg_tap_change">Tap to change (Permissions &gt; Location)</string>
+    <string name="settings_location_bg_tap_enable">Tap to enable background location</string>
+    <string name="settings_location_bg_tap_grant">Tap to grant location permission</string>
+    <string name="settings_location_default_duration">Default duration</string>
+    <string name="settings_location_precision_label">Location precision</string>
+    <string name="settings_location_currently_sharing">Currently sharing with:</string>
+    <string name="settings_location_stop_all">Stop All Sharing</string>
+    <string name="settings_location_stop">Stop</string>
+    <string name="settings_location_until_stopped">Until stopped</string>
+    <string name="settings_location_group_tracker">Group Tracker</string>
+    <string name="settings_location_group_description">Share your location with a group and see where everyone is</string>
+    <string name="settings_location_share_with_group">Share with group</string>
+    <string name="settings_location_share_auto">Automatically share your location</string>
+    <string name="settings_location_share_enable_master">Enable Location Sharing above first</string>
+    <string name="settings_location_group_host">Group Host</string>
+    <string name="settings_location_select_from_contacts">Select from contacts...</string>
+    <string name="settings_location_send_every">Send every: %1$s</string>
+    <string name="settings_location_send_now">Send Now</string>
+    <string name="settings_location_receive_from_group">Receive locations from group</string>
+    <string name="settings_location_request_every">Request every: %1$s</string>
+    <string name="settings_location_request_now">Request Now</string>
+    <string name="settings_location_host_group">Host Group</string>
+    <string name="settings_location_allowed_requesters">Allowed Requesters</string>
+    <string name="settings_location_edit_allowed_cd">Edit allowed requesters</string>
+    <string name="settings_location_no_contacts_blocked">No contacts selected - all requests blocked</string>
+    <string name="settings_location_only_selected_hint">Only selected contacts can request your group\'s locations</string>
+
+    <!-- i18n ticket 20: onboarding -->
+    <string name="onboarding_anonymous_peer">Anonymous Peer</string>
+    <string name="onboarding_complete_share_text">Add me on Reticulum:\n\n%1$s\n%2$s</string>
+    <string name="onboarding_complete_share_chooser">Share identity</string>
+
+
+    <string name="ble_status_mac_address">MAC Address</string>
+    <string name="ble_status_data_sent">Data Sent</string>
+    <string name="ble_status_data_received">Data Received</string>
+    <string name="ble_status_success_rate">Success Rate</string>
+    <string name="ble_status_type_both">Both</string>
+    <string name="ble_status_signal_unavailable">N/A</string>
+    <string name="ble_status_signal_excellent">Excellent</string>
+    <string name="ble_status_signal_good">Good</string>
+    <string name="ble_status_signal_fair">Fair</string>
+    <string name="ble_status_signal_poor">Poor</string>
+
+
+    <string name="offline_maps_total_storage">Total Storage</string>
+    <string name="offline_maps_regions">Regions</string>
+    <string name="offline_maps_update_now">Update Now</string>
+    <string name="offline_maps_delete_title">Delete Offline Map</string>
+    <string name="offline_maps_update_title">Update Offline Map</string>
+    <string name="offline_maps_status_downloading">Downloading</string>
+    <string name="offline_maps_empty_title">No Offline Maps</string>
+    <string name="offline_maps_empty_subtitle">Download or import map regions for offline use</string>
+    <string name="offline_maps_empty_hint">Tap + to download, or use the import button to load an MBTiles file</string>
+    <string name="offline_maps_mbtiles_description">Offline map for %1$s</string>
+    <string name="offline_maps_rmsp_description">Offline map from RMSP: %1$s</string>
+
+    <!-- Offline map download wizard (OfflineMapDownloadScreen) -->
+    <string name="offline_map_download_use_current_location">Use Current Location</string>
+    <string name="offline_map_location_title">Location for Offline Maps</string>
+    <string name="offline_map_location_rationale">Columba uses your location once to center the offline-map download area on your current position. For offline maps, the location is not shared. The same Location permission also enables the map, distance to contacts, Location Sharing, and Group Tracker; each feature explains its use when you enable it.</string>
+    <string name="offline_map_download_latitude">Latitude</string>
+    <string name="offline_map_download_longitude">Longitude</string>
+    <string name="offline_map_download_err_lon_range">Must be between -180 and 180</string>
+    <string name="offline_map_download_search_label">Search City or Address</string>
+    <string name="offline_map_download_search_cd">Search</string>
+    <string name="offline_map_download_geohash_label">Geohash</string>
+    <string name="offline_map_download_next">Next</string>
+    <string name="offline_map_download_back">Back</string>
+    <string name="offline_map_download_min_zoom">Min zoom: %1$d (less detail, smaller size)</string>
+    <string name="offline_map_download_max_zoom">Max zoom: %1$d (more detail, larger size)</string>
+    <string name="offline_map_download_http_required_title">Internet Access Required</string>
+    <string name="offline_map_download_http_required_body">HTTP map source is disabled. Enable it to download tiles.</string>
+    <string name="offline_map_download_enable">Enable</string>
+    <string name="offline_map_remove_default">Remove as default</string>
+    <string name="offline_map_set_default">Set as default</string>
+
+    <!-- LocationSharingCard: send/request interval chips -->
+    <!-- ImageCompressionCard: preset summary line (first half of rendered line) -->
+    <string name="settings_imgcomp_max_dim_prefix">"Max: %1$spx, "</string>
+    <!-- RNode wizard: frequency slot value + region spec chips -->
+    <!-- RNode flasher: USB device VID/PID line -->
+    <!-- Contacts screen: My Contacts tab title (NETWORK tab reuses settings_network_title) -->
+
+    <string name="call_end_call_content_description">End call</string>
+
+
+    <!-- Threads P2 (threads-spec §6) -->
+    <string name="settings_threads_title">Threads</string>
+    <string name="settings_threads_description">Group conversations with a contact into topic threads: a thread switcher in the message header, expanding cards in the chat list, and a searchable thread sheet. Experimental \u2014 off by default.</string>
+    <string name="settings_advanced_autostart_title">Start on boot</string>
+    <string name="settings_advanced_autostart_description">Start the mesh service automatically after the phone reboots, so messages keep arriving without opening Columba. Turn this off if you prefer to start the node yourself; it also stays off after you use Stop.</string>
+
+    <!-- Threads UX delta: header pill, searchable sheet, archive/selection, titles -->
+
+    <!-- In-call audio profile picker -->
+    <!-- Message privacy (settings + onboarding) -->
+    <string name="message_privacy_title">Message Privacy</string>
+    <string name="message_privacy_body">Choose how much a message notification reveals. With \"Name only\" or \"No name or message\" the message text never reaches the notification, so it cannot appear on the lock screen, in Android\'s notification history, or in apps that have notification access. Applies to new notifications only.</string>
+    <string name="notif_generic_message">New message</string>
+    <plurals name="notif_hops">
+        <item quantity="one">1 hop</item>
+        <item quantity="other">%d hops</item>
     </plurals>
-    <string name="settings_delivery_use_specific">Use specific relay</string>
-    <string name="settings_delivery_no_relay_selected">No relay selected</string>
-    <string name="settings_delivery_tap_to_view">Tap to view all discovered relays</string>
-    <string name="settings_delivery_no_relay_configured">No relay configured. Waiting for propagation node announces...</string>
-    <string name="settings_delivery_view_all">View all discovered relays</string>
-    <string name="settings_delivery_or_enter_hash">Or enter a relay hash manually:</string>
-    <string name="settings_delivery_manage_preferred">Manage preferred nodes</string>
-    <string name="settings_delivery_retrieval_section">MESSAGE RETRIEVAL</string>
-    <string name="settings_delivery_auto_retrieve">Auto-retrieve from relay</string>
-    <string name="settings_delivery_auto_retrieve_desc">Periodically check for messages</string>
-    <string name="settings_delivery_retrieval_interval">Retrieval interval: %1$s</string>
-    <string name="settings_delivery_custom">Custom</string>
-    <string name="settings_delivery_custom_value">Custom (%1$s)</string>
-    <string name="settings_delivery_syncing">Syncing...</string>
-    <string name="settings_delivery_sync_now">Sync Now</string>
-    <string name="settings_delivery_last_sync">Last sync: %1$s</string>
-    <string name="settings_delivery_size_section">INCOMING MESSAGE SIZE</string>
-    <string name="settings_delivery_size_desc">Maximum size of messages to accept. Larger messages will be rejected.</string>
-    <string name="settings_delivery_size_limit">Size limit: %1$s</string>
-    <string name="settings_delivery_unlimited">Unlimited</string>
-    <string name="settings_delivery_sort_section">MESSAGE SORT ORDER</string>
-    <string name="settings_delivery_sort_sender">Sort by sender\'s time</string>
-    <string name="settings_delivery_sort_sender_on">Messages ordered by sender\'s clock (may be inaccurate)</string>
-    <string name="settings_delivery_sort_sender_off">Messages ordered by when you received them</string>
-    <string name="settings_delivery_relay_cd">Relay</string>
-    <string name="settings_delivery_auto_marker">(auto)</string>
-    <plurals name="settings_delivery_hops_away">
-        <item quantity="one">%1$d hop away</item>
-        <item quantity="other">%1$d hops away</item>
+    <plurals name="images_all_failed_to_compress">
+        <item quantity="one">All %1$d images failed to compress</item>
+        <item quantity="other">All %1$d images failed to compress</item>
     </plurals>
-    <string name="settings_delivery_just_now">Just now</string>
+    <plurals name="images_some_failed_to_compress">
+        <item quantity="one">%1$d of %2$d images failed to compress</item>
+        <item quantity="other">%1$d of %2$d images failed to compress</item>
+    </plurals>
+    <plurals name="time_minutes_ago">
+        <item quantity="one">%1$d minute ago</item>
+        <item quantity="other">%1$d minutes ago</item>
+    </plurals>
+    <plurals name="time_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="time_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <plurals name="time_weeks_ago">
+        <item quantity="one">%1$d week ago</item>
+        <item quantity="other">%1$d weeks ago</item>
+    </plurals>
+    <plurals name="iface_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="iface_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <plurals name="iface_apps_connected">
+        <item quantity="one">1 app connected</item>
+        <item quantity="other">%d apps connected</item>
+    </plurals>
+    <plurals name="map_time_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="map_time_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <plurals name="identity_time_minutes_ago">
+        <item quantity="one">%1$d minute ago</item>
+        <item quantity="other">%1$d minutes ago</item>
+    </plurals>
+    <plurals name="identity_time_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="identity_time_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
     <plurals name="settings_delivery_seconds_ago">
         <item quantity="one">%1$d second ago</item>
         <item quantity="other">%1$d seconds ago</item>
@@ -2299,97 +942,6 @@
         <item quantity="one">%1$d day ago</item>
         <item quantity="other">%1$d days ago</item>
     </plurals>
-    <string name="settings_delivery_custom_interval_title">Custom Retrieval Interval</string>
-    <string name="settings_delivery_interval_prompt">Enter retrieval interval (1-12 hours):</string>
-    <string name="settings_delivery_seconds_label">Seconds</string>
-    <string name="settings_delivery_valid_number">Enter a valid number</string>
-    <string name="settings_delivery_interval_min">Minimum is 3600 seconds (1 hour)</string>
-    <string name="settings_delivery_interval_max">Maximum is 43200 seconds (12 hours)</string>
-    <string name="settings_delivery_equals_format">= %1$s</string>
-    <string name="settings_delivery_confirm">Confirm</string>
-    <string name="settings_delivery_cancel">Cancel</string>
-    <string name="settings_delivery_hash_prompt">Enter relay destination hash:</string>
-    <string name="settings_delivery_hash_label">Destination Hash</string>
-    <string name="settings_delivery_hash_placeholder">32-character hex</string>
-    <string name="settings_delivery_nickname_label">Nickname (optional)</string>
-    <string name="settings_delivery_nickname_placeholder">e.g., My Home Relay</string>
-    <string name="settings_delivery_set_relay">Set as Relay</string>
-    <string name="settings_delivery_unlimited_128mb">Unlimited (128 MB)</string>
-    <string name="settings_delivery_custom_size_title">Custom Size Limit</string>
-    <string name="settings_delivery_size_prompt">Enter maximum message size (1-128 MB):</string>
-    <string name="settings_delivery_size_min">Minimum is 1 MB</string>
-    <string name="settings_delivery_size_max">Maximum is 128 MB</string>
-    <string name="settings_delivery_equals_kb">= %1$d KB</string>
-    <!-- i18n ticket 17: settings cards — location sharing -->
-    <string name="settings_location_title">Location Sharing</string>
-    <string name="settings_location_description">Allow this app to share your location. When off, location sharing is blocked everywhere — including active sessions, conversations, and the group tracker.</string>
-    <string name="settings_location_bg_always">Background location: Always</string>
-    <string name="settings_location_bg_while_using">Background location: While using</string>
-    <string name="settings_location_bg_not_granted">Background location: Not granted</string>
-    <string name="settings_location_bg_tap_change">Tap to change (Permissions &gt; Location)</string>
-    <string name="settings_location_bg_tap_enable">Tap to enable background location</string>
-    <string name="settings_location_bg_tap_grant">Tap to grant location permission</string>
-    <string name="settings_location_change_cd">Change</string>
-    <string name="settings_location_default_duration">Default duration</string>
-    <string name="settings_location_precision_label">Location precision</string>
-    <string name="settings_location_currently_sharing">Currently sharing with:</string>
-    <string name="settings_location_stop_all">Stop All Sharing</string>
-    <string name="settings_location_stop">Stop</string>
-    <string name="settings_location_select_cd">Select</string>
-    <string name="settings_location_duration_dialog_title">Default Duration</string>
-    <string name="settings_location_duration_prompt">Select the default duration for new location sharing sessions:</string>
-    <string name="settings_location_done">Done</string>
-    <string name="settings_location_precision_dialog_title">Location Precision</string>
-    <string name="settings_location_precision_prompt">Choose how precisely your location is shared:</string>
-    <string name="settings_location_precision_precise">Precise</string>
-    <string name="settings_location_precision_precise_desc">Exact GPS location</string>
-    <string name="settings_location_precision_neighborhood">Neighborhood</string>
-    <string name="settings_location_precision_neighborhood_desc">~1km radius</string>
-    <string name="settings_location_precision_city">City</string>
-    <string name="settings_location_precision_city_desc">~10km radius</string>
-    <string name="settings_location_precision_region">Region</string>
-    <string name="settings_location_precision_region_desc">~100km radius</string>
-    <string name="settings_location_until_stopped">Until stopped</string>
-    <string name="settings_location_expiring">Expiring...</string>
-    <string name="settings_location_remaining_hm">%1$dh %2$dm remaining</string>
-    <string name="settings_location_remaining_m">%1$dm remaining</string>
-    <string name="settings_location_duration_fallback">1 hour</string>
-    <string name="settings_location_precise">Precise</string>
-    <string name="settings_location_precise_neighborhood">Neighborhood (~1km)</string>
-    <string name="settings_location_precise_city">City (~10km)</string>
-    <string name="settings_location_precise_region">Region (~100km)</string>
-    <string name="settings_location_group_tracker">Group Tracker</string>
-    <string name="settings_location_group_description">Share your location with a group and see where everyone is</string>
-    <string name="settings_location_share_with_group">Share with group</string>
-    <string name="settings_location_share_auto">Automatically share your location</string>
-    <string name="settings_location_share_enable_master">Enable Location Sharing above first</string>
-    <string name="settings_location_group_host">Group Host</string>
-    <string name="settings_location_self">%1$s (myself)</string>
-    <string name="settings_location_select_from_contacts">Select from contacts...</string>
-    <string name="settings_location_send_every">Send every: %1$s</string>
-    <string name="settings_location_sending">Sending...</string>
-    <string name="settings_location_send_now">Send Now</string>
-    <string name="settings_location_last_sent">Last sent: %1$s</string>
-    <string name="settings_location_receive_from_group">Receive locations from group</string>
-    <string name="settings_location_get_periodically">Get everyone\'s location periodically</string>
-    <string name="settings_location_request_every">Request every: %1$s</string>
-    <string name="settings_location_requesting">Requesting...</string>
-    <string name="settings_location_request_now">Request Now</string>
-    <string name="settings_location_last_received">Last received: %1$s</string>
-    <string name="settings_location_host_group">Host Group</string>
-    <string name="settings_location_host_group_desc">Let others use you as their group tracker</string>
-    <string name="settings_location_allowed_requesters">Allowed Requesters</string>
-    <string name="settings_location_edit_allowed_cd">Edit allowed requesters</string>
-    <string name="settings_location_no_contacts_blocked">No contacts selected - all requests blocked</string>
-    <string name="settings_location_more">" +%1$d more"</string>
-    <string name="settings_location_n_selected">%1$d selected</string>
-    <string name="settings_location_only_selected_hint">Only selected contacts can request your group\'s locations</string>
-    <string name="settings_location_select_allowed_title">Select Allowed Requesters</string>
-    <string name="settings_location_select_allowed_desc">Only selected contacts can request your group\'s location data. If no contacts are selected, all requests will be blocked.</string>
-    <string name="settings_location_search_contacts">Search contacts</string>
-    <string name="settings_location_contacts_selected">%1$d contact(s) selected</string>
-    <string name="settings_location_cancel">Cancel</string>
-    <string name="settings_location_just_now">Just now</string>
     <plurals name="settings_location_seconds_ago">
         <item quantity="one">%1$d second ago</item>
         <item quantity="other">%1$d seconds ago</item>
@@ -2406,344 +958,12 @@
         <item quantity="one">%1$d day ago</item>
         <item quantity="other">%1$d days ago</item>
     </plurals>
-    <string name="settings_location_myself">Myself</string>
-    <string name="settings_location_select_group_host_title">Select Group Host</string>
-    <string name="settings_location_select_group_host_desc">Select yourself to host the group, or choose a contact to send your location to.</string>
-    <string name="settings_location_no_contacts_available">No contacts available. Add contacts first.</string>
-    <string name="settings_location_none">None</string>
-
-    <!-- i18n ticket 20: onboarding -->
-    <string name="onboarding_anonymous_peer">Anonymous Peer</string>
-    <string name="onboarding_perms_enable">Enable</string>
-    <string name="onboarding_complete_share_text">Add me on Reticulum:\n\n%1$s\n%2$s</string>
-    <string name="onboarding_complete_share_chooser">Share identity</string>
-
-    <string name="apk_sharing_via_wifi">Share via WiFi</string>
-    <string name="apk_sharing_via_hotspot">Share via Hotspot</string>
-    <string name="apk_sharing_starting_hotspot">Starting WiFi hotspot...</string>
-    <string name="apk_sharing_starting_server">Starting sharing server...</string>
-    <string name="apk_sharing_step">Step %1$d: %2$s</string>
-    <string name="apk_sharing_step_connect_hotspot">Scan to connect to hotspot</string>
-    <string name="apk_sharing_step_download">Scan to download Columba</string>
-    <string name="apk_sharing_scan_qr">Have the other person scan this QR code</string>
-    <string name="apk_sharing_apk_size">APK size: %1$.1f MB</string>
-    <string name="apk_sharing_no_wifi_hint">No WiFi? Share by creating a temporary hotspot instead.</string>
-    <string name="apk_sharing_start_hotspot">Start Hotspot</string>
-    <string name="apk_sharing_permission_needed">Permission needed to create a WiFi hotspot for sharing.</string>
-    <string name="apk_sharing_grant_permission">Grant Permission</string>
-    <string name="apk_sharing_network_password">"Network: %1$s  /  Password: %2$s"</string>
-    <string name="apk_sharing_network_open">"Network: %1$s  (no password)"</string>
-    <string name="apk_sharing_instructions">Instructions</string>
-    <string name="apk_sharing_instruction_step">%1$d. %2$s</string>
-    <string name="apk_sharing_instr_hotspot_1">On the other phone, scan the first QR code to connect to the hotspot</string>
-    <string name="apk_sharing_instr_hotspot_2">Once connected, scan the second QR code to open the download page</string>
-    <string name="apk_sharing_instr_wifi_1">Both phones must be on the same WiFi network</string>
-    <string name="apk_sharing_instr_wifi_2">Open the camera app on the other phone and scan the QR code above</string>
-    <string name="apk_sharing_instr_wifi_3">Tap the link to open it in a browser</string>
-    <string name="apk_sharing_instr_download_install">Download and install the APK</string>
-    <string name="apk_sharing_or_share">Or share another way</string>
-    <string name="apk_sharing_alt_share_desc">Use Bluetooth, Nearby Share, or any other installed sharing app.</string>
-    <string name="apk_sharing_share_via">Share APK via...</string>
-
-    <string name="ble_status_turn_on_bluetooth_hint">Turn on Bluetooth to see BLE connections</string>
-    <string name="ble_status_enable_bt_description">Enable Bluetooth to discover and connect to nearby BLE peers.</string>
-    <string name="ble_status_no_active_connections">No active connections</string>
-    <string name="ble_status_peers_appear_hint">BLE peers will appear here when connected</string>
-    <string name="ble_status_error_loading">Error Loading Connections</string>
-    <string name="ble_status_mac_address">MAC Address</string>
-    <string name="ble_status_data_sent">Data Sent</string>
-    <string name="ble_status_data_received">Data Received</string>
-    <string name="ble_status_success_rate">Success Rate</string>
-    <string name="ble_status_disconnect">Disconnect</string>
-    <string name="ble_status_type_both">Both</string>
-    <string name="ble_status_signal_unavailable">N/A</string>
-    <string name="ble_status_signal_excellent">Excellent</string>
-    <string name="ble_status_signal_good">Good</string>
-    <string name="ble_status_signal_fair">Fair</string>
-    <string name="ble_status_signal_poor">Poor</string>
     <plurals name="ble_status_bytes">
         <item quantity="one">%1$d byte</item>
         <item quantity="other">%1$d bytes</item>
     </plurals>
-
-    <string name="nomadnet_browser_title">NomadNet Browser</string>
-    <string name="nomadnet_refresh_cd">Refresh</string>
-    <string name="nomadnet_copy_url">Copy URL</string>
-    <string name="nomadnet_share">Share</string>
-    <string name="nomadnet_share_chooser_title">Share NomadNet URL</string>
-    <string name="nomadnet_share_file">Share file</string>
-    <string name="nomadnet_open_with">Open with</string>
-    <string name="nomadnet_rendering_monospace_scroll">Monospace (scroll)</string>
-    <string name="nomadnet_rendering_monospace_zoom">Monospace (zoom)</string>
-    <string name="nomadnet_rendering_proportional_wrap">Proportional (wrap)</string>
-    <string name="nomadnet_images_never">Images: never</string>
-    <string name="nomadnet_images_manual">Images: manual</string>
-    <string name="nomadnet_images_auto">Images: auto</string>
-    <string name="nomadnet_images_always">Images: always</string>
-    <string name="nomadnet_load_all_images">Load all images</string>
-    <string name="nomadnet_reload_all_images">Reload all images</string>
-    <string name="nomadnet_clear_image_cache">Clear image cache</string>
-    <string name="nomadnet_close_site">Close site</string>
-    <string name="nomadnet_failed_to_load_page">Failed to load page</string>
-    <string name="nomadnet_retry">Retry</string>
-    <string name="nomadnet_download_failed_title">Download Failed</string>
-    <string name="nomadnet_download_complete_title">Download Complete</string>
-    <string name="nomadnet_open">Open</string>
-    <string name="nomadnet_ok">OK</string>
-    <string name="nomadnet_close">Close</string>
-
-    <string name="offline_maps_import_content_description">Import MBTiles file</string>
-    <string name="offline_maps_download_new_region_content_description">Download new region</string>
-    <string name="offline_maps_total_storage">Total Storage</string>
-    <string name="offline_maps_regions">Regions</string>
-    <string name="offline_maps_download_progress">%1$d%% - %2$d tiles</string>
-    <string name="offline_maps_radius_zoom">%1$d km radius - Zoom %2$d-%3$d</string>
-    <string name="offline_maps_checking">Checking...</string>
-    <string name="offline_maps_update_available">Update available</string>
-    <string name="offline_maps_update_now">Update Now</string>
-    <string name="offline_maps_up_to_date">Up to date</string>
-    <string name="offline_maps_delete_title">Delete Offline Map</string>
-    <string name="offline_maps_delete_confirm">Are you sure you want to delete \"%1$s\"? This will free up %2$s of storage.</string>
-    <string name="offline_maps_update_title">Update Offline Map</string>
-    <string name="offline_maps_update_confirm">Download the latest map data for \"%1$s\"? This will replace the current data and may take a few minutes.</string>
-    <string name="offline_maps_status_downloading">Downloading</string>
-    <string name="offline_maps_empty_title">No Offline Maps</string>
-    <string name="offline_maps_empty_subtitle">Download or import map regions for offline use</string>
-    <string name="offline_maps_empty_hint">Tap + to download, or use the import button to load an MBTiles file</string>
-    <string name="offline_maps_mbtiles_description">Offline map for %1$s</string>
-    <string name="offline_maps_rmsp_description">Offline map from RMSP: %1$s</string>
-
-    <!-- Offline map download wizard (OfflineMapDownloadScreen) -->
-    <string name="offline_map_download_step_location">Select Location</string>
-    <string name="offline_map_download_step_area">Choose Area</string>
-    <string name="offline_map_download_step_confirm">Confirm Download</string>
-    <string name="offline_map_download_step_downloading">Downloading</string>
-    <string name="offline_map_download_cd_back">Back</string>
-    <string name="offline_map_download_cd_cancel">Cancel</string>
-    <string name="offline_map_download_cancel_dialog_title">Cancel Download?</string>
-    <string name="offline_map_download_cancel_dialog_message">Are you sure you want to cancel the download? Progress will be lost.</string>
-    <string name="offline_map_download_cancel_dialog_confirm">Cancel Download</string>
-    <string name="offline_map_download_cancel_dialog_continue">Continue</string>
-    <string name="offline_map_download_toast_style_warning_http_note">%1$s Note: HTTP was auto-disabled and must be re-enabled before retrying.</string>
-    <string name="offline_map_download_toast_http_disabled_ready">HTTP disabled. Your offline maps are ready.</string>
-    <string name="offline_map_download_location_subtitle">Choose the center point for your offline map region.</string>
-    <string name="offline_map_download_use_current_location">Use Current Location</string>
-    <string name="offline_map_location_title">Location for Offline Maps</string>
-    <string name="offline_map_location_rationale">Columba uses your location once to center the offline-map download area on your current position. For offline maps, the location is not shared. The same Location permission also enables the map, distance to contacts, Location Sharing, and Group Tracker; each feature explains its use when you enable it.</string>
-    <string name="location_hotspot_title">Location for Wi-Fi Hotspot</string>
-    <string name="location_hotspot_rationale">Android requires the Location permission to create a Wi-Fi hotspot on this device. Columba uses the permission to start the hotspot and does not read or share your location for this feature. The same permission also enables the map, distance to contacts, Location Sharing, Group Tracker, and offline-map setup; each feature explains its use when you enable it.</string>
-    <string name="offline_map_download_or_separator">- or -</string>
-    <string name="offline_map_download_latitude">Latitude</string>
-    <string name="offline_map_download_longitude">Longitude</string>
-    <string name="offline_map_download_err_invalid_number">Invalid number</string>
-    <string name="offline_map_download_err_lat_range">Must be between -90 and 90</string>
-    <string name="offline_map_download_err_lon_range">Must be between -180 and 180</string>
-    <string name="offline_map_download_search_label">Search City or Address</string>
-    <string name="offline_map_download_search_cd">Search</string>
-    <string name="offline_map_download_geohash_label">Geohash</string>
-    <string name="offline_map_download_geohash_placeholder">e.g., dqcjq</string>
-    <string name="offline_map_download_geohash_helper">Enter a geohash to set the location</string>
-    <string name="offline_map_download_err_invalid_geohash">Invalid geohash</string>
-    <string name="offline_map_download_location_set">Location set: %1$s, %2$s</string>
-    <string name="offline_map_download_next">Next</string>
-    <string name="offline_map_download_back">Back</string>
-    <string name="offline_map_download_area_size_title">Select Area Size</string>
-    <string name="offline_map_download_zoom_range_title">Zoom Range</string>
-    <string name="offline_map_download_min_zoom">Min zoom: %1$d (less detail, smaller size)</string>
-    <string name="offline_map_download_max_zoom">Max zoom: %1$d (more detail, larger size)</string>
-    <string name="offline_map_download_estimated_download_title">Estimated Download</string>
     <plurals name="offline_map_download_tiles">
         <item quantity="one">%1$d tile</item>
         <item quantity="other">%1$d tiles</item>
     </plurals>
-    <string name="offline_map_download_name_title">Name Your Map</string>
-    <string name="offline_map_download_region_name_label">Region Name</string>
-    <string name="offline_map_download_region_name_placeholder">e.g., Home, Downtown, Trail</string>
-    <string name="offline_map_download_summary_title">Summary</string>
-    <string name="offline_map_download_summary_location">Location</string>
-    <string name="offline_map_download_summary_radius">Radius</string>
-    <string name="offline_map_download_summary_zoom_range">Zoom Range</string>
-    <string name="offline_map_download_summary_tiles">Tiles</string>
-    <string name="offline_map_download_summary_estimated_size">Estimated Size</string>
-    <string name="offline_map_download_notice">This will download map tiles from OpenFreeMap for offline use. Make sure you\'re connected to Wi-Fi for large downloads.</string>
-    <string name="offline_map_download_download_button">Download</string>
-    <string name="offline_map_download_http_required_title">Internet Access Required</string>
-    <string name="offline_map_download_http_required_body">HTTP map source is disabled. Enable it to download tiles.</string>
-    <string name="offline_map_download_enable">Enable</string>
-    <string name="offline_map_download_preparing_download">Preparing download...</string>
-    <string name="offline_map_download_status_complete">Complete!</string>
-    <string name="offline_map_download_status_error">Error</string>
-    <string name="offline_map_download_status_downloading">Downloading...</string>
-    <string name="offline_map_download_status_preparing">Preparing...</string>
-    <string name="offline_map_download_resources_progress">%1$d / %2$d resources</string>
-    <string name="offline_map_download_cancel">Cancel</string>
-    <string name="offline_map_remove_default">Remove as default</string>
-    <string name="offline_map_set_default">Set as default</string>
-
-    <!-- LocationSharingCard: send/request interval chips -->
-    <string name="settings_location_interval_5min">5min</string>
-    <string name="settings_location_interval_15min">15min</string>
-    <string name="settings_location_interval_30min">30min</string>
-    <!-- ImageCompressionCard: preset summary line (first half of rendered line) -->
-    <string name="settings_imgcomp_max_dim_prefix">"Max: %1$spx, "</string>
-    <!-- RNode wizard: frequency slot value + region spec chips -->
-    <string name="rnode_wizard_slot_value">Slot %1$d</string>
-    <string name="rnode_wizard_review_region_specs">%1$s MHz • %2$s dBm max • %3$s</string>
-    <string name="rnode_wizard_region_duty_chip">%1$d%% duty</string>
-    <!-- RNode flasher: USB device VID/PID line -->
-    <string name="flasher_device_vid_pid">VID: %1$s | PID: %2$s</string>
-    <!-- Contacts screen: My Contacts tab title (NETWORK tab reuses settings_network_title) -->
-
-    <string name="call_end_call">End Call</string>
-    <string name="call_end_call_content_description">End call</string>
-    <string name="call_status_connecting_long">Connecting...</string>
-    <string name="call_status_ringing_long">Ringing...</string>
-    <string name="call_status_calling_long">Calling...</string>
-    <string name="call_status_line_busy">Line Busy</string>
-    <string name="call_status_call_rejected">Call Rejected</string>
-    <string name="call_status_call_ended">Call Ended</string>
-    <string name="call_unmute">Unmute</string>
-    <string name="call_mute">Mute</string>
-    <string name="call_earpiece">Earpiece</string>
-    <string name="call_audio_title">Audio output</string>
-    <string name="call_audio_control">Audio</string>
-    <string name="call_audio_control_content_description">Choose audio output</string>
-    <string name="call_audio_bluetooth">Bluetooth</string>
-    <string name="call_hold_to_talk">Hold to talk</string>
-    <string name="call_talking">TALKING</string>
-    <string name="call_hold_talk_multiline">HOLD\nTO TALK</string>
-
-    <string name="qr_scanner_title">Scan QR Code</string>
-    <string name="qr_scanner_hint">Point camera at QR code\nIt will scan automatically</string>
-    <string name="qr_scanner_contact_exists_cd">Contact Exists</string>
-    <string name="qr_scanner_contact_already_added">Contact Already Added</string>
-    <string name="qr_scanner_contact_already_added_body_with_name">This contact is already in your contacts list as \"%1$s\".</string>
-    <string name="qr_scanner_contact_already_added_body">This contact is already in your contacts list.</string>
-    <string name="qr_scanner_open_settings">Open Settings</string>
-    <string name="qr_scanner_grant_permission">Grant Permission</string>
-    <string name="qr_scanner_turn_off_flash">Turn off flash</string>
-    <string name="qr_scanner_turn_on_flash">Turn on flash</string>
-    <string name="qr_scanner_camera_permission_denied">Camera Permission Denied</string>
-    <string name="qr_scanner_camera_permission_required">Camera Permission Required</string>
-
-    <string name="migration_export_data_title">Export Data</string>
-    <string name="migration_export_description">Export all your data (identities, messages, contacts, settings) to a file that can be imported into a new installation.</string>
-    <string name="migration_data_to_export">Data to export:</string>
-    <string name="migration_could_not_load_preview">Could not load preview: %1$s</string>
-    <string name="migration_export_complete_save_dialog">Export complete! Save dialog opened.</string>
-    <string name="migration_export_saved">Export saved successfully</string>
-    <string name="migration_include_attachments">Include file attachments</string>
-    <string name="migration_no_attachments_note">Images and files won\'t be included in export</string>
-    <string name="migration_export_all_data">Export All Data</string>
-    <string name="migration_import_data_title">Import Data</string>
-    <string name="migration_import_description">Import data from a previous export. This will add identities, messages, and contacts from the backup file.</string>
-    <string name="migration_importing_percent">Importing... %1$d%%</string>
-    <string name="migration_import_complete_title">Import complete!</string>
-    <string name="migration_import_complete_summary">Import complete! %1$d identities, %2$d messages, %3$d announces, %4$d interfaces imported.</string>
-    <string name="migration_import_result_counts">%1$d identities, %2$d messages, %3$d contacts, %4$d announces, %5$d interfaces, %6$d themes</string>
-    <string name="migration_select_file">Select Migration File</string>
-    <string name="migration_import_confirm_title">Import Data?</string>
-    <string name="migration_backup_created_on">This backup was created on:</string>
-    <string name="migration_data_to_import">Data to import:</string>
-    <string name="migration_existing_identities_skipped">Existing identities with the same ID will be skipped.</string>
-    <string name="migration_import_button">Import</string>
-    <string name="migration_restarting_service_title">Restarting Service</string>
-    <string name="migration_enable_notifications_title">Enable Notifications?</string>
-    <string name="migration_notif_restored_body">Your backup data has been restored, including your notification preferences.</string>
-    <string name="migration_notif_permission_body">To receive notifications for new messages, you\'ll need to grant notification permission.</string>
-    <string name="migration_encrypt_export_title">Encrypt Export</string>
-    <string name="migration_encrypt_export_description">Choose a password to protect your export file. You will need this password to import the data on another device.</string>
-    <string name="migration_encrypted_backup_title">Encrypted Backup</string>
-    <string name="migration_encrypted_backup_description">This backup file is encrypted. Enter the password that was used during export.</string>
-    <string name="migration_identity_unlock_title">Unlock imported identity</string>
-    <string name="migration_identity_unlock_description">The active identity in this backup is password-protected. Enter its password to bring it online after the import.</string>
-    <string name="migration_password_label">Password</string>
-    <string name="migration_confirm_password_label">Confirm password</string>
-    <plurals name="migration_count_identities">
-        <item quantity="one">%1$d identity</item>
-        <item quantity="other">%1$d identities</item>
-    </plurals>
-    <plurals name="migration_count_messages">
-        <item quantity="one">%1$d message</item>
-        <item quantity="other">%1$d messages</item>
-    </plurals>
-    <plurals name="migration_count_contacts">
-        <item quantity="one">%1$d contact</item>
-        <item quantity="other">%1$d contacts</item>
-    </plurals>
-    <plurals name="migration_count_announces">
-        <item quantity="one">%1$d announce</item>
-        <item quantity="other">%1$d announces</item>
-    </plurals>
-    <plurals name="migration_count_interfaces">
-        <item quantity="one">%1$d interface</item>
-        <item quantity="other">%1$d interfaces</item>
-    </plurals>
-    <plurals name="migration_count_custom_themes">
-        <item quantity="one">%1$d custom theme</item>
-        <item quantity="other">%1$d custom themes</item>
-    </plurals>
-    <plurals name="migration_count_conversations">
-        <item quantity="one">%1$d conversation</item>
-        <item quantity="other">%1$d conversations</item>
-    </plurals>
-    <string name="migration_hide">Hide</string>
-    <string name="migration_show">Show</string>
-    <string name="migration_export_action">Export</string>
-    <string name="migration_unlock_action">Unlock</string>
-    <string name="flasher_source_official">RNode Official</string>
-    <string name="flasher_source_microreticulum">microReticulum</string>
-    <string name="flasher_source_community_edition">RNode Community Edition</string>
-    <string name="flasher_source_custom">Custom</string>
-    <!-- Threads P2 (threads-spec §6) -->
-    <plurals name="thread_card_thread_count">
-        <item quantity="one">%1$d thread</item>
-        <item quantity="other">%1$d threads</item>
-    </plurals>
-    <plurals name="thread_card_archived_count">
-        <item quantity="one">%1$d archived</item>
-        <item quantity="other">%1$d archived</item>
-    </plurals>
-    <plurals name="thread_replies_count">
-        <item quantity="one">%1$d reply</item>
-        <item quantity="other">%1$d replies</item>
-    </plurals>
-    <string name="settings_threads_title">Threads</string>
-    <string name="settings_threads_description">Group conversations with a contact into topic threads: a thread switcher in the message header, expanding cards in the chat list, and a searchable thread sheet. Experimental \u2014 off by default.</string>
-    <string name="settings_advanced_autostart_title">Start on boot</string>
-    <string name="settings_advanced_autostart_description">Start the mesh service automatically after the phone reboots, so messages keep arriving without opening Columba. Turn this off if you prefer to start the node yourself; it also stays off after you use Stop.</string>
-
-    <!-- Threads UX delta: header pill, searchable sheet, archive/selection, titles -->
-    <plurals name="thread_unread_count">
-        <item quantity="one">%1$d unread</item>
-        <item quantity="other">%1$d unread</item>
-    </plurals>
-    <plurals name="thread_selected_count">
-        <item quantity="one">%1$d selected</item>
-        <item quantity="other">%1$d selected</item>
-    </plurals>
-    <plurals name="thread_archive_snackbar_batch">
-        <item quantity="one">%1$d thread moved to Archived</item>
-        <item quantity="other">%1$d threads moved to Archived</item>
-    </plurals>
-    <plurals name="thread_unarchive_snackbar_batch">
-        <item quantity="one">%1$d thread restored</item>
-        <item quantity="other">%1$d threads restored</item>
-    </plurals>
-
-    <!-- In-call audio profile picker -->
-    <string name="call_profile_title">Audio profile</string>
-    <string name="call_profile_control">Audio</string>
-    <string name="call_profile_control_content_description">Audio profile</string>
-    <!-- Message privacy (settings + onboarding) -->
-    <string name="message_privacy_title">Message Privacy</string>
-    <string name="message_privacy_cd">Message privacy</string>
-    <string name="message_privacy_body">Choose how much a message notification reveals. With \"Name only\" or \"No name or message\" the message text never reaches the notification, so it cannot appear on the lock screen, in Android\'s notification history, or in apps that have notification access. Applies to new notifications only.</string>
-    <string name="message_privacy_level_full_name">Name and message</string>
-    <string name="message_privacy_level_full_desc">Notifications show the sender\'s name and the message text.</string>
-    <string name="message_privacy_level_name_only_name">Name only</string>
-    <string name="message_privacy_level_name_only_desc">Notifications show the sender\'s name, never the message text.</string>
-    <string name="message_privacy_level_none_name">No name or message</string>
-    <string name="message_privacy_level_none_desc">Notifications only say that a message arrived.</string>
-    <string name="notif_generic_message">New message</string>
 </resources>

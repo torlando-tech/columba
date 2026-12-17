@@ -41,7 +41,7 @@ import java.io.File
  * truncation cannot pass as "the same tree".
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts`
- * to rewrite the files under `app/src/test/resources/semantics/` instead of asserting.
+ * to rewrite the files under `ui/src/test/resources/semantics/` instead of asserting.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -243,7 +243,7 @@ class IdentityManagerScreenSemanticsTest {
         while (!File(dir, "settings.gradle.kts").exists() && dir.parentFile != null) {
             dir = dir.parentFile
         }
-        return File(dir, "app/src/test/resources/semantics/$name.txt")
+        return File(dir, "ui/src/test/resources/semantics/$name.txt")
     }
 
     companion object {

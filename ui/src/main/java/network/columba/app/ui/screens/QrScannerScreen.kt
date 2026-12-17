@@ -69,19 +69,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import network.columba.app.R
+import network.columba.app.ui.R
+import kotlinx.coroutines.launch
+import network.columba.app.data.model.EnrichedContact
 import network.columba.app.ui.components.AddContactConfirmationDialog
 import network.columba.app.ui.components.ScrollableAlertDialog
-import network.columba.app.util.CameraPermissionManager
-import network.columba.app.viewmodel.ContactsViewModel
-import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -129,7 +127,11 @@ fun QrScannerScreen(
     onBackClick: () -> Unit = {},
     onQrScanned: (qrData: String) -> Unit = {},
     onNavigateToConversation: (destinationHash: String) -> Unit = {},
-    contactsViewModel: ContactsViewModel = hiltViewModel(),
+    grantedCameraPermission: Boolean,
+    permissionRationaleRes: Int,
+    decodeQrPayload: (qrData: String) -> Pair<String, ByteArray>?,
+    checkContactExists: suspend (destinationHash: String) -> EnrichedContact?,
+    addContactFromQrCode: (qrData: String, nickname: String?) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -137,7 +139,7 @@ fun QrScannerScreen(
     val scope = rememberCoroutineScope()
 
     var hasCameraPermission by remember {
-        mutableStateOf(CameraPermissionManager.hasPermission(context))
+        mutableStateOf(grantedCameraPermission)
     }
     var showPermissionDenied by remember { mutableStateOf(false) }
     var torchEnabled by remember { mutableStateOf(false) }
@@ -216,6 +218,7 @@ fun QrScannerScreen(
                 !hasCameraPermission -> {
                     PermissionRequiredContent(
                         showDenied = showPermissionDenied,
+                        permissionRationaleRes = permissionRationaleRes,
                         onRequestPermission = {
                             permissionLauncher.launch(Manifest.permission.CAMERA)
                         },
@@ -236,7 +239,7 @@ fun QrScannerScreen(
                         onQrCodeDetected = { qrData ->
                             if (!scanSuccess && !showConfirmationDialog) { // Only process if not already processing
                                 // Decode and validate the QR code
-                                val decodedData = contactsViewModel.decodeQrCode(qrData)
+                                val decodedData = decodeQrPayload(qrData)
                                 if (decodedData != null) {
                                     val (hashHex, publicKey) = decodedData
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -244,7 +247,7 @@ fun QrScannerScreen(
 
                                     // Check if contact already exists
                                     scope.launch {
-                                        val existingContact = contactsViewModel.checkContactExists(hashHex)
+                                        val existingContact = checkContactExists(hashHex)
                                         if (existingContact != null) {
                                             // Contact exists - show info dialog
                                             Log.d(TAG, "Contact already exists: $hashHex")
@@ -325,9 +328,9 @@ fun QrScannerScreen(
                     },
                     onConfirm = { nickname ->
                         // Add the contact
-                        contactsViewModel.addContactFromQrCode(
-                            qrData = "lxma://$pendingContactHash:${pendingContactPubKey?.joinToString("") { "%02x".format(it) }}",
-                            nickname = nickname,
+                        addContactFromQrCode(
+                            "lxma://$pendingContactHash:${pendingContactPubKey?.joinToString("") { "%02x".format(it) }}",
+                            nickname,
                         )
                         // Call the original callback for compatibility
                         onQrScanned("lxma://$pendingContactHash:${pendingContactPubKey?.joinToString("") { "%02x".format(it) }}")
@@ -396,6 +399,7 @@ fun QrScannerScreen(
 @Composable
 private fun PermissionRequiredContent(
     showDenied: Boolean,
+    permissionRationaleRes: Int,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -416,7 +420,7 @@ private fun PermissionRequiredContent(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = stringResource(CameraPermissionManager.getPermissionRationale()),
+            text = stringResource(permissionRationaleRes),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )

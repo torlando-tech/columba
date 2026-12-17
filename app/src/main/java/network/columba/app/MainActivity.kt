@@ -177,8 +177,11 @@ import network.columba.app.util.SystemInfo
 import network.columba.app.viewmodel.DebugViewModel
 import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
+import network.columba.app.service.LocalHotspotManager
+import network.columba.app.util.CameraPermissionManager
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
+import network.columba.app.viewmodel.ApkSharingViewModel
 import network.columba.app.viewmodel.IdentityManagerViewModel
 import network.columba.app.viewmodel.ManagedIdentity
 import network.columba.app.viewmodel.MigrationViewModel
@@ -2800,8 +2803,18 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.APK_SHARING) {
+                                val apkSharingViewModel: ApkSharingViewModel = hiltViewModel()
+                                val apkSharingState by
+                                    apkSharingViewModel.state.collectAsStateWithLifecycle()
                                 ApkSharingScreen(
                                     onNavigateBack = { navController.popBackStack() },
+                                    state = apkSharingState,
+                                    hotspotSupported = LocalHotspotManager.isSupported(),
+                                    getRequiredHotspotPermissions =
+                                        apkSharingViewModel::getRequiredHotspotPermissions,
+                                    createShareIntent = apkSharingViewModel::createShareIntent,
+                                    onStartHotspotSharing = apkSharingViewModel::startHotspotSharing,
+                                    onHotspotPermissionGranted = apkSharingViewModel::onHotspotPermissionGranted,
                                 )
                             }
 
@@ -2841,7 +2854,14 @@ fun ColumbaNavigation(
 
                             appComposable(AppDestination.QR_SCANNER) {
                                 val contactsViewModel: ContactsViewModel = hiltViewModel()
+                                val qrContext = LocalContext.current
                                 QrScannerScreen(
+                                    grantedCameraPermission =
+                                        CameraPermissionManager.hasPermission(qrContext),
+                                    permissionRationaleRes = CameraPermissionManager.getPermissionRationale(),
+                                    decodeQrPayload = contactsViewModel::decodeQrCode,
+                                    checkContactExists = contactsViewModel::checkContactExists,
+                                    addContactFromQrCode = contactsViewModel::addContactFromQrCode,
                                     onBackClick = { navController.popBackStack() },
                                     onQrScanned = { qrData ->
                                         // Contact addition now handled by confirmation dialog
@@ -2855,7 +2875,6 @@ fun ColumbaNavigation(
                                         val encodedName = Uri.encode(peerName)
                                         navController.navigate("messaging/$encodedHash/$encodedName")
                                     },
-                                    contactsViewModel = contactsViewModel,
                                 )
                             }
 

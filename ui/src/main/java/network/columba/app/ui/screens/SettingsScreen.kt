@@ -69,6 +69,7 @@ import network.columba.app.util.safeOpenUrl
 import network.columba.app.ui.screens.settings.cards.AdvancedCard
 import network.columba.app.ui.screens.settings.cards.AutoAnnounceCard
 import network.columba.app.ui.screens.settings.cards.BatteryOptimizationCard
+import network.columba.app.ui.screens.settings.cards.VoiceCallPermissionsCardBinding
 import network.columba.app.ui.screens.settings.cards.BottomNavigationCard
 import network.columba.app.ui.screens.settings.cards.DataMigrationCard
 import network.columba.app.ui.screens.settings.cards.IdentityCard

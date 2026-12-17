@@ -16,8 +16,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import network.columba.app.R
+import kotlinx.coroutines.flow.emptyFlow
 import network.columba.app.data.model.CallHistoryRecord
-import network.columba.app.ui.screens.CallDetailsContent
+import network.columba.app.ui.model.CodecProfile
+import network.columba.app.ui.screens.CallDetailsScreen
 import network.columba.app.ui.screens.VoiceHistoryContent
 import network.columba.app.viewmodel.BlockLookupState
 import network.columba.app.viewmodel.CallDetailsState
@@ -71,7 +73,7 @@ class CallHistoryNavigationContractTest {
                         )
                     }
                     callDetailsDestination(navController) { onBack, onCallAgain, onViewPeer ->
-                        CallDetailsContent(
+                        CallDetailsScreen(
                             state =
                                 CallDetailsState(
                                     record = record,
@@ -80,11 +82,15 @@ class CallHistoryNavigationContractTest {
                                     localIdentityMatches = true,
                                     blockState = BlockLookupState.UNBLOCKED,
                                 ),
-                            onBack = onBack,
-                            onCallAgain = { destination, profile -> onCallAgain(destination, profile, LOCAL_IDENTITY) },
-                            onViewPeer = onViewPeer,
-                            onToggleBlocked = {},
+                            callAgainFailureName = null,
+                            onConsumeCallAgainFailure = {},
                             onDelete = {},
+                            onToggleBlocked = {},
+                            onResolveCurrentPeerDestination = { onResolved -> onResolved(REMOTE_IDENTITY) },
+                            onGetRecommendedCodecProfile = { CodecProfile.DEFAULT },
+                            onBack = onBack,
+                            onCallAgain = onCallAgain,
+                            onViewPeer = onViewPeer,
                         )
                     }
                     composable("announce_detail/{destinationHash}") { }

@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import network.columba.app.R
+import network.columba.app.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,7 +47,11 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
         composeRule.setContent {
             QrScannerScreen(
                 onBackClick = { backClicks++ },
-                contactsViewModel = strictContactsViewModel(),
+                grantedCameraPermission = cameraPermissionGranted,
+            permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+            decodeQrPayload = { null },
+            checkContactExists = { null },
+            addContactFromQrCode = { _, _ -> },
             )
         }
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -77,7 +81,13 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
     @Test
     fun flashToggleStaysReachableAndFlipsStateInShortLandscape() {
         setCameraPermission(granted = true)
-        composeRule.setContent { QrScannerScreen(contactsViewModel = strictContactsViewModel()) }
+        composeRule.setContent { QrScannerScreen(
+                grantedCameraPermission = cameraPermissionGranted,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+                decodeQrPayload = { null },
+                checkContactExists = { null },
+                addContactFromQrCode = { _, _ -> },
+            ) }
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(CAMERA_UNAVAILABLE_MESSAGE).fetchSemanticsNodes().isNotEmpty()
         }
@@ -91,7 +101,13 @@ class QrScannerScreenLandscapeTest : QrScannerScreenReachabilityFixture() {
     @Test
     fun permissionPromptHeadingStaysReachableInShortLandscape() {
         setCameraPermission(granted = false)
-        composeRule.setContent { QrScannerScreen(contactsViewModel = strictContactsViewModel()) }
+        composeRule.setContent { QrScannerScreen(
+                grantedCameraPermission = cameraPermissionGranted,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+                decodeQrPayload = { null },
+                checkContactExists = { null },
+                addContactFromQrCode = { _, _ -> },
+            ) }
         composeRule.waitForIdle()
 
         assertReachable(composeRule.onNodeWithContentDescription(res(R.string.back)), "top-bar back arrow")

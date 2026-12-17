@@ -8,7 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.WithFontScale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,7 +48,11 @@ class QrScannerScreenFontScaleTest : QrScannerScreenReachabilityFixture() {
             WithFontScale(2f) {
                 QrScannerScreen(
                     onBackClick = { backClicks++ },
-                    contactsViewModel = strictContactsViewModel(),
+                    grantedCameraPermission = cameraPermissionGranted,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+                decodeQrPayload = { null },
+                checkContactExists = { null },
+                addContactFromQrCode = { _, _ -> },
                 )
             }
         }
@@ -106,7 +110,11 @@ class QrScannerScreenFontScaleTest : QrScannerScreenReachabilityFixture() {
             WithFontScale(2f) {
                 QrScannerScreen(
                     onBackClick = { backClicks++ },
-                    contactsViewModel = strictContactsViewModel(),
+                    grantedCameraPermission = cameraPermissionGranted,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+                decodeQrPayload = { null },
+                checkContactExists = { null },
+                addContactFromQrCode = { _, _ -> },
                 )
             }
         }

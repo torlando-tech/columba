@@ -11,10 +11,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.mockk
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.test.snapshotAllWindows
-import network.columba.app.viewmodel.ContactsViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,7 +27,7 @@ import java.io.File
 /**
  * Layer A of the UI extraction harness for [QrScannerScreen] (issue 093): the semantics tree of
  * every state the screen reaches without a working camera, recorded as text under
- * `app/src/test/resources/semantics/`.
+ * `ui/src/test/resources/semantics/`.
  *
  * The screen keeps no ViewModel-backed state: [ContactsViewModel] is consulted only inside the
  * QR-decode callbacks, which need camera frames the harness cannot feed. So every state here is
@@ -63,7 +61,13 @@ class QrScannerScreenSemanticsTest {
     @Test
     fun permissionRequired_matchesSemanticsSnapshot() {
         setCameraPermission(granted = false)
-        composeRule.setContent { QrScannerScreen(contactsViewModel = strictContactsViewModel()) }
+        composeRule.setContent { QrScannerScreen(
+                grantedCameraPermission = cameraPermissionGranted,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+                decodeQrPayload = { null },
+                checkContactExists = { null },
+                addContactFromQrCode = { _, _ -> },
+            ) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(res(R.string.qr_scanner_title)).assertIsDisplayed()
@@ -86,7 +90,13 @@ class QrScannerScreenSemanticsTest {
     @Test
     fun permissionDeniedAfterRefusal_matchesSemanticsSnapshot() {
         setCameraPermission(granted = false)
-        composeRule.setContent { QrScannerScreen(contactsViewModel = strictContactsViewModel()) }
+        composeRule.setContent { QrScannerScreen(
+                grantedCameraPermission = cameraPermissionGranted,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+                decodeQrPayload = { null },
+                checkContactExists = { null },
+                addContactFromQrCode = { _, _ -> },
+            ) }
         composeRule.waitForIdle()
 
         // The screen auto-launches one CAMERA request during composition, so answering "the pending
@@ -116,7 +126,13 @@ class QrScannerScreenSemanticsTest {
     @Test
     fun cameraUnavailableAfterGrant_matchesSemanticsSnapshot() {
         setCameraPermission(granted = true)
-        composeRule.setContent { QrScannerScreen(contactsViewModel = strictContactsViewModel()) }
+        composeRule.setContent { QrScannerScreen(
+                grantedCameraPermission = cameraPermissionGranted,
+                permissionRationaleRes = network.columba.app.ui.R.string.camera_permission_rationale,
+                decodeQrPayload = { null },
+                checkContactExists = { null },
+                addContactFromQrCode = { _, _ -> },
+            ) }
         // Robolectric resolves ProcessCameraProvider but exposes no camera, so the bind fails: the
         // error card arrives from the CameraX listener, not from the first frame.
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -138,9 +154,10 @@ class QrScannerScreenSemanticsTest {
         )
     }
 
-    private fun strictContactsViewModel(): ContactsViewModel = mockk<ContactsViewModel>()
+    private var cameraPermissionGranted = false
 
     private fun setCameraPermission(granted: Boolean) {
+        cameraPermissionGranted = granted
         val application = ApplicationProvider.getApplicationContext<Application>()
         if (granted) {
             shadowOf(application).grantPermissions(Manifest.permission.CAMERA)
@@ -217,6 +234,6 @@ class QrScannerScreenSemanticsTest {
     }
 
     private companion object {
-        const val SNAPSHOT_DIR = "app/src/test/resources/semantics"
+        const val SNAPSHOT_DIR = "ui/src/test/resources/semantics"
     }
 }

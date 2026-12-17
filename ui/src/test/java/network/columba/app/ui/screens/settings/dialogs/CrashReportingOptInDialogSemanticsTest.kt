@@ -28,7 +28,7 @@ import java.io.File
  * the captured tree lacks the dialog's strings.
  *
  * Record mode follows the text-goldens convention: run the unit-test task with
- * `-PrecordTexts` to rewrite the file under `app/src/test/resources/semantics/`
+ * `-PrecordTexts` to rewrite the file under `ui/src/test/resources/semantics/`
  * instead of asserting against it.
  */
 @RunWith(RobolectricTestRunner::class)

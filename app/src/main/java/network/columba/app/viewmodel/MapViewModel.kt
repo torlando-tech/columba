@@ -47,65 +47,10 @@ import network.columba.app.ui.util.InterfaceCategory
 import network.columba.app.ui.util.categorizeInterface
 import javax.inject.Inject
 
-/**
- * Represents a discovered network interface with a known location, shown as a map pin.
- */
-@Immutable
-data class InterfaceMarker(
-    val id: String,
-    val name: String,
-    val type: String,
-    val category: network.columba.app.ui.util.InterfaceCategory,
-    val latitude: Double,
-    val longitude: Double,
-    val height: Double? = null,
-    val frequency: Long? = null,
-    val bandwidth: Int? = null,
-    val spreadingFactor: Int? = null,
-    val codingRate: Int? = null,
-    val modulation: String? = null,
-    val reachableOn: String? = null,
-    val port: Int? = null,
-    val status: String,
-    val lastHeard: Long,
-    val hops: Int,
-    val firstSeen: Long? = null,
-)
-
-internal fun InterfaceMarker.toFocusInterfaceDetails() =
-    network.columba.app.ui.screens.FocusInterfaceDetails(
-        name = name,
-        type = type,
-        latitude = latitude,
-        longitude = longitude,
-        height = height,
-        reachableOn = reachableOn,
-        port = port,
-        frequency = frequency,
-        bandwidth = bandwidth,
-        spreadingFactor = spreadingFactor,
-        codingRate = codingRate,
-        modulation = modulation,
-        status = status,
-        lastHeard = lastHeard,
-        hops = hops,
-        firstSeen = firstSeen,
-    )
-
 internal fun deduplicateContactMarkersByDestination(markers: List<ContactMarker>): List<ContactMarker> =
     markers
         .groupBy { it.destinationHash.lowercase() }
         .mapNotNull { (_, group) -> group.maxByOrNull { it.timestamp } }
-
-/**
- * Saved camera position for restoring viewport across tab switches.
- */
-@Immutable
-data class SavedCameraPosition(
-    val latitude: Double,
-    val longitude: Double,
-    val zoom: Double,
-)
 
 /**
  * UI state for the Map screen.

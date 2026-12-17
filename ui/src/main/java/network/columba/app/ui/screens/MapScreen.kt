@@ -70,7 +70,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,20 +89,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.MapStylePreference
 import network.columba.app.map.MapStyleResult
-import network.columba.app.map.MapTileSourceManager
+import network.columba.app.map.DEFAULT_STYLE_URL
 import network.columba.app.ui.components.ContactLocationBottomSheet
 import network.columba.app.ui.components.LocationPermissionBottomSheet
 import network.columba.app.ui.components.ShareLocationBottomSheet
@@ -116,9 +116,11 @@ import network.columba.app.ui.util.calculateDeclutteredPositions
 import network.columba.app.util.LocationCompat
 import network.columba.app.util.LocationPermissionManager
 import network.columba.app.ui.model.ContactMarker
+import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.InterfaceMarker
-import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.ui.model.MarkerState
+import network.columba.app.viewmodel.MapActions
+import network.columba.app.viewmodel.MapUiState
 import network.columba.app.viewmodel.toFocusInterfaceDetails
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -219,7 +221,10 @@ internal fun MapPollingLifecycleBinding(onPollingOwnerResumed: (Any, Boolean) ->
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
-    viewModel: MapViewModel = hiltViewModel(),
+    // Precomputed state: the ViewModel stays :app-resident and is collected at
+    // the navigation call site (state+callbacks seam).
+    state: MapUiState,
+    actions: MapActions,
     onNavigateToConversation: (destinationHash: String) -> Unit = {},
     onNavigateToOfflineMaps: () -> Unit = {},
     onNavigateToRNodeWizardWithParams: (
@@ -244,23 +249,28 @@ fun MapScreen(
     // environments have no native MapLibre, so tests inject an inert host view.
     // Call sites never need to pass this.
     mapHost: (@Composable () -> Unit)? = null,
+    // One-shot location-sharing feedback events (side effect stays in the
+    // screen; call site forwards the VM flow).
+    locationSharingMessage: Flow<UiMessage> = emptyFlow(),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val state by viewModel.state.collectAsState()
-    val contacts by viewModel.contacts.collectAsState()
+    // Long-lived map callbacks (AndroidView factory, click listener, lifecycle
+    // observer) capture their composition snapshot; read the latest state through
+    // rememberUpdatedState so marker taps and permission checks see current data.
+    val currentState by rememberUpdatedState(state)
 
     // Pause the MapViewModel polling loop when this screen is not visible
     // (e.g. user navigated to /messaging with the map in the backstack).
     MapPollingLifecycleBinding { ownerId, resumed ->
-        viewModel.setPollingOwnerResumed(ownerId, resumed)
+        actions.setPollingOwnerResumed(ownerId, resumed)
     }
 
     // Observe location-sharing refusals (master-gate OFF) and show Toast.
     // The actual sharing-start call was already refused inside
     // LocationSharingManager; this is purely user feedback.
     LaunchedEffect(Unit) {
-        viewModel.locationSharingMessage.collect { message ->
+        locationSharingMessage.collect { message ->
             android.widget.Toast.makeText(context, message.resolve(context), android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -284,7 +294,7 @@ fun MapScreen(
     var selectedMarker by remember { mutableStateOf<ContactMarker?>(null) }
     var selectedInterface by remember { mutableStateOf<InterfaceMarker?>(null) }
     var showFocusInterfaceSheet by remember { mutableStateOf(false) }
-    val filteredInterfaceMarkers by viewModel.filteredInterfaceMarkers.collectAsState()
+    val filteredInterfaceMarkers = state.filteredInterfaceMarkers
     val permissionSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val shareLocationSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val contactLocationSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -488,7 +498,7 @@ fun MapScreen(
                 // Permission was revoked between our check and MapLibre's
                 // internal LocationManager call (COLUMBA-5R)
                 Log.w("MapScreen", "Location permission revoked, disabling location component", e)
-                viewModel.onPermissionResult(false)
+                actions.onPermissionResult(false)
             }
         }
 
@@ -510,10 +520,10 @@ fun MapScreen(
             contract = ActivityResultContracts.RequestMultiplePermissions(),
         ) { permissions ->
             val granted = permissions.values.all { it }
-            viewModel.onPermissionResult(granted)
+            actions.onPermissionResult(granted)
             if (granted) {
                 platformLocationListener?.let { LocationCompat.removeLocationUpdates(context, it) }
-                platformLocationListener = startLocationUpdates(context, fusedLocationClient, useGms, viewModel)
+                platformLocationListener = startLocationUpdates(context, fusedLocationClient, useGms, actions)
             }
         }
 
@@ -523,8 +533,8 @@ fun MapScreen(
     // behavior is unchanged, and an injected map host never touches MapLibre.)
     LaunchedEffect(Unit) {
         if (LocationPermissionManager.hasPermission(context)) {
-            viewModel.onPermissionResult(true)
-            platformLocationListener = startLocationUpdates(context, fusedLocationClient, useGms, viewModel)
+            actions.onPermissionResult(true)
+            platformLocationListener = startLocationUpdates(context, fusedLocationClient, useGms, actions)
         }
         // Permission sheet visibility is now managed by ViewModel state
     }
@@ -543,7 +553,7 @@ fun MapScreen(
     }
 
     // Collect pending "Locate on Map" focus before initial positioning LaunchedEffects
-    val pendingFocus by viewModel.pendingFocusContact.collectAsState()
+    val pendingFocus = state.pendingFocusContact
 
     // If focus coordinates are provided, center on them instead of user location
     LaunchedEffect(mapLibreMap, focusLatitude, focusLongitude) {
@@ -654,7 +664,7 @@ fun MapScreen(
         // persist across tab switches and prevent future GPS/default-region centering.
         isInitialPositionSet = usedMeaningfulPosition
         if (!usedMeaningfulPosition) {
-            viewModel.clearCameraPosition()
+            actions.clearCameraPosition()
         }
         if (usedMeaningfulPosition) {
             hasInitiallyCentered = true
@@ -679,13 +689,13 @@ fun MapScreen(
             map.animateCamera(CameraUpdateFactory.newCameraPosition(cameraPosition))
             isInitialPositionSet = true
             hasInitiallyCentered = true
-            viewModel.consumePendingFocus()
+            actions.consumePendingFocus()
         } ?: run {
             // Markers loaded but contact not found — stop waiting to avoid stale focus.
             // Don't set hasInitiallyCentered so GPS LaunchedEffect can still recover camera.
             if (state.contactMarkers.isNotEmpty() || !state.isLoading) {
                 isInitialPositionSet = true
-                viewModel.consumePendingFocus()
+                actions.consumePendingFocus()
             }
         }
     }
@@ -713,7 +723,7 @@ fun MapScreen(
                         // Permission was revoked between our check and MapLibre's
                         // internal LocationManager call (COLUMBA-5R)
                         Log.w("MapScreen", "Location permission revoked, disabling location component", e)
-                        viewModel.onPermissionResult(false)
+                        actions.onPermissionResult(false)
                     }
                 }
             }
@@ -742,10 +752,10 @@ fun MapScreen(
                         Style.Builder().fromJson(styleJson)
                     } catch (e: Exception) {
                         Log.e("MapScreen", "Failed to read cached style JSON, falling back to HTTP", e)
-                        Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                        Style.Builder().fromUri(DEFAULT_STYLE_URL)
                     }
                 }
-                is MapStyleResult.Rmsp -> Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                is MapStyleResult.Rmsp -> Style.Builder().fromUri(DEFAULT_STYLE_URL)
                 is MapStyleResult.Unavailable -> {
                     // Set an empty style to clear the map - don't load HTTP tiles
                     Log.d("MapScreen", "Style unavailable: ${styleResult.reason}, clearing map")
@@ -757,7 +767,7 @@ fun MapScreen(
         mapStyleLoaded = false
         map.setStyle(styleBuilder) { style ->
             Log.d("MapScreen", "Style loaded (from LaunchedEffect): ${styleResult.javaClass.simpleName}")
-            onMapStyleLoaded(map, style, context, state.hasLocationPermission)
+            onMapStyleLoaded(map, style, context, currentState.hasLocationPermission)
         }
     }
 
@@ -774,21 +784,21 @@ fun MapScreen(
                         // which may internally resume the location engine and throw
                         // SecurityException if permission was revoked (COLUMBA-5R).
                         val stillHasPermission = LocationPermissionManager.hasPermission(context)
-                        if (state.hasLocationPermission && !stillHasPermission) {
+                        if (currentState.hasLocationPermission && !stillHasPermission) {
                             // Disable location component before MapLibre resumes it
                             mapLibreMap?.locationComponent?.let { lc ->
                                 if (lc.isLocationComponentActivated) {
                                     lc.isLocationComponentEnabled = false
                                 }
                             }
-                            viewModel.onPermissionResult(false)
+                            actions.onPermissionResult(false)
                             platformLocationListener?.let {
                                 LocationCompat.removeLocationUpdates(context, it)
                             }
                             platformLocationListener = null
                         }
                         view.onResume()
-                        viewModel.refreshDefaultRegion()
+                        actions.refreshDefaultRegion()
                     }
                     Lifecycle.Event.ON_PAUSE -> view.onPause()
                     Lifecycle.Event.ON_STOP -> view.onStop()
@@ -856,7 +866,7 @@ fun MapScreen(
     
                             // Load map style based on settings (offline, HTTP, or RMSP)
                             // When Unavailable, load an empty style to clear the map
-                            val styleResult = state.mapStyleResult
+                            val styleResult = currentState.mapStyleResult
     
                             // Control MapLibre's network connectivity based on style result
                             // When Offline or Unavailable, prevent any network requests for tiles
@@ -877,24 +887,24 @@ fun MapScreen(
                                             Style.Builder().fromJson(styleJson)
                                         } catch (e: Exception) {
                                             Log.e("MapScreen", "Failed to read cached style JSON, falling back to HTTP", e)
-                                            Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                                            Style.Builder().fromUri(DEFAULT_STYLE_URL)
                                         }
                                     }
                                     is MapStyleResult.Rmsp -> {
                                         // For RMSP, use default HTTP as fallback (RMSP rendering not yet implemented)
                                         Log.d("MapScreen", "RMSP style requested, using HTTP fallback")
-                                        Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                                        Style.Builder().fromUri(DEFAULT_STYLE_URL)
                                     }
                                     is MapStyleResult.Unavailable -> {
                                         Log.w("MapScreen", "No map source available: ${styleResult.reason}")
                                         // Load empty style to clear the map
                                         Style.Builder().fromJson(EMPTY_MAP_STYLE)
                                     }
-                                    null -> Style.Builder().fromUri(MapTileSourceManager.DEFAULT_STYLE_URL)
+                                    null -> Style.Builder().fromUri(DEFAULT_STYLE_URL)
                                 }
                             map.setStyle(styleBuilder) { style ->
                                 Log.d("MapScreen", "Map style loaded: ${styleResult?.javaClass?.simpleName ?: "default"}")
-                                onMapStyleLoaded(map, style, ctx, state.hasLocationPermission)
+                                onMapStyleLoaded(map, style, ctx, currentState.hasLocationPermission)
                             }
     
                             // Add click listener for contact markers and focus marker
@@ -923,7 +933,7 @@ fun MapScreen(
                                     val id = ifaceFeatures.first().getStringProperty("id")
                                     if (id != null) {
                                         selectedInterface =
-                                            state.interfaceMarkers.find { it.id == id }
+                                            currentState.interfaceMarkers.find { it.id == id }
                                     }
                                     return@addOnMapClickListener true
                                 }
@@ -938,7 +948,7 @@ fun MapScreen(
                                     val hash = feature.getStringProperty("hash")
                                     if (hash != null) {
                                         val marker =
-                                            state.contactMarkers.find {
+                                            currentState.contactMarkers.find {
                                                 it.destinationHash == hash
                                             }
                                         if (marker != null) {
@@ -979,7 +989,7 @@ fun MapScreen(
                                 if (!isInitialPositionSet) return@addOnCameraIdleListener
                                 val pos = map.cameraPosition
                                 val target = pos.target ?: return@addOnCameraIdleListener
-                                viewModel.saveCameraPosition(
+                                actions.saveCameraPosition(
                                     target.latitude,
                                     target.longitude,
                                     pos.zoom,
@@ -1370,7 +1380,7 @@ fun MapScreen(
         if (state.isSharing && state.activeSessions.isNotEmpty()) {
             SharingStatusChip(
                 sharingWithCount = state.activeSessions.size,
-                onStopAllClick = { viewModel.stopSharing() },
+                onStopAllClick = { actions.stopSharing() },
                 modifier =
                     Modifier
                         .align(Alignment.TopCenter)
@@ -1381,7 +1391,7 @@ fun MapScreen(
         }
 
         // Layers bottom sheet — map style picker + interface-type filter toggles
-        val stylePreference by viewModel.mapStylePreference.collectAsState()
+        val stylePreference = state.mapStylePreference
         if (showLayersSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showLayersSheet = false },
@@ -1392,9 +1402,9 @@ fun MapScreen(
                 MapLayersSheetContent(
                     categories = availableCategories,
                     filterEnabled = state.interfaceFilterEnabled,
-                    onToggle = { viewModel.toggleInterfaceFilter(it) },
+                    onToggle = { actions.toggleInterfaceFilter(it) },
                     stylePreference = stylePreference,
-                    onStylePreferenceChange = { viewModel.setMapStylePreference(it) },
+                    onStylePreferenceChange = { actions.setMapStylePreference(it) },
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
             }
@@ -1472,7 +1482,7 @@ fun MapScreen(
                                 // Show the prominent disclosure before the system permission request.
                                 showActionPermissionSheet = true
                             } else {
-                                viewModel.sendTelemetryNow()
+                                actions.sendTelemetryNow()
                             }
                         },
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1493,7 +1503,7 @@ fun MapScreen(
                 // Request Now button (only when collector configured AND request enabled)
                 if (state.collectorAddress != null && state.isTelemetryRequestEnabled) {
                     SmallFloatingActionButton(
-                        onClick = { viewModel.requestTelemetryNow() },
+                        onClick = { actions.requestTelemetryNow() },
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     ) {
@@ -1513,7 +1523,7 @@ fun MapScreen(
                 ExtendedFloatingActionButton(
                     onClick = {
                         if (isAnySharingActive) {
-                            viewModel.stopSharing()
+                            actions.stopSharing()
                         } else {
                             showShareLocationSheet = true
                         }
@@ -1551,7 +1561,7 @@ fun MapScreen(
                 contactCount = state.contactMarkers.size,
                 onDismiss = {
                     onPermissionCardDismissed()
-                    viewModel.dismissPermissionCard()
+                    actions.dismissPermissionCard()
                 },
                 modifier =
                     Modifier
@@ -1569,7 +1579,7 @@ fun MapScreen(
         if (state.mapStyleResult is MapStyleResult.Unavailable && !isOverlayDismissed) {
             NoMapSourceOverlay(
                 reason = (state.mapStyleResult as MapStyleResult.Unavailable).reason,
-                onEnableHttp = { viewModel.enableHttp() },
+                onEnableHttp = { actions.enableHttp() },
                 onNavigateToOfflineMaps = onNavigateToOfflineMaps,
                 onDismiss = { isOverlayDismissed = true },
                 modifier =
@@ -1600,13 +1610,13 @@ fun MapScreen(
                 showActionPermissionSheet = false
                 if (showPermissionSheet) {
                     onPermissionSheetDismissed()
-                    viewModel.dismissLocationPermissionSheet()
+                    actions.dismissLocationPermissionSheet()
                 }
             },
             onRequestPermissions = {
                 showActionPermissionSheet = false
                 onPermissionSheetDismissed()
-                viewModel.dismissLocationPermissionSheet()
+                actions.dismissLocationPermissionSheet()
                 permissionLauncher.launch(
                     LocationPermissionManager.getRequiredPermissions().toTypedArray(),
                 )
@@ -1618,10 +1628,10 @@ fun MapScreen(
     // Share location bottom sheet
     if (showShareLocationSheet) {
         ShareLocationBottomSheet(
-            contacts = contacts,
+            contacts = state.contacts,
             onDismiss = { showShareLocationSheet = false },
             onStartSharing = { selectedContacts, duration ->
-                viewModel.startSharing(selectedContacts, duration)
+                actions.startSharing(selectedContacts, duration)
                 showShareLocationSheet = false
             },
             sheetState = shareLocationSheetState,
@@ -1639,7 +1649,7 @@ fun MapScreen(
                 selectedMarker = null
             },
             onRemoveMarker = {
-                viewModel.deleteMarker(marker.destinationHash)
+                actions.deleteMarker(marker.destinationHash)
                 selectedMarker = null
             },
             sheetState = contactLocationSheetState,
@@ -2222,7 +2232,7 @@ private fun startLocationUpdates(
     context: Context,
     fusedLocationClient: FusedLocationProviderClient?,
     useGms: Boolean,
-    viewModel: MapViewModel,
+    actions: MapActions,
 ): android.location.LocationListener? {
     if (useGms && fusedLocationClient != null) {
         val locationRequest =
@@ -2240,7 +2250,7 @@ private fun startLocationUpdates(
             object : LocationCallback() {
                 override fun onLocationResult(result: LocationResult) {
                     result.lastLocation?.let { location ->
-                        viewModel.updateUserLocation(location)
+                        actions.updateUserLocation(location)
                     }
                 }
             }
@@ -2248,7 +2258,7 @@ private fun startLocationUpdates(
         try {
             // Get last known location first for faster initial display
             fusedLocationClient.lastLocation.addOnSuccessListener { location: Location? ->
-                location?.let { viewModel.updateUserLocation(it) }
+                location?.let { actions.updateUserLocation(it) }
             }
 
             // Then start continuous updates
@@ -2265,10 +2275,10 @@ private fun startLocationUpdates(
         // Fallback to platform LocationManager
         try {
             LocationCompat.getLastKnownLocation(context)?.let { location ->
-                viewModel.updateUserLocation(location)
+                actions.updateUserLocation(location)
             }
             return LocationCompat.requestLocationUpdates(context, 30_000L) { location ->
-                viewModel.updateUserLocation(location)
+                actions.updateUserLocation(location)
             }
         } catch (e: SecurityException) {
             Log.e("MapScreen", "Location permission not granted", e)

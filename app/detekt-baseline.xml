@@ -3,8 +3,6 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>BottomBarInsetTrap:IdentityManagerScreen.kt$PaddingValues( start = 16.dp, end = 16.dp, top = 16.dp, // Extra padding for FAB and dropdown menu; bottom-bar // clearance is owned by MainActivity's NavHost inset. bottom = 80.dp, )</ID>
-    <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 180.dp)</ID>
-    <ID>BottomBarInsetTrap:MapScreen.kt$padding(end = 72.dp, bottom = 172.dp)</ID>
     <ID>CyclomaticComplexMethod:ColumbaApplication.kt$ColumbaApplication$fun runDeferredRnsInit()</ID>
     <ID>CyclomaticComplexMethod:ColumbaApplication.kt$ColumbaApplication$override fun onCreate()</ID>
     <ID>CyclomaticComplexMethod:DebugViewModel.kt$DebugViewModel$private fun fetchDebugInfo()</ID>
@@ -20,7 +18,6 @@
     <ID>LongMethod:MessageCollector.kt$MessageCollector$fun startCollecting()</ID>
     <ID>LongMethod:TelemetryCollectorManager.kt$TelemetryCollectorManager$@Suppress("ReturnCount") // Early returns for validation are clearer than nested conditions private suspend fun sendTelemetryToCollector(collectorHash: String): TelemetrySendResult</ID>
     <ID>LongParameterList:BleTestFixtures.kt$BleTestFixtures$( identityHash: String = "abcd1234efgh5678ijkl9012mnop3456", peerName: String = "RNS-TestPeer", currentMac: String = "AA:BB:CC:DD:EE:FF", connectionType: ConnectionType = ConnectionType.BOTH, rssi: Int = -70, mtu: Int = 512, connectedAt: Long = System.currentTimeMillis() - 60000, // 1 minute ago firstSeen: Long = System.currentTimeMillis() - 300000, // 5 minutes ago lastSeen: Long = System.currentTimeMillis(), bytesReceived: Long = 1024, bytesSent: Long = 2048, packetsReceived: Long = 10, packetsSent: Long = 20, successRate: Double = 1.0, )</ID>
-    <ID>LongParameterList:MarkerBitmapFactory.kt$MarkerBitmapFactory$( sizeDp: Float = 28f, fillColor: Int, strokeColor: Int, fillOpacity: Float = 0.6f, strokeWidthDp: Float = 3f, dashLengthDp: Float = 4f, gapLengthDp: Float = 4f, density: Float, )</ID>
     <ID>LoopWithTooManyJumpStatements:RNodeWizardViewModel.kt$RNodeWizardViewModel$while</ID>
     <ID>LoopWithTooManyJumpStatements:SettingsViewModel.kt$SettingsViewModel$while</ID>
     <ID>MaxLineLength:BleTestFixtures.kt$BleTestFixtures$"""{"identityHash":"${connection.identityHash}","peerName":"${connection.peerName}","currentMac":"${connection.currentMac}","hasCentralConnection":$hasCentral,"hasPeripheralConnection":$hasPeripheral,"mtu":${connection.mtu},"connectedAt":${connection.connectedAt},"firstSeen":${connection.firstSeen},"lastSeen":${connection.lastSeen},"rssi":${connection.rssi}}"""</ID>

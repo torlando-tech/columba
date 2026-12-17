@@ -22,5 +22,7 @@
 <ID>LongParameterList:MarkerBitmapFactory.kt$MarkerBitmapFactory$( sizeDp: Float = 28f, fillColor: Int, strokeColor: Int, fillOpacity: Float = 0.6f, strokeWidthDp: Float = 3f, dashLengthDp: Float = 4f, gapLengthDp: Float = 4f, density: Float, )</ID>
 <ID>SwallowedException:QrScannerScreen.kt$QrCodeAnalyzer$e: Exception</ID>
 <ID>UnusedParameter:QrScannerScreen.kt$onNavigateToConversation: (destinationHash: String) -&gt; Unit = {}</ID>
+    <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 180.dp)</ID>
+    <ID>BottomBarInsetTrap:MapScreen.kt$padding(end = 72.dp, bottom = 172.dp)</ID>
   </CurrentIssues>
 </SmellBaseline>

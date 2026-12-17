@@ -17,49 +17,7 @@ import network.columba.app.repository.SettingsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Result of resolving which map style to use.
- */
-sealed class MapStyleResult {
-    /**
-     * Use online HTTP tiles (default).
-     */
-    data class Online(
-        val styleUrl: String,
-    ) : MapStyleResult()
 
-    /**
-     * Use offline cached tiles (via MapLibre's OfflineManager).
-     * Uses the same style URL as online - MapLibre serves cached tiles automatically.
-     */
-    data class Offline(
-        val styleUrl: String,
-    ) : MapStyleResult()
-
-    /**
-     * Use offline cached tiles with a locally stored style JSON file.
-     * The style JSON was fetched and cached during the offline map download.
-     * Uses fromJson() instead of fromUri() to avoid HTTP cache expiration.
-     */
-    data class OfflineWithLocalStyle(
-        val localStylePath: String,
-    ) : MapStyleResult()
-
-    /**
-     * Use RMSP server for tiles.
-     */
-    data class Rmsp(
-        val server: RmspServer,
-        val styleJson: String,
-    ) : MapStyleResult()
-
-    /**
-     * No map source available.
-     */
-    data class Unavailable(
-        val reason: String,
-    ) : MapStyleResult()
-}
 
 /**
  * Manages map tile source selection between offline, HTTP, and RMSP sources.
@@ -80,13 +38,9 @@ class MapTileSourceManager
     ) {
         companion object {
             private const val TAG = "MapTileSourceManager"
-            const val DEFAULT_STYLE_URL_LIGHT = "https://tiles.openfreemap.org/styles/liberty"
-            const val DEFAULT_STYLE_URL_DARK = "https://tiles.openfreemap.org/styles/dark"
 
-            // Preserved for callers that don't care about dark/light (e.g. offline downloader).
-            // OpenFreeMap serves the same vector tiles under both styles, so an offline region
-            // downloaded against the light URL renders correctly under either style.
-            const val DEFAULT_STYLE_URL = DEFAULT_STYLE_URL_LIGHT
+            /** Preserved for :app callers; the constant now lives in :ui (same package). */
+            val DEFAULT_STYLE_URL = network.columba.app.map.DEFAULT_STYLE_URL
         }
 
         /**

@@ -1,7 +1,7 @@
 package network.columba.app.data.model
 
 import androidx.annotation.StringRes
-import network.columba.app.R
+import network.columba.app.ui.R
 
 /**
  * User preference for the map base style.

@@ -115,7 +115,8 @@ class LocationSharingCardTest {
     @Test
     fun `formatTimeRemaining correctly formats 2 hours`() {
         val now = System.currentTimeMillis()
-        val endTime = now + 2 * 60 * 60_000 // 2 hours from now
+        // Add 30 second buffer to prevent flakiness from test execution time
+        val endTime = now + 2 * 60 * 60_000 + 30_000
 
         val result = formatTimeRemaining(context, endTime)
 

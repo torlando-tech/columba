@@ -27,6 +27,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -387,6 +388,88 @@ class PropagationNodeManagerTest {
             coVerify(exactly = 1) { contactRepository.clearMyRelay() }
             assertNull(myRelayFlow.value)
             manager.stop()
+        }
+
+    @Test
+    fun `start - reconciliation does not overwrite a manual relay chosen during announce reads`() =
+        runTest {
+            var autoSelect = true
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } answers { autoSelect }
+            coEvery { settingsRepository.saveAutoSelectPropagationNode(any()) } answers {
+                autoSelect = firstArg<Boolean>()
+            }
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val readStarted = CompletableDeferred<Unit>()
+            val releaseRead = CompletableDeferred<Unit>()
+            coEvery { announceRepository.getAnnounce(testDestHash) } coAnswers {
+                readStarted.complete(Unit)
+                releaseRead.await()
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            }
+            val eligibleCandidate =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 1)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(eligibleCandidate))
+
+            manager.start()
+            runCurrent()
+            assertTrue("startup reconciliation should suspend on announce read", readStarted.isCompleted)
+
+            // User chooses a manual relay while startup reconciliation is still reading.
+            manager.setManualRelay(testDestHash3)
+            releaseRead.complete(Unit)
+            runCurrent()
+
+            // Stale reconciliation must neither replace nor clear the newer manual choice.
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            manager.stop()
+        }
+
+    @Test
+    fun `enableAutoSelect - reconciliation does not overwrite a manual relay chosen during announce reads`() =
+        runTest {
+            var autoSelect = false
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } answers { autoSelect }
+            coEvery { settingsRepository.saveAutoSelectPropagationNode(any()) } answers {
+                autoSelect = firstArg<Boolean>()
+            }
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val readStarted = CompletableDeferred<Unit>()
+            val releaseRead = CompletableDeferred<Unit>()
+            coEvery { announceRepository.getAnnounce(testDestHash) } coAnswers {
+                readStarted.complete(Unit)
+                releaseRead.await()
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            }
+            val eligibleCandidate =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 1)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(eligibleCandidate))
+
+            val enableJob = launch { manager.enableAutoSelect() }
+            runCurrent()
+            assertTrue("enableAutoSelect reconciliation should suspend on announce read", readStarted.isCompleted)
+
+            // User chooses a manual relay while reconciliation is still reading.
+            manager.setManualRelay(testDestHash3)
+            releaseRead.complete(Unit)
+            runCurrent()
+            enableJob.join()
+
+            // Stale reconciliation must neither replace nor clear the newer manual choice.
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
         }
 
     @Test
@@ -3648,6 +3731,42 @@ class PropagationNodeManagerTest {
             // The relay re-resolved to the legacy nearest node, not the removed one.
             assertEquals(announce.destinationHash, myRelayFlow.value?.destinationHash)
             assertNotEquals(preferredHash, myRelayFlow.value?.destinationHash)
+            manager.stop()
+        }
+
+    @Test
+    fun `writer - emptying list clears ineligible FromList relay when no eligible replacement exists`() =
+        runTest {
+            val preferredHash = "a1b2c3d4e5f6a7b8"
+            preferredListFlow.value = listOf(preferredNode(preferredHash, "ANY"))
+            transportFlow.value = CurrentTransport.WIFI_LIKE
+            coEvery { preferredRepository.count() } returns 1
+            coEvery { contactRepository.hasContact(any()) } returns true
+            coEvery { announceRepository.getAnnounce(preferredHash) } returns
+                TestFactories.createAnnounce(
+                    destinationHash = preferredHash,
+                    appData = TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                )
+            val ineligibleCandidate =
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash2,
+                    appData = TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                )
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligibleCandidate))
+
+            manager.start()
+            flushRelayUntilStable()
+            assertEquals(preferredHash, myRelayFlow.value?.destinationHash)
+
+            // Remove the last preferred node; no eligible legacy replacement exists.
+            preferredListFlow.value = emptyList()
+            drainReadyTasks()
+
+            // The removed FromList relay is cleared rather than left active.
+            assertNull(myRelayFlow.value)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
+            coVerify(exactly = 1) { contactRepository.clearMyRelay() }
             manager.stop()
         }
 

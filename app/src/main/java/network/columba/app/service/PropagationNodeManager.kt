@@ -47,6 +47,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -217,6 +219,10 @@ class PropagationNodeManager
         // test's cleared mocks.
         private var startupSelectJob: Job? = null
 
+        // Serializes relay/preferred-list selection mutations and autonomous commits so a
+        // stale reconciliation can never overwrite a newer user choice after its read phase.
+        private val relaySelectionMutex = Mutex()
+
         // True while the preferred-list writer is authoritative (the enabled list was
         // non-empty). Used to detect the non-empty → empty transition: when the user
         // removes the last preferred node, the writer must actively re-resolve to the
@@ -359,9 +365,8 @@ class PropagationNodeManager
                 scope.launch {
                     val isAutoSelect = settingsRepository.getAutoSelectPropagationNode()
                     val listEmpty = preferredPropagationNodeRepository.count() == 0
-                    val loaded = currentRelayState.first { it is RelayLoadState.Loaded } as RelayLoadState.Loaded
                     if (isAutoSelect && listEmpty) {
-                        reconcileLegacyAutoSelection(loaded.relay?.destinationHash)
+                        reconcileLegacyAutoSelection()
                     }
                 }
         }
@@ -818,15 +823,16 @@ class PropagationNodeManager
                         // Empty list = legacy mode: the startup one-shot + periodic
                         // auto-select own the relay. But if the list *just* became empty
                         // (the user removed the last preferred node), actively re-resolve
-                        // to the legacy nearest relay now — otherwise the node that was
-                        // active under ordered mode would stay selected, because the
+                        // to the legacy nearest eligible relay now — otherwise the node that
+                        // was active under ordered mode would stay selected, because the
                         // startup one-shot already ran and the periodic auto-select only
-                        // fires when currentRelay is null.
+                        // fires when currentRelay is null. If no eligible replacement exists,
+                        // clear the removed relay rather than leaving it active.
                         recheckJob?.cancel()
                         recheckJob = null
                         if (preferredListActive) {
                             Log.i(TAG, "Preferred list emptied — re-resolving to legacy auto-select")
-                            selectBestRelay()
+                            resolveLegacyAfterPreferredListEmptied()
                         }
                         preferredListActive = false
                         return@collect
@@ -913,28 +919,30 @@ class PropagationNodeManager
          * and triggers `currentRelay` → `observeRelayChanges` → `syncRelayToPython`.
          */
         private suspend fun applyPreferredRelay(destinationHash: String) {
-            if (!contactRepository.hasContact(destinationHash)) {
-                val node = preferredPropagationNodeRepository.findByHash(destinationHash)
-                val announce = announceRepository.getAnnounce(destinationHash)
-                val nodePublicKey = node?.publicKey
-                val result =
-                    when {
-                        announce != null ->
-                            contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
-                        nodePublicKey != null ->
-                            contactRepository.addContactFromAnnounce(
-                                destinationHash,
-                                nodePublicKey.hexToByteArray(),
-                            )
-                        else -> contactRepository.addPendingContact(destinationHash, node?.displayName)
+            relaySelectionMutex.withLock {
+                if (!contactRepository.hasContact(destinationHash)) {
+                    val node = preferredPropagationNodeRepository.findByHash(destinationHash)
+                    val announce = announceRepository.getAnnounce(destinationHash)
+                    val nodePublicKey = node?.publicKey
+                    val result =
+                        when {
+                            announce != null ->
+                                contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
+                            nodePublicKey != null ->
+                                contactRepository.addContactFromAnnounce(
+                                    destinationHash,
+                                    nodePublicKey.hexToByteArray(),
+                                )
+                            else -> contactRepository.addPendingContact(destinationHash, node?.displayName)
+                        }
+                    if (result.isFailure) {
+                        Log.e(TAG, "Failed to create contact for preferred relay: ${result.exceptionOrNull()?.message}")
+                        return@withLock
                     }
-                if (result.isFailure) {
-                    Log.e(TAG, "Failed to create contact for preferred relay: ${result.exceptionOrNull()?.message}")
-                    return
                 }
+                // Idempotent — skips the write if this hash is already the active relay.
+                contactRepository.setAsMyRelay(destinationHash, clearOther = true)
             }
-            // Idempotent — skips the write if this hash is already the active relay.
-            contactRepository.setAsMyRelay(destinationHash, clearOther = true)
         }
 
         /**
@@ -951,7 +959,10 @@ class PropagationNodeManager
          *   fallback must not re-pick a relay that is currently excluded.
          * @return The destination hash written as relay, or null when none was selected.
          */
-        private suspend fun selectBestRelay(excludeHashes: Set<String> = emptySet()): String? {
+        private suspend fun selectBestRelay(
+            excludeHashes: Set<String> = emptySet(),
+            canCommitSelection: suspend () -> Boolean = { true },
+        ): String? {
             val propagationNodes =
                 announceRepository
                     .getAnnouncesByTypes(listOf("PROPAGATION_NODE"))
@@ -978,21 +989,45 @@ class PropagationNodeManager
                 return null
             }
 
-            Log.i(TAG, "Auto-selecting relay: ${nearest.destinationHash.take(12)} at ${nearest.hops} hops")
-            if (rejectedCount > 0) {
-                Log.i(TAG, "Auto-select ignored $rejectedCount ineligible propagation node announces")
-            }
-            if (!contactRepository.hasContact(nearest.destinationHash)) {
-                val result = contactRepository.addContactFromAnnounce(nearest.destinationHash, nearest.publicKey)
-                if (result.isFailure) {
-                    Log.e(TAG, "Failed to create contact for auto-selected relay: ${result.exceptionOrNull()?.message}")
-                    return null
+            return relaySelectionMutex.withLock {
+                if (!canCommitSelection()) {
+                    Log.i(TAG, "Auto-select skipped: relay ownership changed before commit")
+                    return@withLock null
                 }
+                Log.i(TAG, "Auto-selecting relay: ${nearest.destinationHash.take(12)} at ${nearest.hops} hops")
+                if (rejectedCount > 0) {
+                    Log.i(TAG, "Auto-select ignored $rejectedCount ineligible propagation node announces")
+                }
+                if (!contactRepository.hasContact(nearest.destinationHash)) {
+                    val result = contactRepository.addContactFromAnnounce(nearest.destinationHash, nearest.publicKey)
+                    if (result.isFailure) {
+                        Log.e(TAG, "Failed to create contact for auto-selected relay: ${result.exceptionOrNull()?.message}")
+                        return@withLock null
+                    }
+                }
+                // Idempotent — skips write if already set (COLUMBA-3 defense-in-depth)
+                contactRepository.setAsMyRelay(nearest.destinationHash, clearOther = true)
+                nearest.destinationHash
             }
-            // Idempotent — skips write if already set (COLUMBA-3 defense-in-depth)
-            contactRepository.setAsMyRelay(nearest.destinationHash, clearOther = true)
-            return nearest.destinationHash
         }
+
+        /** Read the active relay hash fresh from the repository flow, bypassing stateIn caching. */
+        private suspend fun currentRelayHashFromDb(): String? =
+            contactRepository.getMyRelayFlow().first()?.destinationHash
+
+        private suspend fun preferredListEmptyNow(): Boolean =
+            preferredPropagationNodeRepository.observeEnabled().first().isEmpty()
+
+        /**
+         * Re-check legacy ownership at commit time. The reconciliation may have suspended
+         * while reading announces, during which the user could have saved a manual relay or
+         * populated the preferred list. Both autonomous writes (replace and clear) run under
+         * the selection mutex after this guard returns true.
+         */
+        private suspend fun legacyAutoSelectionStillOwned(expectedRelayHash: String?): Boolean =
+            settingsRepository.getAutoSelectPropagationNode() &&
+                preferredListEmptyNow() &&
+                currentRelayHashFromDb() == expectedRelayHash
 
         /**
          * Reconcile legacy auto-selection (preferred list empty) with the LXMF 1.3.0+
@@ -1000,8 +1035,20 @@ class PropagationNodeManager
          *  - keep an existing relay only when its stored announce is auto-selectable;
          *  - otherwise replace it with the nearest eligible candidate;
          *  - clear the relay when no eligible candidate exists.
+         *
+         * Reads the current relay fresh (rather than trusting a caller snapshot) and guards
+         * both writes against ownership changes that land during the announce read phase.
          */
-        private suspend fun reconcileLegacyAutoSelection(existingRelayHash: String?) {
+        private suspend fun reconcileLegacyAutoSelection() {
+            if (!settingsRepository.getAutoSelectPropagationNode()) {
+                Log.i(TAG, "Legacy reconciliation skipped: auto-select disabled")
+                return
+            }
+            if (!preferredListEmptyNow()) {
+                Log.i(TAG, "Legacy reconciliation skipped: preferred list non-empty")
+                return
+            }
+            val existingRelayHash = currentRelayHashFromDb()
             if (existingRelayHash != null) {
                 val existingAnnounce = announceRepository.getAnnounce(existingRelayHash)
                 val eligibility =
@@ -1021,10 +1068,47 @@ class PropagationNodeManager
                         "version=${eligibility.version})",
                 )
             }
-            val selected = selectBestRelay()
-            if (selected == null && existingRelayHash != null) {
-                Log.i(TAG, "No eligible relay candidates; clearing ineligible relay ${existingRelayHash.take(12)}")
-                contactRepository.clearMyRelay()
+            val guard: suspend () -> Boolean = { legacyAutoSelectionStillOwned(existingRelayHash) }
+            val selected = selectBestRelay(canCommitSelection = guard)
+            if (selected == null) {
+                relaySelectionMutex.withLock {
+                    if (!guard()) {
+                        Log.i(TAG, "Skipping stale relay clear: ownership changed during reconciliation")
+                        return@withLock
+                    }
+                    if (existingRelayHash != null) {
+                        Log.i(TAG, "No eligible relay candidates; clearing ineligible relay ${existingRelayHash.take(12)}")
+                        contactRepository.clearMyRelay()
+                    }
+                }
+            }
+        }
+
+        /**
+         * Non-empty → empty preferred-list transition: resolve the legacy nearest eligible
+         * relay, and clear the removed ordered-mode relay when no eligible replacement exists.
+         * The guard prevents a concurrent manual selection or list refill from being overwritten.
+         */
+        private suspend fun resolveLegacyAfterPreferredListEmptied() {
+            val existingRelayHash = currentRelayHashFromDb()
+            val guard: suspend () -> Boolean = {
+                preferredListEmptyNow() && currentRelayHashFromDb() == existingRelayHash
+            }
+            val selected = selectBestRelay(canCommitSelection = guard)
+            if (selected == null) {
+                relaySelectionMutex.withLock {
+                    if (!guard()) {
+                        Log.i(TAG, "Skipping stale relay clear: ownership changed during list-empty transition")
+                        return@withLock
+                    }
+                    if (existingRelayHash != null) {
+                        Log.i(
+                            TAG,
+                            "No eligible relay replacement; clearing removed relay ${existingRelayHash.take(12)}",
+                        )
+                        contactRepository.clearMyRelay()
+                    }
+                }
             }
         }
 
@@ -1036,6 +1120,12 @@ class PropagationNodeManager
          * automatically picks up changes, and observeRelayChanges() syncs to Python layer.
          */
         suspend fun setManualRelay(destinationHash: String) {
+            relaySelectionMutex.withLock {
+                setManualRelayLocked(destinationHash)
+            }
+        }
+
+        private suspend fun setManualRelayLocked(destinationHash: String) {
             Log.i(TAG, "User manually selected relay: ${destinationHash.take(16)}")
 
             // Disable auto-select and save manual selection
@@ -1080,17 +1170,17 @@ class PropagationNodeManager
         suspend fun enableAutoSelect() {
             Log.i(TAG, "Enabling auto-select for propagation node")
 
-            settingsRepository.saveAutoSelectPropagationNode(true)
-            settingsRepository.saveManualPropagationNode(null)
+            relaySelectionMutex.withLock {
+                settingsRepository.saveAutoSelectPropagationNode(true)
+                settingsRepository.saveManualPropagationNode(null)
+            }
 
             // The writer is authoritative iff the enabled preferred list is non-empty.
             val orderedMode = preferredPropagationNodeRepository.observeEnabled().first().isNotEmpty()
             if (orderedMode) {
                 Log.i(TAG, "enableAutoSelect: ordered mode — policy writer owns the relay")
             } else {
-                val loaded =
-                    currentRelayState.first { it is RelayLoadState.Loaded } as RelayLoadState.Loaded
-                reconcileLegacyAutoSelection(loaded.relay?.destinationHash)
+                reconcileLegacyAutoSelection()
             }
         }
 
@@ -1098,11 +1188,13 @@ class PropagationNodeManager
          * Clear the current relay (no propagation node selected).
          */
         suspend fun clearRelay() {
-            Log.i(TAG, "Clearing relay selection")
+            relaySelectionMutex.withLock {
+                Log.i(TAG, "Clearing relay selection")
 
-            settingsRepository.saveManualPropagationNode(null)
-            // Database update triggers currentRelay Flow → observeRelayChanges() → Python sync
-            contactRepository.clearMyRelay()
+                settingsRepository.saveManualPropagationNode(null)
+                // Database update triggers currentRelay Flow → observeRelayChanges() → Python sync
+                contactRepository.clearMyRelay()
+            }
         }
 
         /**
@@ -1117,29 +1209,31 @@ class PropagationNodeManager
             destinationHash: String,
             nickname: String?,
         ) {
-            Log.i(TAG, "User manually entered relay hash: $destinationHash")
+            relaySelectionMutex.withLock {
+                Log.i(TAG, "User manually entered relay hash: $destinationHash")
 
-            // Disable auto-select and save manual selection
-            settingsRepository.saveAutoSelectPropagationNode(false)
-            settingsRepository.saveManualPropagationNode(destinationHash)
+                // Disable auto-select and save manual selection
+                settingsRepository.saveAutoSelectPropagationNode(false)
+                settingsRepository.saveManualPropagationNode(destinationHash)
 
-            // Add contact if it doesn't exist
-            // addPendingContact handles both cases:
-            // - If announce exists, creates full contact with public key
-            // - If no announce, creates pending contact
-            if (!contactRepository.hasContact(destinationHash)) {
-                val result = contactRepository.addPendingContact(destinationHash, nickname)
-                result
-                    .onSuccess { addResult ->
-                        Log.d(TAG, "Added contact for manual relay: $addResult")
-                    }.onFailure { error ->
-                        Log.e(TAG, "Failed to add contact for manual relay: ${error.message}")
-                    }
+                // Add contact if it doesn't exist
+                // addPendingContact handles both cases:
+                // - If announce exists, creates full contact with public key
+                // - If no announce, creates pending contact
+                if (!contactRepository.hasContact(destinationHash)) {
+                    val result = contactRepository.addPendingContact(destinationHash, nickname)
+                    result
+                        .onSuccess { addResult ->
+                            Log.d(TAG, "Added contact for manual relay: $addResult")
+                        }.onFailure { error ->
+                            Log.e(TAG, "Failed to add contact for manual relay: ${error.message}")
+                        }
+                }
+
+                // This updates the database, which triggers currentRelay Flow,
+                // which triggers observeRelayChanges() to sync Python layer
+                contactRepository.setAsMyRelay(destinationHash, clearOther = true)
             }
-
-            // This updates the database, which triggers currentRelay Flow,
-            // which triggers observeRelayChanges() to sync Python layer
-            contactRepository.setAsMyRelay(destinationHash, clearOther = true)
         }
 
         /**
@@ -1161,49 +1255,51 @@ class PropagationNodeManager
          * hard-set path (`setManualRelay`), not this method.
          */
         suspend fun addPreferredRelay(destinationHash: String, nickname: String?) {
-            // Ensure a contact exists (the relay observer / writer both expect a contact
-            // to back the active relay), mirroring setManualRelay's contact handling.
-            if (!contactRepository.hasContact(destinationHash)) {
-                val announce = announceRepository.getAnnounce(destinationHash)
-                if (announce != null) {
-                    contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
-                } else {
-                    contactRepository.addPendingContact(destinationHash, nickname)
+            relaySelectionMutex.withLock {
+                // Ensure a contact exists (the relay observer / writer both expect a contact
+                // to back the active relay), mirroring setManualRelay's contact handling.
+                if (!contactRepository.hasContact(destinationHash)) {
+                    val announce = announceRepository.getAnnounce(destinationHash)
+                    if (announce != null) {
+                        contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
+                    } else {
+                        contactRepository.addPendingContact(destinationHash, nickname)
+                    }
                 }
-            }
 
-            if (preferredPropagationNodeRepository.count() == 0) {
-                // Legacy mode: no preferred list yet, so use the existing direct-set path.
-                Log.i(TAG, "addPreferredRelay: empty list -> legacy direct set ${destinationHash.take(16)}")
-                setManualRelay(destinationHash)
-                return
-            }
+                if (preferredPropagationNodeRepository.count() == 0) {
+                    // Legacy mode: no preferred list yet, so use the existing direct-set path.
+                    Log.i(TAG, "addPreferredRelay: empty list -> legacy direct set ${destinationHash.take(16)}")
+                    setManualRelayLocked(destinationHash)
+                    return@withLock
+                }
 
-            // Ordered mode: append to the preferred list and let the policy writer resolve.
-            Log.i(TAG, "addPreferredRelay: appending to preferred list ${destinationHash.take(16)}")
-            val storedNode = preferredPropagationNodeRepository.findByHash(destinationHash)
-            val publicKeyHex =
-                storedNode?.publicKey
-                    ?: announceRepository.getAnnounce(destinationHash)?.publicKey?.toHexString()
-            preferredPropagationNodeRepository.add(
-                destinationHash = destinationHash,
-                networkRestriction = NetworkRestriction.ANY.name,
-                displayName = nickname,
-                publicKey = publicKeyHex,
-            )
-            // add() is idempotent and preserves a saved row's restriction. An explicit
-            // Set as My Relay pick must not be silently skipped by the policy writer when
-            // that saved restriction doesn't match the current connection, so reset it to
-            // ANY and make the node eligible on every transport.
-            if (storedNode != null && storedNode.networkRestriction != NetworkRestriction.ANY.name) {
-                preferredPropagationNodeRepository.setRestriction(destinationHash, NetworkRestriction.ANY.name)
+                // Ordered mode: append to the preferred list and let the policy writer resolve.
+                Log.i(TAG, "addPreferredRelay: appending to preferred list ${destinationHash.take(16)}")
+                val storedNode = preferredPropagationNodeRepository.findByHash(destinationHash)
+                val publicKeyHex =
+                    storedNode?.publicKey
+                        ?: announceRepository.getAnnounce(destinationHash)?.publicKey?.toHexString()
+                preferredPropagationNodeRepository.add(
+                    destinationHash = destinationHash,
+                    networkRestriction = NetworkRestriction.ANY.name,
+                    displayName = nickname,
+                    publicKey = publicKeyHex,
+                )
+                // add() is idempotent and preserves a saved row's restriction. An explicit
+                // Set as My Relay pick must not be silently skipped by the policy writer when
+                // that saved restriction doesn't match the current connection, so reset it to
+                // ANY and make the node eligible on every transport.
+                if (storedNode != null && storedNode.networkRestriction != NetworkRestriction.ANY.name) {
+                    preferredPropagationNodeRepository.setRestriction(destinationHash, NetworkRestriction.ANY.name)
+                }
+                // The user explicitly picked this node as their relay: promote it above every
+                // existing priority row so the policy writer resolves it as active, and clear a
+                // stale failover failure so its cooldown does not keep excluding a node the user
+                // just re-selected.
+                preferredPropagationNodeRepository.promoteToTop(destinationHash)
+                preferredPropagationNodeRepository.clearFailure(destinationHash)
             }
-            // The user explicitly picked this node as their relay: promote it above every
-            // existing priority row so the policy writer resolves it as active, and clear a
-            // stale failover failure so its cooldown does not keep excluding a node the user
-            // just re-selected.
-            preferredPropagationNodeRepository.promoteToTop(destinationHash)
-            preferredPropagationNodeRepository.clearFailure(destinationHash)
         }
 
         /**
@@ -1216,26 +1312,28 @@ class PropagationNodeManager
          * list — auto-select is left untouched.
          */
         suspend fun addToPriorityList(destinationHash: String, nickname: String?) {
-            if (preferredPropagationNodeRepository.contains(destinationHash)) {
-                return
-            }
-            Log.i(TAG, "addToPriorityList: adding to preferred list ${destinationHash.take(16)}")
-            if (!contactRepository.hasContact(destinationHash)) {
-                val announce = announceRepository.getAnnounce(destinationHash)
-                if (announce != null) {
-                    contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
-                } else {
-                    contactRepository.addPendingContact(destinationHash, nickname)
+            relaySelectionMutex.withLock {
+                if (preferredPropagationNodeRepository.contains(destinationHash)) {
+                    return@withLock
                 }
+                Log.i(TAG, "addToPriorityList: adding to preferred list ${destinationHash.take(16)}")
+                if (!contactRepository.hasContact(destinationHash)) {
+                    val announce = announceRepository.getAnnounce(destinationHash)
+                    if (announce != null) {
+                        contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
+                    } else {
+                        contactRepository.addPendingContact(destinationHash, nickname)
+                    }
+                }
+                val publicKeyHex =
+                    announceRepository.getAnnounce(destinationHash)?.publicKey?.toHexString()
+                preferredPropagationNodeRepository.add(
+                    destinationHash = destinationHash,
+                    networkRestriction = NetworkRestriction.ANY.name,
+                    displayName = nickname,
+                    publicKey = publicKeyHex,
+                )
             }
-            val publicKeyHex =
-                announceRepository.getAnnounce(destinationHash)?.publicKey?.toHexString()
-            preferredPropagationNodeRepository.add(
-                destinationHash = destinationHash,
-                networkRestriction = NetworkRestriction.ANY.name,
-                displayName = nickname,
-                publicKey = publicKeyHex,
-            )
         }
 
         /**
@@ -1250,15 +1348,22 @@ class PropagationNodeManager
             excludeHash: String? = null,
         ) {
             Log.i(TAG, "Relay deleted, autoSelectNew=$autoSelectNew")
-            settingsRepository.saveManualPropagationNode(null)
+            relaySelectionMutex.withLock {
+                settingsRepository.saveManualPropagationNode(null)
+                if (autoSelectNew) {
+                    settingsRepository.saveAutoSelectPropagationNode(true)
+                } else {
+                    // Disable auto-select so periodic sync doesn't re-select a relay,
+                    // which would contradict the user's "Remove Only" intent
+                    settingsRepository.saveAutoSelectPropagationNode(false)
+                }
+            }
 
             if (autoSelectNew) {
-                settingsRepository.saveAutoSelectPropagationNode(true)
-                selectBestRelay(excludeHashes = excludeHash?.let { setOf(it) } ?: emptySet())
-            } else {
-                // Disable auto-select so periodic sync doesn't re-select a relay,
-                // which would contradict the user's "Remove Only" intent
-                settingsRepository.saveAutoSelectPropagationNode(false)
+                selectBestRelay(
+                    excludeHashes = excludeHash?.let { setOf(it) } ?: emptySet(),
+                    canCommitSelection = { settingsRepository.getAutoSelectPropagationNode() },
+                )
             }
         }
 
@@ -1380,7 +1485,11 @@ class PropagationNodeManager
                 // Try auto-select if enabled (handles fresh install where announces arrived after startup)
                 val isAutoSelect = settingsRepository.getAutoSelectPropagationNode()
                 if (isAutoSelect) {
-                    selectBestRelay()
+                    selectBestRelay(
+                        canCommitSelection = {
+                            settingsRepository.getAutoSelectPropagationNode() && currentRelayHashFromDb() == null
+                        },
+                    )
                 }
                 return // next sync cycle will use the newly selected relay
             }

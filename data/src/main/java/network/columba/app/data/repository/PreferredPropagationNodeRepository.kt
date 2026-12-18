@@ -83,6 +83,14 @@ class PreferredPropagationNodeRepository
             dao.reorderPriorities(destinationHashes)
         }
 
+        /**
+         * Move an existing node to the head of the priority list (priority 0), shifting the
+         * rest down atomically. No-op when the node is not in the list.
+         */
+        suspend fun promoteToTop(destinationHash: String) {
+            dao.promoteToTop(destinationHash)
+        }
+
         /** Update a node's transport restriction (raw `NetworkRestriction` name). */
         suspend fun setRestriction(destinationHash: String, networkRestriction: String) {
             val node = dao.findByHash(destinationHash) ?: return

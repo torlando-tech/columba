@@ -1088,9 +1088,10 @@ class PropagationNodeManager
          * User "set as relay" intent from the announces screen, contacts list, or the
          * settings card (ticket 06). Branches on the preferred list:
          *
-         * - **Non-empty preferred list (ordered mode):** append the node to the list
-         *   (denormalizing its public key + nickname for contact creation) and let the
-         *   ticket-03 transport-aware policy writer resolve which node is active. We do
+         * - **Non-empty preferred list (ordered mode):** add the node to the list
+         *   (denormalizing its public key + nickname for contact creation), promote it to
+         *   the head of the priority order, and clear any failover failure record so the
+         *   ticket-03 transport-aware policy writer selects it as the active relay. We do
          *   NOT bypass the writer with a raw `setAsMyRelay` here, because when the list is
          *   non-empty the writer owns the active relay and a raw write would be reverted on
          *   the next transport emission (flap).
@@ -1132,6 +1133,12 @@ class PropagationNodeManager
                 displayName = nickname,
                 publicKey = publicKeyHex,
             )
+            // The user explicitly picked this node as their relay: promote it above every
+            // existing priority row so the policy writer resolves it as active, and clear a
+            // stale failover failure so its cooldown does not keep excluding a node the user
+            // just re-selected.
+            preferredPropagationNodeRepository.promoteToTop(destinationHash)
+            preferredPropagationNodeRepository.clearFailure(destinationHash)
         }
 
         /**

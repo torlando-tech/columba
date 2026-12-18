@@ -72,6 +72,19 @@ class PreferredPropagationNodeDaoTest {
     }
 
     @Test
+    fun `promoteToTop moves the node to priority 0 and re-packs the rest`() = runTest {
+        repository.add("aaa", "ANY")
+        repository.add("bbb", "ANY")
+        repository.add("ccc", "ANY")
+
+        repository.promoteToTop("bbb")
+
+        val ordered = dao.observeOrdered().first()
+        assertEquals(listOf("bbb", "aaa", "ccc"), ordered.map { it.destinationHash })
+        assertEquals(listOf(0, 1, 2), ordered.map { it.priority })
+    }
+
+    @Test
     fun `remove deletes and re-packs priorities with no gap`() = runTest {
         repository.add("aaa", "ANY")
         repository.add("bbb", "ANY")

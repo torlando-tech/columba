@@ -15,6 +15,8 @@ import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
+import network.columba.app.rns.api.util.AppDataParser
+import network.columba.app.rns.api.util.VersionComparator
 import network.columba.app.rns.host.manager.CurrentTransport
 import network.columba.app.rns.host.manager.PreferredNode
 import network.columba.app.rns.host.manager.PreferredNodePolicy
@@ -351,14 +353,15 @@ class PropagationNodeManager
 
             // One-shot auto-select on startup (legacy path). Skipped when the preferred list
             // is non-empty — the writer above owns relay selection in ordered mode, so this
-            // would fight it. Empty list = legacy behavior byte-for-byte unchanged.
+            // would fight it. Empty list = legacy mode, reconciled against propagation-node
+            // eligibility (keep an eligible relay, replace an ineligible one, clear if none).
             startupSelectJob =
                 scope.launch {
                     val isAutoSelect = settingsRepository.getAutoSelectPropagationNode()
                     val listEmpty = preferredPropagationNodeRepository.count() == 0
                     val loaded = currentRelayState.first { it is RelayLoadState.Loaded } as RelayLoadState.Loaded
-                    if (isAutoSelect && listEmpty && loaded.relay == null) {
-                        selectBestRelay()
+                    if (isAutoSelect && listEmpty) {
+                        reconcileLegacyAutoSelection(loaded.relay?.destinationHash)
                     }
                 }
         }
@@ -935,14 +938,20 @@ class PropagationNodeManager
         }
 
         /**
-         * One-shot: query DB for best available relay and set it.
+         * One-shot: query DB for the best eligible relay and set it.
          * Called on startup, when user enables auto-select, or after relay deletion.
+         *
+         * Autonomous selection is restricted to announce appData carrying the LXMF 1.3.0+
+         * `lxmd` metadata contract. Exclusions are applied first, then eligibility is filtered,
+         * and the minimum-hop eligible candidate wins. When no eligible candidate remains, no
+         * relay is written.
          *
          * @param excludeHashes Optional hashes to exclude (e.g., just-deleted relay, or the
          *   relays the preferred-list writer just marked unreachable). The nearest-by-hops
          *   fallback must not re-pick a relay that is currently excluded.
+         * @return The destination hash written as relay, or null when none was selected.
          */
-        private suspend fun selectBestRelay(excludeHashes: Set<String> = emptySet()) {
+        private suspend fun selectBestRelay(excludeHashes: Set<String> = emptySet()): String? {
             val propagationNodes =
                 announceRepository
                     .getAnnouncesByTypes(listOf("PROPAGATION_NODE"))
@@ -954,21 +963,68 @@ class PropagationNodeManager
                 } else {
                     propagationNodes
                 }
-            val nearest = candidates.minByOrNull { it.hops }
+            val eligibleCandidates =
+                candidates.filter { AppDataParser.isPropagationNodeAutoSelectable(it.appData) }
+            val rejectedCount = candidates.size - eligibleCandidates.size
+            val nearest = eligibleCandidates.minByOrNull { it.hops }
 
-            if (nearest != null) {
-                Log.i(TAG, "Auto-selecting relay: ${nearest.destinationHash.take(12)} at ${nearest.hops} hops")
-                if (!contactRepository.hasContact(nearest.destinationHash)) {
-                    val result = contactRepository.addContactFromAnnounce(nearest.destinationHash, nearest.publicKey)
-                    if (result.isFailure) {
-                        Log.e(TAG, "Failed to create contact for auto-selected relay: ${result.exceptionOrNull()?.message}")
-                        return
-                    }
+            if (nearest == null) {
+                Log.d(
+                    TAG,
+                    "No eligible propagation nodes available for auto-selection (rejected $rejectedCount/${candidates.size} " +
+                        "candidates: require legacy flag false, lxmd metadata, version >= " +
+                        "${VersionComparator.MIN_PROPAGATION_NODE_VERSION})",
+                )
+                return null
+            }
+
+            Log.i(TAG, "Auto-selecting relay: ${nearest.destinationHash.take(12)} at ${nearest.hops} hops")
+            if (rejectedCount > 0) {
+                Log.i(TAG, "Auto-select ignored $rejectedCount ineligible propagation node announces")
+            }
+            if (!contactRepository.hasContact(nearest.destinationHash)) {
+                val result = contactRepository.addContactFromAnnounce(nearest.destinationHash, nearest.publicKey)
+                if (result.isFailure) {
+                    Log.e(TAG, "Failed to create contact for auto-selected relay: ${result.exceptionOrNull()?.message}")
+                    return null
                 }
-                // Idempotent — skips write if already set (COLUMBA-3 defense-in-depth)
-                contactRepository.setAsMyRelay(nearest.destinationHash, clearOther = true)
-            } else {
-                Log.d(TAG, "No propagation nodes available for auto-selection")
+            }
+            // Idempotent — skips write if already set (COLUMBA-3 defense-in-depth)
+            contactRepository.setAsMyRelay(nearest.destinationHash, clearOther = true)
+            return nearest.destinationHash
+        }
+
+        /**
+         * Reconcile legacy auto-selection (preferred list empty) with the LXMF 1.3.0+
+         * propagation-node eligibility contract:
+         *  - keep an existing relay only when its stored announce is auto-selectable;
+         *  - otherwise replace it with the nearest eligible candidate;
+         *  - clear the relay when no eligible candidate exists.
+         */
+        private suspend fun reconcileLegacyAutoSelection(existingRelayHash: String?) {
+            if (existingRelayHash != null) {
+                val existingAnnounce = announceRepository.getAnnounce(existingRelayHash)
+                val eligibility =
+                    AppDataParser.parsePropagationNodeEligibility(existingAnnounce?.appData)
+                if (eligibility.autoSelectable) {
+                    Log.i(
+                        TAG,
+                        "Keeping existing relay ${existingRelayHash.take(12)} " +
+                            "(lxmd ${eligibility.version})",
+                    )
+                    return
+                }
+                Log.i(
+                    TAG,
+                    "Existing relay ${existingRelayHash.take(12)} is not auto-selectable " +
+                        "(legacyFlag=${eligibility.legacyFlag}, implementation=${eligibility.implementationName}, " +
+                        "version=${eligibility.version})",
+                )
+            }
+            val selected = selectBestRelay()
+            if (selected == null && existingRelayHash != null) {
+                Log.i(TAG, "No eligible relay candidates; clearing ineligible relay ${existingRelayHash.take(12)}")
+                contactRepository.clearMyRelay()
             }
         }
 
@@ -1032,7 +1088,9 @@ class PropagationNodeManager
             if (orderedMode) {
                 Log.i(TAG, "enableAutoSelect: ordered mode — policy writer owns the relay")
             } else {
-                selectBestRelay()
+                val loaded =
+                    currentRelayState.first { it is RelayLoadState.Loaded } as RelayLoadState.Loaded
+                reconcileLegacyAutoSelection(loaded.relay?.destinationHash)
             }
         }
 
@@ -1216,20 +1274,25 @@ class PropagationNodeManager
         suspend fun getAlternativeRelay(excludeHashes: List<String>): RelayInfo? {
             val propagationNodes = announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")).first()
 
-            // Filter out excluded relays
-            val availableNodes =
+            // Filter out excluded relays first, then keep only autonomously eligible announces.
+            val nonExcluded =
                 propagationNodes.filter { node ->
                     node.destinationHash !in excludeHashes
                 }
+            val availableNodes =
+                nonExcluded.filter { node ->
+                    AppDataParser.isPropagationNodeAutoSelectable(node.appData)
+                }
+            val rejectedCount = nonExcluded.size - availableNodes.size
 
-            // Find the nearest available relay by hop count
+            // Find the nearest eligible available relay by hop count
             val nearest = availableNodes.minByOrNull { it.hops }
 
             return if (nearest != null) {
                 Log.i(
                     TAG,
                     "Found alternative relay: ${nearest.peerName} (${nearest.destinationHash}) at ${nearest.hops} hops " +
-                        "(excluded ${excludeHashes.size} relays)",
+                        "(excluded ${excludeHashes.size} relays, rejected $rejectedCount ineligible announces)",
                 )
                 RelayInfo(
                     destinationHash = nearest.destinationHash,
@@ -1239,7 +1302,12 @@ class PropagationNodeManager
                     lastSeenTimestamp = nearest.lastSeenTimestamp,
                 )
             } else {
-                Log.w(TAG, "No alternative relays available (excluded ${excludeHashes.size} relays)")
+                Log.w(
+                    TAG,
+                    "No eligible alternative relays available (excluded ${excludeHashes.size} relays, " +
+                        "rejected $rejectedCount/${nonExcluded.size} candidates: require legacy flag false, " +
+                        "lxmd metadata, version >= ${VersionComparator.MIN_PROPAGATION_NODE_VERSION})",
+                )
                 null
             }
         }

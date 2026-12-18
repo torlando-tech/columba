@@ -3770,6 +3770,38 @@ class PropagationNodeManagerTest {
             manager.stop()
         }
 
+    @Test
+    fun `writer - emptying list preserves manual relay when auto-select is disabled`() =
+        runTest {
+            var autoSelect = true
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } answers { autoSelect }
+            coEvery { settingsRepository.saveAutoSelectPropagationNode(any()) } answers {
+                autoSelect = firstArg<Boolean>()
+            }
+            val preferredHash = "a1b2c3d4e5f6a7b8"
+            preferredListFlow.value = listOf(preferredNode(preferredHash, "ANY"))
+            transportFlow.value = CurrentTransport.WIFI_LIKE
+            coEvery { preferredRepository.count() } returns 1
+            coEvery { contactRepository.hasContact(any()) } returns true
+
+            manager.start()
+            flushRelayUntilStable()
+            assertEquals(preferredHash, myRelayFlow.value?.destinationHash)
+
+            // User manually selects relay B while preferred node A remains listed.
+            manager.setManualRelay(testDestHash3)
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            assertTrue("manual relay disables auto-select", !autoSelect)
+
+            // Remove the last preferred node: legacy auto-selection is off, so B must survive.
+            preferredListFlow.value = emptyList()
+            drainReadyTasks()
+
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            manager.stop()
+        }
+
     // ========== Decision takes effect: the LXMF router receives the new node ==========
     //
     // The writer tests above assert only that `isMyRelay` (and therefore `currentRelay`)

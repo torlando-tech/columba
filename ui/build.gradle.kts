@@ -116,6 +116,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.msgpack)
     // The mockable android.jar stubs org.json out (returnDefaultValues), but
     // the migrated nomadnet codec tests are plain JUnit and exercise real JSON
     // round-trips; :app's runtime resolves the same classes via its Robolectric

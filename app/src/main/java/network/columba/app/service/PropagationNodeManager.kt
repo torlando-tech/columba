@@ -1092,7 +1092,9 @@ class PropagationNodeManager
         private suspend fun resolveLegacyAfterPreferredListEmptied() {
             val existingRelayHash = currentRelayHashFromDb()
             val guard: suspend () -> Boolean = {
-                preferredListEmptyNow() && currentRelayHashFromDb() == existingRelayHash
+                settingsRepository.getAutoSelectPropagationNode() &&
+                    preferredListEmptyNow() &&
+                    currentRelayHashFromDb() == existingRelayHash
             }
             val selected = selectBestRelay(canCommitSelection = guard)
             if (selected == null) {

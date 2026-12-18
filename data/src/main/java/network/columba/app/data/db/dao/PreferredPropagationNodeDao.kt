@@ -116,4 +116,19 @@ interface PreferredPropagationNodeDao {
             }
         }
     }
+
+    /**
+     * Atomically move an existing node to the head of the priority order (priority 0),
+     * shifting the other rows down and re-packing priorities into a single commit.
+     * No-op when [destinationHash] is not in the list.
+     */
+    @Transaction
+    suspend fun promoteToTop(destinationHash: String) {
+        val ordered = observeOrdered().first()
+        if (ordered.none { it.destinationHash == destinationHash }) return
+        val newOrder = listOf(destinationHash) + ordered.map { it.destinationHash }.filter { it != destinationHash }
+        newOrder.forEachIndexed { index, hash ->
+            setPriority(hash, index)
+        }
+    }
 }

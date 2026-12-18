@@ -698,10 +698,10 @@ class AnnounceStreamViewModel
         /**
          * Set a propagation node as the user's relay.
          *
-         * In ordered mode (preferred list non-empty) this appends the node to the
-         * preferred list and lets the transport-aware policy writer resolve the active
-         * relay (ticket 06). With an empty list it falls back to the legacy direct set,
-         * so first-time users still get immediate behavior.
+         * In ordered mode (preferred list non-empty) this adds the node and promotes it to
+         * the head of the preferred list, so the transport-aware policy writer resolves it
+         * as the active relay (ticket 06). With an empty list it falls back to the legacy
+         * direct set, so first-time users still get immediate behavior.
          */
         fun setAsMyRelay(destinationHash: String) {
             viewModelScope.launch {

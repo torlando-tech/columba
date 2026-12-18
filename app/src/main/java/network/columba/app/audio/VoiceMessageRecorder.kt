@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -300,7 +301,7 @@ class VoiceMessageRecorder(
     private fun startElapsedTicker() {
         if (elapsedJob?.isActive == true) return
         elapsedJob =
-            scope.launch {
+            scope.launch(CoroutineName(ELAPSED_TICKER_COROUTINE_NAME)) {
                 while (true) {
                     delay(1000L)
                     val active = recorder?.state?.value
@@ -315,6 +316,7 @@ class VoiceMessageRecorder(
     }
 
     companion object {
+        internal const val ELAPSED_TICKER_COROUTINE_NAME = "voice-recording-elapsed-ticker"
         const val MAX_DURATION_MILLIS: Long = 5 * 60 * 1000L
     }
 }

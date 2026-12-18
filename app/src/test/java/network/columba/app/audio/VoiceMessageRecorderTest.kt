@@ -3,6 +3,7 @@ package network.columba.app.audio
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,7 +31,6 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -308,14 +308,12 @@ private class FakeLxstAudioRecorder : LxstAudioRecorder {
 
 private class GatedDispatcher : CoroutineDispatcher() {
     private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val dispatchCount = AtomicInteger(0)
     val tickerBlocked = CountDownLatch(1)
     val tickerRan = CountDownLatch(1)
     private val tickerRelease = CountDownLatch(1)
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
-        val count = dispatchCount.incrementAndGet()
-        if (count == 2) {
+        if (context[CoroutineName]?.name == VoiceMessageRecorder.ELAPSED_TICKER_COROUTINE_NAME) {
             tickerBlocked.countDown()
             check(tickerRelease.await(5, TimeUnit.SECONDS)) { "Timed out waiting to release ticker dispatch" }
             worker.dispatch(

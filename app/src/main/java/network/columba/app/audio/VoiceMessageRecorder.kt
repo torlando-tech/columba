@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.columba.app.R
@@ -144,32 +145,37 @@ class VoiceMessageRecorder(
             mirrorJob =
                 scope.launch {
                     created.state.collect { backendState ->
-                        val current = _state.value
-                        _state.value =
-                            when (backendState) {
-                                is RecorderState.Recording -> {
-                                    startElapsedTicker()
-                                    current.copy(
+                        if (created.state.value != backendState) return@collect
+                        if (backendState is RecorderState.Recording) {
+                            startElapsedTicker()
+                        }
+                        _state.update { current ->
+                            if (created.state.value != backendState) {
+                                current
+                            } else {
+                                when (backendState) {
+                                    is RecorderState.Recording -> current.copy(
                                         recorderState = backendState,
                                         errorMessage = null,
                                     )
+                                    is RecorderState.Finalizing -> current.copy(recorderState = backendState)
+                                    is RecorderState.Completed -> current.copy(
+                                        recorderState = backendState,
+                                        selectedRecording = backendState.recording,
+                                        selectedFormat = format,
+                                        activeRecordingFile = null,
+                                        elapsedMillis = backendState.recording.durationMillis,
+                                        errorMessage = null,
+                                    )
+                                    is RecorderState.Failed -> current.copy(
+                                        recorderState = backendState,
+                                        activeRecordingFile = null,
+                                        errorMessage = backendState.cause.toUiMessage(R.string.voice_recording_failed),
+                                    )
+                                    else -> current.copy(recorderState = backendState)
                                 }
-                                is RecorderState.Finalizing -> current.copy(recorderState = backendState)
-                                is RecorderState.Completed -> current.copy(
-                                    recorderState = backendState,
-                                    selectedRecording = backendState.recording,
-                                    selectedFormat = format,
-                                    activeRecordingFile = null,
-                                    elapsedMillis = backendState.recording.durationMillis,
-                                    errorMessage = null,
-                                )
-                                is RecorderState.Failed -> current.copy(
-                                    recorderState = backendState,
-                                    activeRecordingFile = null,
-                                    errorMessage = backendState.cause.toUiMessage(R.string.voice_recording_failed),
-                                )
-                                else -> current.copy(recorderState = backendState)
                             }
+                        }
                     }
                 }
         }
@@ -194,18 +200,21 @@ class VoiceMessageRecorder(
             backend.start(output)
         } catch (error: Throwable) {
             output.delete()
-            _state.value = _state.value.copy(errorMessage = error.toUiMessage(R.string.voice_start_failed))
+            _state.update { current ->
+                current.copy(errorMessage = error.toUiMessage(R.string.voice_start_failed))
+            }
             throw error
         }
         previousRecording?.file?.delete()
-        _state.value =
-            _state.value.copy(
+        _state.update { current ->
+            current.copy(
                 recorderState = backend.state.value,
                 selectedRecording = null,
                 selectedFormat = null,
                 activeRecordingFile = output,
                 elapsedMillis = 0L,
             )
+        }
         deadlineJob?.cancel()
         deadlineJob =
             scope.launch {
@@ -229,15 +238,17 @@ class VoiceMessageRecorder(
                 elapsedJob?.cancel()
                 _state.value.activeRecordingFile?.delete()
                 runCatching { backend.cancel() }
-                _state.value = VoiceMessageRecordingState(
-                    errorMessage = (error as? UiMessageException)?.uiMessage ?: error.message?.let { UiMessage.Raw(it) },
-                )
+                _state.update {
+                    VoiceMessageRecordingState(
+                        errorMessage = (error as? UiMessageException)?.uiMessage ?: error.message?.let { UiMessage.Raw(it) },
+                    )
+                }
                 throw error
             }
         deadlineJob?.cancel()
         elapsedJob?.cancel()
-        _state.value =
-            _state.value.copy(
+        _state.update { current ->
+            current.copy(
                 recorderState = backend.state.value,
                 selectedRecording = recording,
                 selectedFormat = recorderFormat,
@@ -245,6 +256,7 @@ class VoiceMessageRecorder(
                 elapsedMillis = recording.durationMillis,
                 errorMessage = null,
             )
+        }
         recording
     }
 
@@ -257,18 +269,20 @@ class VoiceMessageRecorder(
         elapsedJob?.cancel()
         _state.value.activeRecordingFile?.delete()
         recorder?.cancel()
-        _state.value = _state.value.copy(
-            recorderState = RecorderState.Idle,
-            activeRecordingFile = null,
-            elapsedMillis = _state.value.selectedRecording?.durationMillis ?: 0L,
-        )
+        _state.update { current ->
+            current.copy(
+                recorderState = RecorderState.Idle,
+                activeRecordingFile = null,
+                elapsedMillis = current.selectedRecording?.durationMillis ?: 0L,
+            )
+        }
     }
 
     fun removeSelected(expectedRecording: RecordedAudio? = null): Boolean = synchronized(operationLock) {
         val selected = _state.value.selectedRecording ?: return false
         if (expectedRecording != null && selected.file != expectedRecording.file) return false
         selected.file.delete()
-        _state.value = _state.value.copy(selectedRecording = null, selectedFormat = null)
+        _state.update { it.copy(selectedRecording = null, selectedFormat = null) }
         true
     }
 
@@ -276,7 +290,7 @@ class VoiceMessageRecorder(
         synchronized(operationLock) {
             cancelActiveLocked()
             _state.value.selectedRecording?.file?.delete()
-            _state.value = VoiceMessageRecordingState()
+            _state.update { VoiceMessageRecordingState() }
             mirrorJob?.cancel()
             recorder?.close()
             recorderFormat = null
@@ -291,9 +305,11 @@ class VoiceMessageRecorder(
                     delay(1000L)
                     val active = recorder?.state?.value
                     if (active !is RecorderState.Recording) return@launch
-                    _state.value = _state.value.copy(
-                        elapsedMillis = (_state.value.elapsedMillis + 1000L).coerceAtMost(MAX_DURATION_MILLIS),
-                    )
+                    _state.update { current ->
+                        current.copy(
+                            elapsedMillis = (current.elapsedMillis + 1000L).coerceAtMost(MAX_DURATION_MILLIS),
+                        )
+                    }
                 }
             }
     }

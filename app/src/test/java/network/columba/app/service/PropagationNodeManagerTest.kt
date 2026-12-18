@@ -3881,6 +3881,131 @@ class PropagationNodeManagerTest {
             }
 
         @Test
+        fun `addPreferredRelay in ordered mode makes a saved relay with an incompatible restriction active`() =
+            runTest {
+                val activeHash = testDestHash
+                val pickedHash = testDestHash2
+                val savedPicked =
+                    preferredNode(pickedHash, NetworkRestriction.WIFI_ONLY.name).copy(priority = 1)
+                preferredListFlow.value =
+                    listOf(preferredNode(activeHash, NetworkRestriction.ANY.name), savedPicked)
+                // WIFI_ONLY saved relay picked while on cellular: the policy writer would
+                // skip it unless the explicit pick resets the saved restriction.
+                transportFlow.value = CurrentTransport.CELLULAR
+                coEvery { preferredRepository.count() } returns 2
+                coEvery { contactRepository.hasContact(any()) } returns true
+                coEvery { preferredRepository.findByHash(pickedHash) } returns savedPicked
+                coEvery { preferredRepository.add(any(), any(), any(), any()) } just Runs
+                val changedHash = slot<String>()
+                val changedRestriction = slot<String>()
+                coEvery {
+                    preferredRepository.setRestriction(capture(changedHash), capture(changedRestriction))
+                } answers {
+                    val hash = firstArg<String>()
+                    val restriction = secondArg<String>()
+                    preferredListFlow.value =
+                        preferredListFlow.value.map {
+                            if (it.destinationHash == hash) {
+                                it.copy(networkRestriction = restriction)
+                            } else {
+                                it
+                            }
+                        }
+                }
+                coEvery { preferredRepository.promoteToTop(any()) } answers {
+                    val hash = firstArg<String>()
+                    val nodes = preferredListFlow.value
+                    val order = listOf(hash) + nodes.map { it.destinationHash }.filter { it != hash }
+                    preferredListFlow.value =
+                        order.mapIndexed { index, dest ->
+                            nodes.first { it.destinationHash == dest }.copy(priority = index)
+                        }
+                }
+
+                manager.start()
+                flushRelayUntilStable()
+                assertEquals(activeHash, myRelayFlow.value?.destinationHash)
+
+                manager.addPreferredRelay(pickedHash, null)
+                flushRelayUntilStable()
+
+                assertEquals(pickedHash, changedHash.captured)
+                assertEquals(NetworkRestriction.ANY.name, changedRestriction.captured)
+                assertEquals(
+                    "Set as My Relay must activate a saved relay whose restriction was incompatible",
+                    pickedHash,
+                    myRelayFlow.value?.destinationHash,
+                )
+                manager.stop()
+            }
+
+        @Test
+        fun `addPreferredRelay in ordered mode clears a picked relay cooldown and activates it immediately`() =
+            runTest {
+                val activeHash = testDestHash
+                val pickedHash = testDestHash2
+                val failedPicked =
+                    preferredNode(pickedHash, NetworkRestriction.ANY.name).copy(
+                        priority = 1,
+                        lastFailureCode = 42,
+                        lastFailureExplanation = "No path to relay",
+                        lastFailureAt = clock.millis(),
+                    )
+                preferredListFlow.value =
+                    listOf(preferredNode(activeHash, NetworkRestriction.ANY.name), failedPicked)
+                transportFlow.value = CurrentTransport.WIFI_LIKE
+                coEvery { preferredRepository.count() } returns 2
+                coEvery { contactRepository.hasContact(any()) } returns true
+                coEvery { preferredRepository.add(any(), any(), any(), any()) } just Runs
+                coEvery { preferredRepository.promoteToTop(any()) } answers {
+                    val hash = firstArg<String>()
+                    val nodes = preferredListFlow.value
+                    val order = listOf(hash) + nodes.map { it.destinationHash }.filter { it != hash }
+                    preferredListFlow.value =
+                        order.mapIndexed { index, dest ->
+                            nodes.first { it.destinationHash == dest }.copy(priority = index)
+                        }
+                }
+                every { preferredRepository.isCurrentlyUnreachable(any(), any(), any()) } answers {
+                    val node = firstArg<PreferredPropagationNodeEntity>()
+                    node.lastFailureAt != null
+                }
+                coEvery { preferredRepository.clearFailure(pickedHash) } answers {
+                    preferredListFlow.value =
+                        preferredListFlow.value.map {
+                            if (it.destinationHash == pickedHash) {
+                                it.copy(
+                                    lastFailureCode = null,
+                                    lastFailureExplanation = null,
+                                    lastFailureAt = null,
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                }
+
+                manager.start()
+                flushRelayUntilStable()
+                assertEquals(
+                    "Initial writer should fail over to the active relay while the other is in cooldown",
+                    activeHash,
+                    myRelayFlow.value?.destinationHash,
+                )
+
+                manager.addPreferredRelay(pickedHash, null)
+                flushRelayUntilStable()
+
+                coVerify(exactly = 1) { preferredRepository.clearFailure(pickedHash) }
+                assertEquals(
+                    "Set as My Relay must clear the picked relay's cooldown and activate it immediately",
+                    pickedHash,
+                    myRelayFlow.value?.destinationHash,
+                )
+                manager.stop()
+            }
+
+        @Test
         fun `addPreferredRelay with an empty list uses the legacy direct-set path`() = runTest {
             val hash = testDestHash2
             // Empty preferred list -> legacy mode.

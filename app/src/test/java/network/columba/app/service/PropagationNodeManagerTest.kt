@@ -27,6 +27,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -51,6 +52,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.msgpack.core.MessagePack
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -152,7 +154,10 @@ class PropagationNodeManagerTest {
         every { announceRepository.getAnnouncesByTypes(any()) } returns flowOf(emptyList())
         every { announceRepository.getTopPropagationNodes(any()) } returns flowOf(emptyList())
         coEvery { announceRepository.getNodeTypeCounts() } returns emptyList()
-        coEvery { announceRepository.getAnnounce(any()) } returns null
+        // A configured relay in production has a stored announce; default to an eligible
+        // lxmd announce so legacy startup reconciliation keeps it. Tests that exercise a
+        // missing announce override this with an explicit null.
+        coEvery { announceRepository.getAnnounce(any()) } returns TestFactories.createAnnounce()
         coEvery { contactRepository.hasContact(any()) } returns false
         coEvery { contactRepository.addContactFromAnnounce(any(), any()) } returns Result.success(Unit)
         coEvery { contactRepository.clearMyRelay() } just Runs
@@ -298,24 +303,173 @@ class PropagationNodeManagerTest {
         }
 
     @Test
-    fun `start - does not auto-select when relay already configured`() =
+    fun `start - keeps eligible relay already configured`() =
         runTest {
-            // Given: Auto-select enabled but relay already configured
+            // Given: Auto-select enabled, relay already configured, and its announce is eligible
             coEvery { settingsRepository.getAutoSelectPropagationNode() } returns true
             myRelayFlow.value =
                 TestFactories.createContactEntity(
                     destinationHash = testDestHash,
                     isMyRelay = true,
                 )
+            val existingAnnounce = TestFactories.createAnnounce(destinationHash = testDestHash)
+            coEvery { announceRepository.getAnnounce(testDestHash) } returns existingAnnounce
 
             // When
             manager.start()
-            advanceUntilIdle()
+            runCurrent()
 
-            // Then: selectBestRelay should not be called (relay is already set)
-            // Note: getAnnouncesByTypes is used by selectBestRelay, so it should not be called
-            // for selection purposes when relay is already configured
+            // Then: The eligible existing relay is kept; no replacement or clear is written.
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
             manager.stop()
+        }
+
+    @Test
+    fun `start - replaces ineligible relay with eligible candidate`() =
+        runTest {
+            // Given: Auto-select enabled, existing relay announce is ineligible, eligible candidate exists
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } returns true
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val ineligibleExisting =
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            val eligibleCandidate =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 3)
+            coEvery { announceRepository.getAnnounce(testDestHash) } returns ineligibleExisting
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(eligibleCandidate))
+
+            // When
+            manager.start()
+            runCurrent()
+
+            // Then: The ineligible relay is replaced by the eligible candidate.
+            val hashSlot = slot<String>()
+            coVerify(exactly = 1) { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            assertEquals(testDestHash2, hashSlot.captured)
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            manager.stop()
+        }
+
+    @Test
+    fun `start - clears ineligible relay when no eligible candidate exists`() =
+        runTest {
+            // Given: Auto-select enabled, existing relay ineligible, no eligible candidate
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } returns true
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val ineligibleExisting =
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            val ineligibleCandidate =
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash2,
+                    hops = 2,
+                    appData = TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                )
+            coEvery { announceRepository.getAnnounce(testDestHash) } returns ineligibleExisting
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligibleCandidate))
+
+            // When
+            manager.start()
+            runCurrent()
+
+            // Then: No replacement is selected and the ineligible relay is cleared.
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 1) { contactRepository.clearMyRelay() }
+            assertNull(myRelayFlow.value)
+            manager.stop()
+        }
+
+    @Test
+    fun `start - reconciliation does not overwrite a manual relay chosen during announce reads`() =
+        runTest {
+            var autoSelect = true
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } answers { autoSelect }
+            coEvery { settingsRepository.saveAutoSelectPropagationNode(any()) } answers {
+                autoSelect = firstArg<Boolean>()
+            }
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val readStarted = CompletableDeferred<Unit>()
+            val releaseRead = CompletableDeferred<Unit>()
+            coEvery { announceRepository.getAnnounce(testDestHash) } coAnswers {
+                readStarted.complete(Unit)
+                releaseRead.await()
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            }
+            val eligibleCandidate =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 1)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(eligibleCandidate))
+
+            manager.start()
+            runCurrent()
+            assertTrue("startup reconciliation should suspend on announce read", readStarted.isCompleted)
+
+            // User chooses a manual relay while startup reconciliation is still reading.
+            manager.setManualRelay(testDestHash3)
+            releaseRead.complete(Unit)
+            runCurrent()
+
+            // Stale reconciliation must neither replace nor clear the newer manual choice.
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+            manager.stop()
+        }
+
+    @Test
+    fun `enableAutoSelect - reconciliation does not overwrite a manual relay chosen during announce reads`() =
+        runTest {
+            var autoSelect = false
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } answers { autoSelect }
+            coEvery { settingsRepository.saveAutoSelectPropagationNode(any()) } answers {
+                autoSelect = firstArg<Boolean>()
+            }
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val readStarted = CompletableDeferred<Unit>()
+            val releaseRead = CompletableDeferred<Unit>()
+            coEvery { announceRepository.getAnnounce(testDestHash) } coAnswers {
+                readStarted.complete(Unit)
+                releaseRead.await()
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            }
+            val eligibleCandidate =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 1)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(eligibleCandidate))
+
+            val enableJob = launch { manager.enableAutoSelect() }
+            runCurrent()
+            assertTrue("enableAutoSelect reconciliation should suspend on announce read", readStarted.isCompleted)
+
+            // User chooses a manual relay while reconciliation is still reading.
+            manager.setManualRelay(testDestHash3)
+            releaseRead.complete(Unit)
+            runCurrent()
+            enableJob.join()
+
+            // Stale reconciliation must neither replace nor clear the newer manual choice.
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
         }
 
     @Test
@@ -616,6 +770,86 @@ class PropagationNodeManagerTest {
             coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
         }
 
+    // ========== selectBestRelay eligibility tests ==========
+
+    @Test
+    fun `selectBestRelay - picks nearest eligible and skips closer ineligible`() =
+        runTest {
+            val ineligibleNear =
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash,
+                    hops = 1,
+                    appData = TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                )
+            val eligibleFar =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 5)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligibleNear, eligibleFar))
+
+            manager.enableAutoSelect()
+            advanceUntilIdle()
+
+            val hashSlot = slot<String>()
+            coVerify(exactly = 1) { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            assertEquals(testDestHash2, hashSlot.captured)
+        }
+
+    @Test
+    fun `selectBestRelay - rejects each ineligible appData criterion`() =
+        runTest {
+            val rejectedAppData =
+                listOf(
+                    TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                    TestFactories.createPropagationNodeAppData(implementationName = null),
+                    TestFactories.createPropagationNodeAppData(version = null),
+                    TestFactories.createPropagationNodeAppData(implementationName = "lxmf"),
+                    TestFactories.createPropagationNodeAppData(version = "1.2.99"),
+                    TestFactories.createPropagationNodeAppData(version = "1.3.0-rc1"),
+                    TestFactories.createPropagationNodeAppData(version = "not-a-version"),
+                    oldLayoutPropagationAppData(),
+                    nonMapMetadataPropagationAppData(),
+                    byteArrayOf(0x97.toByte()),
+                    byteArrayOf(0x80.toByte()),
+                    null,
+                )
+            for (appData in rejectedAppData) {
+                val node =
+                    TestFactories.createAnnounce(
+                        destinationHash = testDestHash,
+                        hops = 1,
+                        appData = appData,
+                    )
+                every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                    flowOf(listOf(node))
+
+                manager.enableAutoSelect()
+                advanceUntilIdle()
+
+                coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+                coVerify(exactly = 0) { contactRepository.addContactFromAnnounce(any(), any()) }
+                assertNull(myRelayFlow.value)
+            }
+        }
+
+    @Test
+    fun `selectBestRelay - no eligible candidate sets no relay`() =
+        runTest {
+            val ineligible =
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash,
+                    hops = 1,
+                    appData = TestFactories.createPropagationNodeAppData(version = "1.2.99"),
+                )
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligible))
+
+            manager.enableAutoSelect()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            assertNull(myRelayFlow.value)
+        }
+
     // ========== setManualRelay Tests ==========
 
     @Test
@@ -774,6 +1008,21 @@ class PropagationNodeManagerTest {
             coVerify { contactRepository.setAsMyRelay(testDestHash, clearOther = true) }
         }
 
+    @Test
+    fun `setManualRelay - accepts ineligible announce appData`() =
+        runTest {
+            val ineligibleAnnounce =
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            coEvery { announceRepository.getAnnounce(testDestHash) } returns ineligibleAnnounce
+
+            val result = runCatching { manager.setManualRelay(testDestHash) }
+            advanceUntilIdle()
+
+            assertTrue("setManualRelay() should accept an ineligible announce", result.isSuccess)
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            coVerify { contactRepository.setAsMyRelay(testDestHash, clearOther = true) }
+        }
+
     // ========== enableAutoSelect Tests ==========
 
     @Test
@@ -842,6 +1091,74 @@ class PropagationNodeManagerTest {
             // Then: Should not set any relay (nothing to select from)
             assertTrue("enableAutoSelect() should complete successfully", result.isSuccess)
             coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+        }
+
+    @Test
+    fun `enableAutoSelect - keeps eligible existing relay`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+            coEvery { announceRepository.getAnnounce(testDestHash) } returns
+                TestFactories.createAnnounce(destinationHash = testDestHash)
+            val closerCandidate =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 1)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(closerCandidate))
+
+            manager.enableAutoSelect()
+            advanceUntilIdle()
+
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+        }
+
+    @Test
+    fun `enableAutoSelect - replaces ineligible existing relay with eligible candidate`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+            coEvery { announceRepository.getAnnounce(testDestHash) } returns
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash,
+                    appData = TestFactories.createPropagationNodeAppData(version = "1.2.99"),
+                )
+            val eligibleCandidate =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 2)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(eligibleCandidate))
+
+            manager.enableAutoSelect()
+            advanceUntilIdle()
+
+            val hashSlot = slot<String>()
+            coVerify(exactly = 1) { contactRepository.setAsMyRelay(capture(hashSlot), clearOther = true) }
+            assertEquals(testDestHash2, hashSlot.captured)
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
+        }
+
+    @Test
+    fun `enableAutoSelect - clears ineligible existing relay when no eligible candidate exists`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+            coEvery { announceRepository.getAnnounce(testDestHash) } returns
+                TestFactories.createAnnounce(destinationHash = testDestHash, appData = null)
+            val ineligibleCandidate =
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash2,
+                    appData = TestFactories.createPropagationNodeAppData(implementationName = "lxmf"),
+                )
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligibleCandidate))
+
+            manager.enableAutoSelect()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+            coVerify(exactly = 1) { contactRepository.clearMyRelay() }
+            assertNull(myRelayFlow.value)
         }
 
     // ========== clearRelay Tests ==========
@@ -2339,6 +2656,29 @@ class PropagationNodeManagerTest {
             }
         }
 
+    @Test
+    fun `getAlternativeRelay - filters ineligible nodes and returns null when none remain`() =
+        runTest {
+            val ineligibleNear =
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash,
+                    hops = 1,
+                    appData = TestFactories.createPropagationNodeAppData(version = "1.2.99"),
+                )
+            val eligibleFar =
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 4)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligibleNear, eligibleFar))
+
+            val filtered = manager.getAlternativeRelay(excludeHashes = emptyList())
+            assert(filtered != null) { "Should return the eligible alternative" }
+            assertEquals(testDestHash2, filtered!!.destinationHash)
+
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligibleNear))
+            assertNull(manager.getAlternativeRelay(excludeHashes = emptyList()))
+        }
+
     // ========== setManualRelayByHash Tests ==========
 
     @Test
@@ -2788,7 +3128,67 @@ class PropagationNodeManagerTest {
             manager.stop()
         }
 
-        // ========== Preferred-node list writer (Ticket 03) ==========
+    @Test
+    fun `writer - preferred-list FromList remains unfiltered for ineligible announce`() =
+        runTest {
+            val hash = "a1b2c3d4e5f6a7b8"
+            preferredListFlow.value = listOf(preferredNode(hash, "ANY"))
+            transportFlow.value = CurrentTransport.WIFI_LIKE
+            coEvery { preferredRepository.count() } returns 1
+            coEvery { contactRepository.hasContact(any()) } returns false
+            val ineligibleAnnounce =
+                TestFactories.createAnnounce(
+                    destinationHash = hash,
+                    appData = TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                )
+            coEvery { announceRepository.getAnnounce(hash) } returns ineligibleAnnounce
+
+            manager.start()
+            flushRelayUntilStable()
+            drainReadyTasks()
+
+            assertEquals(hash, myRelayFlow.value?.destinationHash)
+            coVerify { contactRepository.setAsMyRelay(hash, clearOther = true) }
+            manager.stop()
+        }
+
+    // ========== Preferred-node list writer (Ticket 03) ==========
+
+    private fun oldLayoutPropagationAppData(): ByteArray {
+        val packer = MessagePack.newDefaultBufferPacker()
+        packer.packArrayHeader(7)
+        packer.packMapHeader(2)
+        packer.packInt(0xFE)
+        packer.packString("lxmd")
+        packer.packInt(0x00)
+        packer.packString("1.3.2")
+        packer.packLong(0L)
+        packer.packBoolean(false)
+        packer.packInt(1)
+        packer.packInt(1)
+        packer.packArrayHeader(3)
+        packer.packInt(10)
+        packer.packInt(2)
+        packer.packInt(11)
+        packer.packMapHeader(0)
+        return packer.toByteArray()
+    }
+
+    private fun nonMapMetadataPropagationAppData(): ByteArray {
+        val packer = MessagePack.newDefaultBufferPacker()
+        packer.packArrayHeader(7)
+        packer.packBoolean(false)
+        packer.packLong(0L)
+        packer.packBoolean(false)
+        packer.packInt(1)
+        packer.packInt(1)
+        packer.packArrayHeader(3)
+        packer.packInt(10)
+        packer.packInt(2)
+        packer.packInt(11)
+        packer.packString("not-a-map")
+        return packer.toByteArray()
+    }
 
     private fun preferredNode(hash: String, restriction: String) =
         PreferredPropagationNodeEntity(
@@ -3331,6 +3731,74 @@ class PropagationNodeManagerTest {
             // The relay re-resolved to the legacy nearest node, not the removed one.
             assertEquals(announce.destinationHash, myRelayFlow.value?.destinationHash)
             assertNotEquals(preferredHash, myRelayFlow.value?.destinationHash)
+            manager.stop()
+        }
+
+    @Test
+    fun `writer - emptying list clears ineligible FromList relay when no eligible replacement exists`() =
+        runTest {
+            val preferredHash = "a1b2c3d4e5f6a7b8"
+            preferredListFlow.value = listOf(preferredNode(preferredHash, "ANY"))
+            transportFlow.value = CurrentTransport.WIFI_LIKE
+            coEvery { preferredRepository.count() } returns 1
+            coEvery { contactRepository.hasContact(any()) } returns true
+            coEvery { announceRepository.getAnnounce(preferredHash) } returns
+                TestFactories.createAnnounce(
+                    destinationHash = preferredHash,
+                    appData = TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                )
+            val ineligibleCandidate =
+                TestFactories.createAnnounce(
+                    destinationHash = testDestHash2,
+                    appData = TestFactories.createPropagationNodeAppData(legacyFlag = true),
+                )
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(ineligibleCandidate))
+
+            manager.start()
+            flushRelayUntilStable()
+            assertEquals(preferredHash, myRelayFlow.value?.destinationHash)
+
+            // Remove the last preferred node; no eligible legacy replacement exists.
+            preferredListFlow.value = emptyList()
+            drainReadyTasks()
+
+            // The removed FromList relay is cleared rather than left active.
+            assertNull(myRelayFlow.value)
+            coVerify(exactly = 0) { contactRepository.setAsMyRelay(testDestHash2, clearOther = true) }
+            coVerify(exactly = 1) { contactRepository.clearMyRelay() }
+            manager.stop()
+        }
+
+    @Test
+    fun `writer - emptying list preserves manual relay when auto-select is disabled`() =
+        runTest {
+            var autoSelect = true
+            coEvery { settingsRepository.getAutoSelectPropagationNode() } answers { autoSelect }
+            coEvery { settingsRepository.saveAutoSelectPropagationNode(any()) } answers {
+                autoSelect = firstArg<Boolean>()
+            }
+            val preferredHash = "a1b2c3d4e5f6a7b8"
+            preferredListFlow.value = listOf(preferredNode(preferredHash, "ANY"))
+            transportFlow.value = CurrentTransport.WIFI_LIKE
+            coEvery { preferredRepository.count() } returns 1
+            coEvery { contactRepository.hasContact(any()) } returns true
+
+            manager.start()
+            flushRelayUntilStable()
+            assertEquals(preferredHash, myRelayFlow.value?.destinationHash)
+
+            // User manually selects relay B while preferred node A remains listed.
+            manager.setManualRelay(testDestHash3)
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            assertTrue("manual relay disables auto-select", !autoSelect)
+
+            // Remove the last preferred node: legacy auto-selection is off, so B must survive.
+            preferredListFlow.value = emptyList()
+            drainReadyTasks()
+
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 0) { contactRepository.clearMyRelay() }
             manager.stop()
         }
 

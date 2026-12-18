@@ -10,6 +10,7 @@ import network.columba.app.data.repository.Conversation
 import network.columba.app.data.repository.CustomThemeData
 import network.columba.app.data.repository.ThemeColorSet
 import network.columba.app.service.RelayInfo
+import org.msgpack.core.MessagePack
 
 /**
  * Factory functions for creating test objects with sensible defaults.
@@ -157,6 +158,40 @@ object TestFactories {
         lastSeenTimestamp = lastSeenTimestamp,
     )
 
+    /**
+     * Pack a modern LXMF propagation-node announce app_data payload (array index 0 legacy
+     * flag, index 6 metadata map). Defaults produce the valid `lxmd` 1.3.2 announce; passing
+     * null for [implementationName] / [version] omits that metadata key for rejection tests.
+     */
+    fun createPropagationNodeAppData(
+        legacyFlag: Boolean = false,
+        implementationName: String? = "lxmd",
+        version: String? = "1.3.2",
+    ): ByteArray {
+        val packer = MessagePack.newDefaultBufferPacker()
+        packer.packArrayHeader(7)
+        packer.packBoolean(legacyFlag)
+        packer.packLong(0L)
+        packer.packBoolean(false)
+        packer.packInt(1)
+        packer.packInt(1)
+        packer.packArrayHeader(3)
+        packer.packInt(10)
+        packer.packInt(2)
+        packer.packInt(11)
+        val entries =
+            listOfNotNull(
+                version?.let { 0x00 to it },
+                implementationName?.let { 0xFE to it },
+            )
+        packer.packMapHeader(entries.size)
+        for ((key, value) in entries) {
+            packer.packInt(key)
+            packer.packString(value)
+        }
+        return packer.toByteArray()
+    }
+
     @Suppress("LongParameterList") // pre-existing 10-arg factory; flagged only in the wave-B tree
     fun createAnnounce(
         destinationHash: String = TEST_DEST_HASH,
@@ -169,11 +204,12 @@ object TestFactories {
         receivingInterface: String? = null,
         receivingInterfaceType: String? = null,
         recentInterfaceTypes: Set<InterfaceType> = emptySet(),
+        appData: ByteArray? = defaultAnnounceAppData(nodeType),
     ) = Announce(
         destinationHash = destinationHash,
         peerName = peerName,
         publicKey = publicKey,
-        appData = null,
+        appData = appData,
         hops = hops,
         lastSeenTimestamp = lastSeenTimestamp,
         nodeType = nodeType,
@@ -182,6 +218,8 @@ object TestFactories {
         recentInterfaceTypes = recentInterfaceTypes,
         isFavorite = isFavorite,
     )
+
+    private fun defaultAnnounceAppData(nodeType: String): ByteArray? = if (nodeType == "PROPAGATION_NODE") createPropagationNodeAppData() else null
 
     /**
      * Create a test Conversation object for ChatsScreen testing.

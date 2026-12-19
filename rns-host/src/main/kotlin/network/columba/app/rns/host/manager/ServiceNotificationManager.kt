@@ -41,6 +41,12 @@ class ServiceNotificationManager(
         const val NOTIFICATION_ID = 1001
         const val CHANNEL_ID = "reticulum_service"
 
+        // The ongoing-call notification uses its own ID so switching between a call and
+        // the normal service notification cancels the old entry before posting the new
+        // one. A same-ID style swap can leave SystemUI's call chip behind, and an end-of-call
+        // post on a blocked normal channel is dropped while the old CallStyle entry lingers.
+        const val NOTIFICATION_ID_CALL = 1003
+
         const val NOTIFICATION_ID_RNODE = 1002
         private const val CHANNEL_ID_RNODE = "rnode_alerts"
 
@@ -64,19 +70,29 @@ class ServiceNotificationManager(
     private var service: Service? = null
 
     // True once Service.startForeground() has succeeded for this instance, i.e. the
-    // platform has attached NOTIFICATION_ID as this service's foreground notification.
-    // Gates the notify() fallback in startForeground()'s catch: replacing an attached
-    // foreground notification is safe (and needed to clear a stale call chip), but a
-    // post when the service never reached the foreground would linger, because the
+    // platform has attached foregroundNotificationId as this service's foreground
+    // notification. Gates the notify() fallback in startForeground()'s catch: replacing
+    // an attached foreground notification is safe (and needed to clear a stale call chip),
+    // but a post when the service never reached the foreground would linger, because the
     // platform never attached it and stopForeground(STOP_FOREGROUND_REMOVE) cannot
     // remove it on shutdown.
     @Volatile
     private var foregroundActive = false
 
+    // Notification ID the platform currently holds as this service's foreground entry,
+    // once startForeground() has succeeded. Null before that or after stopForeground().
+    @Volatile
+    private var foregroundNotificationId: Int? = null
+
     // The live voice call, as presented by the foreground notification and used
     // to claim the MICROPHONE foreground type. Null when no call is Active.
     @Volatile
     private var activeCall: ActiveCall? = null
+
+    // Serialises activeCall snapshots with build+post: notification reposts from the main
+    // handler and call-state transitions from the service collector must never publish a
+    // notification whose style/ID disagrees with the current activeCall.
+    private val postLock = Any()
 
     /**
      * What the foreground notification shows while a call is live.
@@ -124,7 +140,7 @@ class ServiceNotificationManager(
             Log.w(TAG, "Sync notification watchdog fired - resetting to normal notification")
             currentSyncState = PropagationState.STATE_IDLE
             currentSyncProgress = 0f
-            repostNotification(createNotification(lastNetworkStatus))
+            repostNotification()
         }
 
     /**
@@ -288,7 +304,7 @@ class ServiceNotificationManager(
             if (currentSyncState in PropagationState.STATE_PATH_REQUESTED..PropagationState.STATE_RESPONSE_RECEIVED) {
                 return@post
             }
-            repostNotification(createNotification(networkStatus))
+            repostNotification()
         }
     }
 
@@ -313,15 +329,14 @@ class ServiceNotificationManager(
 
                 // Only show sync notification for active sync states
                 if (state in PropagationState.STATE_PATH_REQUESTED..PropagationState.STATE_RESPONSE_RECEIVED) {
-                    val notification = createSyncNotification(stateName, progress)
-                    repostNotification(notification)
+                    repostNotification(createSyncNotification(stateName, progress))
                     // Reset watchdog on each active state update
                     scheduleSyncTimeout()
                 } else {
                     // Any non-active state (complete, idle, or error) restores normal notification
                     cancelSyncTimeout()
                     currentSyncState = PropagationState.STATE_IDLE
-                    repostNotification(createNotification(lastNetworkStatus))
+                    repostNotification()
                 }
             }
         } catch (e: Exception) {
@@ -339,7 +354,7 @@ class ServiceNotificationManager(
             cancelSyncTimeout()
             currentSyncState = PropagationState.STATE_IDLE
             currentSyncProgress = 0f
-            repostNotification(createNotification(lastNetworkStatus))
+            repostNotification()
         }
     }
 
@@ -420,7 +435,7 @@ class ServiceNotificationManager(
             if (currentSyncState !in
                 PropagationState.STATE_PATH_REQUESTED..PropagationState.STATE_RESPONSE_RECEIVED
             ) {
-                repostNotification(createNotification(lastNetworkStatus))
+                repostNotification()
             }
         }
     }
@@ -450,7 +465,7 @@ class ServiceNotificationManager(
                 return@post
             }
             lastNotifiedBattery = newBattery
-            repostNotification(createNotification(lastNetworkStatus))
+            repostNotification()
         }
     }
 
@@ -538,9 +553,11 @@ class ServiceNotificationManager(
      * @param call the live call, or null when no call is Active
      */
     fun setCallState(service: Service, call: ActiveCall?) {
-        if (activeCall == call) return
-        activeCall = call
-        Log.d(TAG, "Call active=${call != null}; re-asserting foreground notification")
+        synchronized(postLock) {
+            if (activeCall == call) return
+            activeCall = call
+            Log.d(TAG, "Call active=${call != null}; re-asserting foreground notification")
+        }
         startForeground(service)
     }
 
@@ -564,98 +581,149 @@ class ServiceNotificationManager(
      * @return true if foreground started successfully, false if it failed
      */
     fun startForeground(service: Service): Boolean {
-        this.service = service
-        var notification: Notification? = null
-        try {
-            notification = createNotification(state.networkStatus.get())
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Android 10+ requires explicit foreground service type
-                service.startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    foregroundTypes(),
-                )
-            } else {
-                // Android 9 and below
-                service.startForeground(NOTIFICATION_ID, notification)
-            }
-            Log.d(TAG, "Foreground service started successfully")
-            foregroundActive = true
-            return true
-        } catch (e: Exception) {
-            // Handle ForegroundServiceStartNotAllowedException and other exceptions
-            // This can happen when Android's time limits are exhausted
-            Log.e(TAG, "Failed to start foreground service: ${e.message}", e)
-
-            // Log specific handling for the time limit exception
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                e is android.app.ForegroundServiceStartNotAllowedException
-            ) {
-                Log.e(TAG, "Foreground service time limit exhausted. Service will run in background with limited capabilities.")
-                // Update state to reflect the issue - service is now vulnerable to being killed
-                state.networkStatus.set(
-                    "ERROR:" + context.getString(R.string.notif_error_foreground_not_allowed),
-                )
-            }
-
-            // startForeground() is a Binder call and can fail (process-teardown race,
-            // Android 14+ FGS type/permission checks). When it does, the previously
-            // posted notification stays exactly as it was. If this was the clear at the
-            // end of a call, that leftover is the ongoing-call (CallStyle) notification:
-            // an ONGOING, non-dismissible lock-screen chip that no later setCallState(null)
-            // will replace, because activeCall is already null and that call early-returns
-            // on `activeCall == call`. Post the notification directly (the same fallback
-            // repostNotification uses) so the stale call chip is swapped for the normal one.
-            //
-            // Gated on foregroundActive: only replace a notification the platform already
-            // attached to this foreground service. If the very first startForeground()
-            // failed, the service never entered the foreground; a notify() post there
-            // would be a standalone notification that stopForeground(STOP_FOREGROUND_REMOVE)
-            // cannot remove on shutdown, so it would linger. There is also no stale chip
-            // to replace in that case.
-            if (foregroundActive) {
-                notification?.let { posted ->
-                    runCatching { notificationManager.notify(NOTIFICATION_ID, posted) }
-                        .onFailure { Log.w(TAG, "notify() fallback after startForeground failure also failed", it) }
+        synchronized(postLock) {
+            this.service = service
+            val notification = createNotification(state.networkStatus.get())
+            val targetId =
+                if (activeCall != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    NOTIFICATION_ID_CALL
+                } else {
+                    NOTIFICATION_ID
                 }
-            }
-
-            // Service continues to run but not as foreground - it's now killable
-            return false
-        }
-    }
-
-    /**
-     * Repost a notification via [Service.startForeground] so it survives user dismissal
-     * on Android 13+. Falls back to [NotificationManager.notify] if the service reference
-     * is unavailable (should never happen in practice).
-     */
-    private fun repostNotification(notification: Notification) {
-        val svc = service
-        if (svc != null) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    svc.startForeground(
-                        NOTIFICATION_ID,
+                    // Android 10+ requires explicit foreground service type
+                    service.startForeground(
+                        targetId,
                         notification,
                         foregroundTypes(),
                     )
                 } else {
-                    svc.startForeground(NOTIFICATION_ID, notification)
+                    // Android 9 and below
+                    service.startForeground(targetId, notification)
+                }
+                Log.d(TAG, "Foreground service started successfully")
+                foregroundActive = true
+                foregroundNotificationId = targetId
+                return true
+            } catch (e: Exception) {
+                // Handle ForegroundServiceStartNotAllowedException and other exceptions
+                // This can happen when Android's time limits are exhausted
+                Log.e(TAG, "Failed to start foreground service: ${e.message}", e)
+
+                // Log specific handling for the time limit exception
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    e is android.app.ForegroundServiceStartNotAllowedException
+                ) {
+                    Log.e(TAG, "Foreground service time limit exhausted. Service will run in background with limited capabilities.")
+                    // Update state to reflect the issue - service is now vulnerable to being killed
+                    state.networkStatus.set(
+                        "ERROR:" + context.getString(R.string.notif_error_foreground_not_allowed),
+                    )
+                }
+
+                recoverFailedForegroundPostLocked(service, targetId, notification)
+                // Service continues to run but not as foreground - it's now killable
+                return false
+            }
+        }
+    }
+
+    /**
+     * Repost the current foreground notification through [Service.startForeground] so it
+     * survives user dismissal on Android 13+. Passing a sync-progress notification keeps
+     * its normal ID and does not displace an active CallStyle chip on API 31+. Falls back
+     * to [NotificationManager.notify] if the service reference is unavailable (should
+     * never happen in practice).
+     */
+    private fun repostNotification(syncNotification: Notification? = null) {
+        synchronized(postLock) {
+            if (syncNotification != null && activeCall != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                return
+            }
+            val targetId =
+                if (syncNotification != null) {
+                    NOTIFICATION_ID
+                } else if (activeCall != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    NOTIFICATION_ID_CALL
+                } else {
+                    NOTIFICATION_ID
+                }
+            val notification = syncNotification ?: createNotification(lastNetworkStatus)
+            val svc = service
+            if (svc != null) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        svc.startForeground(
+                            targetId,
+                            notification,
+                            foregroundTypes(),
+                        )
+                    } else {
+                        svc.startForeground(targetId, notification)
+                    }
+                    foregroundActive = true
+                    foregroundNotificationId = targetId
+                } catch (
+                    // startForeground() makes a Binder IPC call; if the system server's ProcessRecord
+                    // is null (race during process teardown) it throws a RemoteException that Parcel
+                    // re-wraps as RuntimeException on the client side — no more specific type exists.
+                    @Suppress("TooGenericExceptionCaught")
+                    e: RuntimeException,
+                ) {
+                    Log.w(TAG, "startForeground failed during process teardown", e)
+                    recoverFailedForegroundPostLocked(svc, targetId, notification)
+                }
+            } else {
+                notificationManager.notify(targetId, notification)
+            }
+        }
+    }
+
+    /**
+     * Best-effort recovery after a startForeground() call throws.
+     *
+     * - Same ID: replace the already-attached notification via notify().
+     * - Call chip being cleared (CALL_ID -> normal ID): the throwing startForeground()
+     *   never reached AMS's ID-switch cancellation, so stopForeground() must remove the
+     *   CallStyle entry; retry attaching the normal notification afterwards.
+     * - Other ID switches: leave the old attached notification (never a stale call chip in
+     *   the call-start case) rather than posting a standalone notification stopForeground
+     *   cannot clean up.
+     *
+     * The ID switch itself is the reliable clear path even when the new startForeground()
+     * succeeds: Android's ActiveServices cancels the previous foreground notification ID
+     * before posting the new notification. That clears the chip when the normal channel is
+     * blocked and the replacement is dropped by NotificationManagerService.
+     */
+    private fun recoverFailedForegroundPostLocked(
+        svc: Service,
+        targetId: Int,
+        notification: Notification,
+    ) {
+        if (!foregroundActive) return
+        val previousId = foregroundNotificationId
+        if (previousId == targetId) {
+            runCatching { notificationManager.notify(targetId, notification) }
+                .onFailure { Log.w(TAG, "notify() fallback after startForeground failure also failed", it) }
+            return
+        }
+        if (previousId == NOTIFICATION_ID_CALL && targetId == NOTIFICATION_ID) {
+            runCatching { svc.stopForeground(Service.STOP_FOREGROUND_REMOVE) }
+                .onFailure { Log.w(TAG, "stopForeground() could not remove stale call notification", it) }
+            foregroundActive = false
+            foregroundNotificationId = null
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    svc.startForeground(targetId, notification, foregroundTypes())
+                } else {
+                    svc.startForeground(targetId, notification)
                 }
                 foregroundActive = true
-            } catch (
-                // startForeground() makes a Binder IPC call; if the system server's ProcessRecord
-                // is null (race during process teardown) it throws a RemoteException that Parcel
-                // re-wraps as RuntimeException on the client side — no more specific type exists.
-                @Suppress("TooGenericExceptionCaught")
-                e: RuntimeException,
-            ) {
-                Log.w(TAG, "startForeground failed during process teardown, falling back to notify", e)
-                notificationManager.notify(NOTIFICATION_ID, notification)
+                foregroundNotificationId = targetId
+            } catch (e: Exception) {
+                Log.w(TAG, "Retry startForeground after removing stale call notification failed", e)
             }
-        } else {
-            notificationManager.notify(NOTIFICATION_ID, notification)
         }
     }
 

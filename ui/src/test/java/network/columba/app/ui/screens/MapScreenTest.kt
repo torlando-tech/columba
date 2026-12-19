@@ -7,10 +7,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import network.columba.app.ui.model.ContactMarker
 import network.columba.app.ui.R
+import network.columba.app.viewmodel.UiMessage
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -577,9 +580,81 @@ class MapScreenTest {
         assertEquals(0, http)
         assertEquals(0, navigate)
     }
+
+    @Test
+    fun `pending focus waits while markers are not ready even with stale target`() {
+        val stale = pendingFocusMarker("abc12345")
+        val outcome = resolvePendingFocus("abc12345", markersReady = false, markers = listOf(stale))
+
+        assertEquals(PendingFocusOutcome.Wait, outcome)
+    }
+
+    @Test
+    fun `pending focus waits for missing destination until fresh session result`() {
+        val outcome = resolvePendingFocus("missing", markersReady = false, markers = emptyList())
+
+        assertEquals(PendingFocusOutcome.Wait, outcome)
+    }
+
+    @Test
+    fun `pending focus finds fresh marker case-insensitively`() {
+        val marker = pendingFocusMarker("abc12345", latitude = 12.5, longitude = 34.5)
+        val outcome = resolvePendingFocus("ABC12345", markersReady = true, markers = listOf(marker))
+
+        assertTrue(outcome is PendingFocusOutcome.Focus)
+        assertEquals(marker, (outcome as PendingFocusOutcome.Focus).marker)
+    }
+
+    @Test
+    fun `missing destination is eventually consumed once`() {
+        var pendingFocus: String? = "missing"
+        var consumed = 0
+
+        fun resolveFromEffect(
+            ready: Boolean,
+            markers: List<ContactMarker>,
+        ) {
+            val hash = pendingFocus ?: return
+            when (val outcome = resolvePendingFocus(hash, ready, markers)) {
+                PendingFocusOutcome.Wait -> Unit
+                PendingFocusOutcome.ConsumeMissing,
+                is PendingFocusOutcome.Focus,
+                -> {
+                    consumed++
+                    pendingFocus = null
+                }
+            }
+        }
+
+        // Stale pre-resume list matching the target must not drive or consume focus.
+        resolveFromEffect(ready = false, markers = listOf(pendingFocusMarker("missing")))
+        assertEquals(0, consumed)
+
+        // Fresh empty result of the resumed session consumes the missing target once.
+        resolveFromEffect(ready = true, markers = emptyList())
+        assertEquals(1, consumed)
+        assertNull(pendingFocus)
+
+        // An identical result or focus retry after consumption does nothing.
+        resolveFromEffect(ready = true, markers = emptyList())
+        assertEquals(1, consumed)
+        assertNull(pendingFocus)
+    }
 }
 
 // ========== Helper Functions ==========
+
+private fun pendingFocusMarker(
+    hash: String,
+    latitude: Double = 37.7749,
+    longitude: Double = -122.4194,
+): ContactMarker =
+    ContactMarker(
+        destinationHash = hash,
+        displayName = UiMessage.Raw("Test Peer"),
+        latitude = latitude,
+        longitude = longitude,
+    )
 
 /**
  * Create a test FocusInterfaceDetails with specified parameters.

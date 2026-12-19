@@ -19,8 +19,10 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -30,8 +32,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import network.columba.app.R
 import network.columba.app.data.db.dao.AnnounceDao
+import network.columba.app.data.db.dao.ConversationPeerNameLookup
 import network.columba.app.data.db.dao.ReceivedLocationDao
 import network.columba.app.data.db.entity.ReceivedLocationEntity
+import network.columba.app.data.model.EnrichedContact
 import network.columba.app.data.model.MapAnnounceLookup
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.OfflineMapRegionRepository
@@ -50,6 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Unit tests for MapViewModel.
@@ -549,6 +554,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(2, state.contactMarkers.size)
@@ -600,6 +608,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(1, state.contactMarkers.size)
@@ -628,6 +639,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertFalse(state.isLoading)
@@ -654,6 +668,9 @@ class MapViewModelTest {
                     reticulumProtocol,
                     interfaceFirstSeenDao,
                 )
+
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
 
             viewModel.state.test {
                 val state = awaitItem()
@@ -737,6 +754,8 @@ class MapViewModelTest {
                     reticulumProtocol,
                     interfaceFirstSeenDao,
                 )
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
             val newLocation = createMockLocation(40.7128, -74.0060) // New York
 
             viewModel.state.test {
@@ -794,6 +813,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(50, state.contactMarkers.size)
@@ -841,6 +863,9 @@ class MapViewModelTest {
                     reticulumProtocol,
                     interfaceFirstSeenDao,
                 )
+
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
 
             viewModel.state.test {
                 val state = awaitItem()
@@ -1380,6 +1405,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 // Marker should be present initially
                 val initial = awaitItem()
@@ -1520,6 +1548,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(1, state.contactMarkers.size)
@@ -1564,6 +1595,9 @@ class MapViewModelTest {
                     reticulumProtocol,
                     interfaceFirstSeenDao,
                 )
+
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
 
             viewModel.state.test {
                 val state = awaitItem()
@@ -1630,6 +1664,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(1, state.contactMarkers.size)
@@ -1687,6 +1724,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(1, state.contactMarkers.size)
@@ -1743,6 +1783,9 @@ class MapViewModelTest {
                     interfaceFirstSeenDao,
                 )
 
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(1, state.contactMarkers.size)
@@ -1797,6 +1840,9 @@ class MapViewModelTest {
                     reticulumProtocol,
                     interfaceFirstSeenDao,
                 )
+
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
 
             viewModel.state.test {
                 val state = awaitItem()
@@ -2258,6 +2304,449 @@ class MapViewModelTest {
 
             assertEquals("second", viewModel.pendingFocusContact.value)
         }
+
+    @Test
+    fun `disabled periodic refresh does not poll when map owner resumes`() =
+        runTest {
+            MapViewModel.enablePeriodicRefresh = false
+            viewModel = createViewModel()
+
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+            advanceTimeBy(60_000L)
+            runCurrent()
+
+            val state = viewModel.state.value
+            assertTrue(state.contactMarkersReady)
+            assertTrue(state.contactMarkers.isEmpty())
+            assertFalse(state.isLoading)
+            coVerify(exactly = 0) { reticulumProtocol.getDiscoveredInterfaces() }
+        }
+
+    @Test
+    fun `hidden map has zero marker subscriptions and ignores announcements`() =
+        runTest {
+            val locationsSource = MutableStateFlow(listOf(receivedLocation("hash1")))
+            val contactsSource = MutableStateFlow(listOf(testContact("hash1", "Alice")))
+            val announcesSource = MutableStateFlow(emptyList<MapAnnounceLookup>())
+            val conversationSource = MutableStateFlow(emptyList<ConversationPeerNameLookup>())
+            val locationActive = AtomicInteger()
+            val contactActive = AtomicInteger()
+            val announceActive = AtomicInteger()
+            val conversationActive = AtomicInteger()
+            val announceEmissions = AtomicInteger()
+
+            every { receivedLocationDao.getLatestLocationsPerSenderUnfiltered() } returns
+                trackedActiveFlow(locationsSource, locationActive)
+            every { contactRepository.getEnrichedContacts() } returns
+                trackedActiveFlow(contactsSource, contactActive)
+            every { announceDao.getAnnouncesForLocationSenders() } returns
+                trackedActiveFlow(announcesSource, announceActive, announceEmissions)
+            every { conversationDao.getAllPeerNameLookups() } returns
+                trackedActiveFlow(conversationSource, conversationActive)
+
+            viewModel = createViewModel()
+            runCurrent()
+
+            assertEquals(0, locationActive.get())
+            assertEquals(0, contactActive.get())
+            assertEquals(0, announceActive.get())
+            assertEquals(0, conversationActive.get())
+            assertEquals(0, announceEmissions.get())
+            val stateBeforeAnnounces = viewModel.state.value
+            assertTrue(stateBeforeAnnounces.contactMarkers.isEmpty())
+            assertFalse(stateBeforeAnnounces.contactMarkersReady)
+
+            repeat(100) { index ->
+                announcesSource.value =
+                    listOf(
+                        testAnnounce("unrelated-$index", "Peer $index"),
+                    )
+            }
+            runCurrent()
+
+            assertEquals(0, locationActive.get())
+            assertEquals(0, announceActive.get())
+            assertEquals(0, announceEmissions.get())
+            val stateAfterAnnounces = viewModel.state.value
+            assertTrue(stateAfterAnnounces.contactMarkers.isEmpty())
+            assertFalse(stateAfterAnnounces.contactMarkersReady)
+        }
+
+    @Test
+    fun `resumed owners share one session and last pause cancels subscriptions`() =
+        runTest {
+            val locationsSource = MutableStateFlow(listOf(receivedLocation("hash1")))
+            val contactsSource = MutableStateFlow(listOf(testContact("hash1", "Alice")))
+            val announcesSource = MutableStateFlow(emptyList<MapAnnounceLookup>())
+            val conversationSource = MutableStateFlow(emptyList<ConversationPeerNameLookup>())
+            val locationActive = AtomicInteger()
+            val contactActive = AtomicInteger()
+            val announceActive = AtomicInteger()
+            val conversationActive = AtomicInteger()
+
+            every { receivedLocationDao.getLatestLocationsPerSenderUnfiltered() } returns
+                trackedActiveFlow(locationsSource, locationActive)
+            every { contactRepository.getEnrichedContacts() } returns
+                trackedActiveFlow(contactsSource, contactActive)
+            every { announceDao.getAnnouncesForLocationSenders() } returns
+                trackedActiveFlow(announcesSource, announceActive)
+            every { conversationDao.getAllPeerNameLookups() } returns
+                trackedActiveFlow(conversationSource, conversationActive)
+
+            viewModel = createViewModel()
+            runCurrent()
+            assertEquals(0, locationActive.get())
+            assertEquals(0, announceActive.get())
+
+            viewModel.setPollingOwnerResumed("MAP", true)
+            viewModel.setPollingOwnerResumed("MAP_FOCUS", true)
+            runCurrent()
+
+            assertEquals(1, locationActive.get())
+            assertEquals(1, contactActive.get())
+            assertEquals(1, announceActive.get())
+            assertEquals(1, conversationActive.get())
+            assertTrue(viewModel.state.value.contactMarkersReady)
+            assertEquals(1, viewModel.state.value.contactMarkers.size)
+
+            // Disposing either owner leaves the other resumed with the same single session.
+            viewModel.setPollingOwnerResumed("MAP", false)
+            runCurrent()
+            assertEquals(1, locationActive.get())
+            assertEquals(1, announceActive.get())
+            assertTrue(viewModel.state.value.contactMarkersReady)
+
+            contactsSource.value = listOf(testContact("hash1", "Alice Updated"))
+            runCurrent()
+            val updatedMarkers = viewModel.state.value.contactMarkers
+            val updatedMarker = updatedMarkers.single()
+            assertEquals(UiMessage.Raw("Alice Updated"), updatedMarker.displayName)
+
+            // Last pause cancels every active DAO subscription and resets readiness.
+            viewModel.setPollingOwnerResumed("MAP_FOCUS", false)
+            runCurrent()
+            assertEquals(0, locationActive.get())
+            assertEquals(0, contactActive.get())
+            assertEquals(0, announceActive.get())
+            assertEquals(0, conversationActive.get())
+            assertFalse(viewModel.state.value.contactMarkersReady)
+        }
+
+    @Test
+    fun `visible empty map skips enrichment until locations arrive and cancels on deletion`() =
+        runTest {
+            val locationsSource = MutableStateFlow(emptyList<ReceivedLocationEntity>())
+            val contactsSource = MutableStateFlow(listOf(testContact("hash1", "Alice")))
+            val announcesSource = MutableStateFlow(emptyList<MapAnnounceLookup>())
+            val conversationSource = MutableStateFlow(emptyList<ConversationPeerNameLookup>())
+            val locationActive = AtomicInteger()
+            val contactActive = AtomicInteger()
+            val announceActive = AtomicInteger()
+            val conversationActive = AtomicInteger()
+
+            every { receivedLocationDao.getLatestLocationsPerSenderUnfiltered() } returns
+                trackedActiveFlow(locationsSource, locationActive)
+            every { contactRepository.getEnrichedContacts() } returns
+                trackedActiveFlow(contactsSource, contactActive)
+            every { announceDao.getAnnouncesForLocationSenders() } returns
+                trackedActiveFlow(announcesSource, announceActive)
+            every { conversationDao.getAllPeerNameLookups() } returns
+                trackedActiveFlow(conversationSource, conversationActive)
+
+            viewModel = createViewModel()
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
+            assertEquals(1, locationActive.get())
+            assertEquals(1, contactActive.get())
+            assertEquals(0, announceActive.get())
+            assertEquals(0, conversationActive.get())
+            val emptyState = viewModel.state.value
+            assertTrue(emptyState.contactMarkers.isEmpty())
+            assertFalse(emptyState.isLoading)
+            assertTrue(emptyState.contactMarkersReady)
+
+            // First location starts enrichment.
+            locationsSource.value = listOf(receivedLocation("hash1", latitude = 37.7))
+            runCurrent()
+            assertEquals(1, announceActive.get())
+            assertEquals(1, conversationActive.get())
+            val firstMarkers = viewModel.state.value.contactMarkers
+            val first = firstMarkers.single()
+            assertEquals(UiMessage.Raw("Alice"), first.displayName)
+            assertEquals(37.7, first.latitude, 0.0001)
+            assertEquals(MarkerState.FRESH, first.state)
+
+            // Repeated coordinates update markers without multiplying subscriptions.
+            locationsSource.value = listOf(receivedLocation("hash1", latitude = 38.5))
+            runCurrent()
+            assertEquals(1, locationActive.get())
+            assertEquals(1, announceActive.get())
+            assertEquals(1, conversationActive.get())
+            val coordinateMarkers = viewModel.state.value.contactMarkers
+            val coordinateMarker = coordinateMarkers.single()
+            assertEquals(38.5, coordinateMarker.latitude, 0.0001)
+
+            // New announce icon and renamed contact update the visible marker.
+            announcesSource.value = listOf(testAnnounce("hash1", "Bob", iconName = "car"))
+            runCurrent()
+            val iconMarkers = viewModel.state.value.contactMarkers
+            val iconMarker = iconMarkers.single()
+            assertEquals("car", iconMarker.iconName)
+            assertEquals(1, announceActive.get())
+
+            contactsSource.value = listOf(testContact("hash1", "Renamed Alice"))
+            runCurrent()
+            val renamedMarkers = viewModel.state.value.contactMarkers
+            val renamedMarker = renamedMarkers.single()
+            assertEquals(UiMessage.Raw("Renamed Alice"), renamedMarker.displayName)
+            assertEquals(1, announceActive.get())
+
+            // Last deletion clears markers and cancels enrichment.
+            locationsSource.value = emptyList()
+            runCurrent()
+            assertEquals(0, announceActive.get())
+            assertEquals(0, conversationActive.get())
+            assertEquals(1, locationActive.get())
+            val deletedState = viewModel.state.value
+            assertTrue(deletedState.contactMarkers.isEmpty())
+            assertTrue(deletedState.contactMarkersReady)
+        }
+
+    @Test
+    fun `visible markers preserve appearance precedence mixed-case lookup expiry filtering and dedup`() =
+        runTest {
+            val now = System.currentTimeMillis()
+            val locationsSource =
+                MutableStateFlow(
+                    listOf(
+                        // Latest timestamp wins dedup within case-insensitive sender group.
+                        receivedLocation(
+                            senderHash = "ABCDEF12",
+                            timestamp = now,
+                            appearanceJson =
+                                """{"icon_name":"telemetry","foreground_color":"111111","background_color":"222222"}""",
+                        ),
+                        receivedLocation(
+                            senderHash = "abcdef12",
+                            latitude = 40.0,
+                            timestamp = now - 1_000L,
+                        ),
+                        receivedLocation(
+                            senderHash = "FEDCBA98",
+                            timestamp = now,
+                        ),
+                        receivedLocation(
+                            senderHash = "HASH1234",
+                            timestamp = now,
+                        ),
+                        // Expired past grace period must be filtered out.
+                        receivedLocation(
+                            senderHash = "expiredHash",
+                            timestamp = now - 2 * 3_600_000L,
+                            expiresAt = now - 2 * 3_600_000L,
+                        ),
+                    ),
+                )
+            val contactsSource =
+                MutableStateFlow(
+                    listOf(
+                        testContact("abcdef12", "Mixed Contact"),
+                    ),
+                )
+            val announcesSource =
+                MutableStateFlow(
+                    listOf(
+                        testAnnounce("AbCdEf12", "Announced Peer", iconName = "announce"),
+                        testAnnounce("fedcba98", "", iconName = "announce-icon"),
+                    ),
+                )
+            val conversationSource =
+                MutableStateFlow(
+                    listOf(
+                        ConversationPeerNameLookup("fedcba98", "Conversation Peer"),
+                    ),
+                )
+
+            every { receivedLocationDao.getLatestLocationsPerSenderUnfiltered() } returns locationsSource
+            every { contactRepository.getEnrichedContacts() } returns contactsSource
+            every { announceDao.getAnnouncesForLocationSenders() } returns announcesSource
+            every { conversationDao.getAllPeerNameLookups() } returns conversationSource
+
+            viewModel = createViewModel()
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
+            val markers = viewModel.state.value.contactMarkers
+            val markersByHash = markers.associateBy { it.destinationHash.lowercase() }
+            assertEquals(3, markersByHash.size)
+            assertFalse(markersByHash.containsKey("expiredhash"))
+
+            val mixed = markersByHash.getValue("abcdef12")
+            assertEquals("ABCDEF12", mixed.destinationHash)
+            assertEquals(UiMessage.Raw("Mixed Contact"), mixed.displayName)
+            assertEquals("telemetry", mixed.iconName)
+            assertEquals("111111", mixed.iconForegroundColor)
+            assertEquals("222222", mixed.iconBackgroundColor)
+            assertEquals(37.7749, mixed.latitude, 0.0001)
+            assertNotNull(mixed.publicKey)
+
+            val conversation = markersByHash.getValue("fedcba98")
+            assertEquals(UiMessage.Raw("Conversation Peer"), conversation.displayName)
+            assertEquals("announce-icon", conversation.iconName)
+
+            val fallback = markersByHash.getValue("hash1234")
+            assertEquals(
+                UiMessage.Text(R.string.map_marker_peer_fallback, listOf("HASH1234")),
+                fallback.displayName,
+            )
+        }
+
+    @Test
+    fun `resume reads fresh room data after hidden peer changes and restarts readiness`() =
+        runTest {
+            val locationsSource =
+                MutableStateFlow(listOf(receivedLocation("hash1"), receivedLocation("hash2")))
+            val contactsSource =
+                MutableStateFlow(
+                    listOf(
+                        testContact("hash1", "Alice"),
+                        testContact("hash2", "Bob"),
+                    ),
+                )
+            val announcesSource = MutableStateFlow(emptyList<MapAnnounceLookup>())
+            val conversationSource = MutableStateFlow(emptyList<ConversationPeerNameLookup>())
+            val announceActive = AtomicInteger()
+
+            every { receivedLocationDao.getLatestLocationsPerSenderUnfiltered() } returns locationsSource
+            every { contactRepository.getEnrichedContacts() } returns contactsSource
+            every { announceDao.getAnnouncesForLocationSenders() } returns
+                trackedActiveFlow(announcesSource, announceActive)
+            every { conversationDao.getAllPeerNameLookups() } returns conversationSource
+
+            viewModel = createViewModel()
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+
+            assertEquals(2, viewModel.state.value.contactMarkers.size)
+            assertTrue(viewModel.state.value.contactMarkersReady)
+            // Read back from the visible session's first fresh marker result.
+
+            // Hide the map and change peers while closed.
+            viewModel.setPollingOwnerResumed("MAP", false)
+            runCurrent()
+            assertFalse(viewModel.state.value.contactMarkersReady)
+            contactsSource.value =
+                listOf(
+                    testContact("hash1", "Alice Renamed"),
+                    testContact("hash3", "Carol"),
+                )
+            locationsSource.value = listOf(receivedLocation("hash1"), receivedLocation("hash3"))
+            announcesSource.value = listOf(testAnnounce("hash3", "Bob Announce", iconName = "icon3"))
+            runCurrent()
+            assertEquals(0, announceActive.get())
+
+            // Resume reads current Room-backed flows immediately, even without new announces.
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+            assertEquals(1, announceActive.get())
+            assertTrue(viewModel.state.value.contactMarkersReady)
+
+            val resumedMarkers = viewModel.state.value.contactMarkers
+            val resumedByHash = resumedMarkers.associateBy { it.destinationHash.lowercase() }
+            assertEquals(setOf("hash1", "hash3"), resumedByHash.keys)
+            val hash1Marker = resumedByHash.getValue("hash1")
+            assertEquals(UiMessage.Raw("Alice Renamed"), hash1Marker.displayName)
+            val hash3Marker = resumedByHash.getValue("hash3")
+            assertEquals(UiMessage.Raw("Carol"), hash3Marker.displayName)
+            assertEquals("icon3", hash3Marker.iconName)
+
+            // Pause and resume an unchanged marker list: readiness still cycles so focus retries.
+            viewModel.setPollingOwnerResumed("MAP", false)
+            runCurrent()
+            assertFalse(viewModel.state.value.contactMarkersReady)
+            val snapshot = viewModel.state.value.contactMarkers
+
+            viewModel.setPollingOwnerResumed("MAP", true)
+            runCurrent()
+            assertTrue(viewModel.state.value.contactMarkersReady)
+            val resumedUnchanged = viewModel.state.value.contactMarkers
+            assertEquals(snapshot, resumedUnchanged)
+        }
+
+    private fun createViewModel(): MapViewModel =
+        MapViewModel(
+            savedStateHandle,
+            contactRepository,
+            receivedLocationDao,
+            locationSharingManager,
+            announceDao,
+            conversationDao,
+            settingsRepository,
+            mapTileSourceManager,
+            telemetryCollectorManager,
+            offlineMapRegionRepository,
+            reticulumProtocol,
+            interfaceFirstSeenDao,
+        )
+
+    private fun <T> trackedActiveFlow(
+        source: Flow<T>,
+        active: AtomicInteger,
+        emissions: AtomicInteger? = null,
+    ): Flow<T> =
+        flow {
+            active.incrementAndGet()
+            try {
+                source.collect { value ->
+                    emissions?.incrementAndGet()
+                    emit(value)
+                }
+            } finally {
+                active.decrementAndGet()
+            }
+        }
+
+    private fun receivedLocation(
+        senderHash: String,
+        latitude: Double = 37.7749,
+        longitude: Double = -122.4194,
+        timestamp: Long = System.currentTimeMillis(),
+        expiresAt: Long? = null,
+        appearanceJson: String? = null,
+    ) = ReceivedLocationEntity(
+        id = "loc-$senderHash-$latitude-$longitude",
+        senderHash = senderHash,
+        latitude = latitude,
+        longitude = longitude,
+        accuracy = 10f,
+        timestamp = timestamp,
+        expiresAt = expiresAt,
+        receivedAt = timestamp,
+        appearanceJson = appearanceJson,
+    )
+
+    private fun testContact(
+        destinationHash: String,
+        displayName: String,
+    ): EnrichedContact =
+        TestFactories.createEnrichedContact(
+            destinationHash = destinationHash,
+            displayName = displayName,
+        )
+
+    private fun testAnnounce(
+        destinationHash: String,
+        peerName: String,
+        iconName: String? = null,
+    ): MapAnnounceLookup =
+        MapAnnounceLookup(
+            destinationHash = destinationHash,
+            peerName = peerName,
+            publicKey = ByteArray(32),
+            iconName = iconName,
+        )
 
     // Helper function to create mock Location
     // Location is an Android framework class that requires relaxed mocking

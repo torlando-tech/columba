@@ -48,6 +48,7 @@ internal fun MapBinding(
                 hasLocationPermission = mapState.hasLocationPermission,
                 contactMarkers = mapState.contactMarkers,
                 isLoading = mapState.isLoading,
+                contactMarkersReady = mapState.contactMarkersReady,
                 isSharing = mapState.isSharing,
                 activeSessions = mapState.activeSessions,
                 mapStyleResult = mapState.mapStyleResult,

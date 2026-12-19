@@ -62,6 +62,48 @@ class MapPollingLifecycleBindingTest {
     }
 
     @Test
+    fun `disposing one overlapping binding leaves the other active`() {
+        val firstLifecycleOwner = TestLifecycleOwner(initialState = Lifecycle.State.RESUMED)
+        val secondLifecycleOwner = TestLifecycleOwner(initialState = Lifecycle.State.RESUMED)
+        val firstBound = mutableStateOf(true)
+        val firstEvents = mutableListOf<Pair<Any, Boolean>>()
+        val secondEvents = mutableListOf<Pair<Any, Boolean>>()
+
+        composeRule.setContent {
+            if (firstBound.value) {
+                CompositionLocalProvider(LocalLifecycleOwner provides firstLifecycleOwner) {
+                    MapPollingLifecycleBinding { ownerId, resumed ->
+                        firstEvents += ownerId to resumed
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalLifecycleOwner provides secondLifecycleOwner) {
+                MapPollingLifecycleBinding { ownerId, resumed ->
+                    secondEvents += ownerId to resumed
+                }
+            }
+        }
+
+        composeRule.runOnIdle {
+            assertEquals(listOf(true), firstEvents.map { it.second })
+            assertEquals(listOf(true), secondEvents.map { it.second })
+            firstBound.value = false
+        }
+        composeRule.runOnIdle {
+            assertEquals(listOf(true, false), firstEvents.map { it.second })
+            assertEquals(listOf(true), secondEvents.map { it.second })
+            secondLifecycleOwner.currentState = Lifecycle.State.STARTED
+        }
+        composeRule.runOnIdle {
+            assertEquals(listOf(true, false), secondEvents.map { it.second })
+            secondLifecycleOwner.currentState = Lifecycle.State.RESUMED
+        }
+        composeRule.runOnIdle {
+            assertEquals(listOf(true, false, true), secondEvents.map { it.second })
+        }
+    }
+
+    @Test
     fun `overlapping bindings retain independent owner tokens`() {
         val firstLifecycleOwner = TestLifecycleOwner(initialState = Lifecycle.State.RESUMED)
         val secondLifecycleOwner = TestLifecycleOwner(initialState = Lifecycle.State.RESUMED)

@@ -671,30 +671,30 @@ fun MapScreen(
         }
     }
     // Animate camera to a contact marker requested via "Locate on Map".
-    // Uses contactMarkers as a key so it retries when markers load from the database.
-    LaunchedEffect(pendingFocus, mapLibreMap, state.contactMarkers) {
+    // Waits for the fresh marker result of the current resumed session so a
+    // stale pre-pause marker list cannot drive or consume focus.
+    LaunchedEffect(pendingFocus, mapLibreMap, state.contactMarkers, state.contactMarkersReady) {
         val hash = pendingFocus ?: return@LaunchedEffect
         val map = mapLibreMap ?: return@LaunchedEffect
-        val marker =
-            state.contactMarkers.find {
-                it.destinationHash.equals(hash, ignoreCase = true)
-            }
-        marker?.let {
-            val cameraPosition =
-                CameraPosition
-                    .Builder()
-                    .target(LatLng(it.latitude, it.longitude))
-                    .zoom(15.0)
-                    .build()
-            map.animateCamera(CameraUpdateFactory.newCameraPosition(cameraPosition))
-            isInitialPositionSet = true
-            hasInitiallyCentered = true
-            actions.consumePendingFocus()
-        } ?: run {
-            // Markers loaded but contact not found — stop waiting to avoid stale focus.
-            // Don't set hasInitiallyCentered so GPS LaunchedEffect can still recover camera.
-            if (state.contactMarkers.isNotEmpty() || !state.isLoading) {
+        when (val outcome = resolvePendingFocus(hash, state.contactMarkersReady, state.contactMarkers)) {
+            PendingFocusOutcome.Wait -> Unit
+            PendingFocusOutcome.ConsumeMissing -> {
+                // Fresh markers loaded but contact not found — stop waiting to avoid stale focus.
+                // Don't set hasInitiallyCentered so GPS LaunchedEffect can still recover camera.
                 isInitialPositionSet = true
+                actions.consumePendingFocus()
+            }
+            is PendingFocusOutcome.Focus -> {
+                val marker = outcome.marker
+                val cameraPosition =
+                    CameraPosition
+                        .Builder()
+                        .target(LatLng(marker.latitude, marker.longitude))
+                        .zoom(15.0)
+                        .build()
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(cameraPosition))
+                isInitialPositionSet = true
+                hasInitiallyCentered = true
                 actions.consumePendingFocus()
             }
         }

@@ -10,6 +10,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,8 +18,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -30,6 +35,7 @@ import network.columba.app.R
 import network.columba.app.data.db.dao.AnnounceDao
 import network.columba.app.data.db.dao.ReceivedLocationDao
 import network.columba.app.data.model.EnrichedContact
+import network.columba.app.data.model.MapAnnounceLookup
 import network.columba.app.data.model.MapStylePreference
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.OfflineMapRegionRepository
@@ -63,6 +69,8 @@ data class MapState(
     val hasUserDismissedPermissionSheet: Boolean = false,
     val contactMarkers: List<ContactMarker> = emptyList(),
     val isLoading: Boolean = true,
+    /** True after the current resumed map session emitted its first fresh marker result */
+    val contactMarkersReady: Boolean = false,
     val errorMessage: String? = null,
     val isSharing: Boolean = false,
     val activeSessions: List<SharingSession> = emptyList(),
@@ -217,6 +225,12 @@ class MapViewModel
         // Track exact resumed owners so disposal of one destination cannot pause another.
         private val resumedPollingOwners = MutableStateFlow<Set<Any>>(emptySet())
 
+        // Marker work runs only while at least one MapScreen owner is resumed.
+        private val isMapVisible: Flow<Boolean> =
+            resumedPollingOwners
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+
         /** Updates periodic polling ownership for one MapScreen composition. */
         fun setPollingOwnerResumed(
             ownerId: Any,
@@ -234,17 +248,11 @@ class MapViewModel
         private val _pendingFocusContact = MutableStateFlow<String?>(null)
         val pendingFocusContact: StateFlow<String?> = _pendingFocusContact.asStateFlow()
 
-        // Contacts from repository (exposed for ShareLocationBottomSheet)
-        // Use Lazily instead of WhileSubscribed to prevent flow cancellation when switching tabs
-        // This ensures markers are immediately available when returning to the map
-        val contacts: StateFlow<List<EnrichedContact>> =
-            contactRepository
-                .getEnrichedContacts()
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.Lazily,
-                    initialValue = emptyList(),
-                )
+        // Contacts from repository (exposed for ShareLocationBottomSheet).
+        // The visible map session owns the repository subscription, updates this
+        // cache, and cancels the subscription on last pause.
+        private val _contacts = MutableStateFlow<List<EnrichedContact>>(emptyList())
+        val contacts: StateFlow<List<EnrichedContact>> = _contacts.asStateFlow()
 
         // User-facing feedback from location-sharing actions. Fires when
         // `LocationSharingManager` refuses an outbound share (master-gate
@@ -300,149 +308,25 @@ class MapViewModel
             // DataStore is still written to in dismissLocationPermissionSheet() for consistency
             // with MainActivity's reset logic, but we don't need to collect from it.
 
-            // Collect received locations and convert to markers
-            // Combines with both contacts and announces for display name lookup
-            // Uses unfiltered query - filtering for stale/expired done in ViewModel
-            // Refresh trigger causes periodic recalculation of staleness
-            // Uses enriched announces (with icon data from peer_icons table) for marker display
+            // Collect received locations and convert to markers only while a
+            // resumed MapScreen owns the map. Hidden maps keep no marker DAO
+            // subscriptions (received locations, announces, conversation names).
             viewModelScope.launch {
-                combine(
-                    receivedLocationDao.getLatestLocationsPerSenderUnfiltered(),
-                    contacts,
-                    announceDao.getAnnouncesForLocationSenders(),
-                    // Conversation peerNames — covers the case where we've
-                    // chatted with a peer (so the conversation row has a
-                    // real name) but the peer isn't in contacts and the
-                    // announce has aged out of the announces table. Without
-                    // this fallback the marker label drops to "Peer 1A2B3C4D"
-                    // (the formatted-hash placeholder).
-                    conversationDao.getAllPeerNameLookups(),
-                    _refreshTrigger,
-                ) { args ->
-                    @Suppress("UNCHECKED_CAST")
-                    val locations =
-                        args[0] as List<network.columba.app.data.db.entity.ReceivedLocationEntity>
-                    @Suppress("UNCHECKED_CAST")
-                    val contactList = args[1] as List<EnrichedContact>
-                    @Suppress("UNCHECKED_CAST")
-                    val announceList = args[2] as List<network.columba.app.data.model.MapAnnounceLookup>
-                    @Suppress("UNCHECKED_CAST")
-                    val conversationPeerNames =
-                        args[3] as List<network.columba.app.data.db.dao.ConversationPeerNameLookup>
-
-                    val currentTime = System.currentTimeMillis()
-                    val localHashes = telemetryCollectorManager.getLocalIdentityHashes()
-
-                    // Create lookup maps from contacts
-                    val contactMap = contactList.associateBy { it.destinationHash }
-                    val contactMapLower = contactList.associateBy { it.destinationHash.lowercase() }
-
-                    // Create lookup maps from announces (for name fallback and icon data)
-                    val announceMap = announceList.associateBy { it.destinationHash }
-                    val announceMapLower = announceList.associateBy { it.destinationHash.lowercase() }
-
-                    // Lookup map from conversations (case-insensitive only —
-                    // we already lowercase-normalize senderHash on the
-                    // receive side in LocationSharingManager).
-                    val conversationNameMapLower =
-                        conversationPeerNames.associate { it.peerHash.lowercase() to it.peerName }
-
-                    Log.d(
-                        TAG,
-                        "Processing ${locations.size} locations, ${contactList.size} contacts, " +
-                            "${announceList.size} announces, ${conversationPeerNames.size} conversation names",
-                    )
-
-                    locations
-                        .mapNotNull { loc ->
-                            // Ignore self-echo telemetry entries from collector streams.
-                            val senderHash = loc.senderHash.lowercase()
-                            val isSelfEcho = localHashes.any { localHash -> senderHash == localHash }
-                            if (isSelfEcho) {
-                                return@mapNotNull null
-                            }
-
-                            // Calculate marker state - returns null if marker should be hidden
-                            // Use sender emission timestamp for freshness/staleness semantics:
-                            // a coordinate emitted long ago should be treated as stale,
-                            // even if it was received only recently.
-                            val markerState =
-                                calculateMarkerState(
-                                    timestamp = loc.timestamp,
-                                    expiresAt = loc.expiresAt,
-                                    currentTime = currentTime,
-                                ) ?: return@mapNotNull null
-
-                            // Look up announce for icon data and name fallback
-                            val announce =
-                                announceMap[loc.senderHash]
-                                    ?: announceMapLower[loc.senderHash.lowercase()]
-
-                            // Name resolution chain — must match the order
-                            // PeerNameResolver.resolve uses elsewhere
-                            // (MessageCollector, ServicePersistenceManager):
-                            //   1. Contact custom nickname / display name
-                            //   2. Announce peer name (network broadcast)
-                            //   3. Conversation peer name (snapshot from
-                            //      when MessageCollector saved the row)
-                            //   4. Formatted hash fallback (`"Peer 1A2B3C4D"`
-                            //      uppercase) — matches PeerNameResolver's
-                            //      formatHashAsFallback, NOT a raw
-                            //      `senderHash.take(8)` lowercase prefix,
-                            //      which used to leak through and read as
-                            //      "ugly hex" in the marker label.
-                            val senderHashLower = loc.senderHash.lowercase()
-                            val fallbackName: UiMessage =
-                                if (loc.senderHash.length >= 8) {
-                                    UiMessage.Text(
-                                        R.string.map_marker_peer_fallback,
-                                        listOf(loc.senderHash.take(8).uppercase()),
-                                    )
-                                } else {
-                                    UiMessage.Text(R.string.map_marker_unknown_peer)
-                                }
-                            val displayName: UiMessage =
-                                contactMap[loc.senderHash]?.displayName?.let { UiMessage.Raw(it) }
-                                    ?: contactMapLower[senderHashLower]?.displayName?.let { UiMessage.Raw(it) }
-                                    ?: announce?.peerName?.takeIf { it.isNotBlank() }?.let { UiMessage.Raw(it) }
-                                    ?: conversationNameMapLower[senderHashLower]?.let { UiMessage.Raw(it) }
-                                    ?: fallbackName
-
-                            if (displayName == fallbackName) {
-                                Log.w(
-                                    TAG,
-                                    "No name found for senderHash: ${loc.senderHash} — " +
-                                        "no contact, announce, or conversation match",
+                isMapVisible.collectLatest { visible ->
+                    if (visible) {
+                        visibleContactMarkersFlow().collect { markers ->
+                            _state.update { currentState ->
+                                currentState.copy(
+                                    contactMarkers = markers,
+                                    isLoading = false,
+                                    contactMarkersReady = true,
                                 )
                             }
-
-                            // Prefer appearance from telemetry message, fall back to announce
-                            val telemetryAppearance = parseAppearanceJson(loc.appearanceJson)
-
-                            ContactMarker(
-                                destinationHash = loc.senderHash,
-                                displayName = displayName,
-                                latitude = loc.latitude,
-                                longitude = loc.longitude,
-                                accuracy = loc.accuracy,
-                                // Display sender emission timestamp in UI (requested behavior).
-                                // Freshness/staleness is based on sender emission time (timestamp) per calculateMarkerState above.
-                                timestamp = loc.timestamp,
-                                expiresAt = loc.expiresAt,
-                                state = markerState,
-                                approximateRadius = loc.approximateRadius,
-                                iconName = telemetryAppearance?.first ?: announce?.iconName,
-                                iconForegroundColor = telemetryAppearance?.second ?: announce?.iconForegroundColor,
-                                iconBackgroundColor = telemetryAppearance?.third ?: announce?.iconBackgroundColor,
-                                publicKey = announce?.publicKey,
-                            )
-                        }.let(::deduplicateContactMarkersByDestination)
-                }.collect { markers ->
-                    _state.update { currentState ->
-                        currentState.copy(
-                            contactMarkers = markers,
-                            isLoading = false,
-                        )
+                        }
+                    } else {
+                        _state.update { currentState ->
+                            currentState.copy(contactMarkersReady = false)
+                        }
                     }
                 }
             }
@@ -510,6 +394,184 @@ class MapViewModel
                     _state.update { it.copy(isRequestingTelemetry = requesting) }
                 }
             }
+        }
+
+        /**
+         * Cold marker flow for one visible map session.
+         *
+         * received_locations is subscribed once per session and exposed as a
+         * replaying state stream; announce/conversation enrichment is collected
+         * only while the latest location list is non-empty. Cancelling this flow
+         * cancels every active DAO subscription, including on last pause.
+         */
+        private fun visibleContactMarkersFlow(): Flow<List<ContactMarker>> =
+            channelFlow {
+                val latestLocations =
+                    MutableStateFlow<List<network.columba.app.data.db.entity.ReceivedLocationEntity>?>(null)
+                val latestContacts = MutableStateFlow<List<EnrichedContact>?>(null)
+                launch {
+                    receivedLocationDao.getLatestLocationsPerSenderUnfiltered().collect { locations ->
+                        latestLocations.value = locations
+                    }
+                }
+                launch {
+                    contactRepository.getEnrichedContacts().collect { contactList ->
+                        latestContacts.value = contactList
+                        _contacts.value = contactList
+                    }
+                }
+                latestLocations
+                    .filterNotNull()
+                    .map { it.isEmpty() }
+                    .distinctUntilChanged()
+                    .collectLatest { isEmpty ->
+                        if (isEmpty) {
+                            send(emptyList())
+                        } else {
+                            combine(
+                                latestLocations.filterNotNull(),
+                                latestContacts.filterNotNull(),
+                                announceDao.getAnnouncesForLocationSenders(),
+                                conversationDao.getAllPeerNameLookups(),
+                                _refreshTrigger,
+                            ) { args ->
+                                @Suppress("UNCHECKED_CAST")
+                                val locations =
+                                    args[0] as List<network.columba.app.data.db.entity.ReceivedLocationEntity>
+                                @Suppress("UNCHECKED_CAST")
+                                val contactList = args[1] as List<EnrichedContact>
+                                @Suppress("UNCHECKED_CAST")
+                                val announceList = args[2] as List<MapAnnounceLookup>
+                                @Suppress("UNCHECKED_CAST")
+                                val conversationPeerNames =
+                                    args[3] as List<network.columba.app.data.db.dao.ConversationPeerNameLookup>
+                                buildContactMarkers(locations, contactList, announceList, conversationPeerNames)
+                            }.collect { markers ->
+                                send(markers)
+                            }
+                        }
+                    }
+            }
+
+        private fun markerFallbackName(senderHash: String): UiMessage =
+            if (senderHash.length >= 8) {
+                UiMessage.Text(
+                    R.string.map_marker_peer_fallback,
+                    listOf(senderHash.take(8).uppercase()),
+                )
+            } else {
+                UiMessage.Text(R.string.map_marker_unknown_peer)
+            }
+
+        /**
+         * Resolve display names, icons, freshness and dedup for a marker snapshot.
+         */
+        @Suppress("LongMethod") // Cohesive fallback chain; splitting would scatter precedence
+        private suspend fun buildContactMarkers(
+            locations: List<network.columba.app.data.db.entity.ReceivedLocationEntity>,
+            contactList: List<EnrichedContact>,
+            announceList: List<MapAnnounceLookup>,
+            conversationPeerNames: List<network.columba.app.data.db.dao.ConversationPeerNameLookup>,
+        ): List<ContactMarker> {
+            val currentTime = System.currentTimeMillis()
+            val localHashes = telemetryCollectorManager.getLocalIdentityHashes()
+
+            // Create lookup maps from contacts
+            val contactMap = contactList.associateBy { it.destinationHash }
+            val contactMapLower = contactList.associateBy { it.destinationHash.lowercase() }
+
+            // Create lookup maps from announces (for name fallback and icon data)
+            val announceMap = announceList.associateBy { it.destinationHash }
+            val announceMapLower = announceList.associateBy { it.destinationHash.lowercase() }
+
+            // Lookup map from conversations (case-insensitive only —
+            // we already lowercase-normalize senderHash on the
+            // receive side in LocationSharingManager).
+            val conversationNameMapLower =
+                conversationPeerNames.associate { it.peerHash.lowercase() to it.peerName }
+
+            Log.d(
+                TAG,
+                "Processing ${locations.size} locations, ${contactList.size} contacts, " +
+                    "${announceList.size} announces, ${conversationPeerNames.size} conversation names",
+            )
+
+            return locations
+                .mapNotNull { loc ->
+                    // Ignore self-echo telemetry entries from collector streams.
+                    val senderHash = loc.senderHash.lowercase()
+                    val isSelfEcho = localHashes.any { localHash -> senderHash == localHash }
+                    if (isSelfEcho) {
+                        return@mapNotNull null
+                    }
+
+                    // Calculate marker state - returns null if marker should be hidden
+                    // Use sender emission timestamp for freshness/staleness semantics:
+                    // a coordinate emitted long ago should be treated as stale,
+                    // even if it was received only recently.
+                    val markerState =
+                        calculateMarkerState(
+                            timestamp = loc.timestamp,
+                            expiresAt = loc.expiresAt,
+                            currentTime = currentTime,
+                        ) ?: return@mapNotNull null
+
+                    // Look up announce for icon data and name fallback
+                    val announce =
+                        announceMap[loc.senderHash]
+                            ?: announceMapLower[loc.senderHash.lowercase()]
+
+                    // Name resolution chain — must match the order
+                    // PeerNameResolver.resolve uses elsewhere
+                    // (MessageCollector, ServicePersistenceManager):
+                    //   1. Contact custom nickname / display name
+                    //   2. Announce peer name (network broadcast)
+                    //   3. Conversation peer name (snapshot from
+                    //      when MessageCollector saved the row)
+                    //   4. Formatted hash fallback (`"Peer 1A2B3C4D"`
+                    //      uppercase) — matches PeerNameResolver's
+                    //      formatHashAsFallback, NOT a raw
+                    //      `senderHash.take(8)` lowercase prefix,
+                    //      which used to leak through and read as
+                    //      "ugly hex" in the marker label.
+                    val senderHashLower = loc.senderHash.lowercase()
+                    val fallbackName: UiMessage = markerFallbackName(loc.senderHash)
+                    val displayName: UiMessage =
+                        contactMap[loc.senderHash]?.displayName?.let { UiMessage.Raw(it) }
+                            ?: contactMapLower[senderHashLower]?.displayName?.let { UiMessage.Raw(it) }
+                            ?: announce?.peerName?.takeIf { it.isNotBlank() }?.let { UiMessage.Raw(it) }
+                            ?: conversationNameMapLower[senderHashLower]?.let { UiMessage.Raw(it) }
+                            ?: fallbackName
+
+                    if (displayName == fallbackName) {
+                        Log.w(
+                            TAG,
+                            "No name found for senderHash: ${loc.senderHash} — " +
+                                "no contact, announce, or conversation match",
+                        )
+                    }
+
+                    // Prefer appearance from telemetry message, fall back to announce
+                    val telemetryAppearance = parseAppearanceJson(loc.appearanceJson)
+
+                    ContactMarker(
+                        destinationHash = loc.senderHash,
+                        displayName = displayName,
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
+                        accuracy = loc.accuracy,
+                        // Display sender emission timestamp in UI (requested behavior).
+                        // Freshness/staleness is based on sender emission time (timestamp) per calculateMarkerState above.
+                        timestamp = loc.timestamp,
+                        expiresAt = loc.expiresAt,
+                        state = markerState,
+                        approximateRadius = loc.approximateRadius,
+                        iconName = telemetryAppearance?.first ?: announce?.iconName,
+                        iconForegroundColor = telemetryAppearance?.second ?: announce?.iconForegroundColor,
+                        iconBackgroundColor = telemetryAppearance?.third ?: announce?.iconBackgroundColor,
+                        publicKey = announce?.publicKey,
+                    )
+                }.let(::deduplicateContactMarkersByDestination)
         }
 
         /**

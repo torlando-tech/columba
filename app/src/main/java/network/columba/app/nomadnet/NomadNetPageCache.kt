@@ -19,7 +19,7 @@ import network.columba.app.micron.MicronDocument
  *
  * TTL is determined by the page's `#!c=N` directive:
  * - `null` (no directive) → DEFAULT_CACHE_SECONDS (12 hours)
- * - `0` → do not cache
+ * - `0` → do not cache, and drop any existing entry for that page
  * - positive N → cache for N seconds
  */
 @Singleton
@@ -77,7 +77,7 @@ class NomadNetPageCache
          *
          * @param cacheSeconds TTL from the page's `#!c=N` directive.
          *   - `null` → use DEFAULT_CACHE_SECONDS
-         *   - `0` → do not cache (returns immediately)
+         *   - `0` → do not cache; remove any existing entry for this page
          *   - positive → cache for that many seconds
          */
         fun put(
@@ -87,7 +87,12 @@ class NomadNetPageCache
             cacheSeconds: Int?,
         ) {
             val ttl = cacheSeconds ?: DEFAULT_CACHE_SECONDS
-            if (ttl <= 0) return
+            if (ttl <= 0) {
+                // A fresh `#!c=0` response must not leave an older cached copy
+                // for the next ordinary navigation to serve.
+                remove(nodeHash, path)
+                return
+            }
 
             val key = cacheKey(nodeHash, path)
 

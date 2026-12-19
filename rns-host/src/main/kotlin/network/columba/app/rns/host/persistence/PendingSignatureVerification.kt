@@ -21,6 +21,9 @@ import network.columba.app.data.db.dao.PendingSignatureMessage
  */
 internal class PendingSignatureVerification(
     private val database: ColumbaDatabase,
+    private val pendingObservation: () -> Flow<Int> = {
+        database.messageDao().observePendingSignatureCount()
+    },
     private val keyObservation: () -> Flow<Set<String>> = {
         database.invalidationTracker.createFlow(
             "announces",
@@ -96,7 +99,7 @@ internal class PendingSignatureVerification(
         var backoffMs = INITIAL_RETRY_MS
         while (true) {
             try {
-                messages.observePendingSignatureCount().collect { pending ->
+                pendingObservation().collect { pending ->
                     backoffMs = INITIAL_RETRY_MS
                     onPending(pending)
                 }

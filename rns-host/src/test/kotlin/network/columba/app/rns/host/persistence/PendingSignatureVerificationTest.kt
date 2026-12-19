@@ -692,6 +692,55 @@ class PendingSignatureVerificationTest {
             }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `transient pending observer failure retries and reconciles evidence arriving during backoff`() =
+        runTest {
+            database.close()
+            database = openInlineDatabase(null)
+            val attempts = AtomicInteger()
+            val attemptTimes = mutableListOf<Long>()
+            val watcherStarts = AtomicInteger()
+            val activeWatchers = AtomicInteger()
+            val verification =
+                PendingSignatureVerification(
+                    database,
+                    pendingObservation = {
+                        val attempt = attempts.incrementAndGet()
+                        attemptTimes += testScheduler.currentTime
+                        check(attempt != 1) { "transient pending observer failure" }
+                        database.messageDao().observePendingSignatureCount()
+                    },
+                    keyObservation = trackingKeyObservation(database, watcherStarts, activeWatchers),
+                )
+            val job = verification.startReconciliation(this)
+            try {
+                runCurrent()
+                assertEquals("first pending observer attempt failed", 1, attempts.get())
+                assertEquals(0, watcherStarts.get())
+
+                insertAnnounce()
+                insertMessage(PythonLxmfFixture.wire)
+                runCurrent()
+                assertEquals("failed pending observer is not retried tightly", 1, attempts.get())
+                assertEquals("evidence arrives while the pending observer is backing off", SignatureStatus.SOURCE_UNKNOWN, message().signatureStatus)
+                assertEquals("no watcher starts before pending observation recovers", 0, watcherStarts.get())
+
+                advanceUntilIdle()
+                assertEquals(2, attempts.get())
+                assertTrue(
+                    "retry waits for backoff instead of spinning",
+                    attemptTimes[1] - attemptTimes[0] >= 100L,
+                )
+                assertEquals("fresh pending subscription starts one watcher", 1, watcherStarts.get())
+                assertEquals(0, activeWatchers.get())
+                assertEquals(SignatureStatus.VERIFIED, message().signatureStatus)
+                assertNull(database.messageDao().readSignatureEvidence(PythonLxmfFixture.messageHash, LOCAL_IDENTITY))
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+
     @Test
     fun `foreign aspect keys resolve multiple sender batches across identities after reload`() =
         runBlocking {

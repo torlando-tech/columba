@@ -64,6 +64,55 @@ class DumpMainTest {
     }
 
     @Test
+    fun `constructor parameters and member getters hide unused outer labels`() {
+        val path = "a/src/main/Hidden.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Unused"
+                class V(label: String) : View(context) {
+                    init { contentDescription = label }
+                }
+                class W(val label: String) : View(context) {
+                    init { contentDescription = label }
+                }
+                val view = object : View(context) {
+                    init { contentDescription = label }
+                    val label: String get() = dynamicLabel()
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("", dumpMain(path))
+        file.writeText(file.readText().replace("Unused", "Changed"))
+        assertEquals("", dumpMain(path))
+    }
+
+    @Test
+    fun `literal members stay separate from labels captured by sibling objects`() {
+        val path = "a/src/main/Members.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Outer"
+                val first = object : View(context) {
+                    val label = "Member"
+                    init { contentDescription = label }
+                }
+                val second = object : View(context) {
+                    init { contentDescription = label }
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Member\nOuter\n", dumpMain(path))
+    }
+
+    @Test
     fun `initializer shadowing is local even when the inner label is opaque`() {
         val path = "a/src/main/Shadow.kt"
         val file = root.resolve(path)

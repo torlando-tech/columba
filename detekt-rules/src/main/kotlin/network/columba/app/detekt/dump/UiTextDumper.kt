@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
@@ -85,7 +86,7 @@ class UiTextDumper(
     private val fnStack = ArrayDeque<String>()
 
     /**
-     * Per-function or init-block `val name -> skeleton` for locals whose initializer is a
+     * Per-function, class/object or init-block `val name -> skeleton` for bindings whose initializer is a
      * literal or a resolvable resource call. Lets `contentDescription = cd`
      * where `val cd = stringResource(…)` compare equal to the pre-extraction
      * literal. Conflicting re-declarations of one name (shadowing) poison the
@@ -256,17 +257,22 @@ class UiTextDumper(
         }
     }
 
-    private fun localScope(element: PsiElement): PsiElement? = element.parents.firstOrNull { it is KtNamedFunction || it is KtAnonymousInitializer }
+    private fun localScope(element: PsiElement): PsiElement? =
+        element.parents.firstOrNull { it is KtNamedFunction || it is KtAnonymousInitializer || it is KtClassOrObject }
 
     private fun localVal(ref: KtNameReferenceExpression): String? {
         val name = ref.getReferencedName()
         var owner = localScope(ref)
         while (owner != null) {
+            if (owner is KtClassOrObject && owner.primaryConstructorParameters.any { it.name == name }) return null
             // An opaque local still shadows a captured label. Only a missing
             // binding can fall through an initializer to its enclosing scope.
             val value = localVals[owner]?.get(name)
             if (value != null) return value.takeIf { it != AMBIGUOUS }
-            if (owner !is KtAnonymousInitializer) break
+            if (owner is KtNamedFunction) break
+            // Opaque properties and getters declared after the init block
+            // can shadow a capture without a stored value.
+            if (owner is KtClassOrObject && owner.declarations.any { it is KtProperty && it.name == name }) return null
             owner = localScope(owner)
         }
         return null

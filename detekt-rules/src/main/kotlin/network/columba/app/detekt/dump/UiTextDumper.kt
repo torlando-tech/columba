@@ -1,8 +1,10 @@
 package network.columba.app.detekt.dump
 
 import network.columba.app.detekt.rules.UiSinkTable
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtAnonymousInitializer
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -83,13 +85,13 @@ class UiTextDumper(
     private val fnStack = ArrayDeque<String>()
 
     /**
-     * Per-function `val name -> skeleton` for locals whose initializer is a
+     * Per-function or init-block `val name -> skeleton` for locals whose initializer is a
      * literal or a resolvable resource call. Lets `contentDescription = cd`
      * where `val cd = stringResource(…)` compare equal to the pre-extraction
      * literal. Conflicting re-declarations of one name (shadowing) poison the
-     * entry to opaque; only the enclosing function's scope is consulted.
+     * entry to opaque; only the nearest local scope is consulted.
      */
-    private val localVals = HashMap<KtNamedFunction, HashMap<String, String>>()
+    private val localVals = HashMap<PsiElement, HashMap<String, String>>()
 
     /** Import alias -> owning package (`import a.b.c.R as XyzR`). */
     private val aliasPkg = HashMap<String, String>()
@@ -203,7 +205,7 @@ class UiTextDumper(
             override fun visitProperty(property: KtProperty) {
                 super.visitProperty(property)
                 val name = property.name ?: return
-                val fn = property.parents.filterIsInstance<KtNamedFunction>().firstOrNull() ?: return
+                val owner = localScope(property) ?: return
                 val init = property.initializer ?: return
                 val skeleton =
                     when {
@@ -211,7 +213,7 @@ class UiTextDumper(
                         else -> flattened(init)
                     }
                 if (skeleton != null) {
-                    val scope = localVals.getOrPut(fn) { HashMap() }
+                    val scope = localVals.getOrPut(owner) { HashMap() }
                     val existing = scope[name]
                     // A second, different binding for the same name (shadowing
                     // in a nested block) makes the reference ambiguous: resolve
@@ -251,9 +253,12 @@ class UiTextDumper(
         }
     }
 
+    private fun localScope(element: PsiElement): PsiElement? =
+        element.parents.firstOrNull { it is KtNamedFunction || it is KtAnonymousInitializer }
+
     private fun localVal(ref: KtNameReferenceExpression): String? =
-        ref.parents.filterIsInstance<KtNamedFunction>().firstOrNull()?.let { fn ->
-            localVals[fn]?.get(ref.getReferencedName())?.takeIf { it != AMBIGUOUS }
+        localScope(ref)?.let { owner ->
+            localVals[owner]?.get(ref.getReferencedName())?.takeIf { it != AMBIGUOUS }
         }
 
     private fun add(
@@ -643,7 +648,7 @@ class UiTextDumper(
         return normalizeText(part(expression.left) + " " + part(expression.right))
     }
 
-    private fun isInPreview(element: org.jetbrains.kotlin.com.intellij.psi.PsiElement): Boolean =
+    private fun isInPreview(element: PsiElement): Boolean =
         element.parents
             .filterIsInstance<KtNamedFunction>()
             .firstOrNull()

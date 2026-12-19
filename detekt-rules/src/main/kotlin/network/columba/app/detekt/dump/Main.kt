@@ -154,7 +154,12 @@ internal fun renderCanonical(
             .filter { it != "{}" }
             .map { it.replace('\n', ' ') }
             .sorted()
-    return if (lines.isEmpty()) "" else lines.joinToString(separator = "\n", postfix = "\n")
+    if (lines.isEmpty()) return ""
+    // Keep diff in text mode. Escape backslashes first so a literal "\u0000"
+    // remains distinguishable from an embedded NUL in a rendered string.
+    return lines.joinToString(separator = "\n", postfix = "\n") { line ->
+        line.replace("\\", "\\\\").replace("\u0000", "\\u0000")
+    }
 }
 
 private fun parseArgs(args: Array<String>): Map<String, String> {

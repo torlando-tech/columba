@@ -22,6 +22,48 @@ class DumpMainTest {
     }
 
     @Test
+    fun `moving a marker fallback from init to a helper preserves the inventory`() {
+        val path = "a/src/main/Map.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        val body =
+            """
+            val fallbackName = if (known) "Peer" else "Unknown Peer"
+            val displayName = name ?: fallbackName
+            ContactMarker(displayName = displayName)
+            """.trimIndent()
+        file.writeText("class MapModel { init { $body } }")
+        val base = dumpMain(path)
+        org.junit.jupiter.api.Assertions.assertTrue(base.contains("Unknown Peer"))
+        file.writeText("class MapModel { init { buildMarkers() }; fun buildMarkers() { $body } }")
+        assertEquals(base, dumpMain(path))
+        file.writeText(file.readText().replace("Unknown Peer", "Missing Peer"))
+        org.junit.jupiter.api.Assertions.assertNotEquals(base, dumpMain(path))
+    }
+
+    @Test
+    fun `separate init blocks keep same-name bindings isolated`() {
+        val path = "a/src/main/Scoped.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            class Model {
+                init { val label = "One"; Text(label) }
+                init { val label = "Two"; Text(label) }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("One\nTwo\n", dumpMain(path))
+    }
+
+    @Test
+    fun `canonical inventory escapes NUL without conflating literal escape sequences`() {
+        assertEquals("a\\u0000b\n", renderCanonical(listOf("a\u0000b"), emptyList()))
+        assertEquals("a\\\\u0000b\n", renderCanonical(listOf("a\\u0000b"), emptyList()))
+    }
+
+    @Test
     fun `missing file emits nothing`() {
         assertEquals("", dumpMain("a/src/main/Missing.kt"))
     }

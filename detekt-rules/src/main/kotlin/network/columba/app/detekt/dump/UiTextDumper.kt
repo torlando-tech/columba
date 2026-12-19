@@ -264,7 +264,15 @@ class UiTextDumper(
         val name = ref.getReferencedName()
         var owner = localScope(ref)
         while (owner != null) {
-            if (owner is KtClassOrObject && owner.primaryConstructorParameters.any { it.name == name }) return null
+            if (owner is KtClassOrObject) {
+                if (owner.primaryConstructorParameters.any { it.name == name }) return null
+                // Superclass arguments can use constructor parameters and
+                // outer captures, but the class body is outside their scope.
+                if (!PsiTreeUtil.isAncestor(owner.body, ref, false)) {
+                    owner = localScope(owner)
+                    continue
+                }
+            }
             // An opaque local still shadows a captured label. Only a missing
             // binding can fall through an initializer to its enclosing scope.
             val value = localVals[owner]?.get(name)

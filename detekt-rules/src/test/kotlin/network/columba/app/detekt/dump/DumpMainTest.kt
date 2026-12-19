@@ -64,6 +64,28 @@ class DumpMainTest {
     }
 
     @Test
+    fun `superclass arguments see captured labels and constructor parameters before body members`() {
+        val path = "a/src/main/Super.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Outer"
+                val view = object : Base(TextView(context).apply { contentDescription = label }) {
+                    val label = "Member"
+                    init { contentDescription = label }
+                }
+                class V(label: String) : Base(TextView(context).apply { contentDescription = label })
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Member\nOuter\n", dumpMain(path))
+        file.writeText(file.readText().replace("Outer", "Changed"))
+        assertEquals("Changed\nMember\n", dumpMain(path))
+    }
+
+    @Test
     fun `constructor parameters and member getters hide unused outer labels`() {
         val path = "a/src/main/Hidden.kt"
         val file = root.resolve(path)

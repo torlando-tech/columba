@@ -76,6 +76,17 @@ class NomadNetPageCacheTest {
     }
 
     @Test
+    fun `cache with zero TTL removes a previous entry`() {
+        cache.put("abc123", "/page/index.mu", "Cached", cacheSeconds = 3600)
+        cache.put("abc123", "/page/chat.mu", "Chat", cacheSeconds = 3600)
+
+        cache.put("abc123", "/page/index.mu", "Transient", cacheSeconds = 0)
+
+        assertNull(cache.get("abc123", "/page/index.mu"))
+        assertEquals("Chat", cache.get("abc123", "/page/chat.mu"))
+    }
+
+    @Test
     fun `cache with null TTL uses default (stores successfully)`() {
         cache.put("abc123", "/page/index.mu", "Default TTL", cacheSeconds = null)
         assertNotNull(cache.get("abc123", "/page/index.mu"))
@@ -83,6 +94,13 @@ class NomadNetPageCacheTest {
 
     @Test
     fun `cache with negative TTL does not store`() {
+        cache.put("abc123", "/page/index.mu", "Negative", cacheSeconds = -1)
+        assertNull(cache.get("abc123", "/page/index.mu"))
+    }
+
+    @Test
+    fun `cache with negative TTL removes a previous entry`() {
+        cache.put("abc123", "/page/index.mu", "Cached", cacheSeconds = 3600)
         cache.put("abc123", "/page/index.mu", "Negative", cacheSeconds = -1)
         assertNull(cache.get("abc123", "/page/index.mu"))
     }

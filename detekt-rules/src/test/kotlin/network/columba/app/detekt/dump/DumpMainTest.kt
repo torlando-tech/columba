@@ -1,9 +1,9 @@
 package network.columba.app.detekt.dump
 
-import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 /**
  * End-to-end dump output for the sink-equivalence gate: the inventory must
@@ -19,6 +19,161 @@ class DumpMainTest {
         val out = root.resolve("dump.txt")
         main(arrayOf("--root", root.path, "--out", out.path, "--files", files.joinToString(",")))
         return out.readText()
+    }
+
+    @Test
+    fun `moving a marker fallback from init to a helper preserves the inventory`() {
+        val path = "a/src/main/Map.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        val body =
+            """
+            val fallbackName = if (known) "Peer" else "Unknown Peer"
+            val displayName = name ?: fallbackName
+            ContactMarker(displayName = displayName)
+            """.trimIndent()
+        file.writeText("class MapModel { init { $body } }")
+        val base = dumpMain(path)
+        org.junit.jupiter.api.Assertions
+            .assertTrue(base.contains("Unknown Peer"))
+        file.writeText("class MapModel { init { buildMarkers() }; fun buildMarkers() { $body } }")
+        assertEquals(base, dumpMain(path))
+        file.writeText(file.readText().replace("Unknown Peer", "Missing Peer"))
+        org.junit.jupiter.api.Assertions
+            .assertNotEquals(base, dumpMain(path))
+    }
+
+    @Test
+    fun `object initializer preserves changes to a captured label`() {
+        val path = "a/src/main/Captured.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Old"
+                val view = object : View(context) {
+                    init { contentDescription = label }
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Old\n", dumpMain(path))
+        file.writeText(file.readText().replace("Old", "New"))
+        assertEquals("New\n", dumpMain(path))
+    }
+
+    @Test
+    fun `superclass arguments see captured labels and constructor parameters before body members`() {
+        val path = "a/src/main/Super.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Outer"
+                val view = object : Base(TextView(context).apply { contentDescription = label }) {
+                    val label = "Member"
+                    init { contentDescription = label }
+                }
+                class V(label: String) : Base(TextView(context).apply { contentDescription = label })
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Member\nOuter\n", dumpMain(path))
+        file.writeText(file.readText().replace("Outer", "Changed"))
+        assertEquals("Changed\nMember\n", dumpMain(path))
+    }
+
+    @Test
+    fun `constructor parameters and member getters hide unused outer labels`() {
+        val path = "a/src/main/Hidden.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Unused"
+                class V(label: String) : View(context) {
+                    init { contentDescription = label }
+                }
+                class W(val label: String) : View(context) {
+                    init { contentDescription = label }
+                }
+                val view = object : View(context) {
+                    init { contentDescription = label }
+                    val label: String get() = dynamicLabel()
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("", dumpMain(path))
+        file.writeText(file.readText().replace("Unused", "Changed"))
+        assertEquals("", dumpMain(path))
+    }
+
+    @Test
+    fun `literal members stay separate from labels captured by sibling objects`() {
+        val path = "a/src/main/Members.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Outer"
+                val first = object : View(context) {
+                    val label = "Member"
+                    init { contentDescription = label }
+                }
+                val second = object : View(context) {
+                    init { contentDescription = label }
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Member\nOuter\n", dumpMain(path))
+    }
+
+    @Test
+    fun `initializer shadowing is local even when the inner label is opaque`() {
+        val path = "a/src/main/Shadow.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            fun screen() {
+                val label = "Outer"
+                val view = object : View(context) {
+                    init { val label = "Inner"; contentDescription = label }
+                    init { val label = dynamicLabel(); contentDescription = label }
+                    init { contentDescription = label }
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Inner\nOuter\n", dumpMain(path))
+    }
+
+    @Test
+    fun `separate init blocks keep same-name bindings isolated`() {
+        val path = "a/src/main/Scoped.kt"
+        val file = root.resolve(path)
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            class Model {
+                init { val label = "One"; Text(label) }
+                init { val label = "Two"; Text(label) }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("One\nTwo\n", dumpMain(path))
+    }
+
+    @Test
+    fun `canonical inventory escapes NUL without conflating literal escape sequences`() {
+        assertEquals("a\\u0000b\n", renderCanonical(listOf("a\u0000b"), emptyList()))
+        assertEquals("a\\\\u0000b\n", renderCanonical(listOf("a\\u0000b"), emptyList()))
     }
 
     @Test
@@ -73,7 +228,8 @@ class DumpMainTest {
         src.resolve("Ui.kt").writeText("package p\n\nfun ui() {\n    Text(\"Goodbye\")\n}")
         val head = dumpMain("a/src/main/Ui.kt")
         assertEquals("Goodbye\n", head)
-        org.junit.jupiter.api.Assertions.assertNotEquals(base, head)
+        org.junit.jupiter.api.Assertions
+            .assertNotEquals(base, head)
     }
 
     @Test

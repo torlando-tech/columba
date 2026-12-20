@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -47,6 +48,7 @@ import network.reticulum.common.toHexString
 import network.reticulum.crypto.Hashes
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -294,6 +296,20 @@ class PendingSignatureVerificationTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun `peer-key resolution preserves notification ownership when verified recipient was claimed`() =
+        runTest {
+            verifyPeerKeyResolutionPreservesNotificationOwnership(LOCAL_IDENTITY)
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `peer-key resolution preserves notification ownership when invalid recipient was claimed`() =
+        runTest {
+            verifyPeerKeyResolutionPreservesNotificationOwnership("inactive-identity")
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun `key between held first pass and watcher registration resolves via initial observation`() =
         runTest {
             database.close()
@@ -301,48 +317,65 @@ class PendingSignatureVerificationTest {
             insertMessage(PythonLxmfFixture.wire)
             val registrationStarted = CompletableDeferred<Unit>()
             val registrationGate = CompletableDeferred<Unit>()
-            val passStarts = AtomicInteger()
+            val finishedPasses = AtomicInteger()
             val verification =
                 PendingSignatureVerification(
                     database,
-                    keyObservation = {
-                        flow {
-                            registrationStarted.complete(Unit)
-                            registrationGate.await()
-                            emitAll(
-                                database.invalidationTracker.createFlow(
-                                    "announces",
-                                    "peer_identities",
-                                    emitInitialState = true,
-                                ),
-                            )
-                        }
-                    },
                     instrumentation =
                         object : PendingSignatureVerification.WorkerInstrumentation {
-                            override suspend fun beforeReconcile() {
-                                passStarts.incrementAndGet()
+                            override suspend fun beforeKeySubscription() {
+                                registrationStarted.complete(Unit)
+                                registrationGate.await()
+                            }
+
+                            override fun afterReconcile() {
+                                finishedPasses.incrementAndGet()
                             }
                         },
                 )
             val job = verification.startReconciliation(this)
             try {
                 advanceUntilIdle()
-                assertTrue(registrationStarted.isCompleted)
-                assertEquals(1, passStarts.get())
+                assertTrue(
+                    "key subscription must be blocked before collecting the production flow",
+                    registrationStarted.isCompleted,
+                )
+                assertFalse("key subscription must remain blocked on the gate", registrationGate.isCompleted)
+                assertEquals("initial retained evidence resolves one pass", 1, finishedPasses.get())
                 assertEquals(SignatureStatus.SOURCE_UNKNOWN, message().signatureStatus)
+                assertByteContent(
+                    PythonLxmfFixture.wire,
+                    database.messageDao().readSignatureEvidence(PythonLxmfFixture.messageHash, LOCAL_IDENTITY),
+                )
                 // The key is written while the watcher is still unregistered; only
                 // the post-registration initial observation can see it.
                 insertAnnounce()
                 advanceUntilIdle()
-                assertEquals("key write must not reach an unregistered watcher", 1, passStarts.get())
+                assertTrue(
+                    "key subscription must be blocked before collecting the production flow",
+                    registrationStarted.isCompleted,
+                )
+                assertFalse("key subscription must remain blocked on the gate", registrationGate.isCompleted)
+                assertEquals("announce write must not reach an unregistered watcher", 1, finishedPasses.get())
                 assertEquals(SignatureStatus.SOURCE_UNKNOWN, message().signatureStatus)
+                assertByteContent(
+                    PythonLxmfFixture.wire,
+                    database.messageDao().readSignatureEvidence(PythonLxmfFixture.messageHash, LOCAL_IDENTITY),
+                )
                 registrationGate.complete(Unit)
                 advanceUntilIdle()
-                assertEquals(SignatureStatus.VERIFIED, message().signatureStatus)
+                assertEquals(
+                    "post-registration initial observation adds one pass",
+                    2,
+                    finishedPasses.get(),
+                )
+                val resolved = message()
+                assertEquals(SignatureStatus.VERIFIED, resolved.signatureStatus)
+                assertEquals(PythonLxmfFixture.messageHash, resolved.id)
+                assertEquals(LOCAL_IDENTITY, resolved.identityHash)
                 assertNull(database.messageDao().readSignatureEvidence(PythonLxmfFixture.messageHash, LOCAL_IDENTITY))
-                assertEquals(2, passStarts.get())
             } finally {
+                registrationGate.complete(Unit)
                 job.cancelAndJoin()
             }
         }
@@ -1029,6 +1062,8 @@ class PendingSignatureVerificationTest {
     private suspend fun insertMessage(
         evidence: ByteArray,
         identityHash: String = LOCAL_IDENTITY,
+        notificationHandled: Boolean = true,
+        threadId: ByteArray? = null,
     ) {
         database.messageDao().insertMessageWithSignatureEvidence(
             MessageEntity(
@@ -1039,9 +1074,332 @@ class PendingSignatureVerificationTest {
                 timestamp = 1L,
                 isFromMe = false,
                 signatureStatus = SignatureStatus.SOURCE_UNKNOWN,
+                notificationHandled = notificationHandled,
+                threadId = threadId,
             ),
             evidence,
         )
+    }
+
+    /**
+     * Shared-message-ID fixture: the genuine wire resolves VERIFIED for recipient A,
+     * the forged wire resolves INVALID for recipient B, and neither resolution may
+     * consume or re-arm either recipient's durable notification claim.
+     */
+    private suspend fun TestScope.verifyPeerKeyResolutionPreservesNotificationOwnership(
+        claimedIdentity: String,
+    ) {
+        val fixture = claimSharedMessageFixture(openSharedMessageFixture(), claimedIdentity)
+        val peers = database.peerIdentityDao()
+        val job = PendingSignatureVerification(database).startReconciliation(this)
+        try {
+            advanceUntilIdle()
+            assertInitialSharedMessageState(fixture)
+
+            peers.insertPeerIdentity(
+                PeerIdentityEntity("other-aspect-key", PythonLxmfFixture.publicKey.copyOf(), 2L),
+            )
+            advanceUntilIdle()
+            assertResolvedSharedMessageState(fixture)
+
+            peers.insertPeerIdentity(
+                PeerIdentityEntity("other-aspect-key", PythonLxmfFixture.publicKey.copyOf(), 3L),
+            )
+            advanceUntilIdle()
+            assertKeyRewriteSharedMessageState(fixture)
+            assertNotificationClaims(fixture)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    private data class SharedMessageFixture(
+        val recipientA: String,
+        val recipientB: String,
+        val messageId: String,
+    )
+
+    private data class PeerResolutionFixture(
+        val shared: SharedMessageFixture,
+        val claimedIdentity: String,
+        val unclaimedIdentity: String,
+        val messagesBefore: Map<String, MessageEntity>,
+        val flagsBefore: Map<String, Boolean>,
+        val conversationsBefore: Map<String, ConversationEntity>,
+    )
+
+    private suspend fun openSharedMessageFixture(): SharedMessageFixture {
+        val recipientA = LOCAL_IDENTITY
+        val recipientB = "inactive-identity"
+        val messageId = PythonLxmfFixture.messageHash
+
+        database.close()
+        context.deleteDatabase(DATABASE_NAME)
+        database = openInlineDatabase(null)
+        insertIdentityAndConversation(recipientA)
+        insertIdentityAndConversation(recipientB, isActive = false)
+        database.conversationDao().insertConversation(
+            ConversationEntity(
+                peerHash = PythonLxmfFixture.source,
+                identityHash = recipientA,
+                peerName = "Alice A",
+                peerPublicKey = PythonLxmfFixture.publicKey.copyOf(),
+                lastMessage = "preview A",
+                lastMessageTimestamp = 11L,
+                unreadCount = 2,
+                lastSeenTimestamp = 7L,
+                lastMessageThreadId = byteArrayOf(0x0A, 0x0B),
+            ),
+        )
+        database.conversationDao().insertConversation(
+            ConversationEntity(
+                peerHash = PythonLxmfFixture.source,
+                identityHash = recipientB,
+                peerName = "Bob B",
+                peerPublicKey = PythonLxmfFixture.publicKey.copyOf(),
+                lastMessage = "preview B",
+                lastMessageTimestamp = 12L,
+                unreadCount = 1,
+                lastSeenTimestamp = 5L,
+                lastMessageThreadId = byteArrayOf(0x0C),
+            ),
+        )
+        insertMessage(
+            PythonLxmfFixture.wire,
+            recipientA,
+            notificationHandled = false,
+            threadId = byteArrayOf(0x0A, 0x0B),
+        )
+        insertMessage(
+            PythonLxmfFixture.forgedWire,
+            recipientB,
+            notificationHandled = false,
+            threadId = byteArrayOf(0x0C),
+        )
+        val messages = database.messageDao()
+        val insertedA = requireNotNull(messages.getMessageById(messageId, recipientA))
+        val insertedB = requireNotNull(messages.getMessageById(messageId, recipientB))
+        assertEquals("recipient A must start explicitly unhandled", false, insertedA.notificationHandled)
+        assertEquals("recipient B must start explicitly unhandled", false, insertedB.notificationHandled)
+        database.peerIdentityDao().insertPeerIdentity(
+            PeerIdentityEntity("other-aspect-key", ByteArray(64), 1L),
+        )
+        return SharedMessageFixture(recipientA, recipientB, messageId)
+    }
+
+    private suspend fun claimSharedMessageFixture(
+        shared: SharedMessageFixture,
+        claimedIdentity: String,
+    ): PeerResolutionFixture {
+        val messages = database.messageDao()
+        val unclaimedIdentity =
+            if (claimedIdentity == shared.recipientA) shared.recipientB else shared.recipientA
+        assertEquals(
+            "claiming one recipient must update exactly one shared-message row",
+            1,
+            messages.ackNotificationHandled(shared.messageId, claimedIdentity),
+        )
+        val messagesBefore = mapOf(
+            shared.recipientA to requireNotNull(messages.getMessageById(shared.messageId, shared.recipientA)),
+            shared.recipientB to requireNotNull(messages.getMessageById(shared.messageId, shared.recipientB)),
+        )
+        assertEquals(SignatureStatus.SOURCE_UNKNOWN, messagesBefore.getValue(shared.recipientA).signatureStatus)
+        assertEquals(SignatureStatus.SOURCE_UNKNOWN, messagesBefore.getValue(shared.recipientB).signatureStatus)
+        val flagsBefore = mapOf(
+            shared.recipientA to messagesBefore.getValue(shared.recipientA).notificationHandled,
+            shared.recipientB to messagesBefore.getValue(shared.recipientB).notificationHandled,
+        )
+        assertEquals("claimed recipient must be handled", true, flagsBefore.getValue(claimedIdentity))
+        assertEquals("unclaimed recipient must stay pending", false, flagsBefore.getValue(unclaimedIdentity))
+        val conversationsBefore = mapOf(
+            shared.recipientA to requireNotNull(
+                database.conversationDao().getConversation(PythonLxmfFixture.source, shared.recipientA),
+            ),
+            shared.recipientB to requireNotNull(
+                database.conversationDao().getConversation(PythonLxmfFixture.source, shared.recipientB),
+            ),
+        )
+        return PeerResolutionFixture(
+            shared,
+            claimedIdentity,
+            unclaimedIdentity,
+            messagesBefore,
+            flagsBefore,
+            conversationsBefore,
+        )
+    }
+
+    private suspend fun assertInitialSharedMessageState(fixture: PeerResolutionFixture) {
+        val messages = database.messageDao()
+        val shared = fixture.shared
+        assertEquals(
+            SignatureStatus.SOURCE_UNKNOWN,
+            messages.getMessageById(shared.messageId, shared.recipientA)?.signatureStatus,
+        )
+        assertEquals(
+            SignatureStatus.SOURCE_UNKNOWN,
+            messages.getMessageById(shared.messageId, shared.recipientB)?.signatureStatus,
+        )
+        assertEquals(
+            "initial pass must not clear claimed notification ownership",
+            fixture.flagsBefore,
+            mapOf(
+                shared.recipientA to requireNotNull(
+                    messages.getMessageById(shared.messageId, shared.recipientA),
+                ).notificationHandled,
+                shared.recipientB to requireNotNull(
+                    messages.getMessageById(shared.messageId, shared.recipientB),
+                ).notificationHandled,
+            ),
+        )
+    }
+
+    private suspend fun assertResolvedSharedMessageState(fixture: PeerResolutionFixture) {
+        val messages = database.messageDao()
+        val shared = fixture.shared
+        val resolvedA = requireNotNull(messages.getMessageById(shared.messageId, shared.recipientA))
+        val resolvedB = requireNotNull(messages.getMessageById(shared.messageId, shared.recipientB))
+        assertEquals(SignatureStatus.VERIFIED, resolvedA.signatureStatus)
+        assertEquals(SignatureStatus.INVALID, resolvedB.signatureStatus)
+        assertNull(messages.readSignatureEvidence(shared.messageId, shared.recipientA))
+        assertNull(messages.readSignatureEvidence(shared.messageId, shared.recipientB))
+        assertMessagePayloadUnchanged(fixture.messagesBefore.getValue(shared.recipientA), resolvedA)
+        assertMessagePayloadUnchanged(fixture.messagesBefore.getValue(shared.recipientB), resolvedB)
+        assertEquals(
+            "recipient A notification ownership must survive resolution",
+            fixture.flagsBefore.getValue(shared.recipientA),
+            resolvedA.notificationHandled,
+        )
+        assertEquals(
+            "recipient B notification ownership must survive resolution",
+            fixture.flagsBefore.getValue(shared.recipientB),
+            resolvedB.notificationHandled,
+        )
+        assertConversationUnchanged(
+            fixture.conversationsBefore.getValue(shared.recipientA),
+            requireNotNull(
+                database.conversationDao().getConversation(PythonLxmfFixture.source, shared.recipientA),
+            ),
+        )
+        assertConversationUnchanged(
+            fixture.conversationsBefore.getValue(shared.recipientB),
+            requireNotNull(
+                database.conversationDao().getConversation(PythonLxmfFixture.source, shared.recipientB),
+            ),
+        )
+    }
+
+    private suspend fun assertKeyRewriteSharedMessageState(fixture: PeerResolutionFixture) {
+        val messages = database.messageDao()
+        val shared = fixture.shared
+        val rewrittenA = requireNotNull(messages.getMessageById(shared.messageId, shared.recipientA))
+        val rewrittenB = requireNotNull(messages.getMessageById(shared.messageId, shared.recipientB))
+        assertEquals(
+            "rewriting the key must not re-arm the claimed recipient",
+            fixture.flagsBefore.getValue(shared.recipientA),
+            rewrittenA.notificationHandled,
+        )
+        assertEquals(
+            "rewriting the key must not consume the pending recipient",
+            fixture.flagsBefore.getValue(shared.recipientB),
+            rewrittenB.notificationHandled,
+        )
+        assertMessagePayloadUnchanged(fixture.messagesBefore.getValue(shared.recipientA), rewrittenA)
+        assertMessagePayloadUnchanged(fixture.messagesBefore.getValue(shared.recipientB), rewrittenB)
+        assertConversationUnchanged(
+            fixture.conversationsBefore.getValue(shared.recipientA),
+            requireNotNull(
+                database.conversationDao().getConversation(PythonLxmfFixture.source, shared.recipientA),
+            ),
+        )
+        assertConversationUnchanged(
+            fixture.conversationsBefore.getValue(shared.recipientB),
+            requireNotNull(
+                database.conversationDao().getConversation(PythonLxmfFixture.source, shared.recipientB),
+            ),
+        )
+    }
+
+    private suspend fun assertNotificationClaims(fixture: PeerResolutionFixture) {
+        val messages = database.messageDao()
+        val messageId = fixture.shared.messageId
+        assertEquals(
+            "a previously claimed row cannot be claimed again",
+            0,
+            messages.ackNotificationHandled(messageId, fixture.claimedIdentity),
+        )
+        assertEquals(
+            "an unclaimed row must still claim once",
+            1,
+            messages.ackNotificationHandled(messageId, fixture.unclaimedIdentity),
+        )
+        assertEquals(
+            "another claim on the now-handled row must be a no-op",
+            0,
+            messages.ackNotificationHandled(messageId, fixture.unclaimedIdentity),
+        )
+    }
+
+    private fun assertByteContent(
+        expected: ByteArray,
+        actual: ByteArray?,
+    ) {
+        assertTrue(
+            "expected ${expected.size} bytes, got ${actual?.size ?: "null"}",
+            actual != null && expected.contentEquals(actual),
+        )
+    }
+
+    private fun assertNullableBytesEqual(
+        expected: ByteArray?,
+        actual: ByteArray?,
+    ) {
+        if (expected == null) {
+            assertNull(actual)
+        } else {
+            assertByteContent(expected, actual)
+        }
+    }
+
+    private fun assertMessagePayloadUnchanged(
+        before: MessageEntity,
+        after: MessageEntity,
+    ) {
+        assertEquals(before.id, after.id)
+        assertEquals(before.conversationHash, after.conversationHash)
+        assertEquals(before.identityHash, after.identityHash)
+        assertEquals(before.content, after.content)
+        assertEquals(before.timestamp, after.timestamp)
+        assertEquals(before.isFromMe, after.isFromMe)
+        assertEquals(before.status, after.status)
+        assertEquals(before.isRead, after.isRead)
+        assertEquals(before.fieldsJson, after.fieldsJson)
+        assertEquals(before.reactionsJson, after.reactionsJson)
+        assertEquals(before.deliveryMethod, after.deliveryMethod)
+        assertEquals(before.errorMessage, after.errorMessage)
+        assertEquals(before.replyToMessageId, after.replyToMessageId)
+        assertEquals(before.receivedHopCount, after.receivedHopCount)
+        assertEquals(before.receivedInterface, after.receivedInterface)
+        assertEquals(before.receivedRssi, after.receivedRssi)
+        assertEquals(before.receivedSnr, after.receivedSnr)
+        assertEquals(before.receivedAt, after.receivedAt)
+        assertEquals(before.sentInterface, after.sentInterface)
+        assertNullableBytesEqual(before.threadId, after.threadId)
+    }
+
+    private fun assertConversationUnchanged(
+        before: ConversationEntity,
+        after: ConversationEntity,
+    ) {
+        assertEquals(before.peerHash, after.peerHash)
+        assertEquals(before.identityHash, after.identityHash)
+        assertEquals(before.peerName, after.peerName)
+        assertNullableBytesEqual(before.peerPublicKey, after.peerPublicKey)
+        assertEquals(before.lastMessage, after.lastMessage)
+        assertEquals(before.lastMessageTimestamp, after.lastMessageTimestamp)
+        assertEquals(before.unreadCount, after.unreadCount)
+        assertEquals(before.lastSeenTimestamp, after.lastSeenTimestamp)
+        assertNullableBytesEqual(before.lastMessageThreadId, after.lastMessageThreadId)
     }
 
     private fun announce() = AnnounceEntity(PythonLxmfFixture.source, "Alice", PythonLxmfFixture.publicKey, null, 1, 1L, "PEER", null, aspect = "lxmf.delivery")

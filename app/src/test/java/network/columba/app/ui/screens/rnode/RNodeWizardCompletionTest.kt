@@ -3,7 +3,7 @@ package network.columba.app.ui.screens.rnode
 import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.*
 
 import network.columba.app.test.RegisterComponentActivityRule
@@ -13,6 +13,7 @@ import network.columba.app.viewmodel.WizardStep
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,6 +28,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 @Suppress("NoRelaxedMocks") // Screen orchestration tests isolate navigation callbacks from unrelated wizard UI methods.
 class RNodeWizardCompletionTest {
+    private var lastRenderedState = RNodeWizardState()
+
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -36,7 +39,7 @@ class RNodeWizardCompletionTest {
     @Test
     fun repairModePendingConfig_doesNotExposeOrdinaryWizard() {
         val viewModel = mockk<RNodeWizardViewModel>(relaxed = true)
-        every { viewModel.state } returns MutableStateFlow(RNodeWizardState(isPairingRepairMode = true))
+        lastRenderedState = RNodeWizardState(isPairingRepairMode = true)
 
         composeRule.setContent {
             RNodeWizardScreen(
@@ -44,7 +47,8 @@ class RNodeWizardCompletionTest {
                 repairPairing = true,
                 onNavigateBack = {},
                 onComplete = {},
-                viewModel = viewModel,
+                state = lastRenderedState,
+                    actions = viewModel,
             )
         }
         composeRule.waitForIdle()
@@ -61,7 +65,6 @@ class RNodeWizardCompletionTest {
         val viewModel = mockk<RNodeWizardViewModel>(relaxed = true)
         var completionCount = 0
         var completionWasConsumed = false
-        every { viewModel.state } returns state
         every { viewModel.consumeSaveSuccess() } answers {
             completionWasConsumed = true
             state.value = state.value.copy(saveSuccess = false)
@@ -74,7 +77,8 @@ class RNodeWizardCompletionTest {
                     assertTrue(completionWasConsumed)
                     completionCount++
                 },
-                viewModel = viewModel,
+                state = state.collectAsState().value,
+                    actions = viewModel,
             )
         }
         composeRule.waitForIdle()
@@ -88,14 +92,15 @@ class RNodeWizardCompletionTest {
         lateinit var backDispatcher: OnBackPressedDispatcher
         var backCount = 0
         val viewModel = mockk<RNodeWizardViewModel>(relaxed = true)
-        every { viewModel.state } returns MutableStateFlow(RNodeWizardState())
+        lastRenderedState = RNodeWizardState()
 
         composeRule.setContent {
             backDispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             RNodeWizardScreen(
                 onNavigateBack = { backCount++ },
                 onComplete = {},
-                viewModel = viewModel,
+                state = lastRenderedState,
+                    actions = viewModel,
             )
         }
 
@@ -111,7 +116,6 @@ class RNodeWizardCompletionTest {
         lateinit var backDispatcher: OnBackPressedDispatcher
         val viewModel = mockk<RNodeWizardViewModel>(relaxed = true)
         val state = MutableStateFlow(RNodeWizardState(currentStep = WizardStep.REVIEW_CONFIGURE))
-        every { viewModel.state } returns state
         every { viewModel.goToPreviousStep() } answers {
             state.value = state.value.copy(currentStep = WizardStep.FREQUENCY_SLOT)
         }
@@ -121,7 +125,8 @@ class RNodeWizardCompletionTest {
             RNodeWizardScreen(
                 onNavigateBack = {},
                 onComplete = {},
-                viewModel = viewModel,
+                state = state.collectAsState().value,
+                    actions = viewModel,
             )
         }
 

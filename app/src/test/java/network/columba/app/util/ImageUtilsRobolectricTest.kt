@@ -8,7 +8,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.ExifInterface
 import android.net.Uri
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.viewmodel.UiMessage
 import io.mockk.every
 import io.mockk.mockk

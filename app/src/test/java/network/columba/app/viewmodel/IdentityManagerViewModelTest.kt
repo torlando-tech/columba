@@ -8,8 +8,11 @@ import app.cash.turbine.test
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,9 +76,17 @@ class IdentityManagerViewModelTest {
             Result.success(Unit)
         }
 
+        // Default stub: no identity is in portable (v3) encrypted form, so
+        // continueExport falls through to the password-decrypt path.
+        coEvery { mockKeyProvider.getPortableEncryptedKeyData(any()) } returns
+            Result.failure(IllegalStateException("not portable"))
+
         // Default stub: any identity's Keystore-wrapped key decrypts cleanly.
         coEvery { mockKeyProvider.getDecryptedKeyData(any(), any()) } returns
             Result.success("stub_key_data".toByteArray())
+
+        // Default stub: cache clearing (export auth) is a no-op.
+        coEvery { mockRepository.clearCachedKey(any()) } just runs
     }
 
     @After
@@ -374,6 +385,159 @@ class IdentityManagerViewModelTest {
             }
         }
 
+    @Test
+    fun switchToLockedProtectedIdentity_promptsForPasswordWithoutFlipping() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            // Given — the target key is not cached and the identity is
+            // password-protected: the probe cannot decrypt it.
+            coEvery { mockRepository.getIdentity(any()) } returns null
+            coEvery { mockKeyProvider.getDecryptedKeyData("id2", any()) } returns
+                Result.failure(network.columba.app.data.crypto.WrongPasswordException("locked"))
+            coEvery { mockKeyProvider.requiresPassword("id2") } returns true
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.switchToIdentity("id2")
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then — password requested, active row untouched
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                val prompt = awaitItem()
+                assertTrue(prompt is IdentityManagerUiState.SwitchPasswordRequired)
+                assertEquals("id2", (prompt as IdentityManagerUiState.SwitchPasswordRequired).identityHash)
+            }
+            coVerify(exactly = 0) { mockRepository.switchActiveIdentity(any()) }
+        }
+
+    @Test
+    fun switchToProtectedIdentity_wrongPassword_errorWithoutFlipping() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            // Given — the supplied password is rejected
+            coEvery { mockRepository.getIdentity(any()) } returns null
+            coEvery { mockKeyProvider.getDecryptedKeyData("id2", any()) } returns
+                Result.failure(network.columba.app.data.crypto.WrongPasswordException("bad password"))
+            coEvery { mockKeyProvider.requiresPassword("id2") } returns true
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.switchToIdentity("id2", "nope".toCharArray())
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                val errorState = awaitItem()
+                assertTrue(errorState is IdentityManagerUiState.Error)
+                assertEquals(
+                    UiMessage.Text(R.string.identity_password_wrong),
+                    (errorState as IdentityManagerUiState.Error).message,
+                )
+            }
+            coVerify(exactly = 0) { mockRepository.switchActiveIdentity(any()) }
+        }
+
+    @Test
+    fun switchToProtectedIdentity_correctPassword_proceedsWithSwitch() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            // Given — the password decrypts the key (and caches it)
+            coEvery { mockRepository.getIdentity(any()) } returns null
+            coEvery { mockKeyProvider.getDecryptedKeyData("id2", any()) } returns
+                Result.success("stub_key_data".toByteArray())
+            coEvery { mockRepository.switchActiveIdentity("id2") } returns Result.success(Unit)
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } answers {
+                firstArg<() -> Unit>().invoke()
+                Result.success(Unit)
+            }
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.switchToIdentity("id2", "good".toCharArray())
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Success)
+            }
+        }
+
+    @Test
+    fun switchToIdentity_restartFailure_rollsBackActiveRow() =
+        runTest {
+            // Stub the active flow BEFORE construction: the VM subscribes to
+            // `activeIdentity` in its init and keeps that flow instance.
+            every { mockRepository.activeIdentity } returns
+                MutableStateFlow(createTestIdentity(hash = "id1", isActive = true))
+            val viewModel = createTestViewModel()
+
+            // Given — currently on "id1"; the restart for "id2" fails
+            coEvery { mockRepository.getIdentity(any()) } returns null
+            coEvery { mockRepository.switchActiveIdentity("id2") } returns Result.success(Unit)
+            coEvery { mockRepository.switchActiveIdentity("id1") } returns Result.success(Unit)
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } answers {
+                Result.failure(RuntimeException("restart failed"))
+            }
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.switchToIdentity("id2")
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Error)
+            }
+            // The active row rolled back to the identity the service runs
+            coVerify { mockRepository.switchActiveIdentity("id1") }
+        }
+
+    @Test
+    fun switchToIdentity_postLoadFailure_keepsNewIdentityActive() =
+        runTest {
+            // Stub the active flow BEFORE construction: the VM subscribes to
+            // `activeIdentity` in its init and keeps that flow instance.
+            every { mockRepository.activeIdentity } returns
+                MutableStateFlow(createTestIdentity(hash = "id1", isActive = true))
+            val viewModel = createTestViewModel()
+
+            // Given — Reticulum loaded the new identity (onServiceReady
+            // fired), then a post-load bookkeeping step failed
+            coEvery { mockRepository.getIdentity(any()) } returns null
+            coEvery { mockRepository.switchActiveIdentity("id2") } returns Result.success(Unit)
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } answers {
+                firstArg<() -> Unit>().invoke() // onServiceReady: Step 9 done
+                Result.failure(RuntimeException("step 11 failed"))
+            }
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.switchToIdentity("id2")
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then — service runs the new identity: no rollback, no error
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.Success)
+            }
+            coVerify(exactly = 1) { mockRepository.switchActiveIdentity(any()) }
+        }
+
     // ========== Delete Identity Tests ==========
 
     @Test
@@ -666,7 +830,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Idle)
 
                 // When
-                viewModel.exportIdentity("id1", "/test/path")
+                viewModel.continueExport("id1", "/test/path", asText = false, password = null)
                 testDispatcher.scheduler.advanceUntilIdle()
 
                 // Then
@@ -689,7 +853,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Idle)
 
                 // When
-                viewModel.exportIdentity("id1", "/test/path")
+                viewModel.continueExport("id1", "/test/path", asText = false, password = null)
                 testDispatcher.scheduler.advanceUntilIdle()
 
                 // Then
@@ -720,7 +884,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Idle)
 
                 // When
-                viewModel.exportIdentity("id1", "/test/path")
+                viewModel.continueExport("id1", "/test/path", asText = false, password = null)
                 testDispatcher.scheduler.advanceUntilIdle()
 
                 // Then
@@ -731,6 +895,166 @@ class IdentityManagerViewModelTest {
                     UiMessage.Raw("FileProvider error"),
                     (errorState as IdentityManagerUiState.Error).message,
                 )
+            }
+        }
+
+    // ========== Export Auth Gate Tests ==========
+
+    @Test
+    fun continueExport_wrongPassword_transitionsToErrorState() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            // Given — the encrypted blob rejects the (null) password
+            coEvery { mockKeyProvider.getDecryptedKeyData(any(), any()) } returns
+                Result.failure(network.columba.app.data.crypto.WrongPasswordException("bad password"))
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.continueExport("id1", "/test/path", asText = false, password = null)
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then — error state, never key material
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                val errorState = awaitItem()
+                assertTrue(errorState is IdentityManagerUiState.Error)
+                assertEquals(
+                    UiMessage.Text(R.string.identity_password_wrong),
+                    (errorState as IdentityManagerUiState.Error).message,
+                )
+            }
+        }
+
+    @Test
+    fun continueExport_correctPassword_transitionsToExportReadyState() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            // Given — the supplied password decrypts the key
+            val fileData = "identity_data".toByteArray()
+            val mockUri = mockk<Uri>()
+            coEvery { mockProtocol.exportIdentityFile(any<ByteArray>(), any()) } returns fileData
+            coEvery { mockRepository.exportIdentity("id1", fileData) } returns Result.success(mockUri)
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.continueExport("id1", "/test/path", asText = false, password = "pw".toCharArray())
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                val exportState = awaitItem()
+                assertTrue(exportState is IdentityManagerUiState.ExportReady)
+                assertEquals(mockUri, (exportState as IdentityManagerUiState.ExportReady).uri)
+            }
+        }
+
+    @Test
+    fun continueExport_clearsCachedKeyBeforeDecrypt() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            val fileData = "identity_data".toByteArray()
+            val mockUri = mockk<Uri>()
+            coEvery { mockProtocol.exportIdentityFile(any<ByteArray>(), any()) } returns fileData
+            coEvery { mockRepository.exportIdentity("id1", fileData) } returns Result.success(mockUri)
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.continueExport("id1", "/test/path", asText = false, password = null)
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then — the export completed AND the cache clear MUST have happened
+                // before the decrypt, otherwise a stale cached key bypasses the
+                // password check entirely.
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                assertTrue(awaitItem() is IdentityManagerUiState.ExportReady)
+                coVerifyOrder {
+                    mockRepository.clearCachedKey("id1")
+                    mockKeyProvider.getDecryptedKeyData("id1", null)
+                }
+            }
+        }
+
+    @Test
+    fun continueExport_portableIdentity_exportsEncryptedBlobWithoutDecrypt() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            // Given — the identity is in portable (v3) encrypted form: the
+            // device layer peels without any password, and the exported
+            // artifact is the password blob itself, never the plaintext.
+            val portableBlob = ByteArray(124) { it.toByte() }
+            val mockUri = mockk<Uri>()
+            coEvery { mockKeyProvider.getPortableEncryptedKeyData("id1") } returns
+                Result.success(portableBlob)
+            coEvery { mockRepository.exportIdentity("id1", portableBlob) } returns Result.success(mockUri)
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When — password is null: no password is required to export.
+                viewModel.continueExport("id1", "/test/path", asText = false, password = null)
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then — the blob goes to the share flow and the native
+                // plaintext export path is never touched.
+                assertTrue(awaitItem() is IdentityManagerUiState.Loading)
+                val exportState = awaitItem()
+                assertTrue(exportState is IdentityManagerUiState.ExportReady)
+                assertEquals(mockUri, (exportState as IdentityManagerUiState.ExportReady).uri)
+                coVerify(exactly = 0) { mockRepository.clearCachedKey("id1") }
+                coVerify(exactly = 0) { mockKeyProvider.getDecryptedKeyData(any(), any()) }
+                coVerify(exactly = 0) { mockProtocol.exportIdentityFile(any(), any()) }
+            }
+        }
+
+    @Test
+    fun requestExport_protectedIdentity_emitsAuthRequiredNeedingPassword() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            coEvery { mockRepository.requiresPassword("id1") } returns true
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.requestExport("id1", "/test/path", asText = false)
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then
+                val authState = awaitItem()
+                assertTrue(authState is IdentityManagerUiState.ExportAuthRequired)
+                assertTrue((authState as IdentityManagerUiState.ExportAuthRequired).needsPassword)
+            }
+        }
+
+    @Test
+    fun requestExport_unprotectedIdentity_emitsAuthRequiringDeviceCredential() =
+        runTest {
+            val viewModel = createTestViewModel()
+
+            coEvery { mockRepository.requiresPassword("id1") } returns false
+
+            viewModel.uiState.test {
+                assertTrue(awaitItem() is IdentityManagerUiState.Idle)
+
+                // When
+                viewModel.requestExport("id1", "/test/path", asText = true)
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                // Then
+                val authState = awaitItem()
+                assertTrue(authState is IdentityManagerUiState.ExportAuthRequired)
+                assertEquals(false, (authState as IdentityManagerUiState.ExportAuthRequired).needsPassword)
+                assertEquals(true, (authState as IdentityManagerUiState.ExportAuthRequired).asText)
             }
         }
 
@@ -939,7 +1263,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Idle)
 
                 // When
-                viewModel.exportIdentityAsText("id1", "/test/path")
+                viewModel.continueExport("id1", "/test/path", asText = true, password = null)
                 testDispatcher.scheduler.advanceUntilIdle()
 
                 // Then
@@ -968,7 +1292,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Idle)
 
                 // When
-                viewModel.exportIdentityAsText("id1", "/test/path")
+                viewModel.continueExport("id1", "/test/path", asText = true, password = null)
                 testDispatcher.scheduler.advanceUntilIdle()
 
                 // Then
@@ -995,7 +1319,7 @@ class IdentityManagerViewModelTest {
                 assertTrue(awaitItem() is IdentityManagerUiState.Idle)
 
                 // When
-                viewModel.exportIdentityAsText("id1", "/test/path")
+                viewModel.continueExport("id1", "/test/path", asText = true, password = null)
                 testDispatcher.scheduler.advanceUntilIdle()
 
                 // Then
@@ -1167,7 +1491,7 @@ class IdentityManagerViewModelTest {
             coEvery { mockRepository.exportIdentity("id1", fileData) } returns Result.success(mockUri)
 
             // When
-            viewModel.exportIdentity("id1", "/test/path")
+            viewModel.continueExport("id1", "/test/path", asText = false, password = null)
             testDispatcher.scheduler.advanceUntilIdle()
 
             // Then — state is ExportReady (URI stored internally for subsequent SAF save)
@@ -1192,7 +1516,7 @@ class IdentityManagerViewModelTest {
             coEvery { mockProtocol.exportIdentityFile(any<ByteArray>(), any()) } returns fileData
             coEvery { mockRepository.exportIdentity("id1", fileData) } returns Result.success(sourceUri)
 
-            viewModel.exportIdentity("id1", "/test/path")
+            viewModel.continueExport("id1", "/test/path", asText = false, password = null)
             testDispatcher.scheduler.advanceUntilIdle()
 
             // Mock ContentResolver streams for the save operation
@@ -1232,7 +1556,7 @@ class IdentityManagerViewModelTest {
             coEvery { mockProtocol.exportIdentityFile(any<ByteArray>(), any()) } returns fileData
             coEvery { mockRepository.exportIdentity("id1", fileData) } returns Result.success(sourceUri)
 
-            viewModel.exportIdentity("id1", "/test/path")
+            viewModel.continueExport("id1", "/test/path", asText = false, password = null)
             testDispatcher.scheduler.advanceUntilIdle()
 
             // Mock ContentResolver to return null (simulates file open failure)
@@ -1289,7 +1613,7 @@ class IdentityManagerViewModelTest {
             coEvery { mockProtocol.exportIdentityFile(any<ByteArray>(), any()) } returns fileData
             coEvery { mockRepository.exportIdentity("id1", fileData) } returns Result.success(sourceUri)
 
-            viewModel.exportIdentity("id1", "/test/path")
+            viewModel.continueExport("id1", "/test/path", asText = false, password = null)
             testDispatcher.scheduler.advanceUntilIdle()
 
             every { mockContext.contentResolver } returns mockContentResolver

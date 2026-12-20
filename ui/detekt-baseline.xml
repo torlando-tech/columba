@@ -1,0 +1,28 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>BottomBarInsetTrap:IncomingCallActivityScreen.kt$padding(bottom = 80.dp)</ID>
+    <ID>BottomBarInsetTrap:IncomingCallScreen.kt$padding(bottom = 80.dp)</ID>
+    <ID>ImplicitDefaultLocale:ThemeColorGenerator.kt$ThemeColorGenerator$String.format("#%06X", argb and 0xFFFFFF)</ID>
+    <ID>ImplicitDefaultLocale:ThemeColorGenerator.kt$ThemeColorGenerator$String.format("#%08X", argb)</ID>
+    <ID>ReturnCount:InputValidator.kt$InputValidator$fun String.safeHexToBytes(): Result&lt;ByteArray&gt;</ID>
+    <ID>ReturnCount:InputValidator.kt$InputValidator$fun validateIdentityString(identityString: String): ValidationResult&lt;Pair&lt;ByteArray, ByteArray&gt;&gt;</ID>
+    <ID>SwallowedException:QrCodeComposables.kt$e: Exception</ID>
+    <ID>SwallowedException:ThemeColorGenerator.kt$ThemeColorGenerator$e: Exception</ID>
+    <ID>TooManyFunctions:InputValidator.kt$InputValidator</ID>
+    <ID>UnusedParameter:ContactsScreen.kt$contactName: String</ID>
+    <ID>UnusedParameter:ContactsScreen.kt$onNavigateToConversation: (destinationHash: String) -&gt; Unit = {}</ID>
+<ID>FunctionOnlyReturningConstant:BleTestFixtures.kt$BleTestFixtures$fun createEmptyJson(): String</ID>
+<ID>FunctionOnlyReturningConstant:BleTestFixtures.kt$BleTestFixtures$fun createIncompleteJson(): String</ID>
+<ID>FunctionOnlyReturningConstant:BleTestFixtures.kt$BleTestFixtures$fun createMalformedJson(): String</ID>
+<ID>ImplicitDefaultLocale:BleTestFixtures.kt$BleTestFixtures$String.format("%02X", i)</ID>
+<ID>LongParameterList:BleTestFixtures.kt$BleTestFixtures$( identityHash: String = "abcd1234efgh5678ijkl9012mnop3456", peerName: String = "RNS-TestPeer", currentMac: String = "AA:BB:CC:DD:EE:FF", connectionType: ConnectionType = ConnectionType.BOTH, rssi: Int = -70, mtu: Int = 512, connectedAt: Long = System.currentTimeMillis() - 60000, // 1 minute ago firstSeen: Long = System.currentTimeMillis() - 300000, // 5 minutes ago lastSeen: Long = System.currentTimeMillis(), bytesReceived: Long = 1024, bytesSent: Long = 2048, packetsReceived: Long = 10, packetsSent: Long = 20, successRate: Double = 1.0, )</ID>
+<ID>MaxLineLength:BleTestFixtures.kt$BleTestFixtures$"""{"identityHash":"${connection.identityHash}","peerName":"${connection.peerName}","currentMac":"${connection.currentMac}","hasCentralConnection":$hasCentral,"hasPeripheralConnection":$hasPeripheral,"mtu":${connection.mtu},"connectedAt":${connection.connectedAt},"firstSeen":${connection.firstSeen},"lastSeen":${connection.lastSeen},"rssi":${connection.rssi}}"""</ID>
+<ID>LongParameterList:MarkerBitmapFactory.kt$MarkerBitmapFactory$( sizeDp: Float = 28f, fillColor: Int, strokeColor: Int, fillOpacity: Float = 0.6f, strokeWidthDp: Float = 3f, dashLengthDp: Float = 4f, gapLengthDp: Float = 4f, density: Float, )</ID>
+<ID>SwallowedException:QrScannerScreen.kt$QrCodeAnalyzer$e: Exception</ID>
+<ID>UnusedParameter:QrScannerScreen.kt$onNavigateToConversation: (destinationHash: String) -&gt; Unit = {}</ID>
+    <ID>BottomBarInsetTrap:MapScreen.kt$padding(bottom = 180.dp)</ID>
+    <ID>BottomBarInsetTrap:MapScreen.kt$padding(end = 72.dp, bottom = 172.dp)</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -9,7 +9,7 @@ import androidx.lifecycle.viewModelScope
 import network.columba.app.data.repository.CustomThemeRepository
 import network.columba.app.data.repository.ThemeColorSet
 import network.columba.app.repository.SettingsRepository
-import network.columba.app.util.ThemeColorGenerator
+import network.columba.app.ui.util.ThemeColorGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,40 +47,6 @@ private fun ColorScheme.toThemeColorSet(): ThemeColorSet =
         outline = outline.toArgb(),
         outlineVariant = outlineVariant.toArgb(),
     )
-
-/**
- * Color role selection for theme editing
- */
-enum class ColorRole {
-    PRIMARY,
-    SECONDARY,
-    TERTIARY,
-}
-
-/**
- * State for the theme editor screen
- */
-@androidx.compose.runtime.Immutable
-data class ThemeEditorState(
-    val themeId: Long? = null,
-    val themeName: String = "",
-    val themeDescription: String = "",
-    // Default purple
-    val primarySeedColor: Color = Color(0xFF6200EE),
-    // Default teal
-    val secondarySeedColor: Color = Color(0xFF03DAC6),
-    // Default red
-    val tertiarySeedColor: Color = Color(0xFFB00020),
-    val selectedColorRole: ColorRole = ColorRole.PRIMARY,
-    // Auto-generate secondary/tertiary from primary
-    val useHarmonizedColors: Boolean = true,
-    // Backup of custom colors before harmonization (for toggle restoration)
-    val lastCustomSecondaryColor: Color? = null,
-    val lastCustomTertiaryColor: Color? = null,
-    val isLoading: Boolean = false,
-    val isSaving: Boolean = false,
-    val error: String? = null,
-)
 
 /**
  * ViewModel for creating and editing custom themes.

@@ -1,5 +1,7 @@
 package network.columba.app.viewmodel
 
+import network.columba.app.ui.model.ContactMarker
+import network.columba.app.ui.model.MarkerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

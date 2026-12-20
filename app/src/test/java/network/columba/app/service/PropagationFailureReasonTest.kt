@@ -16,7 +16,10 @@ import org.junit.Test
  * while `state` differs by backend (native = enum ordinal 8/9/10, python = 0xf0+).
  */
 class PropagationFailureReasonTest {
-    private fun state(name: String, code: Int) = PropagationState(code, name, 0f, 0)
+    private fun state(
+        name: String,
+        code: Int,
+    ) = PropagationState(code, name, 0f, 0)
 
     // ---- isUnreachable (the cross-backend predicate) ----
 

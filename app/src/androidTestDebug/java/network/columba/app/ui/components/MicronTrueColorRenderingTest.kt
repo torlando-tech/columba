@@ -14,7 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import network.columba.app.micron.MicronParser
 import network.columba.app.test.TestHostActivity
-import network.columba.app.viewmodel.NomadNetBrowserViewModel.RenderingMode
+import network.columba.app.viewmodel.RenderingMode
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test

@@ -15,7 +15,7 @@ import androidx.paging.cachedIn
 import androidx.paging.map
 import network.columba.app.R
 import network.columba.app.data.model.EnrichedContact
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.data.repository.ReceivedLocationRepository
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.DeliveryMethod
@@ -32,6 +32,7 @@ import network.columba.app.service.LocationSharingManager
 import network.columba.app.service.PropagationNodeManager
 import network.columba.app.service.SyncProgress
 import network.columba.app.service.SyncResult
+import network.columba.app.service.recommendPreset
 import network.columba.app.ui.model.CodecProfile
 import network.columba.app.audio.Codec2RawAudioCodec
 import network.columba.app.audio.codec2Bitrate
@@ -72,7 +73,7 @@ import network.columba.app.ui.model.ThreadSheetUiState
 import network.columba.app.ui.model.ThreadUiDerivation
 import network.columba.app.ui.model.ThreadViewUi
 import kotlinx.coroutines.flow.emitAll
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import network.columba.app.util.FileUtils
 import network.columba.app.util.ImageUtils
 import network.columba.app.util.streamHexToFile
@@ -116,15 +117,8 @@ import kotlin.concurrent.thread
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import network.columba.app.data.repository.Message as DataMessage
+import network.columba.app.domain.model.LinkState
 import network.columba.app.rns.api.model.Message as ReticulumMessage
-
-data class ComposerSendResult(
-    val destinationHash: String,
-    val submittedText: String,
-    val clearComposer: Boolean,
-    /** Hex id of the thread the send targeted (null = Main / threads off). */
-    val threadId: String? = null,
-)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -796,11 +790,11 @@ class MessagingViewModel
                 )
 
         // Link state for current conversation - provides real-time connectivity status
-        val conversationLinkState: StateFlow<network.columba.app.service.ConversationLinkManager.LinkState?> =
+        val conversationLinkState: StateFlow<LinkState?> =
             _currentConversation
                 .flatMapLatest { peerHash ->
                     if (peerHash != null) {
-                        flow<network.columba.app.service.ConversationLinkManager.LinkState?> {
+                        flow<LinkState?> {
                             emit(null)
                             conversationLinkManager.linkStates
                                 .map { states -> states[peerHash] }
@@ -910,7 +904,7 @@ class MessagingViewModel
         private var pendingSharedImageThreadRootHex: String? = null
 
         // Expose current conversation's link state for UI
-        val currentLinkState: StateFlow<ConversationLinkManager.LinkState?> =
+        val currentLinkState: StateFlow<LinkState?> =
             combine(
                 _currentConversation,
                 conversationLinkManager.linkStates,
@@ -1127,22 +1121,6 @@ class MessagingViewModel
         val myIdentityHash: StateFlow<String?> = _myIdentityHash.asStateFlow()
 
         // Reaction mode state - for overlay display with scroll positioning
-        data class ReactionModeState(
-            val messageId: String,
-            val targetScrollIndex: Int,
-            val isFromMe: Boolean,
-            val isFailed: Boolean = false,
-            val messageBitmap: androidx.compose.ui.graphics.ImageBitmap? = null,
-            val messageX: Float = 0f,
-            val messageY: Float = 0f,
-            val messageWidth: Int = 0,
-            val messageHeight: Int = 0,
-            // Unique ID for each overlay instance
-            val instanceId: Long = System.currentTimeMillis(),
-            // Controls message visibility during overlay animation
-            val isMessageHidden: Boolean = true,
-        )
-
         private val _reactionModeState = MutableStateFlow<ReactionModeState?>(null)
         val reactionModeState: StateFlow<ReactionModeState?> = _reactionModeState.asStateFlow()
 
@@ -3280,7 +3258,7 @@ class MessagingViewModel
          * For other presets, uses the target size (worst-case estimate).
          */
         private fun calculateTransferTimeEstimates(
-            linkState: ConversationLinkManager.LinkState?,
+            linkState: LinkState?,
             context: Context,
             imageUri: Uri,
         ): Map<ImageCompressionPreset, String?> {
@@ -4612,58 +4590,3 @@ internal fun mergeReactionIntoJson(
     return json.toString()
 }
 
-/**
- * Why a contact add/remove failed; the UI resolves the reason to a string
- * resource. [ContactToggleResult.Error.detail] (raw exception text) takes
- * precedence when present.
- */
-enum class ContactToggleErrorReason {
-    IDENTITY_NOT_AVAILABLE,
-    UPDATE_FAILED,
-    SAVE_FAILED,
-    REMOVE_FAILED,
-}
-
-@StringRes
-fun ContactToggleErrorReason.messageResource(): Int =
-    when (this) {
-        ContactToggleErrorReason.IDENTITY_NOT_AVAILABLE -> R.string.contact_toggle_identity_not_available
-        ContactToggleErrorReason.UPDATE_FAILED -> R.string.contact_toggle_update_failed
-        ContactToggleErrorReason.SAVE_FAILED -> R.string.contact_toggle_save_failed
-        ContactToggleErrorReason.REMOVE_FAILED -> R.string.contact_toggle_remove_failed
-    }
-
-/**
- * Result of a contact toggle operation.
- */
-sealed class ContactToggleResult {
-    /** Contact was successfully added */
-    data object Added : ContactToggleResult()
-
-    /** Contact was successfully removed */
-    data object Removed : ContactToggleResult()
-
-    /**
-     * Operation failed. The UI shows [detail] verbatim when present, otherwise
-     * the localized string for [reason].
-     */
-    data class Error(
-        val reason: ContactToggleErrorReason,
-        val detail: String? = null,
-    ) : ContactToggleResult()
-}
-
-/**
- * State for the image quality selection dialog.
- *
- * @property imageUri The URI of the image to be compressed
- * @property context The Android context for image processing
- * @property recommendedPreset The preset recommended based on link speed probe
- * @property transferTimeEstimates Map of preset to estimated transfer time string
- */
-data class QualitySelectionState(
-    val imageUri: Uri,
-    val context: Context,
-    val recommendedPreset: ImageCompressionPreset,
-    val transferTimeEstimates: Map<ImageCompressionPreset, String?>,
-)

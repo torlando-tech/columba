@@ -32,7 +32,10 @@ data class MigrationBundle(
     val keysEncrypted: Boolean = false,
 ) {
     companion object {
-        const val CURRENT_VERSION = 10
+        const val CURRENT_VERSION = 11
+
+        /** First bundle version whose protected identities carry portable (v3) blobs. */
+        const val PORTABLE_KEY_VERSION = 11
 
         /** First bundle version whose `ConversationExport` carries the preview's thread. */
         const val PREVIEW_THREAD_FIELD_VERSION = 10
@@ -71,6 +74,14 @@ data class IdentityExport(
     val iconName: String? = null,
     val iconForegroundColor: String? = null,
     val iconBackgroundColor: String? = null,
+    /**
+     * Base64 password-verification material for portable (v3) identities.
+     * Carried so the importer can store them and hash-based password
+     * verification (which needs no Keystore key) keeps working after an
+     * Auto Backup restore. Absent in bundles older than this field.
+     */
+    val passwordSalt: String? = null,
+    val passwordVerificationHash: String? = null,
 )
 
 /**
@@ -400,49 +411,6 @@ data class RatchetRef(
 )
 
 /**
- * Result of an export operation.
- */
-sealed class ExportResult {
-    data class Success(
-        val identityCount: Int,
-        val messageCount: Int,
-        val contactCount: Int,
-        val announceCount: Int,
-        val peerIdentityCount: Int,
-        val interfaceCount: Int,
-        val customThemeCount: Int,
-        val callHistoryCount: Int = 0,
-    ) : ExportResult()
-
-    data class Error(
-        val message: UiMessage,
-        val cause: Throwable? = null,
-    ) : ExportResult()
-}
-
-/**
- * Result of an import operation.
- */
-sealed class ImportResult {
-    data class Success(
-        val identitiesImported: Int,
-        val messagesImported: Int,
-        val contactsImported: Int,
-        val announcesImported: Int,
-        val peerIdentitiesImported: Int,
-        val interfacesImported: Int,
-        val customThemesImported: Int,
-        val callHistoryImported: Int = 0,
-        val callHistoryConflictsSkipped: Int = 0,
-    ) : ImportResult()
-
-    data class Error(
-        val message: UiMessage,
-        val cause: Throwable? = null,
-    ) : ImportResult()
-}
-
-/**
  * Thrown when a migration failure has a localized user-facing message. The
  * ViewModel maps [uiMessage] straight into the error state instead of
  * wrapping the raw exception text, so the render site resolves the resource.
@@ -451,24 +419,6 @@ class MigrationLocalizedException(
     val uiMessage: UiMessage,
     cause: Throwable? = null,
 ) : Exception(cause)
-
-/**
- * Preview of migration data before import.
- */
-data class MigrationPreview(
-    val version: Int,
-    val exportedAt: Long,
-    val identityCount: Int,
-    val conversationCount: Int,
-    val messageCount: Int,
-    val contactCount: Int,
-    val announceCount: Int,
-    val peerIdentityCount: Int,
-    val interfaceCount: Int,
-    val customThemeCount: Int,
-    val callHistoryCount: Int = 0,
-    val identityNames: List<String>,
-)
 
 /**
  * Result of previewing a migration file, including the local copy of the

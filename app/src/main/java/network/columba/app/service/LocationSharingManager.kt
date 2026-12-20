@@ -39,20 +39,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
 
-/**
- * Represents an active location sharing session.
- *
- * @property destinationHash The identity hash of the recipient (hex string)
- * @property displayName Display name of the recipient
- * @property startTime When sharing started (millis since epoch)
- * @property endTime When sharing will end (millis since epoch), null for indefinite
- */
-data class SharingSession(
-    val destinationHash: String,
-    val displayName: String,
-    val startTime: Long,
-    val endTime: Long?,
-)
 
 /**
  * Manages location sharing sessions and telemetry.
@@ -443,7 +429,8 @@ class LocationSharingManager
             val now = System.currentTimeMillis()
             val (expired, active) =
                 _activeSessions.value.partition { session ->
-                    session.endTime != null && session.endTime < now
+                    val endTime = session.endTime
+                    endTime != null && endTime < now
                 }
 
             if (expired.isNotEmpty()) {

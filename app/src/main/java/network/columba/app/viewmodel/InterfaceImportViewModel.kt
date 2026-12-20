@@ -17,6 +17,8 @@ import network.columba.app.data.config.InterfaceConfigCodec
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.service.InterfaceImportManager
+import network.columba.app.ui.model.InterfaceImportItem
+import network.columba.app.ui.model.InterfaceImportState
 import javax.inject.Inject
 
 /**
@@ -39,41 +41,8 @@ class InterfaceImportViewModel
             internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
         }
 
-        data class ImportItem(
-            val config: InterfaceConfig,
-            val originalName: String,
-            val duplicate: Boolean,
-            val warnings: List<String>,
-            val selected: Boolean,
-        ) {
-            /** True when the parsed name had to change to stay unique. */
-            val wasRenamed: Boolean get() = config.name != originalName
-        }
-
-        data class State(
-            val isOpen: Boolean = false,
-            val text: String = "",
-            val items: List<ImportItem> = emptyList(),
-            /** Fatal per-section parse errors (unsupported type, bad endpoint…). */
-            val errors: List<String> = emptyList(),
-            /** Non-fatal issues from parsed sections (ignored keys, defaults). */
-            val warnings: List<String> = emptyList(),
-            val isLoadingExisting: Boolean = false,
-            val isImporting: Boolean = false,
-            val importedCount: Int = 0,
-            /** Toast-style result for the host screen to show once. */
-            val resultMessage: String? = null,
-            /** Set when the backend could not apply live; host shows Apply. */
-            val needsManualApply: Boolean = false,
-            /** Incremented after every successful import. */
-            val importGeneration: Int = 0,
-        ) {
-            val selectedCount: Int get() = items.count { it.selected }
-            val canImport: Boolean get() = selectedCount > 0 && !isImporting && !isLoadingExisting
-        }
-
-        private val _state = MutableStateFlow(State())
-        val state: StateFlow<State> = _state.asStateFlow()
+        private val _state = MutableStateFlow(InterfaceImportState())
+        val state: StateFlow<InterfaceImportState> = _state.asStateFlow()
 
         private var existingConfigs: List<InterfaceConfig> = emptyList()
         private var loadJob: Job? = null
@@ -100,7 +69,7 @@ class InterfaceImportViewModel
                 // A dismissed dialog may still be applying its import. Keep Add
                 // disabled for the new dialog until that work finishes.
                 _state.value =
-                    State(
+                    InterfaceImportState(
                         isOpen = true,
                         text = initialText,
                         isLoadingExisting = true,
@@ -216,7 +185,7 @@ class InterfaceImportViewModel
             val resolved = InterfaceConfigCodec.resolveImports(parsed.interfaces, existingConfigs)
             val items =
                 resolved.map { entry ->
-                    ImportItem(
+                    InterfaceImportItem(
                         config = entry.config,
                         originalName = entry.originalName,
                         duplicate = entry.duplicate,

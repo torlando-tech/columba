@@ -59,7 +59,7 @@ class AcceptedCallLifecycle(
             dispatcher,
             retryDelayMillis,
             shutdownRetryAttempts,
-            isOwned = { activeAttempt?.callAttemptId == it },
+            isOwned = { activeAttempt?.callAttemptId?.value == it },
             release = ::releaseIfExact,
         )
 
@@ -110,7 +110,7 @@ class AcceptedCallLifecycle(
         val outcome =
             synchronized(stateLock) {
                 val snapshot = activeAttempt ?: return
-                if (snapshot.callAttemptId != callAttemptId) return
+                if (snapshot.callAttemptId.value != callAttemptId) return
                 if (connectedPersisted) return
                 if (snapshot.direction != CallAttemptDirection.OUTGOING) return
                 if (pendingTerminalOutcome != null) return
@@ -126,7 +126,7 @@ class AcceptedCallLifecycle(
         val outcome =
             synchronized(stateLock) {
                 val snapshot = activeAttempt ?: return
-                if (snapshot.callAttemptId != callAttemptId) return
+                if (snapshot.callAttemptId.value != callAttemptId) return
                 if (connectedPersisted) return
                 if (snapshot.direction != CallAttemptDirection.OUTGOING) return
                 if (pendingTerminalOutcome != null) return
@@ -149,7 +149,7 @@ class AcceptedCallLifecycle(
                         CallAttemptDirection.OUTGOING -> UnconnectedOutcome.CANCELLED_LOCAL
                     }
                 pendingTerminalOutcome = outcome
-                snapshot.callAttemptId to outcome
+                snapshot.callAttemptId.value to outcome
             }
         submit(AcceptedCallObservation.FinalizeUnconnected(outcome.first, outcome.second))
     }
@@ -163,7 +163,7 @@ class AcceptedCallLifecycle(
         val latched =
             synchronized(stateLock) {
                 val snapshot = activeAttempt ?: return false
-                if (snapshot.callAttemptId != callAttemptId) return false
+                if (snapshot.callAttemptId.value != callAttemptId) return false
                 if (connectedPersisted) return false
                 if (pendingFailed != null) return false
                 pendingFailed = failureReason
@@ -183,14 +183,14 @@ class AcceptedCallLifecycle(
             {
                 val outcome = synchronized(stateLock) { pendingTerminalOutcome }
                 when {
-                    outcome != null -> recorder.finalizeUnconnectedCall(snapshot.callAttemptId, outcome!!)
-                    connectedPersisted -> recorder.completeConnectedCall(snapshot.callAttemptId)
-                    else -> recorder.interruptCall(snapshot.callAttemptId)
+                    outcome != null -> recorder.finalizeUnconnectedCall(snapshot.callAttemptId.value, outcome!!)
+                    connectedPersisted -> recorder.completeConnectedCall(snapshot.callAttemptId.value)
+                    else -> recorder.interruptCall(snapshot.callAttemptId.value)
                 }
             }
         val result =
             cleanupRetrier.retry(
-                snapshot.callAttemptId,
+                snapshot.callAttemptId.value,
                 finalize,
                 onDeferredComplete = onDeferredShutdownCleanupComplete,
             )
@@ -201,7 +201,7 @@ class AcceptedCallLifecycle(
     private suspend fun awaitObservationBarrier() {
         val acknowledgement = CompletableDeferred<Unit>()
         observations.trySend(
-            AcceptedCallObservation.Barrier(activeAttempt?.callAttemptId ?: "", acknowledgement),
+            AcceptedCallObservation.Barrier(activeAttempt?.callAttemptId?.value ?: "", acknowledgement),
         )
         acknowledgement.await()
     }
@@ -229,10 +229,10 @@ class AcceptedCallLifecycle(
                     begin(accepted)
                 }
                 if (persistRinging) {
-                    recorder.recordCallRinging(accepted.callAttemptId).getOrElse { error ->
+                    recorder.recordCallRinging(accepted.callAttemptId.value).getOrElse { error ->
                         cleanupRetrier.retry(
-                            accepted.callAttemptId,
-                            cleanup = { recorder.discardCallAttempt(accepted.callAttemptId) },
+                            accepted.callAttemptId.value,
+                            cleanup = { recorder.discardCallAttempt(accepted.callAttemptId.value) },
                         ).exceptionOrNull()?.let(error::addSuppressed)
                         throw error
                     }
@@ -245,12 +245,12 @@ class AcceptedCallLifecycle(
             snapshot?.let { s ->
                 withContext(NonCancellable) {
                     cleanupRetrier.retry(
-                        s.callAttemptId,
+                        s.callAttemptId.value,
                         cleanup = {
                             if (exposed) {
-                                recorder.interruptCall(s.callAttemptId)
+                                recorder.interruptCall(s.callAttemptId.value)
                             } else {
-                                recorder.discardCallAttempt(s.callAttemptId)
+                                recorder.discardCallAttempt(s.callAttemptId.value)
                             }
                         },
                     ).exceptionOrNull()?.let(error::addSuppressed)
@@ -264,14 +264,14 @@ class AcceptedCallLifecycle(
                         when {
                             exposed && request.direction == CallAttemptDirection.OUTGOING ->
                                 recorder.failCallAttempt(
-                                    s.callAttemptId,
+                                    s.callAttemptId.value,
                                     CallFailureReason.UNKNOWN_PREREQUISITE_FAILURE,
                                 )
-                            exposed -> recorder.interruptCall(s.callAttemptId)
-                            else -> recorder.discardCallAttempt(s.callAttemptId)
+                            exposed -> recorder.interruptCall(s.callAttemptId.value)
+                            else -> recorder.discardCallAttempt(s.callAttemptId.value)
                         }
                     }
-                    cleanupRetrier.retry(s.callAttemptId, cleanup)
+                    cleanupRetrier.retry(s.callAttemptId.value, cleanup)
                         .exceptionOrNull()?.let(error::addSuppressed)
                 }
             }
@@ -294,7 +294,7 @@ class AcceptedCallLifecycle(
             return
         }
         val snapshot = activeAttempt
-        if (snapshot == null || snapshot.callAttemptId != observation.callAttemptId) {
+        if (snapshot == null || snapshot.callAttemptId.value != observation.callAttemptId) {
             return
         }
         when (observation) {
@@ -312,9 +312,9 @@ class AcceptedCallLifecycle(
     ) {
         if (!matchesAcceptedRemote(snapshot, observation.remoteIdentityHash)) return
         if (connectedPersisted) return
-        recorder.recordCallConnected(snapshot.callAttemptId)
+        recorder.recordCallConnected(snapshot.callAttemptId.value)
             .onSuccess { connectedPersisted = true }
-            .onFailure { schedule(AcceptedCallObservation.Connected(snapshot.callAttemptId, observation.remoteIdentityHash, observation.codecProfileCode)) }
+            .onFailure { schedule(AcceptedCallObservation.Connected(snapshot.callAttemptId.value, observation.remoteIdentityHash, observation.codecProfileCode)) }
     }
 
     private suspend fun processEnded(
@@ -323,9 +323,9 @@ class AcceptedCallLifecycle(
     ) {
         if (!matchesAcceptedRemote(snapshot, observation.remoteIdentityHash)) return
         if (connectedPersisted) {
-            recorder.completeConnectedCall(snapshot.callAttemptId)
-                .onSuccess { releaseIfExact(snapshot.callAttemptId) }
-                .onFailure { schedule(AcceptedCallObservation.Ended(snapshot.callAttemptId, observation.remoteIdentityHash)) }
+            recorder.completeConnectedCall(snapshot.callAttemptId.value)
+                .onSuccess { releaseIfExact(snapshot.callAttemptId.value) }
+                .onFailure { schedule(AcceptedCallObservation.Ended(snapshot.callAttemptId.value, observation.remoteIdentityHash)) }
             return
         }
         val outcome =
@@ -374,18 +374,18 @@ class AcceptedCallLifecycle(
                 }
             }
         if (!latched) return
-        recorder.failCallAttempt(snapshot.callAttemptId, observation.failureReason)
-            .onSuccess { releaseIfExact(snapshot.callAttemptId) }
-            .onFailure { schedule(AcceptedCallObservation.FinalizeFailed(snapshot.callAttemptId, observation.failureReason)) }
+        recorder.failCallAttempt(snapshot.callAttemptId.value, observation.failureReason)
+            .onSuccess { releaseIfExact(snapshot.callAttemptId.value) }
+            .onFailure { schedule(AcceptedCallObservation.FinalizeFailed(snapshot.callAttemptId.value, observation.failureReason)) }
     }
 
     private suspend fun finalizeUnconnected(
         snapshot: CallAttemptSnapshot,
         outcome: UnconnectedOutcome,
     ) {
-        recorder.finalizeUnconnectedCall(snapshot.callAttemptId, outcome)
-            .onSuccess { releaseIfExact(snapshot.callAttemptId) }
-            .onFailure { schedule(AcceptedCallObservation.FinalizeUnconnected(snapshot.callAttemptId, outcome)) }
+        recorder.finalizeUnconnectedCall(snapshot.callAttemptId.value, outcome)
+            .onSuccess { releaseIfExact(snapshot.callAttemptId.value) }
+            .onFailure { schedule(AcceptedCallObservation.FinalizeUnconnected(snapshot.callAttemptId.value, outcome)) }
     }
 
     private fun directionAllows(
@@ -405,7 +405,7 @@ class AcceptedCallLifecycle(
 
     internal fun releaseIfExact(callAttemptId: String) {
         synchronized(stateLock) {
-            if (activeAttempt?.callAttemptId != callAttemptId) return
+            if (activeAttempt?.callAttemptId?.value != callAttemptId) return
             connectedPersisted = false
             pendingTerminalOutcome = null
             pendingFailed = null

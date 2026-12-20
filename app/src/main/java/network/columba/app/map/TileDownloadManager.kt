@@ -30,6 +30,7 @@ import kotlin.math.pow
 import kotlin.math.sinh
 import kotlin.math.tan
 import network.columba.app.R
+import network.columba.app.ui.screens.offlinemaps.GeohashDecoder
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.toUiMessage
 
@@ -727,7 +728,6 @@ class TileDownloadManager(
 
     companion object {
         private const val TAG = "TileDownloadManager"
-        private const val BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
 
         // OpenFreeMap tiles - use versionless URL that redirects to latest
         const val DEFAULT_TILE_URL = "https://tiles.openfreemap.org/planet"
@@ -892,35 +892,12 @@ class TileDownloadManager(
          * @return Bounds (south, west, north, east)
          */
         fun decodeGeohashBounds(geohash: String): MBTilesWriter.Bounds {
-            val base32 = "0123456789bcdefghjkmnpqrstuvwxyz"
-            var minLat = -90.0
-            var maxLat = 90.0
-            var minLon = -180.0
-            var maxLon = 180.0
-            var isLon = true
-
-            for (c in geohash.lowercase()) {
-                val idx = base32.indexOf(c)
-                if (idx < 0) continue
-
-                for (bit in 4 downTo 0) {
-                    val bitValue = (idx shr bit) and 1
-                    if (isLon) {
-                        val mid = (minLon + maxLon) / 2
-                        if (bitValue == 1) minLon = mid else maxLon = mid
-                    } else {
-                        val mid = (minLat + maxLat) / 2
-                        if (bitValue == 1) minLat = mid else maxLat = mid
-                    }
-                    isLon = !isLon
-                }
-            }
-
+            val b = GeohashDecoder.decodeBounds(geohash)
             return MBTilesWriter.Bounds(
-                west = minLon,
-                south = minLat,
-                east = maxLon,
-                north = maxLat,
+                west = b.west,
+                south = b.south,
+                east = b.east,
+                north = b.north,
             )
         }
 
@@ -930,16 +907,8 @@ class TileDownloadManager(
          * @param geohash The geohash string to decode
          * @return Pair of (latitude, longitude), or null if invalid/empty
          */
-        fun decodeGeohashCenter(geohash: String): Pair<Double, Double>? {
-            if (geohash.isEmpty()) return null
-            val lower = geohash.lowercase()
-            if (!lower.all { it in BASE32 }) return null
-            val bounds = decodeGeohashBounds(lower)
-            return Pair(
-                (bounds.south + bounds.north) / 2,
-                (bounds.west + bounds.east) / 2,
-            )
-        }
+        fun decodeGeohashCenter(geohash: String): Pair<Double, Double>? =
+            GeohashDecoder.decodeGeohashCenter(geohash)
 
         /**
          * Get all geohashes at a given precision that cover a bounding box.

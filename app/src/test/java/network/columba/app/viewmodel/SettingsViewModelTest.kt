@@ -6,6 +6,7 @@ import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.map.MapTileSourceManager
+import network.columba.app.repository.AppLockSettings
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.NomadNetLastPage
 import network.columba.app.repository.SettingsRepository
@@ -114,7 +115,7 @@ class SettingsViewModelTest {
     private val autoStartOnBootFlow = MutableStateFlow(true)
     private val defaultDeliveryMethodFlow = MutableStateFlow("direct")
     private val imageCompressionPresetFlow =
-        MutableStateFlow(network.columba.app.data.model.ImageCompressionPreset.AUTO)
+        MutableStateFlow(network.columba.app.ui.model.ImageCompressionPreset.AUTO)
 
     @Before
     @Suppress("LongMethod") // Setup configures many mock stubs for ViewModel's 10+ dependencies
@@ -199,6 +200,8 @@ class SettingsViewModelTest {
         every { settingsRepository.announceFilterAllowDiscoveryFlow } returns MutableStateFlow(true)
         every { settingsRepository.announceFilterCustomAspectsFlow } returns MutableStateFlow(emptyList())
         every { settingsRepository.announceFilterMaxHopsFlow } returns MutableStateFlow(0)
+        every { settingsRepository.appLockSettings() } returns
+            MutableStateFlow(AppLockSettings(enabled = false, relockIntervalMinutes = 0))
         every { settingsRepository.discoverInterfacesEnabledFlow } returns MutableStateFlow(false)
         coEvery { settingsRepository.getAnnounceFilterEnabled() } returns true
         coEvery { settingsRepository.getAnnounceFilterWhileHosting() } returns false
@@ -3196,7 +3199,7 @@ class SettingsViewModelTest {
             viewModel.state.test {
                 val state = awaitItem()
                 assertEquals(
-                    network.columba.app.data.model.ImageCompressionPreset.AUTO,
+                    network.columba.app.ui.model.ImageCompressionPreset.AUTO,
                     state.imageCompressionPreset,
                 )
             }
@@ -3209,13 +3212,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.LOW)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.LOW)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.LOW,
+                    network.columba.app.ui.model.ImageCompressionPreset.LOW,
                 )
             }
         }
@@ -3227,13 +3230,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.HIGH)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.HIGH)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.HIGH,
+                    network.columba.app.ui.model.ImageCompressionPreset.HIGH,
                 )
             }
         }
@@ -3245,13 +3248,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.MEDIUM)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.MEDIUM)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.MEDIUM,
+                    network.columba.app.ui.model.ImageCompressionPreset.MEDIUM,
                 )
             }
         }
@@ -3263,13 +3266,13 @@ class SettingsViewModelTest {
 
             val result =
                 runCatching {
-                    viewModel.setImageCompressionPreset(network.columba.app.data.model.ImageCompressionPreset.ORIGINAL)
+                    viewModel.setImageCompressionPreset(network.columba.app.ui.model.ImageCompressionPreset.ORIGINAL)
                 }
 
             assertTrue("setImageCompressionPreset should complete successfully", result.isSuccess)
             coVerify {
                 settingsRepository.saveImageCompressionPreset(
-                    network.columba.app.data.model.ImageCompressionPreset.ORIGINAL,
+                    network.columba.app.ui.model.ImageCompressionPreset.ORIGINAL,
                 )
             }
         }
@@ -3283,17 +3286,17 @@ class SettingsViewModelTest {
                 // Initial state
                 val initial = awaitItem()
                 assertEquals(
-                    network.columba.app.data.model.ImageCompressionPreset.AUTO,
+                    network.columba.app.ui.model.ImageCompressionPreset.AUTO,
                     initial.imageCompressionPreset,
                 )
 
                 // Change preset via flow
-                imageCompressionPresetFlow.value = network.columba.app.data.model.ImageCompressionPreset.MEDIUM
+                imageCompressionPresetFlow.value = network.columba.app.ui.model.ImageCompressionPreset.MEDIUM
 
                 // State should update
                 val updated = awaitItem()
                 assertEquals(
-                    network.columba.app.data.model.ImageCompressionPreset.MEDIUM,
+                    network.columba.app.ui.model.ImageCompressionPreset.MEDIUM,
                     updated.imageCompressionPreset,
                 )
             }

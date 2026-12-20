@@ -77,7 +77,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = "0.2.2",
             )
 
-        val formatted = DeviceInfoUtil.formatForClipboard(info)
+        val formatted = formatForClipboard(info)
 
         assertTrue(formatted.contains("Columba 3.0.1 (30001)"))
         assertTrue(formatted.contains("Build: abc1234 (2025-01-16 10:30)"))
@@ -108,7 +108,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = null,
             )
 
-        val formatted = DeviceInfoUtil.formatForClipboard(info)
+        val formatted = formatForClipboard(info)
 
         assertTrue(formatted.contains("Columba 3.0.1 (30001)"))
         assertTrue(formatted.contains("Build: xyz9999"))
@@ -139,7 +139,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = "0.2.2",
             )
 
-        val formatted = DeviceInfoUtil.formatForClipboard(info)
+        val formatted = formatForClipboard(info)
         val lines = formatted.split("\n")
 
         // Should have 8 lines total (app, build, android, device, identity, reticulum, lxmf, ble)
@@ -173,7 +173,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = null,
             )
 
-        val formatted = DeviceInfoUtil.formatForClipboard(info)
+        val formatted = formatForClipboard(info)
         val lines = formatted.split("\n")
 
         // Should have 5 lines (app, build, android, device, identity) - no protocol versions
@@ -218,7 +218,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = "0.2.2",
             )
 
-        val formatted = DeviceInfoUtil.formatForBugReport(info)
+        val formatted = formatForBugReport(info)
 
         // Should contain Markdown headers
         assertTrue(formatted.contains("### System Information"))
@@ -249,7 +249,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = null,
             )
 
-        val formatted = DeviceInfoUtil.formatForBugReport(info)
+        val formatted = formatForBugReport(info)
 
         // Identity hash should be truncated to 8 chars + "..."
         assertTrue(formatted.contains("**Identity**: 12345678..."))
@@ -275,7 +275,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = null,
             )
 
-        val formatted = DeviceInfoUtil.formatForBugReport(info)
+        val formatted = formatForBugReport(info)
 
         // Short identity hash should be preserved
         assertTrue(formatted.contains("**Identity**: abc123"))
@@ -300,7 +300,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = null,
             )
 
-        val formatted = DeviceInfoUtil.formatForBugReport(info)
+        val formatted = formatForBugReport(info)
 
         assertFalse(formatted.contains("Identity"))
     }
@@ -324,7 +324,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = "0.3.0",
             )
 
-        val formatted = DeviceInfoUtil.formatForBugReport(info)
+        val formatted = formatForBugReport(info)
 
         assertTrue(formatted.contains("**Columba**: 3.0.7 (30007)"))
         assertTrue(formatted.contains("**Build**: xyz9999 (2025-01-16 10:30)"))
@@ -355,7 +355,7 @@ class DeviceInfoUtilTest {
                 bleReticulumVersion = null,
             )
 
-        val formatted = DeviceInfoUtil.formatForBugReport(info)
+        val formatted = formatForBugReport(info)
 
         // Should still have Protocol Versions header
         assertTrue(formatted.contains("### Protocol Versions"))

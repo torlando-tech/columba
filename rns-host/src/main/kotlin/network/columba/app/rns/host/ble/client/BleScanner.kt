@@ -16,7 +16,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import network.columba.app.rns.host.ble.model.BleConstants
 import network.columba.app.rns.host.ble.model.BleDevice
-import network.columba.app.rns.host.ble.model.BlePowerSettings
+import network.columba.app.rns.api.ble.model.BlePowerSettings
 import network.columba.app.rns.host.ble.util.BleDispatchers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

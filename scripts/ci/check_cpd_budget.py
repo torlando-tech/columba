@@ -14,8 +14,8 @@ import re
 import sys
 
 REPORT = pathlib.Path("build/reports/cpd/cpdCheck.text")
-BUDGET_LINES = 1659
-BUDGET_BLOCKS = 57
+BUDGET_LINES = 1610
+BUDGET_BLOCKS = 56
 
 FOUND = re.compile(r"Found a (\d+) line \((\d+) tokens\) duplication")
 

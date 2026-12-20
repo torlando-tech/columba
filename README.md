@@ -39,6 +39,7 @@ Download the latest release from [Releases](https://github.com/torlando-tech/col
 
 
 As of December 1, 2026, the latest pre-release of Columba is in Early Access on Google Play. The stable release will be published later.
+
 <a href="https://play.google.com/store/apps/details?id=network.columba.app">
   <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="60">
 </a>

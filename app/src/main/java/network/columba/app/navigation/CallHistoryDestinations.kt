@@ -5,7 +5,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
-import network.columba.app.ui.screens.CallDetailsScreen
+import network.columba.app.navigation.CallDetailsScreenBinding
 
 internal fun NavGraphBuilder.callDetailsDestination(
     navController: NavHostController,
@@ -14,7 +14,7 @@ internal fun NavGraphBuilder.callDetailsDestination(
         onCallAgain: (String, Int, String) -> Unit,
         onViewPeer: (String) -> Unit,
     ) -> Unit = { onBack, onCallAgain, onViewPeer ->
-        CallDetailsScreen(onBack = onBack, onCallAgain = onCallAgain, onViewPeer = onViewPeer)
+        CallDetailsScreenBinding(onBack = onBack, onCallAgain = onCallAgain, onViewPeer = onViewPeer)
     },
 ) {
     appComposable(

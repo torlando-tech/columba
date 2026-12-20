@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.util.LocationPermissionManager
 import org.junit.Before

@@ -23,27 +23,27 @@ class SerializedLifecycleCallbackAdapter(
     override fun onEstablished(identityHash: String) {
         val attempt = owner.activeAttempt ?: return
         if (!matchesAcceptedRemote(attempt, identityHash)) return
-        owner.observeConnected(attempt.callAttemptId, identityHash)
+        owner.observeConnected(attempt.callAttemptId.value, identityHash)
     }
 
     override fun onGenericEnded(identityHash: String?) {
         val attempt = owner.activeAttempt ?: return
         if (!matchesAcceptedRemote(attempt, identityHash)) return
-        owner.observeEnded(attempt.callAttemptId, identityHash)
+        owner.observeEnded(attempt.callAttemptId.value, identityHash)
     }
 
     override fun onBusy(identityHash: String?) {
         val attempt = owner.activeAttempt ?: return
         if (attempt.direction != CallAttemptDirection.OUTGOING) return
         if (!matchesAcceptedRemote(attempt, identityHash)) return
-        owner.observeBusy(attempt.callAttemptId)
+        owner.observeBusy(attempt.callAttemptId.value)
     }
 
     override fun onRejected(identityHash: String?) {
         val attempt = owner.activeAttempt ?: return
         if (attempt.direction != CallAttemptDirection.OUTGOING) return
         if (!matchesAcceptedRemote(attempt, identityHash)) return
-        owner.observeRejected(attempt.callAttemptId)
+        owner.observeRejected(attempt.callAttemptId.value)
     }
 
     override fun onLocalDecline() {

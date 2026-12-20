@@ -137,6 +137,7 @@ jobs:
             echo "Lint attempt $attempt/3..."
             if ./gradlew ktlintCheck detekt cpdCheck \
                  lint :app:lintNoSentryKotlinBackendDebug :rns-host:lintPythonBackendDebug \
+                 :app:lintSentryKotlinBackendRelease \
                  --continue 2>&1 | tee "$log"; then
               exit 0
             fi
@@ -237,6 +238,15 @@ jobs:
           # and commit the shrunk baseline.
           python3 scripts/check_layerb_coverage.py --layer a
 
+      - name: Check UI harness manifest gate
+        run: |
+          # UI extraction harness manifest gate (audit ticket 07): every file in
+          # the committed manifest must have its A/B (and C, for screens) harness
+          # tests, or an exact-gap-set waiver row in scripts/ui-harness-waivers.txt.
+          # Fails on unwaived gaps AND on stale waiver rows. Regenerates the
+          # manifest from the tree — reads files only, no Gradle.
+          python3 scripts/ci/check_ui_manifest.py
+
       - name: Upload lint reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -304,7 +314,7 @@ jobs:
 
   kotlin-tests:
     name: Kotlin Tests (Shard ${{ matrix.shard }}/4)
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     # 25, not 20 (issue 159). The ceiling covers the post-job Gradle-home save as well as
     # the test steps, and a congested runner stretches the shard itself: run 47356905678
@@ -400,7 +410,27 @@ jobs:
         # `Sentry Privacy and Memory Diagnostics` job, never inside a shard.
         # MessagingScreenTest is excluded here: it runs alone in the `MessagingScreenTest
         # (isolated JVM)` job below, so it costs this shard no part of its budget (issue 159).
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest --stacktrace --max-workers=4
+        # The whole MessagingScreen Compose family runs in the isolated job below: sharing a
+        # fork with the rest of a shard leaves Paging's lazy items (and the empty state it
+        # feeds) unrendered at golden-capture time for any of these classes, not just
+        # MessagingScreenTest (run 48221224689: MessagingScreenSemanticsTest and
+        # MessagingScreenLandscapeTest failed with semantics drift only inside the shards).
+        # Runs 48221224689/48230263830 added exactly two more golden-capture classes to that
+        # evidence set — MicronImageBlockSemanticsTest (shard 1) and
+        # AnnounceStreamScreenSemanticsTest (shard 3) — so they ride the same isolated job.
+        # The :ui component move (PR #1555) changed shard composition again, and two more
+        # classes failed deterministically inside the shards while passing in isolation on
+        # the PR head: EditNicknameDialogTest.clearingTheNicknameAndSaving_reportsNullSoTheAnnounceNameWins
+        # (shard 0) and LocationSharingCardTest.allowedRequestersDialogCancelClick/DoneClick
+        # (shard 1). Neither exercises a moved component — the same fork-composition
+        # sensitivity — so they ride the same isolated job.
+        # Run 48410298480 (PR #1557, head 87fbfee53) added the whole AnnounceStream
+        # interaction family: AnnounceStreamScreenTest (14 tests) and
+        # AnnounceStreamContentTest (8 tests) fail deterministically inside shard 2's
+        # shared fork (and the :ui test-class move changed that fork's composition
+        # again), while a fresh JVM passes both classes clean (50/0/0 and 8/0/0,
+        # isolation run on this exact head). They ride the same isolated job.
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest -PtestShard=${{ matrix.shard }} -PtestShardTotal=4 -PtestShardExcludeClasses=network.columba.app.ui.screens.MessagingScreenTest,network.columba.app.ui.screens.MessagingScreenSemanticsTest,network.columba.app.ui.screens.MessagingScreenLandscapeTest,network.columba.app.ui.screens.MessagingScreenFontScaleTest,network.columba.app.ui.screens.MessagingScreenLifecycleTest,network.columba.app.ui.components.MicronImageBlockSemanticsTest,network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest,network.columba.app.ui.screens.EditNicknameDialogTest,network.columba.app.ui.screens.settings.cards.LocationSharingCardTest,network.columba.app.ui.screens.AnnounceStreamScreenTest,network.columba.app.ui.screens.AnnounceStreamContentTest --stacktrace --max-workers=4
 
       - name: Upload unit test results
         if: always()
@@ -440,8 +470,8 @@ jobs:
           retention-days: 7
 
   messaging-isolated-tests:
-    name: MessagingScreenTest (isolated JVM)
-    needs: [lint, validate-wrapper]
+    name: MessagingScreen tests (isolated JVM)
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     # Own job, own budget (issue 159). This used to be the first step of "Kotlin Tests
     # (Shard 0/4)", where it cost 4m23s median / 5m51s max — about 80% of which is the app
@@ -512,7 +542,7 @@ jobs:
             sleep 15
           done
 
-      - name: Run MessagingScreenTest in an isolated JVM
+      - name: Run the MessagingScreen family in an isolated JVM
         # Why it is alone: in a shard fork the class fails CI-only with every Paging-backed
         # test stuck on the empty state, even after the main looper is drained (see #1296);
         # in a fresh JVM it passes deterministically.
@@ -523,7 +553,7 @@ jobs:
         # daemon fails this step and names itself, instead of being swept into the job
         # timeout as an unattributable `cancelled`.
         timeout-minutes: 20
-        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
+        run: ./gradlew :app:testNoSentryKotlinBackendDebugUnitTest --tests 'network.columba.app.ui.screens.MessagingScreenTest' --tests 'network.columba.app.ui.screens.MessagingScreenSemanticsTest' --tests 'network.columba.app.ui.screens.MessagingScreenLandscapeTest' --tests 'network.columba.app.ui.screens.MessagingScreenFontScaleTest' --tests 'network.columba.app.ui.screens.MessagingScreenLifecycleTest' --tests 'network.columba.app.ui.components.MicronImageBlockSemanticsTest' --tests 'network.columba.app.ui.screens.AnnounceStreamScreenSemanticsTest' --tests 'network.columba.app.ui.screens.EditNicknameDialogTest' --tests 'network.columba.app.ui.screens.settings.cards.LocationSharingCardTest' --tests 'network.columba.app.ui.screens.AnnounceStreamScreenTest' --tests 'network.columba.app.ui.screens.AnnounceStreamContentTest' -PtestResultsSuffix=messaging-isolated --stacktrace --max-workers=4
 
       - name: Upload isolated MessagingScreenTest results
         if: always()
@@ -546,7 +576,7 @@ jobs:
 
   sentry-privacy-tests:
     name: Sentry Privacy and Memory Diagnostics
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     # Own job, own budget. This used to be the last step of "Kotlin Tests (Shard
     # 0/4)", inheriting that job's whole 20-minute ceiling behind a ~4-minute
@@ -649,9 +679,9 @@ jobs:
 
   module-tests:
     name: Module Tests (reticulum + data + micron)
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -713,7 +743,7 @@ jobs:
             robolectric-${{ runner.os }}-
 
       - name: Run RNS, stats, data, and micron module tests
-        run: ./gradlew :detekt-rules:test :rns-api:testDebugUnitTest :rns-ipc:testDebugUnitTest :rns-host:testKotlinBackendDebugUnitTest :rns-host:testPythonBackendDebugUnitTest :rns-backend-kt:testDebugUnitTest :rns-backend-py:testDebugUnitTest :rns-stats:testDebugUnitTest :data:testDebugUnitTest :micron:test --stacktrace --max-workers=4
+        run: ./gradlew :detekt-rules:test :rns-api:testDebugUnitTest :rns-ipc:testDebugUnitTest :rns-host:testKotlinBackendDebugUnitTest :rns-host:testPythonBackendDebugUnitTest :rns-backend-kt:testDebugUnitTest :rns-backend-py:testDebugUnitTest :rns-stats:testDebugUnitTest :data:testDebugUnitTest :micron:test :ui:testDebugUnitTest --stacktrace --max-workers=4
 
       - name: Upload unit test results
         if: always()
@@ -779,7 +809,7 @@ jobs:
     # un-renamed. Chaquopy resolves them by name, so obfuscation would silently
     # break the python flavor at runtime. No emulator needed — checking the rename
     # table is the canonical, deterministic way to verify keep rules.
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -844,7 +874,7 @@ jobs:
   instrumented-tests:
     name: Instrumented Tests (Kotlin + Identity Recovery)
     # Run in parallel with other jobs
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -1026,7 +1056,7 @@ jobs:
 
   transfer-progress-e2e:
     name: Real LXMF Resource Progress E2E
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -1141,7 +1171,7 @@ jobs:
 
   rns-recovery-e2e:
     name: RNS Profile-Swap Recovery E2E (issue #1127)
-    needs: [lint, validate-wrapper]
+    needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 

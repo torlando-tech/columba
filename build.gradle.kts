@@ -18,6 +18,17 @@ plugins {
     id("de.aaschmid.cpd") version "3.5"
 }
 
+// Dependency locking: pin every configuration's resolved versions to a
+// per-project gradle.lockfile so a changed transitive version cannot silently
+// enter a build. Lockfiles are written with `./gradlew dependencies --write-locks`
+// and updated deliberately; builds fail if resolution no longer matches a lockfile.
+// (Root has no dependencies of its own but is included for completeness.)
+allprojects {
+    dependencyLocking {
+        lockAllConfigurations()
+    }
+}
+
 // Reproducible archives across all subprojects (including detekt-rules):
 // strip per-file timestamps and sort entries by name so ZIP/JAR/APK outputs are
 // byte-identical for the same inputs.
@@ -151,6 +162,7 @@ tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
     source =
         files(
             "app/src/main/java",
+            "ui/src/main/java",
             "data/src/main/java",
             "domain/src/main/kotlin",
             "reticulum/src/main/java",
@@ -194,6 +206,14 @@ tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
     finalizedBy(cpdBudget, cancellationBudget, budgetTests)
 }
 
+// Module import-boundary architecture tests (:domain, pure JVM, source-tree
+// scanner — see domain/src/test/.../arch/ModuleBoundaryArchTest.kt). They ride
+// the lint job's existing `cpdCheck` invocation via finalizedBy, same pattern
+// as the budget ratchets above, so no separate workflow step can drift.
+tasks.named("cpdCheck") {
+    finalizedBy(":domain:test")
+}
+
 // Android Lint — progressive enforcement, NO baseline by design.
 //
 // Round 1 enforces `NewApi` — the check that catches API-level/minSdk mismatches
@@ -222,7 +242,7 @@ subprojects {
     // `UnspecifiedRegisterReceiverFlag` is deliberately NOT enabled: it only hits
     // the deliberate USB-permission receiver (custom action) and mock receivers
     // in tests today.
-    val composeModules = setOf("app", "rns-stats", "screenshot-tests")
+    val composeModules = setOf("app", "rns-stats", "screenshot-tests", "ui")
     val composeLint: com.android.build.api.dsl.Lint.() -> Unit = {
         checkOnly +=
             listOf(

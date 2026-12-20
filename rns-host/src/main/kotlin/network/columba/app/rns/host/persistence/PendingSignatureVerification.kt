@@ -3,8 +3,13 @@ package network.columba.app.rns.host.persistence
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.dao.PendingSignatureMessage
@@ -16,24 +21,121 @@ import network.columba.app.data.db.dao.PendingSignatureMessage
  */
 internal class PendingSignatureVerification(
     private val database: ColumbaDatabase,
+    private val pendingObservation: () -> Flow<Int> = {
+        database.messageDao().observePendingSignatureCount()
+    },
+    private val keyObservation: () -> Flow<Set<String>> = {
+        database.invalidationTracker.createFlow(
+            "announces",
+            "peer_identities",
+            emitInitialState = true,
+        )
+    },
+    private val instrumentation: WorkerInstrumentation? = null,
 ) {
     private val messages = database.messageDao()
     private val announces = database.announceDao()
 
-    fun startReconciliation(scope: CoroutineScope) =
+    /** Test-only hooks around a serial pass; production uses no instrumentation. */
+    internal interface WorkerInstrumentation {
+        suspend fun beforeReconcile() = Unit
+
+        suspend fun afterDirectSenderScan() = Unit
+
+        fun afterReconcile() = Unit
+    }
+
+    fun startReconciliation(scope: CoroutineScope): Job =
         scope.launch {
-            // Do not distinctUntilChanged these counts: replacing an announce or
-            // peer key, or inserting while another row resolves, can leave counts
-            // unchanged but still requires reconciliation.
-            combine(
-                messages.observePendingSignatureCount(),
-                announces.getAnnounceCountFlow(),
-                database.peerIdentityDao().observePeerIdentityCount(),
-            ) { _, _, _ -> Unit }.collect { reconcile() }
+            coroutineScope {
+                val coordinatorScope = this
+                val requests = Channel<Unit>(Channel.CONFLATED)
+                launch {
+                    while (true) {
+                        requests.receive()
+                        reconcile()
+                    }
+                }
+                var keyWatcher: Job? = null
+
+                suspend fun startKeyWatcher() {
+                    if (keyWatcher?.isActive == true) return
+                    keyWatcher =
+                        coordinatorScope.launch {
+                            observeKeys { requests.trySend(Unit) }
+                        }
+                }
+
+                suspend fun stopKeyWatcher() {
+                    val watcher = keyWatcher
+                    keyWatcher = null
+                    watcher?.cancelAndJoin()
+                }
+
+                try {
+                    collectPendingSignatureCount { pending ->
+                        // Never dedupe positive counts: inserting while another row
+                        // resolves can leave the count unchanged but still needs a pass.
+                        if (pending > 0) {
+                            startKeyWatcher()
+                            requests.trySend(Unit)
+                        } else {
+                            stopKeyWatcher()
+                        }
+                    }
+                } finally {
+                    val watcher = keyWatcher
+                    keyWatcher = null
+                    watcher?.cancel()
+                }
+            }
         }
+
+    /**
+     * A transient observer failure must eventually re-establish observation rather
+     * than permanently unwatch pending evidence, without spinning on the failure.
+     */
+    private suspend fun collectPendingSignatureCount(onPending: suspend (Int) -> Unit) {
+        var backoffMs = INITIAL_RETRY_MS
+        while (true) {
+            try {
+                pendingObservation().collect { pending ->
+                    backoffMs = INITIAL_RETRY_MS
+                    onPending(pending)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Pending signature observation deferred", e)
+            }
+            delay(backoffMs)
+            backoffMs = minOf(backoffMs * 2, MAX_RETRY_MS)
+        }
+    }
+
+    private suspend fun observeKeys(onInvalidation: () -> Unit) {
+        var backoffMs = INITIAL_RETRY_MS
+        while (true) {
+            try {
+                // emitInitialState=true emits after Room registers the observer, so
+                // the first emission closes a key write in the subscribe race.
+                keyObservation().collect {
+                    backoffMs = INITIAL_RETRY_MS
+                    onInvalidation()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Pending signature key observation deferred", e)
+            }
+            delay(backoffMs)
+            backoffMs = minOf(backoffMs * 2, MAX_RETRY_MS)
+        }
+    }
 
     suspend fun reconcile() {
         try {
+            instrumentation?.beforeReconcile()
             var afterSender = ""
             while (true) {
                 val senders = messages.getPendingSignatureSenders(afterSender, BATCH_SIZE)
@@ -44,11 +146,14 @@ internal class PendingSignatureVerification(
                 }
                 afterSender = senders.last()
             }
+            instrumentation?.afterDirectSenderScan()
             if (messages.getPendingSignatureSenders("", 1).isNotEmpty()) resolvePeerKeys()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Pending signature verification deferred", e)
+        } finally {
+            instrumentation?.afterReconcile()
         }
     }
 
@@ -125,5 +230,7 @@ internal class PendingSignatureVerification(
     private companion object {
         const val TAG = "SignatureVerification"
         const val BATCH_SIZE = 32
+        const val INITIAL_RETRY_MS = 100L
+        const val MAX_RETRY_MS = 2_000L
     }
 }

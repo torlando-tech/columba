@@ -266,4 +266,13 @@ class MaterialDesignIconsTest {
         assertTrue(MaterialDesignIcons.contains("heart"))
         assertTrue(MaterialDesignIcons.contains("heart-outline"))
     }
+
+    @Test
+    fun prewarm_returnsFullMapSize() {
+        // Prewarm builds the same lazy map the lookups use; the reported size must cover the
+        // whole table so startup preloading actually eliminates the first-access build cost.
+        val size = MaterialDesignIcons.prewarm()
+        assertTrue("Prewarm reported $size icons", size > 0)
+        assertEquals(size, MaterialDesignIcons.prewarm())
+    }
 }

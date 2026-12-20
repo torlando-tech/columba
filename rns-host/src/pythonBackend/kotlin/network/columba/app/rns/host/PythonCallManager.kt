@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import network.columba.app.rns.api.call.AcceptedCallLifecycle
 import network.columba.app.rns.api.call.CallAttemptDirection
 import network.columba.app.rns.api.call.CallAttemptRequest
+import network.columba.app.rns.api.call.IdentityHash
 import network.columba.app.rns.api.call.CallCallbackAdapter
 import network.columba.app.rns.api.call.CallLifecycleRecorder
 import network.columba.app.rns.api.call.SerializedLifecycleCallbackAdapter
@@ -328,8 +329,8 @@ class PythonCallManager(
             val request =
                 CallAttemptRequest(
                     direction = CallAttemptDirection.OUTGOING,
-                    localIdentityHash = localIdentityHash,
-                    remoteIdentityHash = destinationHash,
+                    localIdentityHash = IdentityHash(localIdentityHash),
+                    remoteIdentityHash = IdentityHash(destinationHash),
                     codecProfileCode = profileCode,
                 )
             val result =

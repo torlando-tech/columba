@@ -336,7 +336,8 @@ class MigrationImporter
             onProgress: (Float) -> Unit,
             importPassword: CharArray?,
         ): TransactionResult {
-            val identities = importIdentities(bundle.identities, importedIdentityHashes, onProgress, importPassword)
+            val identities =
+                importIdentities(bundle.identities, importedIdentityHashes, onProgress, importPassword, bundle.version)
             onProgress(0.4f)
 
             // Filter to only import data for valid identities
@@ -430,13 +431,14 @@ class MigrationImporter
             importedIdentityHashes: MutableSet<String>,
             onProgress: (Float) -> Unit,
             importPassword: CharArray?,
+            bundleVersion: Int,
         ): Int {
             var imported = 0
             val activeIdentityFromExport = identities.find { it.isActive }?.identityHash
 
             identities.forEachIndexed { index, identityExport ->
                 try {
-                    if (importIdentity(identityExport, importPassword)) {
+                    if (importIdentity(identityExport, importPassword, bundleVersion)) {
                         imported++
                         importedIdentityHashes.add(identityExport.identityHash)
                     } else if (database.localIdentityDao().identityExists(identityExport.identityHash)) {
@@ -450,8 +452,19 @@ class MigrationImporter
             }
 
             if (activeIdentityFromExport != null) {
-                Log.d(TAG, "Switching to active identity from export: $activeIdentityFromExport")
-                database.localIdentityDao().setActive(activeIdentityFromExport)
+                // Only switch if the row actually saved: a failed import
+                // (e.g. Keystore wrap failure) skips the row, and setActive
+                // clears every active flag first — activating a missing row
+                // would leave the user with no active identity at all.
+                if (database.localIdentityDao().identityExists(activeIdentityFromExport)) {
+                    Log.d(TAG, "Switching to active identity from export: $activeIdentityFromExport")
+                    database.localIdentityDao().setActive(activeIdentityFromExport)
+                } else {
+                    Log.w(
+                        TAG,
+                        "Active identity from export was not imported; keeping current active identity",
+                    )
+                }
             }
             Log.d(TAG, "Imported $imported identities")
             return imported
@@ -909,6 +922,7 @@ class MigrationImporter
         private suspend fun importIdentity(
             identityExport: IdentityExport,
             importPassword: CharArray?,
+            bundleVersion: Int,
         ): Boolean {
             // Check if identity already exists
             if (database.localIdentityDao().identityExists(identityExport.identityHash)) {
@@ -929,27 +943,61 @@ class MigrationImporter
                 return false
             }
 
-            // Decode and decrypt the key data
-            val keyData = decryptExportedKeyData(identityExport, importPassword)
+            // Decode and decrypt the key data. For v11+ portable blobs this is
+            // the password-encrypted key itself (never decrypted here): it is
+            // re-wrapped with the local device key and stored as v3, so the
+            // identity arrives still password-protected.
+            val keyData = decryptExportedKeyData(identityExport, importPassword, bundleVersion)
             if (keyData == null) {
                 Log.w(TAG, "No key data for identity ${identityExport.identityHash}")
                 return false
             }
+
+            return importNewIdentityKey(identityExport, keyData, bundleVersion)
+        }
+
+        /**
+         * Encrypt and persist the key material for a freshly imported
+         * identity. Returns false when the key cannot be decrypted or the
+         * Keystore wrap fails: a keyless row can never be repaired by a
+         * retry (the hash already exists, so the retry skips it), so the
+         * identity is not saved at all.
+         */
+        private suspend fun importNewIdentityKey(
+            identityExport: IdentityExport,
+            keyData: ByteArray,
+            bundleVersion: Int,
+        ): Boolean {
+            val portableKey = bundleVersion >= MigrationBundle.PORTABLE_KEY_VERSION && identityExport.isKeyEncrypted
 
             // No disk-side write here anymore: delivery keys live Keystore-
             // wrapped in Room (imported below). The native stack reads them
             // via ReticulumConfig.deliveryIdentityKey at init time.
             val filePath = ""
 
-            // Encrypt the key data with device key for secure storage
+            // Encrypt the key data with device key for secure storage. A
+            // wrap failure yields null: a keyless row can never be repaired
+            // by a retry (the hash already exists, so the retry skips it),
+            // so the identity is not saved at all.
             val (encryptedKeyData, keyVersion) =
-                try {
-                    val encrypted = keyEncryptor.encryptWithDeviceKey(keyData)
-                    encrypted to IdentityKeyEncryptor.VERSION_DEVICE_ONLY.toInt()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to encrypt key for storage", e)
-                    null to 0
+                if (portableKey) {
+                    try {
+                        keyEncryptor.wrapPortableForLocalStore(keyData) to
+                            IdentityKeyEncryptor.VERSION_PASSWORD_PORTABLE.toInt()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to wrap portable key for storage", e)
+                        null to 0
+                    }
+                } else {
+                    try {
+                        val encrypted = keyEncryptor.encryptWithDeviceKey(keyData)
+                        encrypted to IdentityKeyEncryptor.VERSION_DEVICE_ONLY.toInt()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to encrypt key for storage", e)
+                        null to 0
+                    }
                 }
+            if (encryptedKeyData == null) return false
 
             // Insert into database with encrypted key and profile icon data
             @Suppress("DEPRECATION")
@@ -962,6 +1010,23 @@ class MigrationImporter
                     keyData = null, // No longer store unencrypted
                     encryptedKeyData = encryptedKeyData,
                     keyEncryptionVersion = keyVersion,
+                    // Carry the exported password-verification material so
+                    // hash-based password verification (which needs no
+                    // Keystore key) survives an Auto Backup restore. Absent in
+                    // older bundles: verification then falls back to decrypting
+                    // the stored blob on this device.
+                    passwordSalt =
+                        if (portableKey) {
+                            identityExport.passwordSalt?.let { Base64.decode(it, Base64.NO_WRAP) }
+                        } else {
+                            null
+                        },
+                    passwordVerificationHash =
+                        if (portableKey) {
+                            identityExport.passwordVerificationHash?.let { Base64.decode(it, Base64.NO_WRAP) }
+                        } else {
+                            null
+                        },
                     createdTimestamp = identityExport.createdTimestamp,
                     lastUsedTimestamp = identityExport.lastUsedTimestamp,
                     isActive = identityExport.isActive,
@@ -1023,26 +1088,39 @@ class MigrationImporter
 
         /**
          * Decrypt key data from an export, handling both encrypted and legacy formats.
+         *
+         * v11+ bundles carry password-protected identities as portable (v3)
+         * blobs: the stored ciphertext re-wrapped for local storage, no
+         * password needed at import — the password gate happens when the
+         * identity is first used. Older bundles carry export-format blobs
+         * that decrypt with the bundle password.
          */
         private fun decryptExportedKeyData(
             identityExport: IdentityExport,
             importPassword: CharArray?,
+            bundleVersion: Int,
         ): ByteArray? {
             return if (identityExport.isKeyEncrypted && identityExport.encryptedKeyData != null) {
-                // New encrypted format
-                if (importPassword == null) {
-                    Log.e(TAG, "Password required but not provided for encrypted identity")
-                    return null
-                }
-                try {
-                    val encryptedBytes = Base64.decode(identityExport.encryptedKeyData, Base64.NO_WRAP)
-                    keyEncryptor.decryptFromExport(encryptedBytes, importPassword)
-                } catch (e: WrongPasswordException) {
-                    Log.e(TAG, "Wrong password for identity ${identityExport.identityHash}", e)
-                    throw e // Re-throw to stop import
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to decrypt identity key", e)
-                    null
+                val encryptedBytes = Base64.decode(identityExport.encryptedKeyData, Base64.NO_WRAP)
+                if (bundleVersion >= MigrationBundle.PORTABLE_KEY_VERSION) {
+                    // Portable (v3) blob: returned unwrapped-from-export; the
+                    // caller re-wraps it with the local device key.
+                    encryptedBytes
+                } else {
+                    // Legacy export format
+                    if (importPassword == null) {
+                        Log.e(TAG, "Password required but not provided for encrypted identity")
+                        return null
+                    }
+                    try {
+                        keyEncryptor.decryptFromExport(encryptedBytes, importPassword)
+                    } catch (e: WrongPasswordException) {
+                        Log.e(TAG, "Wrong password for identity ${identityExport.identityHash}", e)
+                        throw e // Re-throw to stop import
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to decrypt identity key", e)
+                        null
+                    }
                 }
             } else if (identityExport.keyData.isNotEmpty()) {
                 // Legacy unencrypted format

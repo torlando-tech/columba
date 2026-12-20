@@ -1,18 +1,19 @@
 package network.columba.app.service
 
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
+import network.columba.app.domain.model.LinkState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Tests for ConversationLinkManager.LinkState transfer time estimation.
+ * Tests for LinkState transfer time estimation.
  */
 class ConversationLinkManagerTest {
     @Test
     fun `estimateTransferTimeSeconds returns null when no rate available`() {
-        val state = ConversationLinkManager.LinkState(isActive = true)
+        val state = LinkState(isActive = true)
         assertNull(state.estimateTransferTimeSeconds(1000))
     }
 
@@ -20,7 +21,7 @@ class ConversationLinkManagerTest {
     fun `estimateTransferTimeSeconds calculates correctly with expectedRateBps`() {
         // 8000 bps = 1000 bytes per second
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 expectedRateBps = 8000,
             )
@@ -32,7 +33,7 @@ class ConversationLinkManagerTest {
     fun `estimateTransferTimeSeconds calculates correctly with establishmentRateBps`() {
         // 80000 bps = 10000 bytes per second
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 establishmentRateBps = 80000,
             )
@@ -43,7 +44,7 @@ class ConversationLinkManagerTest {
     @Test
     fun `estimateTransferTimeSeconds prefers expectedRateBps over establishmentRateBps`() {
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 expectedRateBps = 8000, // 1000 B/s - should use this
                 establishmentRateBps = 80000, // 10000 B/s - should ignore
@@ -56,7 +57,7 @@ class ConversationLinkManagerTest {
     fun `estimateTransferTimeSeconds prefers establishmentRateBps over nextHopBitrateBps`() {
         // Conservative approach: establishment rate measures actual path, nextHop is just first hop
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 establishmentRateBps = 8000, // 1000 B/s - should use this (measures full path)
                 nextHopBitrateBps = 80000, // 10000 B/s - should ignore (only first hop)
@@ -67,29 +68,29 @@ class ConversationLinkManagerTest {
 
     @Test
     fun `formatTransferTime formats sub-second correctly`() {
-        assertEquals("< 1s", ConversationLinkManager.formatTransferTime(0.5))
+        assertEquals("< 1s", LinkState.formatTransferTime(0.5))
     }
 
     @Test
     fun `formatTransferTime formats seconds correctly`() {
-        assertEquals("~30s", ConversationLinkManager.formatTransferTime(30.0))
+        assertEquals("~30s", LinkState.formatTransferTime(30.0))
     }
 
     @Test
     fun `formatTransferTime formats minutes correctly`() {
-        assertEquals("~2m 30s", ConversationLinkManager.formatTransferTime(150.0))
+        assertEquals("~2m 30s", LinkState.formatTransferTime(150.0))
     }
 
     @Test
     fun `formatTransferTime formats hours correctly`() {
-        assertEquals("~1h 30m", ConversationLinkManager.formatTransferTime(5400.0))
+        assertEquals("~1h 30m", LinkState.formatTransferTime(5400.0))
     }
 
     @Test
     fun `estimateTransferTimeFormatted returns formatted string`() {
         // 8000 bps = 1000 bytes per second
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 expectedRateBps = 8000,
             )
@@ -99,7 +100,7 @@ class ConversationLinkManagerTest {
 
     @Test
     fun `estimateTransferTimeFormatted returns null when no rate`() {
-        val state = ConversationLinkManager.LinkState(isActive = true)
+        val state = LinkState(isActive = true)
         assertNull(state.estimateTransferTimeFormatted(1000))
     }
 
@@ -109,7 +110,7 @@ class ConversationLinkManagerTest {
     fun `recommendPreset returns MEDIUM for slow interface under 50kbps`() {
         // LoRa/BLE-like interface at 10 kbps (in MEDIUM range: 5-50 kbps)
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 nextHopBitrateBps = 10_000, // 10 kbps - slow interface
             )
@@ -120,7 +121,7 @@ class ConversationLinkManagerTest {
     fun `recommendPreset returns LOW for very slow interface under 5kbps`() {
         // Very slow LoRa interface at 2 kbps
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 nextHopBitrateBps = 2_000, // 2 kbps - very slow
             )
@@ -131,7 +132,7 @@ class ConversationLinkManagerTest {
     fun `recommendPreset prefers link rate over slow interface`() {
         // Slow interface but we have actual link measurements
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 nextHopBitrateBps = 40_000, // 40 kbps - slow interface
                 establishmentRateBps = 20_000, // 20 kbps - actual measured path
@@ -144,7 +145,7 @@ class ConversationLinkManagerTest {
     fun `recommendPreset trusts fast interface for single hop only when no link metrics`() {
         // Single hop with fast interface but NO link measurements
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 nextHopBitrateBps = 1_000_000, // 1 Mbps - fast interface
                 hops = 1, // Single hop
@@ -158,7 +159,7 @@ class ConversationLinkManagerTest {
     fun `recommendPreset prefers link metrics over fast interface even for single hop`() {
         // Single hop with fast interface BUT we have actual measurements
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 nextHopBitrateBps = 1_000_000, // 1 Mbps - fast interface
                 establishmentRateBps = 100_000, // 100 kbps - actual measured
@@ -171,7 +172,7 @@ class ConversationLinkManagerTest {
     @Test
     fun `recommendPreset uses link rate for multi-hop with fast first hop`() {
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 nextHopBitrateBps = 1_000_000, // 1 Mbps first hop
                 establishmentRateBps = 100_000, // 100 kbps measured path
@@ -185,7 +186,7 @@ class ConversationLinkManagerTest {
     @Test
     fun `recommendPreset returns MEDIUM for multi-hop with no link metrics`() {
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 nextHopBitrateBps = 1_000_000, // 1 Mbps first hop
                 hops = 3, // Multi-hop - can't trust fast first hop
@@ -198,7 +199,7 @@ class ConversationLinkManagerTest {
     @Test
     fun `recommendPreset uses expectedRateBps when available`() {
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 expectedRateBps = 600_000, // 600 kbps actual measured
                 establishmentRateBps = 100_000, // ignored
@@ -212,22 +213,22 @@ class ConversationLinkManagerTest {
     @Test
     fun `recommendPreset falls back to hop count heuristics when no rate data`() {
         // Direct connection (1 hop), no rate info
-        val state1 = ConversationLinkManager.LinkState(isActive = true, hops = 1)
+        val state1 = LinkState(isActive = true, hops = 1)
         assertEquals(ImageCompressionPreset.HIGH, state1.recommendPreset())
 
         // 2-3 hops, no rate info
-        val state2 = ConversationLinkManager.LinkState(isActive = true, hops = 2)
+        val state2 = LinkState(isActive = true, hops = 2)
         assertEquals(ImageCompressionPreset.MEDIUM, state2.recommendPreset())
 
         // Many hops, no rate info
-        val state3 = ConversationLinkManager.LinkState(isActive = true, hops = 5)
+        val state3 = LinkState(isActive = true, hops = 5)
         assertEquals(ImageCompressionPreset.LOW, state3.recommendPreset())
     }
 
     @Test
     fun `recommendPreset returns LOW on connection error`() {
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = false,
                 error = "Connection failed",
             )
@@ -236,7 +237,7 @@ class ConversationLinkManagerTest {
 
     @Test
     fun `recommendPreset returns MEDIUM when no info available`() {
-        val state = ConversationLinkManager.LinkState(isActive = true)
+        val state = LinkState(isActive = true)
         assertEquals(ImageCompressionPreset.MEDIUM, state.recommendPreset())
     }
 
@@ -249,7 +250,7 @@ class ConversationLinkManagerTest {
         // instead of targetSizeBytes (25MB)
 
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 expectedRateBps = 8_000_000, // 1 MB/s = 1,000,000 bytes/sec
             )
@@ -272,7 +273,7 @@ class ConversationLinkManagerTest {
 
     @Test
     fun `lastActivityTimestamp defaults to zero`() {
-        val state = ConversationLinkManager.LinkState(isActive = true)
+        val state = LinkState(isActive = true)
         assertEquals(0L, state.lastActivityTimestamp)
     }
 
@@ -280,7 +281,7 @@ class ConversationLinkManagerTest {
     fun `lastActivityTimestamp can be set during construction`() {
         val timestamp = System.currentTimeMillis()
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 lastActivityTimestamp = timestamp,
             )
@@ -291,7 +292,7 @@ class ConversationLinkManagerTest {
     fun `lastActivityTimestamp is preserved when copying state`() {
         val originalTimestamp = 1234567890L
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 lastActivityTimestamp = originalTimestamp,
             )
@@ -304,7 +305,7 @@ class ConversationLinkManagerTest {
     @Test
     fun `lastActivityTimestamp can be updated via copy`() {
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 lastActivityTimestamp = 1000L,
             )
@@ -332,7 +333,7 @@ class ConversationLinkManagerTest {
     @Test
     fun `LinkState with activity timestamp preserves other fields`() {
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = true,
                 establishmentRateBps = 50000L,
                 expectedRateBps = 40000L,
@@ -362,7 +363,7 @@ class ConversationLinkManagerTest {
         // This represents a peer we received a message from but don't have an active link to
         val recentTimestamp = System.currentTimeMillis()
         val state =
-            ConversationLinkManager.LinkState(
+            LinkState(
                 isActive = false,
                 lastActivityTimestamp = recentTimestamp,
             )
@@ -399,7 +400,7 @@ class ConversationLinkManagerTest {
             val staleTimestamp = System.currentTimeMillis() - (20 * 60 * 1000L) // 20 min ago
             manager.updateLinkState(
                 "abc123def456",
-                ConversationLinkManager.LinkState(
+                LinkState(
                     isActive = false,
                     lastActivityTimestamp = staleTimestamp,
                 ),

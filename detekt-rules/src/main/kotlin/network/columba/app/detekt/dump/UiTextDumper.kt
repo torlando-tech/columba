@@ -1,12 +1,15 @@
 package network.columba.app.detekt.dump
 
 import network.columba.app.detekt.rules.UiSinkTable
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtAnonymousInitializer
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
@@ -15,8 +18,8 @@ import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
-import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
@@ -83,13 +86,13 @@ class UiTextDumper(
     private val fnStack = ArrayDeque<String>()
 
     /**
-     * Per-function `val name -> skeleton` for locals whose initializer is a
+     * Per-function, class/object or init-block `val name -> skeleton` for bindings whose initializer is a
      * literal or a resolvable resource call. Lets `contentDescription = cd`
      * where `val cd = stringResource(…)` compare equal to the pre-extraction
      * literal. Conflicting re-declarations of one name (shadowing) poison the
-     * entry to opaque; only the enclosing function's scope is consulted.
+     * entry to opaque. An init block can capture a name from its enclosing scope.
      */
-    private val localVals = HashMap<KtNamedFunction, HashMap<String, String>>()
+    private val localVals = HashMap<PsiElement, HashMap<String, String>>()
 
     /** Import alias -> owning package (`import a.b.c.R as XyzR`). */
     private val aliasPkg = HashMap<String, String>()
@@ -107,6 +110,7 @@ class UiTextDumper(
         file.accept(visitor())
         return entries.toList()
     }
+
     private fun visitor(): KtTreeVisitorVoid =
         object : KtTreeVisitorVoid() {
             override fun visitNamedFunction(function: KtNamedFunction) {
@@ -203,25 +207,27 @@ class UiTextDumper(
             override fun visitProperty(property: KtProperty) {
                 super.visitProperty(property)
                 val name = property.name ?: return
-                val fn = property.parents.filterIsInstance<KtNamedFunction>().firstOrNull() ?: return
-                val init = property.initializer ?: return
+                val owner = localScope(property) ?: return
+                val init = property.initializer
                 val skeleton =
                     when {
+                        init == null -> null
                         init is KtStringTemplateExpression -> templateSkeleton(init)
                         else -> flattened(init)
                     }
-                if (skeleton != null) {
-                    val scope = localVals.getOrPut(fn) { HashMap() }
+                if (skeleton != null || owner is KtAnonymousInitializer) {
+                    val scope = localVals.getOrPut(owner) { HashMap() }
                     val existing = scope[name]
                     // A second, different binding for the same name (shadowing
                     // in a nested block) makes the reference ambiguous: resolve
                     // it opaquely rather than risk comparing against the wrong
                     // binding and missing a real text change.
-                    scope[name] = if (existing == null || existing == skeleton) {
-                        skeleton
-                    } else {
-                        AMBIGUOUS
-                    }
+                    scope[name] =
+                        if (skeleton != null && (existing == null || existing == skeleton)) {
+                            skeleton
+                        } else {
+                            AMBIGUOUS
+                        }
                 }
             }
         }
@@ -251,10 +257,34 @@ class UiTextDumper(
         }
     }
 
-    private fun localVal(ref: KtNameReferenceExpression): String? =
-        ref.parents.filterIsInstance<KtNamedFunction>().firstOrNull()?.let { fn ->
-            localVals[fn]?.get(ref.getReferencedName())?.takeIf { it != AMBIGUOUS }
+    private fun localScope(element: PsiElement): PsiElement? =
+        element.parents.firstOrNull { it is KtNamedFunction || it is KtAnonymousInitializer || it is KtClassOrObject }
+
+    private fun localVal(ref: KtNameReferenceExpression): String? {
+        val name = ref.getReferencedName()
+        var owner = localScope(ref)
+        while (owner != null) {
+            if (owner is KtClassOrObject) {
+                if (owner.primaryConstructorParameters.any { it.name == name }) return null
+                // Superclass arguments can use constructor parameters and
+                // outer captures, but the class body is outside their scope.
+                if (!PsiTreeUtil.isAncestor(owner.body, ref, false)) {
+                    owner = localScope(owner)
+                    continue
+                }
+            }
+            // An opaque local still shadows a captured label. Only a missing
+            // binding can fall through an initializer to its enclosing scope.
+            val value = localVals[owner]?.get(name)
+            if (value != null) return value.takeIf { it != AMBIGUOUS }
+            if (owner is KtNamedFunction) break
+            // Opaque properties and getters declared after the init block
+            // can shadow a capture without a stored value.
+            if (owner is KtClassOrObject && owner.declarations.any { it is KtProperty && it.name == name }) return null
+            owner = localScope(owner)
         }
+        return null
+    }
 
     private fun add(
         kind: String,
@@ -265,13 +295,14 @@ class UiTextDumper(
 
     /** True when the expression is itself a message-carrier construction. */
     private fun isCarrierConstruction(expression: KtExpression?): Boolean =
-        expression != null && (
-            (expression is KtCallExpression && carrierName(expression) != null) ||
-                (
-                    expression is KtDotQualifiedExpression &&
-                        (expression.selectorExpression as? KtCallExpression)?.let { carrierName(it) } != null
-                )
-        )
+        expression != null &&
+            (
+                (expression is KtCallExpression && carrierName(expression) != null) ||
+                    (
+                        expression is KtDotQualifiedExpression &&
+                            (expression.selectorExpression as? KtCallExpression)?.let { carrierName(it) } != null
+                    )
+            )
 
     /**
      * Resolves a forwarding-site argument, skipping only a carrier
@@ -417,9 +448,10 @@ class UiTextDumper(
                 // selects the form; it is not a format argument.
                 val pluralArgs = args.drop(1)
                 res.resolvePlurals(pkg, moduleName, name)?.let { quantities ->
-                    listOf("one", "other").mapNotNull { q ->
-                        quantities[q]?.let { "[$q]" to normalizeText(substituteFmt(it, pluralArgs)) }
-                    }.ifEmpty { null }
+                    listOf("one", "other")
+                        .mapNotNull { q ->
+                            quantities[q]?.let { "[$q]" to normalizeText(substituteFmt(it, pluralArgs)) }
+                        }.ifEmpty { null }
                 }
             }
             else -> null
@@ -546,9 +578,10 @@ class UiTextDumper(
         if (type != if (plural) "plurals" else "string") return null
         return if (plural) {
             res.resolvePlurals(pkg, moduleName, resName)?.let { quantities ->
-                listOf("one", "other").mapNotNull { q ->
-                    quantities[q]?.let { "[$q]" to normalizeText(substituteFmt(it, fmtArgs)) }
-                }.ifEmpty { null }
+                listOf("one", "other")
+                    .mapNotNull { q ->
+                        quantities[q]?.let { "[$q]" to normalizeText(substituteFmt(it, fmtArgs)) }
+                    }.ifEmpty { null }
             }
         } else {
             res.resolveString(pkg, moduleName, resName)?.let { listOf("" to normalizeText(substituteFmt(it, fmtArgs))) }
@@ -571,7 +604,10 @@ class UiTextDumper(
      * connect"`. Opaque args stay `{}`; passing args means the string is
      * formatted, so `%%` collapses.
      */
-    private fun substituteFmt(fmt: String, args: List<String>): String {
+    private fun substituteFmt(
+        fmt: String,
+        args: List<String>,
+    ): String {
         if (args.isEmpty()) return fmt
         var next = 0
         val out =
@@ -599,9 +635,10 @@ class UiTextDumper(
             "string" -> res.resolveString(pkg, moduleName, name)?.let { listOf("" to normalizeText(it)) }
             else ->
                 res.resolvePlurals(pkg, moduleName, name)?.let { quantities ->
-                    listOf("one", "other").mapNotNull { q ->
-                        quantities[q]?.let { "[$q]" to normalizeText(it) }
-                    }.ifEmpty { null }
+                    listOf("one", "other")
+                        .mapNotNull { q ->
+                            quantities[q]?.let { "[$q]" to normalizeText(it) }
+                        }.ifEmpty { null }
                 }
         }
 
@@ -643,7 +680,7 @@ class UiTextDumper(
         return normalizeText(part(expression.left) + " " + part(expression.right))
     }
 
-    private fun isInPreview(element: org.jetbrains.kotlin.com.intellij.psi.PsiElement): Boolean =
+    private fun isInPreview(element: PsiElement): Boolean =
         element.parents
             .filterIsInstance<KtNamedFunction>()
             .firstOrNull()

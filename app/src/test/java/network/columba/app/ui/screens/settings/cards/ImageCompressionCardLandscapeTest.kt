@@ -3,7 +3,7 @@ package network.columba.app.ui.screens.settings.cards
 import android.app.Application
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import network.columba.app.data.model.ImageCompressionPreset
+import network.columba.app.ui.model.ImageCompressionPreset
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner

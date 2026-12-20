@@ -16,7 +16,17 @@ class IdentityFileReaderTest {
         val result = IdentityFileReader.read(ByteArrayInputStream(bytes))
 
         assertTrue(result.isSuccess)
-        assertArrayEquals(bytes, result.getOrThrow())
+        assertArrayEquals(bytes, (result.getOrThrow() as IdentityFileReader.Parsed.NativeKey).keyData)
+    }
+
+    @Test
+    fun `accepts exactly 124 bytes as a portable password blob`() {
+        val bytes = ByteArray(124) { it.toByte() }
+
+        val result = IdentityFileReader.read(ByteArrayInputStream(bytes))
+
+        assertTrue(result.isSuccess)
+        assertArrayEquals(bytes, (result.getOrThrow() as IdentityFileReader.Parsed.Portable).portableBlob)
     }
 
     @Test
@@ -31,13 +41,13 @@ class IdentityFileReaderTest {
     }
 
     @Test
-    fun `rejects a large file after reading only 65 bytes`() {
+    fun `rejects a large file after reading only the 125-byte probe`() {
         val input = CountingInputStream(337_172_840L)
 
         val result = IdentityFileReader.read(input)
 
         assertTrue(result.isFailure)
-        assertEquals(65L, input.bytesRead)
+        assertEquals(125L, input.bytesRead)
         assertEquals(
             UiMessage.Text(R.string.identity_file_error_too_large),
             (result.exceptionOrNull() as IdentityFileInvalidException).uiMessage,

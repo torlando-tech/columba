@@ -17,6 +17,7 @@
 plugins {
     id("com.android.library")
     kotlin("plugin.parcelize")
+    kotlin("plugin.serialization")
 }
 
 android {
@@ -61,6 +62,9 @@ dependencies {
 
     // Flow / StateFlow / suspend types appear in the seam contract.
     implementation(libs.coroutines.core)
+
+    // FirmwarePackage manifest parsing uses kotlinx.serialization.
+    implementation(libs.serialization.json)
 
     // @StringRes on BatteryProfile's label fields. Other modules get
     // androidx.annotation transitively via Compose/core-ktx; :rns-api

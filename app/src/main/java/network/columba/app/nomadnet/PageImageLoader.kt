@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import network.columba.app.rns.api.RnsError
 import network.columba.app.rns.api.RnsException
 import network.columba.app.rns.api.RnsNomadnet
+import network.columba.app.nomadnet.NomadNetImagePolicy
+import network.columba.app.nomadnet.PageImageState
+import network.columba.app.nomadnet.PageImageStates
+import network.columba.app.nomadnet.PageImageStatus
 import network.columba.app.R
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.UiMessageException
@@ -376,15 +380,6 @@ class PageImageLoader(
         _snapshot.value = states.snapshot()
     }
 }
-
-/** One image element on a page, reduced to what the loader needs. */
-data class ParsedImageRef(
-    val url: String,
-    val key: String,
-    /** Filled by the scan pass from [resolveImageUrl]; null = unresolved. */
-    val nodeHash: String? = null,
-    val mediaPath: String = "",
-)
 
 private fun ParsedImageRef.withResolved(resolved: String): ParsedImageRef {
     val idx = resolved.indexOf(':')

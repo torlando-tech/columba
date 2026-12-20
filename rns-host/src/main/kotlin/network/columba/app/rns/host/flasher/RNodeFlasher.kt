@@ -943,18 +943,19 @@ class RNodeFlasher(
                     }
 
                     // Verify firmware version if expected version is known
-                    if (expectedFirmwareVersion != null && deviceInfo.firmwareVersion != null) {
-                        if (deviceInfo.firmwareVersion != expectedFirmwareVersion) {
+                    val firmwareVersion = deviceInfo.firmwareVersion
+                    if (expectedFirmwareVersion != null && firmwareVersion != null) {
+                        if (firmwareVersion != expectedFirmwareVersion) {
                             Log.e(
                                 TAG,
                                 "Firmware version mismatch: expected=$expectedFirmwareVersion, " +
-                                    "actual=${deviceInfo.firmwareVersion}",
+                                    "actual=$firmwareVersion",
                             )
                             _flashState.value =
                                 FlashState.Error(
                                     flashText(
                                         R.string.rnode_prov_version_mismatch,
-                                        deviceInfo.firmwareVersion,
+                                        firmwareVersion,
                                         expectedFirmwareVersion,
                                     ),
                                     recoverable = true,
@@ -962,7 +963,7 @@ class RNodeFlasher(
                             usbBridge.disconnect()
                             return@withContext false
                         }
-                        Log.i(TAG, "Firmware version verified: ${deviceInfo.firmwareVersion}")
+                        Log.i(TAG, "Firmware version verified: $firmwareVersion")
                     }
 
                     // Set firmware hash
@@ -1103,19 +1104,20 @@ class RNodeFlasher(
                 val verifiedInfo = detector.getDeviceInfo()
 
                 // Verify firmware version if expected version is known
-                if (expectedFirmwareVersion != null && verifiedInfo?.firmwareVersion != null) {
-                    if (verifiedInfo.firmwareVersion != expectedFirmwareVersion) {
+                val firmwareVersion = verifiedInfo?.firmwareVersion
+                if (expectedFirmwareVersion != null && firmwareVersion != null) {
+                    if (firmwareVersion != expectedFirmwareVersion) {
                         Log.e(
                             TAG,
                             "Firmware version mismatch after provisioning: " +
                                 "expected=$expectedFirmwareVersion, " +
-                                "actual=${verifiedInfo.firmwareVersion}",
+                                "actual=$firmwareVersion",
                         )
                         _flashState.value =
                             FlashState.Error(
                                 flashText(
                                     R.string.rnode_prov_version_mismatch,
-                                    verifiedInfo.firmwareVersion,
+                                    firmwareVersion,
                                     expectedFirmwareVersion,
                                 ),
                                 recoverable = true,
@@ -1123,7 +1125,7 @@ class RNodeFlasher(
                         usbBridge.disconnect()
                         return@withContext false
                     }
-                    Log.i(TAG, "Firmware version verified: ${verifiedInfo.firmwareVersion}")
+                    Log.i(TAG, "Firmware version verified: $firmwareVersion")
                 }
 
                 usbBridge.disconnect()

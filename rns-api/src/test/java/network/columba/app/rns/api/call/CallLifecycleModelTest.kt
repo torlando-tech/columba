@@ -109,8 +109,8 @@ class CallLifecycleModelTest {
     fun `CallAttemptRequest accepts a valid request`() {
         val r = request(direction = CallAttemptDirection.OUTGOING)
         assertEquals(CallAttemptDirection.OUTGOING, r.direction)
-        assertEquals("local-hash", r.localIdentityHash)
-        assertEquals("remote-hash", r.remoteIdentityHash)
+        assertEquals("local-hash", r.localIdentityHash.value)
+        assertEquals("remote-hash", r.remoteIdentityHash.value)
         assertNull(r.codecProfileCode)
     }
 
@@ -153,16 +153,16 @@ class CallLifecycleModelTest {
         remote: String = "remote-hash",
     ) = CallAttemptRequest(
         direction = direction,
-        localIdentityHash = local,
-        remoteIdentityHash = remote,
+        localIdentityHash = IdentityHash(local),
+        remoteIdentityHash = IdentityHash(remote),
         codecProfileCode = null,
     )
 
     private fun snapshot(remote: String) = CallAttemptSnapshot(
-        callAttemptId = "a-1",
+        callAttemptId = CallAttemptId("a-1"),
         direction = CallAttemptDirection.INCOMING,
-        localIdentityHash = "local-hash",
-        remoteIdentityHash = remote,
+        localIdentityHash = IdentityHash("local-hash"),
+        remoteIdentityHash = IdentityHash(remote),
         codecProfileCode = null,
         attemptedAt = 1L,
     )

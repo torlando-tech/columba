@@ -15,8 +15,8 @@ import network.columba.app.rns.host.ble.client.BleGattClient
 import network.columba.app.rns.host.ble.client.BleScanner
 import network.columba.app.rns.host.ble.model.BleConstants
 import network.columba.app.rns.host.ble.model.BleDevice
-import network.columba.app.rns.host.ble.model.BlePowerPreset
-import network.columba.app.rns.host.ble.model.BlePowerSettings
+import network.columba.app.rns.api.ble.model.BlePowerPreset
+import network.columba.app.rns.api.ble.model.BlePowerSettings
 import network.columba.app.rns.host.ble.server.BleAdvertiser
 import network.columba.app.rns.host.ble.server.BleGattServer
 import network.columba.app.rns.host.ble.util.BleOperationQueue

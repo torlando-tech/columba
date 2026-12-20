@@ -51,7 +51,7 @@ import network.columba.app.notifications.NotificationHelper
 import network.columba.app.service.IdentityResolutionManager
 import network.columba.app.service.LocationSharingManager
 import network.columba.app.service.PropagationNodeManager
-import network.columba.app.util.FileAttachment
+import network.columba.app.ui.util.FileAttachment
 import io.mockk.Runs
 import io.mockk.clearAllMocks
 import io.mockk.coEvery

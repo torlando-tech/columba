@@ -1,5 +1,7 @@
 package network.columba.app.util
 
+import network.columba.app.ui.util.ThemeColorGenerator
+
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.ext.junit.runners.AndroidJUnit4

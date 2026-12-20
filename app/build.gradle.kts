@@ -442,7 +442,7 @@ android {
                         recordTextsValue == null -> ""
                         recordTextsValue.toBooleanStrictOrNull() == false -> "-DrecordTexts=false "
                         else -> "-DrecordTexts=true "
-                    }
+                    } + "-Dcolumba.test.module=app "
                 it.environment(
                     "JAVA_TOOL_OPTIONS",
                     recordTextsArg +
@@ -511,6 +511,10 @@ android {
     }
 
     sourceSets {
+        getByName("test") {
+            java.directories.add(rootDir.resolve("test-fixtures/src/test/java").path)
+            kotlin.directories.add(rootDir.resolve("test-fixtures/src/test/java").path)
+        }
         getByName("androidTest") {
             manifest.srcFile("src/androidTest/AndroidManifest.xml")
         }
@@ -584,6 +588,7 @@ dependencies {
 
     implementation(project(":domain"))
     implementation(project(":data"))
+    implementation(project(":ui"))
     implementation(libs.lxst.kt)
     // :rns-api — the backend-seam contract (value types, sub-interfaces, AIDL).
     // Was reaching :app transitively through :reticulum until A.12 deleted that
@@ -601,6 +606,7 @@ dependencies {
     implementation(libs.lifecycle.process)
     implementation(libs.compose.activity)
     implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation("androidx.biometric:biometric:1.4.0")
     // Compose BOM pins androidx.graphics:graphics-path 1.0.1, whose native
     // libandroidx.graphics.path.so is NDK r25c-built and 4 KB-aligned
     // (PT_LOAD p_align 0x1000). 1.1.0 ships the same library built with r27

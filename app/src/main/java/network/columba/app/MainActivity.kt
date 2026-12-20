@@ -13,17 +13,22 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
@@ -51,10 +56,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -65,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
@@ -84,6 +93,11 @@ import network.columba.app.navigation.callDetailsDestination
 import network.columba.app.navigation.callDetailsRoute
 import network.columba.app.navigation.AppDestination
 import network.columba.app.navigation.ConversationNavigation
+import network.columba.app.navigation.ChatsBinding
+import network.columba.app.navigation.ContactsBinding
+import network.columba.app.navigation.MapBinding
+import network.columba.app.navigation.MessagingBinding
+import network.columba.app.navigation.OnboardingBinding
 import network.columba.app.navigation.appComposable
 import network.columba.app.navigation.completeCurrentFlow
 import network.columba.app.navigation.navigateToAnsweredCall
@@ -93,6 +107,7 @@ import network.columba.app.navigation.navigateToTab
 import network.columba.app.navigation.openNomadNetPage
 import network.columba.app.navigation.shouldPresentIncomingCall
 import network.columba.app.navigation.NavTab
+import network.columba.app.BuildConfig
 import network.columba.app.notifications.CallNotificationHelper
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
@@ -102,6 +117,7 @@ import network.columba.app.rns.host.ReticulumService
 import network.columba.app.ui.components.BlePermissionBottomSheet
 import network.columba.app.ui.components.LocalCapabilities
 import network.columba.app.ui.components.LocalWindowSize
+import network.columba.app.ui.components.rememberBluetoothPermissionController
 import network.columba.app.ui.components.OfflineModeBanner
 import network.columba.app.ui.screens.AnnounceDetailScreen
 import network.columba.app.ui.screens.AnnounceFilterScreen
@@ -109,16 +125,14 @@ import network.columba.app.ui.screens.AnnounceStreamScreen
 import network.columba.app.ui.screens.ApkSharingScreen
 import network.columba.app.ui.screens.BleConnectionStatusScreen
 import network.columba.app.ui.screens.BlockedUsersScreen
-import network.columba.app.ui.screens.ChatsScreen
-import network.columba.app.ui.screens.ContactsScreen
 import network.columba.app.ui.screens.DiscoveredInterfacesScreen
 import network.columba.app.ui.screens.IdentityManagerScreen
+import network.columba.app.ui.screens.IdentityUnlockScreen
 import network.columba.app.ui.screens.IdentityScreen
 import network.columba.app.ui.screens.IncomingCallScreen
+import network.columba.app.ui.screens.VoiceCallScreenBinding
 import network.columba.app.ui.screens.InterfaceManagementScreen
-import network.columba.app.ui.screens.MapScreen
 import network.columba.app.ui.screens.MessageDetailScreen
-import network.columba.app.ui.screens.MessagingScreen
 import network.columba.app.ui.screens.MigrationScreen
 import network.columba.app.ui.screens.NewCallHashEntryScreen
 import network.columba.app.ui.screens.NewCallScreen
@@ -131,13 +145,12 @@ import network.columba.app.ui.screens.QrScannerScreen
 import network.columba.app.ui.screens.SettingsScreen
 import network.columba.app.ui.screens.ThemeEditorScreen
 import network.columba.app.ui.screens.ThemeManagementScreen
-import network.columba.app.ui.screens.VoiceCallScreen
+import network.columba.app.ui.screens.bottomBarClearance
 import network.columba.app.ui.screens.buildFocusInterfaceDetails
 import network.columba.app.ui.screens.flasher.PyxisUpdaterScreen
 import network.columba.app.ui.screens.flasher.RNodeFlasherScreen
 import network.columba.app.ui.screens.offlinemaps.OfflineMapDownloadScreen
 import network.columba.app.ui.screens.offlinemaps.OfflineMapsScreen
-import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
 import network.columba.app.ui.screens.tcpclient.TcpClientWizardScreen
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.ui.theme.ThemeMode
@@ -145,20 +158,94 @@ import network.columba.app.ui.theme.enableTransparentEdgeToEdge
 import network.columba.app.ui.util.LifecycleGuard
 import network.columba.app.util.CrashReportManager
 import network.columba.app.util.InterfaceReconnectSignal
+import network.columba.app.nomadnet.NomadNetShortcutPinner
+import network.columba.app.viewmodel.AnnounceStreamViewModel
+import network.columba.app.viewmodel.FlasherViewModel
+import network.columba.app.viewmodel.PyxisUpdaterViewModel
+import network.columba.app.viewmodel.RNodeWizardViewModel
+import network.columba.app.ui.model.InterfaceConfigState
+import network.columba.app.viewmodel.InterfaceImportViewModel
+import network.columba.app.viewmodel.InterfaceManagementActions
+import network.columba.app.viewmodel.InterfaceManagementViewModel
+import network.columba.app.viewmodel.AppUnlockViewModel
+import network.columba.app.viewmodel.BlockedUsersViewModel
+import network.columba.app.viewmodel.CallViewModel
+import network.columba.app.viewmodel.NewCallViewModel
+import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
+import network.columba.app.viewmodel.NomadNetBrowserViewModel
+import network.columba.app.viewmodel.NomadNetSitesViewModel
+import network.columba.app.viewmodel.TcpClientWizardViewModel
+import network.columba.app.viewmodel.MessagingViewModel
+import network.columba.app.viewmodel.ChatsViewModel
 import network.columba.app.viewmodel.ContactsViewModel
+import network.columba.app.util.CrashReport
+import network.columba.app.util.DeviceInfoUtil
+import network.columba.app.util.SystemInfo
+import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
+import network.columba.app.service.LocalHotspotManager
+import network.columba.app.util.CameraPermissionManager
+import network.columba.app.viewmodel.AnnounceFilterUiState
+import network.columba.app.viewmodel.AnnounceRowEdit
+import network.columba.app.viewmodel.ApkSharingViewModel
+import network.columba.app.viewmodel.IdentityManagerViewModel
+import network.columba.app.viewmodel.ManagedIdentity
+import network.columba.app.viewmodel.MigrationViewModel
+import network.columba.app.viewmodel.MyIdentityState
+import network.columba.app.viewmodel.NewCallPickerViewModel
+import network.columba.app.viewmodel.NotificationSettingsViewModel
+import network.columba.app.viewmodel.OfflineMapDownloadActions
+import network.columba.app.viewmodel.OfflineMapDownloadViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
+import network.columba.app.viewmodel.PropagationNodesViewModel
+import network.columba.app.viewmodel.ThemeEditorViewModel
+import network.columba.app.viewmodel.ThemeManagementViewModel
 import network.columba.app.viewmodel.SettingsViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
+import network.columba.app.viewmodel.BleConnectionsViewModel
+import network.columba.app.viewmodel.DiscoveredInterfacesViewModel
+import network.columba.app.viewmodel.InterfaceStatsViewModel
+import network.columba.app.viewmodel.MessageDetailViewModel
+import network.columba.app.viewmodel.OfflineMapsViewModel
 import network.columba.app.rns.api.model.CallState
+import network.columba.app.security.AppLockController
+import network.columba.app.ui.screens.LockScreen
 import javax.inject.Inject
+
+// Collects the :app-resident IdentityUnlockViewModel and wires the hoisted
+// screen's state+callbacks seam.
+@Composable
+private fun IdentityUnlockDestination(
+    onResolved: () -> Unit,
+    onCancel: (() -> Unit)?,
+    unlockViewModel: IdentityUnlockViewModel,
+) {
+    val uiState by unlockViewModel.uiState.collectAsState()
+    val activeIdentity by unlockViewModel.activeIdentity.collectAsState()
+    val startFreshRequiresPassword by unlockViewModel.startFreshRequiresPassword.collectAsState()
+    IdentityUnlockScreen(
+        onResolved = onResolved,
+        onCancel = onCancel,
+        uiState = uiState,
+        activeIdentityName = activeIdentity?.displayName,
+        activeIdentityHash = activeIdentity?.identityHash,
+        startFreshRequiresPassword = startFreshRequiresPassword,
+        onImportIdentityFile = unlockViewModel::importIdentityFile,
+        onDismissError = unlockViewModel::dismissError,
+        onCancelHashMismatch = unlockViewModel::cancelHashMismatch,
+        onContinuePortableImport = unlockViewModel::continuePortableImport,
+        onStartFresh = unlockViewModel::startFresh,
+        onConfirmStartFresh = unlockViewModel::confirmStartFresh,
+    )
+}
 
 /**
  * Main activity for the Columba LXMF Messenger application.
  */
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     companion object {
         private const val TAG = "MainActivity"
 
@@ -185,6 +272,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var mainActivityVisibility: MainActivityVisibility
+
+    @Inject
+    lateinit var appLockController: AppLockController
 
     // State to hold pending navigation from intent
     private val pendingNavigation = mutableStateOf<PendingNavigation?>(null)
@@ -355,13 +445,79 @@ class MainActivity : ComponentActivity() {
                 LocalCapabilities provides capabilities,
                 LocalWindowSize provides windowSizeClass,
             ) {
-                ColumbaNavigation(
-                    pendingNavigation = pendingNavigation,
-                    interfaceRepository = interfaceRepository,
-                    crashReportManager = crashReportManager,
-                    detachedUsbDeviceEvents = detachedUsbDeviceEvents,
-                )
+                // Lock replaces (not overlays) the nav content: screens must not
+                // compose while locked, or their dialogs/sheets (separate popup
+                // windows) would render above the lock screen. The NavController
+                // is hoisted OUTSIDE the swap so unlocking does not rebuild the
+                // graph and drop the user back at the start screen; while the
+                // lock decision is still loading, render nothing — an unlocked
+                // default would flash private content before the first
+                // recompute finishes.
+                val isLocked by appLockController.isLocked.collectAsState()
+                val lockDecided by appLockController.decided.collectAsState()
+                val navController = rememberNavController()
+                // Identity recovery hosted on the lock surface: a restored
+                // password-protected identity can never open with its password
+                // (the Keystore key that wrapped it stayed on the old device),
+                // and the lock swap hides the in-nav recovery screen. Rendered
+                // instead of — never beside — the lock screen so nothing
+                // private composes while locked; the app stays locked when
+                // recovery resolves.
+                var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
+                // Lock branches render outside ColumbaNavigation (which applies the
+                // app theme itself): unwrapped, the lock surface falls back to
+                // Material 3's default light scheme.
+                ColumbaTheme(
+                    darkTheme = settingsState.themeMode.resolveDark(isSystemInDarkTheme()),
+                    selectedTheme = settingsState.selectedTheme,
+                ) {
+                    when {
+                        !lockDecided -> Box(modifier = Modifier.fillMaxSize())
+                        isLocked -> LockSurface()
+                        else ->
+                            ColumbaNavigation(
+                                pendingNavigation = pendingNavigation,
+                                interfaceRepository = interfaceRepository,
+                                crashReportManager = crashReportManager,
+                                detachedUsbDeviceEvents = detachedUsbDeviceEvents,
+                                navController = navController,
+                            )
+                    }
+                }
             }
+        }
+    }
+
+    /**
+     * The locked surface: App Lock, or the identity-recovery flow hosted on
+     * the lock surface. Identity recovery is rendered instead of — never
+     * beside — the lock screen so nothing private composes while locked; the
+     * app stays locked when recovery resolves.
+     */
+    @Composable
+    private fun LockSurface() {
+        var showingLockRecovery by rememberSaveable { mutableStateOf(false) }
+        if (showingLockRecovery) {
+            val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
+            val unlockViewModel: IdentityUnlockViewModel = hiltViewModel()
+            IdentityUnlockDestination(
+                onResolved = {
+                    showingLockRecovery = false
+                    appUnlockViewModel.onRecoveryResolved()
+                },
+                onCancel = { showingLockRecovery = false },
+                unlockViewModel = unlockViewModel,
+            )
+        } else {
+            val appUnlockViewModel: AppUnlockViewModel = hiltViewModel()
+            val protection by appUnlockViewModel.protection.collectAsState()
+            LockScreen(
+                protection = protection,
+                onRefreshProtection = { appUnlockViewModel.refreshProtection() },
+                onCredentialUnlocked = { appUnlockViewModel.onCredentialUnlocked() },
+                unlockWithPassword = { appUnlockViewModel.unlockWithPassword(it) },
+                onRecover = { showingLockRecovery = true },
+            )
         }
     }
 
@@ -693,10 +849,10 @@ fun ColumbaNavigation(
     interfaceRepository: InterfaceRepository,
     crashReportManager: CrashReportManager,
     detachedUsbDeviceEvents: Flow<Int>,
+    navController: NavHostController,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val navController = rememberNavController()
 
     LaunchedEffect(detachedUsbDeviceEvents, navController) {
         detachedUsbDeviceEvents.collect { deviceId ->
@@ -712,8 +868,8 @@ fun ColumbaNavigation(
         }
     }
 
-    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
+    val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as FragmentActivity)
+    val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as FragmentActivity)
 
     // Clear pending shared text/images deterministically if the user leaves Chats/Contacts
     // without selecting a destination.
@@ -1256,6 +1412,16 @@ fun ColumbaNavigation(
             currentRoute !in hideBottomNavScreens &&
             hideBottomNavPrefixes.none { currentRoute.startsWith(it) }
 
+    // Single owner of the bottom edge: the NavHost below pads by this inset,
+    // so screens must not reserve their own bottom clearance. When the IME is
+    // up the keyboard paints the reserved region; otherwise the NavigationBar
+    // does. Screens that hide the bar keep their own system nav-strip padding
+    // (the Scaffold's inset consumption is a no-op when the bar is absent).
+    val rootDensity = LocalDensity.current
+    val imeBottom = with(rootDensity) { WindowInsets.ime.getBottom(rootDensity).toDp() }
+    val navClearance = if (shouldShowBottomNav) bottomBarClearance() else 0.dp
+    val bottomInset = maxOf(imeBottom, navClearance)
+
     // User-configurable bottom bar tabs (Settings pinned last, max NavTab.MAX_TABS).
     // The NomadNet tab is a normal tab: the bar stays visible while browsing pages.
     val bottomNavTabs = settingsState.bottomNavTabs
@@ -1278,7 +1444,7 @@ fun ColumbaNavigation(
     fun DoubleBackToExitHandler(route: String) {
         BackHandler(enabled = currentRoute == route) {
             if (backPressedOnce) {
-                (context as? ComponentActivity)?.finish()
+                (context as? FragmentActivity)?.finish()
             } else {
                 backPressedOnce = true
                 Toast.makeText(context, context.getString(R.string.toast_press_back_to_exit), Toast.LENGTH_SHORT).show()
@@ -1292,54 +1458,91 @@ fun ColumbaNavigation(
     // differs, so both entries stay in lockstep automatically.
     @Composable
     fun ChatsDestination(voiceOnly: Boolean) {
-        ChatsScreen(
-            onChatClick = { destinationHash, peerName ->
-                val encodedHash = Uri.encode(destinationHash)
-                val encodedName = Uri.encode(peerName)
-                navController.navigate("messaging/$encodedHash/$encodedName")
-            },
-            onThreadClick = { destinationHash, peerName, threadIdHex, threadTitle ->
-                navController.navigate(
-                    network.columba.app.navigation.ConversationNavigation.routeFor(
-                        encodedDestinationHash = Uri.encode(destinationHash),
-                        encodedPeerName = Uri.encode(peerName),
-                        fromNotification = false,
-                        notificationEventId = 0L,
-                        threadId = threadIdHex,
-                        encodedThreadTitle = threadTitle?.let { Uri.encode(it) },
-                    ),
-                )
-            },
-            onViewPeerDetails = { peerHash ->
-                val encodedHash = Uri.encode(peerHash)
-                navController.navigate("announce_detail/$encodedHash")
-            },
-            onLocateOnMap = { peerHash ->
-                mapViewModel.focusOnContact(peerHash)
-                navController.navigate(Screen.Map.route) {
-                    popUpTo(navController.graph.startDestinationId) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
+        val debugViewModel: DebugViewModel = hiltViewModel()
+        ChatsBinding(
+            voiceOnly = voiceOnly,
+            navController = navController,
+            mapViewModel = mapViewModel,
+            displayName = settingsState.displayName,
+            debugViewModel = debugViewModel,
+        )
+    }
+
+    // The Identity/Network Status tab's navigation destination: collects the
+    // :app-resident ViewModels and wires IdentityScreen's state+callbacks seam.
+    @Composable
+    fun IdentityNetworkStatusDestination(onBackClick: () -> Unit) {
+        val debugViewModel: DebugViewModel = hiltViewModel()
+        val bleConnectionsViewModel: network.columba.app.viewmodel.BleConnectionsViewModel =
+            hiltViewModel()
+        val debugInfo by debugViewModel.debugInfo.collectAsState()
+        val networkStatus by debugViewModel.networkStatus.collectAsState()
+        val testResult by debugViewModel.testAnnounceResult.collectAsState()
+        val isRestarting by debugViewModel.isRestarting.collectAsState()
+        val bleConnectionsState by bleConnectionsViewModel.uiState.collectAsState()
+        // The Bluetooth permission controller stays :app-resident (it needs
+        // :rns-host's BlePermissionManager); the moved IdentityScreen consumes
+        // its two outcomes as plain callbacks.
+        val btEnableLauncher =
+            rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                // Bluetooth state will be updated automatically via flow
+                Log.d("IdentityScreen", "Bluetooth enable result: ${result.resultCode}")
+            }
+        val btController = rememberBluetoothPermissionController(
+            onEnableRequested = { _ ->
+                bleConnectionsViewModel.getEnableBluetoothIntent()?.let { intent ->
+                    btEnableLauncher.launch(intent)
                 }
             },
-            onCallHistoryClick = { callAttemptId ->
-                navController.navigate(callDetailsRoute(callAttemptId))
+            onOpenSettingsRequested = { ctx ->
+                ctx.startActivity(bleConnectionsViewModel.getBluetoothSettingsIntent())
             },
-            onActiveCallHistoryClick = { callAttemptId, localIdentityHash, remoteIdentityHash, profileCode ->
-                navController.navigate(
-                    activeCallRoute(callAttemptId, remoteIdentityHash, profileCode, localIdentityHash),
-                )
+        )
+        IdentityScreen(
+            onBackClick = onBackClick,
+            debugInfo = debugInfo,
+            networkStatus = networkStatus,
+            testResult = testResult,
+            isRestarting = isRestarting,
+            isSharedInstance = settingsState.isSharedInstance,
+            sharedInstanceOnline = settingsState.sharedInstanceOnline,
+            bleConnectionsState = bleConnectionsState,
+            onRefreshDebugInfo = debugViewModel::refreshDebugInfo,
+            onShutdownService = debugViewModel::shutdownService,
+            onRestartService = debugViewModel::restartService,
+            onCreateTestAnnounce = debugViewModel::createTestAnnounce,
+            onClearTestResult = debugViewModel::clearTestResult,
+            onFindInterfaceId = { debugViewModel.findInterfaceIdByName(it) },
+            onEnableBluetooth = btController.onEnableClick,
+            onOpenBluetoothSettings = btController.onOpenSettingsClick,
+            onNavigateToBleStatus = {
+                navController.navigate("ble_connection_status")
             },
-            onNavigateToQrScanner = {
-                navController.navigate("qr_scanner")
+            onNavigateToInterfaceStats = { interfaceId ->
+                navController.navigate("interface_stats/$interfaceId")
             },
-            onNewCallClick = {
-                navController.navigate("new_call")
+            onNavigateToInterfaceManagement = {
+                navController.navigate("interface_management")
             },
-            voiceOnly = voiceOnly,
-            settingsViewModel = settingsViewModel,
+        )
+    }
+
+    // The Contacts tab's navigation destination: collects the :app-resident
+    // ViewModels and wires ContactsScreen's state+callbacks seam. The Network
+    // tab's announce stream stays :app-resident (AnnounceStreamViewModel +
+    // paging), supplied as the screen's composable slot.
+    @Composable
+    fun ContactsDestination(
+        pendingDeepLinkContact: String?,
+        onDeepLinkContactProcessed: () -> Unit,
+    ) {
+        ContactsBinding(
+            pendingDeepLinkContact = pendingDeepLinkContact,
+            onDeepLinkContactProcessed = onDeepLinkContactProcessed,
+            navController = navController,
+            mapViewModel = mapViewModel,
         )
     }
 
@@ -1399,7 +1602,11 @@ fun ColumbaNavigation(
                         Box(modifier = Modifier.weight(1f))
                     } else {
                         NavHost(
-                            modifier = Modifier.weight(1f),
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .padding(bottom = bottomInset)
+                                    .consumeWindowInsets(PaddingValues(bottom = bottomInset)),
                             navController = navController,
                             startDestination = resolvedStartDestination,
                             enterTransition = { fadeIn(tween(150)) },
@@ -1408,24 +1615,11 @@ fun ColumbaNavigation(
                             popExitTransition = { fadeOut(tween(75)) },
                         ) {
                             appComposable(AppDestination.WELCOME) {
-                                OnboardingPagerScreen(
-                                    onOnboardingComplete = { navigateToRNodeWizard ->
-                                        navController.navigate(Screen.Chats.route) {
-                                            popUpTo(Screen.Welcome.route) { inclusive = true }
-                                        }
-                                        // Navigate to RNode wizard if LoRa Radio was selected
-                                        if (navigateToRNodeWizard) {
-                                            navController.navigate("rnode_wizard")
-                                        }
-                                    },
-                                    onImportData = {
-                                        navController.navigate("migration")
-                                    },
-                                )
+                                OnboardingBinding(navController)
                             }
-
                             appComposable(AppDestination.IDENTITY_UNLOCK) {
-                                network.columba.app.ui.screens.IdentityUnlockScreen(
+                                val unlockViewModel: IdentityUnlockViewModel = hiltViewModel()
+                                IdentityUnlockDestination(
                                     onResolved = {
                                         // ColumbaApplication bailed out of Reticulum init when
                                         // the key decrypt failed at cold-start. Now that the
@@ -1438,6 +1632,8 @@ fun ColumbaNavigation(
                                             popUpTo(Screen.IdentityUnlock.route) { inclusive = true }
                                         }
                                     },
+                                    onCancel = null,
+                                    unlockViewModel = unlockViewModel,
                                 )
                             }
 
@@ -1465,7 +1661,40 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val filterType = backStackEntry.arguments?.getString("filterType")
+                                val announceViewModel: AnnounceStreamViewModel = hiltViewModel()
+                                val streamSearchQuery by announceViewModel.searchQuery.collectAsState()
+                                val streamNodeTypes by announceViewModel.selectedNodeTypes.collectAsState()
+                                val streamShowAudio by announceViewModel.showAudioAnnounces.collectAsState()
+                                val streamInterfaceTypes by announceViewModel.selectedInterfaceTypes.collectAsState()
+                                val streamReachableCount by announceViewModel.reachableAnnounceCount.collectAsState()
+                                val streamNewCount by announceViewModel.newAnnounceCount.collectAsState()
+                                val streamWindowRefreshPending by announceViewModel.windowRefreshPending.collectAsState()
+                                val streamRowEdits by announceViewModel.rowEdits.collectAsState()
+                                val streamIsAnnouncing by announceViewModel.isAnnouncing.collectAsState()
+                                val streamAnnounceSuccess by announceViewModel.announceSuccess.collectAsState()
+                                val streamAnnounceError by announceViewModel.announceError.collectAsState()
                                 AnnounceStreamScreen(
+                                    announces = announceViewModel.announces,
+                                    searchQuery = streamSearchQuery,
+                                    onSearchQueryChange = { announceViewModel.searchQuery.value = it },
+                                    selectedNodeTypes = streamNodeTypes,
+                                    showAudioAnnounces = streamShowAudio,
+                                    selectedInterfaceTypes = streamInterfaceTypes,
+                                    onNodeTypesChange = announceViewModel::updateSelectedNodeTypes,
+                                    onShowAudioChange = announceViewModel::updateShowAudioAnnounces,
+                                    onInterfaceTypesChange = announceViewModel::updateSelectedInterfaceTypes,
+                                    reachableCount = streamReachableCount,
+                                    newAnnouncesCount = streamNewCount,
+                                    windowRefreshPending = streamWindowRefreshPending,
+                                    rowEdits = streamRowEdits,
+                                    isAnnouncing = streamIsAnnouncing,
+                                    announceSuccess = streamAnnounceSuccess,
+                                    announceError = streamAnnounceError,
+                                    onTriggerAnnounce = announceViewModel::triggerAnnounce,
+                                    onRefreshAnnounces = announceViewModel::refreshAnnounces,
+                                    onToggleContact = { hash -> announceViewModel.toggleContact(hash) },
+                                    onDeleteAnnounce = announceViewModel::deleteAnnounce,
+                                    onDeleteAllAnnounces = announceViewModel::deleteAllAnnounces,
                                     initialFilterType = filterType,
                                     onPeerClick = { destinationHash, _ ->
                                         val encodedHash = Uri.encode(destinationHash)
@@ -1481,53 +1710,16 @@ fun ColumbaNavigation(
 
                             appComposable(AppDestination.CONTACTS) {
                                 DoubleBackToExitHandler(Screen.Contacts.route)
-                                val contactsViewModel: ContactsViewModel = hiltViewModel()
-                                ContactsScreen(
-                                    onContactClick = { destinationHash, displayName ->
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("announce_detail/$encodedHash")
-                                    },
-                                    onViewPeerDetails = { destinationHash ->
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("announce_detail/$encodedHash")
-                                    },
-                                    onLocateOnMap = { peerHash ->
-                                        mapViewModel.focusOnContact(peerHash)
-                                        navController.navigate(Screen.Map.route) {
-                                            popUpTo(navController.graph.startDestinationId) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    onNavigateToQrScanner = {
-                                        navController.navigate("qr_scanner")
-                                    },
+                                ContactsDestination(
                                     pendingDeepLinkContact = pendingContactAdd,
-                                    onDeepLinkContactProcessed = {
-                                        pendingContactAdd = null
-                                    },
-                                    onNavigateToConversation = { destinationHash ->
-                                        val contacts = contactsViewModel.contacts.value
-                                        val contact = contacts.find { it.destinationHash == destinationHash }
-                                        val peerName = contact?.displayName ?: destinationHash.take(16)
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        val encodedName = Uri.encode(peerName)
-                                        navController.navigate("messaging/$encodedHash/$encodedName")
-                                    },
-                                    onStartChat = { destinationHash, peerName ->
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        val encodedName = Uri.encode(peerName)
-                                        navController.navigate("messaging/$encodedHash/$encodedName")
-                                    },
+                                    onDeepLinkContactProcessed = { pendingContactAdd = null },
                                 )
                             }
 
                             appComposable(AppDestination.MAP) {
                                 DoubleBackToExitHandler(Screen.Map.route)
-                                MapScreen(
-                                    viewModel = mapViewModel,
+                                MapBinding(
+                                    mapViewModel = mapViewModel,
                                     onNavigateToConversation = { destinationHash ->
                                         // Navigate to messaging screen with the contact
                                         val encodedHash = Uri.encode(destinationHash)
@@ -1655,8 +1847,8 @@ fun ColumbaNavigation(
                                         hops = hops,
                                     )
 
-                                MapScreen(
-                                    viewModel = mapViewModel,
+                                MapBinding(
+                                    mapViewModel = mapViewModel,
                                     onNavigateToConversation = { destinationHash ->
                                         val encodedHash = Uri.encode(destinationHash)
                                         navController.navigate("messaging/$encodedHash/Contact")
@@ -1684,26 +1876,132 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.IDENTITY) {
-                                IdentityScreen(
+                                IdentityNetworkStatusDestination(
                                     onBackClick = { navController.popBackStack() },
-                                    settingsViewModel = settingsViewModel,
-                                    onNavigateToBleStatus = {
-                                        navController.navigate("ble_connection_status")
-                                    },
-                                    onNavigateToInterfaceStats = { interfaceId ->
-                                        navController.navigate("interface_stats/$interfaceId")
-                                    },
-                                    onNavigateToInterfaceManagement = {
-                                        navController.navigate("interface_management")
-                                    },
                                 )
                             }
 
                             appComposable(AppDestination.SETTINGS) {
                                 DoubleBackToExitHandler(Screen.Settings.route)
+                                val context = androidx.compose.ui.platform.LocalContext.current
+                                val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
+                                val debugViewModel: DebugViewModel = hiltViewModel()
+                                val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsState()
+                                val qrCodeData by debugViewModel.qrCodeData.collectAsState()
+                                val threadsEnabled by settingsViewModel.threadsEnabled.collectAsState()
+                                val appLockSettings by settingsViewModel.appLockSettings.collectAsState()
+                                val telemetryCollectorMessages = settingsViewModel.telemetryCollectorMessage
+                                val sharedInstanceAccessEvents = settingsViewModel.sharedInstanceAccessEvents
+                                var pendingCrashReport by remember {
+                                    mutableStateOf<CrashReport?>(null)
+                                }
+                                LaunchedEffect(Unit) {
+                                    if (crashReportManager.hasPendingCrashReport()) {
+                                        pendingCrashReport = crashReportManager.getPendingCrashReport()
+                                    }
+                                }
+                                val systemInfo =
+                                    remember(
+                                        settingsState.identityHash,
+                                        settingsState.reticulumVersion,
+                                        settingsState.lxmfVersion,
+                                        settingsState.bleReticulumVersion,
+                                        settingsState.lxstVersion,
+                                    ) {
+                                        DeviceInfoUtil.getSystemInfo(
+                                            context = context,
+                                            identityHash = settingsState.identityHash,
+                                            reticulumVersion = settingsState.reticulumVersion,
+                                            lxmfVersion = settingsState.lxmfVersion,
+                                            bleReticulumVersion = settingsState.bleReticulumVersion,
+                                            lxstVersion = settingsState.lxstVersion,
+                                        )
+                                    }
                                 SettingsScreen(
-                                    viewModel = settingsViewModel,
-                                    crashReportManager = crashReportManager,
+                                    state = settingsState,
+                                    systemInfo = systemInfo,
+                                    threadsEnabled = threadsEnabled,
+                                    appLockEnabled = appLockSettings.enabled,
+                                    appLockRelockIntervalMinutes = appLockSettings.relockIntervalMinutes,
+                                    blockedPeerCount = blockedPeerCount,
+                                    qrCodeData = qrCodeData,
+                                    pendingCrashReport = pendingCrashReport,
+                                    onGenerateBugReport = { info, report ->
+                                        crashReportManager.generateBugReport(info, report)
+                                    },
+                                    onClearPendingCrashReport = {
+                                        crashReportManager.clearPendingCrashReport()
+                                        pendingCrashReport = null
+                                    },
+                                    telemetryCollectorMessages = telemetryCollectorMessages,
+                                    sharedInstanceAccessEvents = sharedInstanceAccessEvents,
+                                    identityShareTextProvider = { debugViewModel.generateShareText(it) },
+                                    crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
+                                    onSetBlockUnknownSenders = settingsViewModel::setBlockUnknownSenders,
+                                    onSetAllowCallsFromContactsOnly = settingsViewModel::setAllowCallsFromContactsOnly,
+                                    onSetNotificationPrivacyLevel = settingsViewModel::setNotificationPrivacyLevel,
+                                    onSetAppLockEnabled = settingsViewModel::setAppLockEnabled,
+                                    onSetAppLockRelockInterval = settingsViewModel::setAppLockRelockInterval,
+                                    onSetNotificationsEnabled = settingsViewModel::setNotificationsEnabled,
+                                    onSetAllowVoiceCalls = settingsViewModel::setAllowVoiceCalls,
+                                    onToggleAutoAnnounce = settingsViewModel::toggleAutoAnnounce,
+                                    onSetAnnounceInterval = settingsViewModel::setAnnounceInterval,
+                                    onTriggerManualAnnounce = settingsViewModel::triggerManualAnnounce,
+                                    onSetLocationSharingEnabled = settingsViewModel::setLocationSharingEnabled,
+                                    onStopSharingWith = settingsViewModel::stopSharingWith,
+                                    onStopAllSharing = settingsViewModel::stopAllSharing,
+                                    onSetDefaultSharingDuration = settingsViewModel::setDefaultSharingDuration,
+                                    onSetLocationPrecisionRadius = settingsViewModel::setLocationPrecisionRadius,
+                                    onSetTelemetryCollectorEnabled = settingsViewModel::setTelemetryCollectorEnabled,
+                                    onSetTelemetryCollectorAddress = settingsViewModel::setTelemetryCollectorAddress,
+                                    onSetTelemetrySendInterval = settingsViewModel::setTelemetrySendInterval,
+                                    onSendTelemetryNow = settingsViewModel::sendTelemetryNow,
+                                    onSetTelemetryRequestEnabled = settingsViewModel::setTelemetryRequestEnabled,
+                                    onSetTelemetryRequestInterval = settingsViewModel::setTelemetryRequestInterval,
+                                    onRequestTelemetryNow = settingsViewModel::requestTelemetryNow,
+                                    onSetTelemetryHostModeEnabled = settingsViewModel::setTelemetryHostModeEnabled,
+                                    onSetTelemetryAllowedRequesters = settingsViewModel::setTelemetryAllowedRequesters,
+                                    onSetMapSourceHttpEnabled = settingsViewModel::setMapSourceHttpEnabled,
+                                    onSetMapSourceRmspEnabled = settingsViewModel::setMapSourceRmspEnabled,
+                                    onSetMapMarkerDeclutterEnabled = settingsViewModel::setMapMarkerDeclutterEnabled,
+                                    onSetDefaultDeliveryMethod = settingsViewModel::setDefaultDeliveryMethod,
+                                    onSetTryPropagationOnFail = settingsViewModel::setTryPropagationOnFail,
+                                    onSetAutoSelectPropagationNode = settingsViewModel::setAutoSelectPropagationNode,
+                                    onAddManualPropagationNode = settingsViewModel::addManualPropagationNode,
+                                    onSetAutoRetrieveEnabled = settingsViewModel::setAutoRetrieveEnabled,
+                                    onSetRetrievalIntervalSeconds = settingsViewModel::setRetrievalIntervalSeconds,
+                                    onSyncNow = settingsViewModel::syncNow,
+                                    onSetIncomingMessageSizeLimit = settingsViewModel::setIncomingMessageSizeLimit,
+                                    onSetSortMessagesBySentTime = settingsViewModel::setSortMessagesBySentTime,
+                                    onSetImageCompressionPreset = settingsViewModel::setImageCompressionPreset,
+                                    onSetBottomNavTabs = settingsViewModel::setBottomNavTabs,
+                                    onSetTheme = settingsViewModel::setTheme,
+                                    onSetThemeMode = settingsViewModel::setThemeMode,
+                                    onSetBatteryProfile = settingsViewModel::setBatteryProfile,
+                                    onSetTransportNodeEnabled = settingsViewModel::setTransportNodeEnabled,
+                                    onSetShareInstanceHostingEnabled = settingsViewModel::setShareInstanceHostingEnabled,
+                                    onRestartReticulum = settingsViewModel::restartService,
+                                    onSetCrashReportingEnabled = settingsViewModel::setCrashReportingEnabled,
+                                    onSetThreadsEnabled = settingsViewModel::setThreadsEnabled,
+                                    onSetAnnounceFilterEnabled = settingsViewModel::setAnnounceFilterEnabled,
+                                    onSetAutoStartOnBoot = settingsViewModel::setAutoStartOnBoot,
+                                    copyrightYear = BuildConfig.COPYRIGHT_YEAR,
+                                    onCanAuthenticateWithCredential = {
+                                        androidx.biometric.BiometricManager.from(context).canAuthenticate(
+                                            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                                androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                                        ) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                                    },
+                                    onCheckForUpdates = settingsViewModel::checkForUpdates,
+                                    onSetIncludePrereleaseUpdates = settingsViewModel::setIncludePrereleaseUpdates,
+                                    onToggleCardExpanded = settingsViewModel::toggleCardExpanded,
+                                    onToggleQrDialog = settingsViewModel::toggleQrDialog,
+                                    onToggleSharedInstanceBannerExpanded = settingsViewModel::toggleSharedInstanceBannerExpanded,
+                                    onTogglePreferOwnInstance = settingsViewModel::togglePreferOwnInstance,
+                                    onSaveRpcKey = settingsViewModel::saveRpcKey,
+                                    onCopySharedInstanceAccessConfig = settingsViewModel::copySharedInstanceAccessConfig,
+                                    onSwitchToSharedInstance = settingsViewModel::switchToSharedInstance,
+                                    onDismissSharedInstanceAvailable = settingsViewModel::dismissSharedInstanceAvailable,
                                     onNavigateToInterfaces = {
                                         navController.navigate("interface_management")
                                     },
@@ -1888,11 +2186,14 @@ fun ColumbaNavigation(
                                         },
                                     ),
                             ) { backStackEntry ->
+                                val pyxisViewModel: PyxisUpdaterViewModel = hiltViewModel()
                                 PyxisUpdaterScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     initialPackageUri = backStackEntry.arguments?.getString("packageUri"),
                                     initialDeviceId =
                                         backStackEntry.arguments?.getInt("usbDeviceId")?.takeIf { it >= 0 },
+                                    state = pyxisViewModel.state.collectAsState().value,
+                                    actions = pyxisViewModel,
                                 )
                             }
 
@@ -1930,6 +2231,7 @@ fun ColumbaNavigation(
                                 val skipDetection = backStackEntry.arguments?.getBoolean("skipDetection") ?: false
                                 val tncConfigOnly = backStackEntry.arguments?.getBoolean("tncConfigOnly") ?: false
                                 val usbDeviceId = backStackEntry.arguments?.getInt("usbDeviceId") ?: -1
+                                val flasherViewModel: FlasherViewModel = hiltViewModel()
                                 RNodeFlasherScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onComplete = { navController.popBackStack() },
@@ -1939,11 +2241,121 @@ fun ColumbaNavigation(
                                     skipDetection = skipDetection,
                                     tncConfigOnly = tncConfigOnly,
                                     preselectedUsbDeviceId = if (usbDeviceId > 0) usbDeviceId else null,
+                                    state = flasherViewModel.state.collectAsState().value,
+                                    actions = flasherViewModel,
                                 )
                             }
 
                             appComposable(AppDestination.INTERFACE_MANAGEMENT) {
+                                val viewModel: InterfaceManagementViewModel = hiltViewModel()
+                                val importViewModel: InterfaceImportViewModel = hiltViewModel()
+                                val state by viewModel.state.collectAsState()
+                                val configState by viewModel.configState.collectAsState()
+                                val importState by importViewModel.state.collectAsState()
+                                val actions =
+                                    remember(viewModel, importViewModel) {
+                                        object : InterfaceManagementActions {
+                                            override fun refreshExternalPendingChanges() {
+                                                viewModel.refreshExternalPendingChanges()
+                                            }
+
+                                            override fun exportConfigText(interfaceEntity: InterfaceEntity): String? =
+                                                viewModel.exportConfigText(interfaceEntity)
+
+                                            override fun dismissBlePermissionRequest() {
+                                                viewModel.dismissBlePermissionRequest()
+                                            }
+
+                                            override fun updateBlePermissions(granted: Boolean) {
+                                                viewModel.updateBlePermissions(granted)
+                                            }
+
+                                            override fun applyChanges() {
+                                                viewModel.applyChanges()
+                                            }
+
+                                            override fun toggleInterface(
+                                                id: Long,
+                                                enabled: Boolean,
+                                                hasPermissions: Boolean,
+                                            ) {
+                                                viewModel.toggleInterface(id, enabled, hasPermissions)
+                                            }
+
+                                            override fun showEditDialog(interfaceEntity: InterfaceEntity) {
+                                                viewModel.showEditDialog(interfaceEntity)
+                                            }
+
+                                            override fun deleteInterface(id: Long) {
+                                                viewModel.deleteInterface(id)
+                                            }
+
+                                            override fun hideDialog() {
+                                                viewModel.hideDialog()
+                                            }
+
+                                            override fun saveInterface() {
+                                                viewModel.saveInterface()
+                                            }
+
+                                            override fun updateConfigState(update: (InterfaceConfigState) -> InterfaceConfigState) {
+                                                viewModel.updateConfigState(update)
+                                            }
+
+                                            override fun clearSuccess() {
+                                                viewModel.clearSuccess()
+                                            }
+
+                                            override fun clearError() {
+                                                viewModel.clearError()
+                                            }
+
+                                            override fun clearInfo() {
+                                                viewModel.clearInfo()
+                                            }
+
+                                            override fun clearApplyError() {
+                                                viewModel.clearApplyError()
+                                            }
+
+                                            override fun requestBlePermission() {
+                                                viewModel.requestBlePermission()
+                                            }
+
+                                            override fun showAddDialog() {
+                                                viewModel.showAddDialog()
+                                            }
+
+                                            override fun openImportDialog() {
+                                                importViewModel.open()
+                                            }
+
+                                            override fun closeImportDialog() {
+                                                importViewModel.close()
+                                            }
+
+                                            override fun updateImportText(text: String) {
+                                                importViewModel.updateText(text)
+                                            }
+
+                                            override fun toggleImportItem(index: Int) {
+                                                importViewModel.toggle(index)
+                                            }
+
+                                            override fun importSelected() {
+                                                importViewModel.importSelected()
+                                            }
+
+                                            override fun consumeImportResult() {
+                                                importViewModel.consumeResult()
+                                            }
+                                        }
+                                    }
                                 InterfaceManagementScreen(
+                                    state = state,
+                                    configState = configState,
+                                    importState = importState,
+                                    actions = actions,
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToRNodeWizard = { interfaceId ->
                                         if (interfaceId != null) {
@@ -1974,6 +2386,8 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.DISCOVERED_INTERFACES) {
+                                val discoveredVm: DiscoveredInterfacesViewModel = hiltViewModel()
+                                val discoveredState by discoveredVm.state.collectAsState()
                                 DiscoveredInterfacesScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToTcpClientWizard = { host, port, name, ifacNet, ifacKey ->
@@ -2013,6 +2427,21 @@ fun ColumbaNavigation(
                                                 "&loraCr=${cr ?: -1}",
                                         )
                                     },
+                                    state = discoveredState,
+                                    onSetUserLocation = { lat, lon -> discoveredVm.setUserLocation(lat, lon) },
+                                    onLoadDiscoveredInterfaces = { discoveredVm.loadDiscoveredInterfaces() },
+                                    onToggleDiscovery = { discoveredVm.toggleDiscovery() },
+                                    onSetAutoconnectCount = { discoveredVm.setAutoconnectCount(it) },
+                                    onSetAutoconnectInterfaceMode = { discoveredVm.setAutoconnectInterfaceMode(it) },
+                                    onToggleAutoconnectIfacOnly = { discoveredVm.toggleAutoconnectIfacOnly() },
+                                    onApplyDiscoveryRestart = { discoveredVm.applyPendingDiscoveryRestart() },
+                                    onSetSortMode = { discoveredVm.setSortMode(it) },
+                                    onSetSearchQuery = { discoveredVm.setSearchQuery(it) },
+                                    onToggleTypeFilter = { discoveredVm.toggleTypeFilter(it) },
+                                    onToggleIfacOnlyFilter = { discoveredVm.toggleIfacOnlyFilter() },
+                                    onClearFilters = { discoveredVm.clearFilters() },
+                                    calculateDistance = { discoveredVm.calculateDistance(it) },
+                                    isAutoconnected = { discoveredVm.isAutoconnected(it) },
                                 )
                             }
 
@@ -2052,7 +2481,11 @@ fun ColumbaNavigation(
                                 val name = backStackEntry.arguments?.getString("name") ?: ""
                                 val ifacNetname = backStackEntry.arguments?.getString("ifacNetname") ?: ""
                                 val ifacNetkey = backStackEntry.arguments?.getString("ifacNetkey") ?: ""
+                                val tcpWizardViewModel: TcpClientWizardViewModel = hiltViewModel()
+                                val tcpWizardState by tcpWizardViewModel.state.collectAsState()
                                 TcpClientWizardScreen(
+                                    state = tcpWizardState,
+                                    communityServers = tcpWizardViewModel.getCommunityServers(),
                                     onNavigateBack = { navController.popBackStack() },
                                     onComplete = {
                                         navController.completeCurrentFlow(AppDestination.TCP_CLIENT_WIZARD)
@@ -2063,6 +2496,30 @@ fun ColumbaNavigation(
                                     initialName = name.ifEmpty { null },
                                     initialIfacNetname = ifacNetname.ifEmpty { null },
                                     initialIfacNetkey = ifacNetkey.ifEmpty { null },
+                                    onLoadExistingInterface = tcpWizardViewModel::loadExistingInterface,
+                                    onSetInitialValues = tcpWizardViewModel::setInitialValues,
+                                    onGoToPreviousStep = tcpWizardViewModel::goToPreviousStep,
+                                    onGoToNextStep = tcpWizardViewModel::goToNextStep,
+                                    onSaveConfiguration = tcpWizardViewModel::saveConfiguration,
+                                    onConsumeSaveSuccess = tcpWizardViewModel::consumeSaveSuccess,
+                                    onClearSaveError = tcpWizardViewModel::clearSaveError,
+                                    canProceed = tcpWizardViewModel::canProceed,
+                                    onSelectServer = tcpWizardViewModel::selectServer,
+                                    onEnableCustomMode = tcpWizardViewModel::enableCustomMode,
+                                    onInterfaceNameChange = tcpWizardViewModel::updateInterfaceName,
+                                    onTargetHostChange = tcpWizardViewModel::updateTargetHost,
+                                    onTargetPortChange = tcpWizardViewModel::updateTargetPort,
+                                    onNetworkNameChange = tcpWizardViewModel::setNetworkName,
+                                    onPassphraseChange = tcpWizardViewModel::setPassphrase,
+                                    onPassphraseVisibilityToggle = tcpWizardViewModel::togglePassphraseVisibility,
+                                    onNetworkRestrictionChange = tcpWizardViewModel::updateNetworkRestriction,
+                                    onInterfaceModeChange = tcpWizardViewModel::updateInterfaceMode,
+                                    onBootstrapOnlyToggle = tcpWizardViewModel::toggleBootstrapOnly,
+                                    onSocksProxyToggle = tcpWizardViewModel::toggleSocksProxy,
+                                    onSocksProxyHostChange = tcpWizardViewModel::updateSocksProxyHost,
+                                    onSocksProxyPortChange = tcpWizardViewModel::updateSocksProxyPort,
+                                    onKissFramingToggle = tcpWizardViewModel::toggleKissFraming,
+                                    onFixedMtuChange = tcpWizardViewModel::updateFixedMtu,
                                 )
                             }
 
@@ -2134,6 +2591,7 @@ fun ColumbaNavigation(
                                 val loraBandwidth = backStackEntry.arguments?.getInt("loraBandwidth") ?: -1
                                 val loraSf = backStackEntry.arguments?.getInt("loraSf") ?: -1
                                 val loraCr = backStackEntry.arguments?.getInt("loraCr") ?: -1
+                                val wizardViewModel: RNodeWizardViewModel = hiltViewModel()
                                 network.columba.app.ui.screens.rnode.RNodeWizardScreen(
                                     editingInterfaceId = if (interfaceId >= 0) interfaceId else null,
                                     repairPairing = repairPairing,
@@ -2155,6 +2613,8 @@ fun ColumbaNavigation(
                                             navController.completeCurrentFlow(AppDestination.RNODE_WIZARD)
                                         }
                                     },
+                                    state = wizardViewModel.state.collectAsState().value,
+                                    actions = wizardViewModel,
                                 )
                             }
 
@@ -2167,6 +2627,8 @@ fun ColumbaNavigation(
                                         },
                                     ),
                             ) { backStackEntry ->
+                                val interfaceStatsVm: InterfaceStatsViewModel = hiltViewModel()
+                                val interfaceStatsState by interfaceStatsVm.state.collectAsState()
                                 network.columba.app.ui.screens.InterfaceStatsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToEdit = { interfaceId, interfaceType ->
@@ -2179,35 +2641,92 @@ fun ColumbaNavigation(
                                             }
                                         navController.navigate(route)
                                     },
+                                    state = interfaceStatsState,
+                                    onToggleEnabled = { interfaceStatsVm.toggleEnabled() },
+                                    onRequestUsbPermission = { interfaceStatsVm.requestUsbPermission() },
                                 )
                             }
 
                             appComposable(AppDestination.NOTIFICATION_SETTINGS) {
+                                val notificationSettingsViewModel: NotificationSettingsViewModel = hiltViewModel()
+                                val notificationSettingsState by notificationSettingsViewModel.state.collectAsState()
                                 NotificationSettingsScreen(
                                     onNavigateBack = { navController.popBackStack() },
+                                    state = notificationSettingsState,
+                                    onToggleNotificationsEnabled = notificationSettingsViewModel::toggleNotificationsEnabled,
+                                    onSetNotificationPrivacyLevel = notificationSettingsViewModel::setNotificationPrivacyLevel,
+                                    onToggleReceivedMessage = notificationSettingsViewModel::toggleReceivedMessage,
+                                    onToggleReceivedMessageFavorite = notificationSettingsViewModel::toggleReceivedMessageFavorite,
+                                    onToggleHeardAnnounce = notificationSettingsViewModel::toggleHeardAnnounce,
+                                    onToggleAnnounceDirectOnly = notificationSettingsViewModel::toggleAnnounceDirectOnly,
+                                    onToggleAnnounceExcludeTcp = notificationSettingsViewModel::toggleAnnounceExcludeTcp,
+                                    onToggleBleConnected = notificationSettingsViewModel::toggleBleConnected,
+                                    onToggleBleDisconnected = notificationSettingsViewModel::toggleBleDisconnected,
+                                    onMarkNotificationPermissionRequested = notificationSettingsViewModel::markNotificationPermissionRequested,
                                 )
                             }
 
                             appComposable(AppDestination.ANNOUNCE_FILTER) {
+                                val filterSettingsState by settingsViewModel.state.collectAsState()
                                 AnnounceFilterScreen(
-                                    viewModel = settingsViewModel,
+                                    state = AnnounceFilterUiState(
+                                        announceFilterEnabled = filterSettingsState.announceFilterEnabled,
+                                        announceFilterWhileHosting = filterSettingsState.announceFilterWhileHosting,
+                                        announceFilterAllowNodes = filterSettingsState.announceFilterAllowNodes,
+                                        announceFilterAllowCalls = filterSettingsState.announceFilterAllowCalls,
+                                        announceFilterAllowDiscovery = filterSettingsState.announceFilterAllowDiscovery,
+                                        announceFilterCustomAspects = filterSettingsState.announceFilterCustomAspects,
+                                        announceFilterMaxHops = filterSettingsState.announceFilterMaxHops,
+                                        announceFilterPending = filterSettingsState.announceFilterPending,
+                                        isRestarting = settingsState.isRestarting,
+                                        isHostingSharedInstance = filterSettingsState.isHostingSharedInstance,
+                                        discoverInterfacesEnabled = filterSettingsState.discoverInterfacesEnabled,
+                                    ),
                                     onNavigateBack = { navController.popBackStack() },
+                                    onSetAnnounceFilterEnabled = settingsViewModel::setAnnounceFilterEnabled,
+                                    onSetAnnounceFilterAllowNodes = settingsViewModel::setAnnounceFilterAllowNodes,
+                                    onSetAnnounceFilterAllowCalls = settingsViewModel::setAnnounceFilterAllowCalls,
+                                    onSetAnnounceFilterAllowDiscovery = settingsViewModel::setAnnounceFilterAllowDiscovery,
+                                    onSetAnnounceFilterWhileHosting = settingsViewModel::setAnnounceFilterWhileHosting,
+                                    onSetAnnounceFilterMaxHops = settingsViewModel::setAnnounceFilterMaxHops,
+                                    onAddAnnounceFilterAspect = settingsViewModel::addAnnounceFilterAspect,
+                                    onRemoveAnnounceFilterAspect = settingsViewModel::removeAnnounceFilterAspect,
+                                    onRestartService = settingsViewModel::restartService,
                                 )
                             }
 
                             appComposable(AppDestination.BLOCKED_USERS) {
+                                val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
+                                val blockedPeers by blockedUsersViewModel.blockedPeers.collectAsState()
                                 BlockedUsersScreen(
                                     onBackClick = { navController.popBackStack() },
+                                    onUnblock = blockedUsersViewModel::unblockUser,
+                                    onToggleBlackhole = blockedUsersViewModel::toggleBlackhole,
+                                    blockedPeers = blockedPeers,
                                 )
                             }
 
                             appComposable(AppDestination.PROPAGATION_NODES) {
+                                val propagationNodesViewModel: PropagationNodesViewModel = hiltViewModel()
+                                val propagationNodesState by propagationNodesViewModel.state.collectAsState()
                                 PropagationNodesScreen(
+                                    state = propagationNodesState,
                                     onBackClick = { navController.popBackStack() },
+                                    onReorder = propagationNodesViewModel::reorder,
+                                    onRestrictionChange = propagationNodesViewModel::setRestriction,
+                                    onRemove = propagationNodesViewModel::remove,
+                                    onSetActiveNow = propagationNodesViewModel::setActiveNow,
+                                    onImportCurrentRelay = propagationNodesViewModel::importCurrentRelay,
+                                    onAddFromAnnounce = propagationNodesViewModel::addFromAnnounce,
+                                    onAddByHash = propagationNodesViewModel::addByHash,
+                                    onLoadSavedRelayCandidates = { propagationNodesViewModel.loadSavedRelayCandidates() },
+                                    onLoadTopCandidates = { propagationNodesViewModel.loadTopCandidates() },
                                 )
                             }
 
                             appComposable(AppDestination.THEME_MANAGEMENT) {
+                                val themeManagementViewModel: ThemeManagementViewModel = hiltViewModel()
+                                val customThemes by themeManagementViewModel.themes.collectAsState(initial = emptyList())
                                 ThemeManagementScreen(
                                     onBackClick = { navController.popBackStack() },
                                     onCreateTheme = {
@@ -2219,15 +2738,28 @@ fun ColumbaNavigation(
                                     onApplyTheme = { themeId ->
                                         settingsViewModel.applyCustomTheme(themeId)
                                     },
+                                    themes = customThemes,
+                                    onDeleteTheme = themeManagementViewModel::deleteTheme,
                                 )
                             }
 
                             appComposable(AppDestination.THEME_EDITOR_NEW) {
+                                val themeEditorViewModel: ThemeEditorViewModel = hiltViewModel()
+                                val themeEditorState by themeEditorViewModel.state.collectAsState()
                                 ThemeEditorScreen(
                                     themeId = null,
                                     initialDarkTheme = settingsState.themeMode.resolveDark(isSystemInDarkTheme()),
                                     onBackClick = { navController.popBackStack() },
                                     onSave = { navController.popBackStack() },
+                                    state = themeEditorState,
+                                    selectedColor = themeEditorViewModel.getSelectedColor(),
+                                    onUpdateThemeName = themeEditorViewModel::updateThemeName,
+                                    onUpdateThemeDescription = themeEditorViewModel::updateThemeDescription,
+                                    onToggleHarmonizedMode = themeEditorViewModel::toggleHarmonizedMode,
+                                    onSelectColorRole = themeEditorViewModel::selectColorRole,
+                                    onUpdateSelectedColor = themeEditorViewModel::updateSelectedColor,
+                                    onSaveTheme = themeEditorViewModel::saveTheme,
+                                    onSaveAndApplyTheme = themeEditorViewModel::saveAndApplyTheme,
                                 )
                             }
 
@@ -2240,17 +2772,56 @@ fun ColumbaNavigation(
                             ) { backStackEntry ->
                                 val themeId = backStackEntry.arguments?.getLong("themeId")
 
+                                val themeEditorViewModel: ThemeEditorViewModel = hiltViewModel()
+                                val themeEditorState by themeEditorViewModel.state.collectAsState()
                                 ThemeEditorScreen(
                                     themeId = themeId,
                                     initialDarkTheme = settingsState.themeMode.resolveDark(isSystemInDarkTheme()),
                                     onBackClick = { navController.popBackStack() },
                                     onSave = { navController.popBackStack() },
+                                    state = themeEditorState,
+                                    selectedColor = themeEditorViewModel.getSelectedColor(),
+                                    onUpdateThemeName = themeEditorViewModel::updateThemeName,
+                                    onUpdateThemeDescription = themeEditorViewModel::updateThemeDescription,
+                                    onToggleHarmonizedMode = themeEditorViewModel::toggleHarmonizedMode,
+                                    onSelectColorRole = themeEditorViewModel::selectColorRole,
+                                    onUpdateSelectedColor = themeEditorViewModel::updateSelectedColor,
+                                    onSaveTheme = themeEditorViewModel::saveTheme,
+                                    onSaveAndApplyTheme = themeEditorViewModel::saveAndApplyTheme,
                                 )
                             }
 
                             appComposable(AppDestination.BLE_CONNECTION_STATUS) {
+                                val bleVm: BleConnectionsViewModel = hiltViewModel()
+                                val bleUiState by bleVm.uiState.collectAsState()
+                                // Bluetooth enable result: state updates itself via flow
+                                val bluetoothEnableLauncher =
+                                    rememberLauncherForActivityResult(
+                                        contract = ActivityResultContracts.StartActivityForResult(),
+                                    ) { result ->
+                                        Log.d("BleConnectionStatus", "Bluetooth enable result: ${result.resultCode}")
+                                    }
+                                val btController =
+                                    rememberBluetoothPermissionController(
+                                        onEnableRequested = { _ ->
+                                            bleVm.getEnableBluetoothIntent()?.let { intent ->
+                                                bluetoothEnableLauncher.launch(intent)
+                                            }
+                                        },
+                                        onOpenSettingsRequested = { ctx ->
+                                            val intent = bleVm.getBluetoothSettingsIntent()
+                                            ctx.startActivity(intent)
+                                        },
+                                    )
                                 BleConnectionStatusScreen(
                                     onBackClick = { navController.popBackStack() },
+                                    uiState = bleUiState,
+                                    onRefresh = { bleVm.refresh() },
+                                    onDisconnect = { bleVm.disconnectPeer(it) },
+                                    onEnableBluetooth = btController.onEnableClick,
+                                    onOpenBluetoothSettings = btController.onOpenSettingsClick,
+                                    onScreenVisible = { bleVm.startPeriodicRefresh() },
+                                    onScreenHidden = { bleVm.stopPeriodicRefresh() },
                                 )
                             }
 
@@ -2266,15 +2837,87 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val base32Key = backStackEntry.arguments?.getString("base32Key")
+                                val identityManagerViewModel: IdentityManagerViewModel = hiltViewModel()
+                                val managedIdentities by identityManagerViewModel.identities.collectAsState()
+                                val activeManaged by identityManagerViewModel.activeIdentity.collectAsState()
+                                val managerUiState by identityManagerViewModel.uiState.collectAsState()
                                 IdentityManagerScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     prefilledBase32Key = base32Key,
+                                    identities =
+                                        managedIdentities.map { entity ->
+                                            ManagedIdentity(
+                                                identityHash = entity.identityHash,
+                                                displayName = entity.displayName,
+                                                filePath = entity.filePath,
+                                                lastUsedTimestamp = entity.lastUsedTimestamp,
+                                            )
+                                        },
+                                    activeIdentity =
+                                        activeManaged?.let { entity ->
+                                            ManagedIdentity(
+                                                identityHash = entity.identityHash,
+                                                displayName = entity.displayName,
+                                                filePath = entity.filePath,
+                                                lastUsedTimestamp = entity.lastUsedTimestamp,
+                                            )
+                                        },
+                                    uiState = managerUiState,
+                                    onCreateIdentity = identityManagerViewModel::createNewIdentity,
+                                    onSwitchToIdentity = { hash, password ->
+                                        if (password == null) {
+                                            identityManagerViewModel.switchToIdentity(hash)
+                                        } else {
+                                            identityManagerViewModel.switchToIdentity(hash, password)
+                                        }
+                                    },
+                                    onDeleteIdentity = identityManagerViewModel::deleteIdentity,
+                                    onRenameIdentity = identityManagerViewModel::renameIdentity,
+                                    onImportIdentity = identityManagerViewModel::importIdentity,
+                                    onImportIdentityFromBase32 = identityManagerViewModel::importIdentityFromBase32,
+                                    onImportIdentityFromBackup = identityManagerViewModel::importIdentityFromBackup,
+                                    onRequestExport = { hash, filePath, asText ->
+                                        identityManagerViewModel.requestExport(hash, filePath, asText)
+                                    },
+                                    onContinueExport = { hash, filePath, asText, password ->
+                                        identityManagerViewModel.continueExport(hash, filePath, asText, password)
+                                    },
+                                    onContinueEncryptedImport = identityManagerViewModel::continueEncryptedImport,
+                                    onSetPasswordProtection = identityManagerViewModel::setPasswordProtection,
+                                    onChangeProtectionPassword = identityManagerViewModel::changeProtectionPassword,
+                                    onRemovePasswordProtection = identityManagerViewModel::removePasswordProtection,
+                                    onIsIdentityPasswordProtected = { hash ->
+                                        identityManagerViewModel.isIdentityPasswordProtected(hash)
+                                    },
+                                    onSaveExportedIdentityToFile = identityManagerViewModel::saveExportedIdentityToFile,
+                                    onResetUiState = identityManagerViewModel::resetUiState,
                                 )
                             }
 
                             appComposable(AppDestination.MIGRATION) {
+                                val migrationViewModel: MigrationViewModel = hiltViewModel()
+                                val migrationContext = androidx.compose.ui.platform.LocalContext.current
+                                val migrationUiState by migrationViewModel.uiState.collectAsState()
+                                val exportProgress by migrationViewModel.exportProgress.collectAsState()
+                                val importProgress by migrationViewModel.importProgress.collectAsState()
+                                val exportPreview by migrationViewModel.exportPreview.collectAsState()
+                                val includeAttachments by migrationViewModel.includeAttachments.collectAsState()
                                 MigrationScreen(
                                     onNavigateBack = { navController.popBackStack() },
+                                    uiState = migrationUiState,
+                                    exportProgress = exportProgress,
+                                    importProgress = importProgress,
+                                    exportPreview = exportPreview,
+                                    includeAttachments = includeAttachments,
+                                    onSaveExportToFile = { migrationViewModel.saveExportToFile(migrationContext.contentResolver, it) },
+                                    onPreviewImport = { uri, password -> migrationViewModel.previewImport(uri, password) },
+                                    onImportData = { uri, password -> migrationViewModel.importData(uri, password) },
+                                    onExportData = migrationViewModel::exportData,
+                                    onSetIncludeAttachments = migrationViewModel::setIncludeAttachments,
+                                    onExportSaveDialogLaunched = migrationViewModel::onExportSaveDialogLaunched,
+                                    onResetState = migrationViewModel::resetState,
+                                    onSubmitIdentityPassword = migrationViewModel::submitIdentityPassword,
+                                    onIdentityPasswordDismissed = migrationViewModel::onIdentityPasswordDismissed,
                                     onImportComplete = {
                                         // Service restart is handled by MigrationViewModel,
                                         // just navigate to chats after import completes
@@ -2286,40 +2929,65 @@ fun ColumbaNavigation(
                             }
 
                             appComposable(AppDestination.APK_SHARING) {
+                                val apkSharingViewModel: ApkSharingViewModel = hiltViewModel()
+                                val apkSharingState by
+                                    apkSharingViewModel.state.collectAsStateWithLifecycle()
                                 ApkSharingScreen(
                                     onNavigateBack = { navController.popBackStack() },
+                                    state = apkSharingState,
+                                    hotspotSupported = LocalHotspotManager.isSupported(),
+                                    getRequiredHotspotPermissions =
+                                        apkSharingViewModel::getRequiredHotspotPermissions,
+                                    createShareIntent = apkSharingViewModel::createShareIntent,
+                                    onStartHotspotSharing = apkSharingViewModel::startHotspotSharing,
+                                    onHotspotPermissionGranted = apkSharingViewModel::onHotspotPermissionGranted,
                                 )
                             }
 
                             appComposable(AppDestination.MY_IDENTITY) {
+                                // Collect the :app-resident ViewModels and map their
+                                // flows into MyIdentityScreen's state+callbacks seam.
+                                val debugViewModel: DebugViewModel = hiltViewModel()
+                                val identityHash by debugViewModel.identityHash.collectAsState()
+                                val destinationHash by debugViewModel.destinationHash.collectAsState()
+                                val publicKey by debugViewModel.publicKey.collectAsState()
+                                val qrCodeData by debugViewModel.qrCodeData.collectAsState()
+                                val myIdentityState =
+                                    MyIdentityState(
+                                        displayName = settingsState.displayName,
+                                        defaultDisplayName = settingsState.defaultDisplayName,
+                                        iconName = settingsState.iconName,
+                                        iconForegroundColor = settingsState.iconForegroundColor,
+                                        iconBackgroundColor = settingsState.iconBackgroundColor,
+                                        identityHash = identityHash,
+                                        destinationHash = destinationHash,
+                                        publicKey = publicKey,
+                                        qrCodeData = qrCodeData,
+                                    )
                                 MyIdentityScreen(
                                     onNavigateBack = { navController.popBackStack() },
-                                    settingsViewModel = settingsViewModel,
-                                    onNavigateToIdentityManager = {
-                                        navController.navigate("identity_manager")
-                                    },
+                                    state = myIdentityState,
+                                    onSaveDisplayName = settingsViewModel::updateDisplayName,
+                                    onSaveIconAppearance = settingsViewModel::updateIconAppearance,
                                 )
                             }
 
                             appComposable(AppDestination.NETWORK_STATUS) {
-                                IdentityScreen(
+                                IdentityNetworkStatusDestination(
                                     onBackClick = { navController.popBackStack() },
-                                    settingsViewModel = settingsViewModel,
-                                    onNavigateToBleStatus = {
-                                        navController.navigate("ble_connection_status")
-                                    },
-                                    onNavigateToInterfaceStats = { interfaceId ->
-                                        navController.navigate("interface_stats/$interfaceId")
-                                    },
-                                    onNavigateToInterfaceManagement = {
-                                        navController.navigate("interface_management")
-                                    },
                                 )
                             }
 
                             appComposable(AppDestination.QR_SCANNER) {
                                 val contactsViewModel: ContactsViewModel = hiltViewModel()
+                                val qrContext = LocalContext.current
                                 QrScannerScreen(
+                                    grantedCameraPermission =
+                                        CameraPermissionManager.hasPermission(qrContext),
+                                    permissionRationaleRes = CameraPermissionManager.getPermissionRationale(),
+                                    decodeQrPayload = contactsViewModel::decodeQrCode,
+                                    checkContactExists = contactsViewModel::checkContactExists,
+                                    addContactFromQrCode = contactsViewModel::addContactFromQrCode,
                                     onBackClick = { navController.popBackStack() },
                                     onQrScanned = { qrData ->
                                         // Contact addition now handled by confirmation dialog
@@ -2333,7 +3001,6 @@ fun ColumbaNavigation(
                                         val encodedName = Uri.encode(peerName)
                                         navController.navigate("messaging/$encodedHash/$encodedName")
                                     },
-                                    contactsViewModel = contactsViewModel,
                                 )
                             }
 
@@ -2373,41 +3040,15 @@ fun ColumbaNavigation(
                                 val initialThreadTitle =
                                     backStackEntry.arguments?.getString("threadTitle")?.takeIf { it.isNotEmpty() }
 
-                                MessagingScreen(
+                                MessagingBinding(
                                     destinationHash = destinationHash,
                                     peerName = peerName,
                                     fromNotification = fromNotification,
                                     notificationEventId = notificationEventId,
                                     initialThreadId = initialThreadId,
                                     initialThreadTitle = initialThreadTitle,
-                                    onBackClick = { navController.popBackStack() },
-                                    onPeerClick = {
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("announce_detail/$encodedHash")
-                                    },
-                                    onViewMessageDetails = { messageId ->
-                                        val encodedId = Uri.encode(messageId)
-                                        navController.navigate("message_detail/$encodedId")
-                                    },
-                                    onVoiceCall = { profileCode ->
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("voice_call/$encodedHash?profileCode=$profileCode")
-                                    },
-                                    onLocateOnMap = { peerHash ->
-                                        mapViewModel.focusOnContact(peerHash)
-                                        navController.navigate(Screen.Map.route) {
-                                            popUpTo(navController.graph.startDestinationId) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    onUpdatePyxisPackage = { packageUri ->
-                                        navController.navigate(
-                                            "pyxis_updater?packageUri=${Uri.encode(packageUri.toString())}",
-                                        )
-                                    },
+                                    navController = navController,
+                                    mapViewModel = mapViewModel,
                                 )
                             }
 
@@ -2420,9 +3061,13 @@ fun ColumbaNavigation(
                             ) { backStackEntry ->
                                 val messageId = backStackEntry.arguments?.getString("messageId").orEmpty()
 
+                                val messageDetailVm: MessageDetailViewModel = hiltViewModel()
+                                val messageDetail by messageDetailVm.message.collectAsState()
                                 MessageDetailScreen(
                                     messageId = messageId,
                                     onBackClick = { navController.popBackStack() },
+                                    message = messageDetail,
+                                    onLoadMessage = { messageDetailVm.loadMessage(it) },
                                 )
                             }
 
@@ -2434,8 +3079,41 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val destinationHash = backStackEntry.arguments?.getString("destinationHash").orEmpty()
+                                val announceDetailViewModel: AnnounceStreamViewModel = hiltViewModel()
+                                val autoIdentifyViewModel: NomadNetAutoIdentifyViewModel = hiltViewModel()
+                                val detailAnnounce by announceDetailViewModel.getAnnounceFlow(destinationHash).collectAsState(initial = null)
+                                val detailSightings by remember(destinationHash) { announceDetailViewModel.getRecentInterfaceSightings(destinationHash) }.collectAsState(initial = emptyList())
+                                val detailIsContact by announceDetailViewModel.isContactFlow(destinationHash).collectAsState(initial = false)
+                                val detailIsMyRelay by announceDetailViewModel.isMyRelayFlow(destinationHash).collectAsState(initial = false)
+                                val detailIsPreferredRelay by announceDetailViewModel.isPreferredRelayFlow(destinationHash).collectAsState(initial = false)
+                                val detailLinkedAnnounces by announceDetailViewModel.getLinkedAnnouncesFlow(destinationHash).collectAsState(initial = emptyList())
+                                val detailIsTransportEnabled by announceDetailViewModel.isTransportEnabled.collectAsState(initial = false)
+                                val autoIdentifyNodes by autoIdentifyViewModel.autoIdentifyNodes.collectAsState()
 
                                 AnnounceDetailScreen(
+                                    announce = detailAnnounce,
+                                    isContact = detailIsContact,
+                                    isMyRelay = detailIsMyRelay,
+                                    isPreferredRelay = detailIsPreferredRelay,
+                                    linkedAnnounces = detailLinkedAnnounces,
+                                    interfaceSightings = detailSightings,
+                                    isTransportEnabled = detailIsTransportEnabled,
+                                    autoIdentifyNodes = autoIdentifyNodes,
+                                    onToggleContact = { hash -> announceDetailViewModel.toggleContact(hash) },
+                                    onSetAsMyRelay = announceDetailViewModel::setAsMyRelay,
+                                    onAddToPriorityList = { hash, nickname -> announceDetailViewModel.addToPriorityList(hash, nickname) },
+                                    onBlockPeer = { hash, peerName, publicKey, blackhole ->
+                                        announceDetailViewModel.blockPeer(
+                                            destinationHash = hash,
+                                            peerName = peerName,
+                                            publicKey = publicKey,
+                                            blackholeEnabled = blackhole,
+                                        )
+                                    },
+                                    onUnsetRelayAndDelete = { hash, autoSelectNew ->
+                                        announceDetailViewModel.unsetRelayAndDelete(hash, autoSelectNew)
+                                    },
+                                    onSetAutoIdentifyForNode = autoIdentifyViewModel::setAutoIdentifyForNode,
                                     destinationHash = destinationHash,
                                     onBackClick = { navController.popBackStack() },
                                     onViewAnnounce = { hash ->
@@ -2505,11 +3183,70 @@ fun ColumbaNavigation(
                                 // (URL editing, in-site page history) is composed later
                                 // and keeps priority while either is active.
                                 BackHandler { navController.popBackStack() }
+                                val browserViewModel: NomadNetBrowserViewModel = hiltViewModel()
+                                val autoIdentifyViewModel: NomadNetAutoIdentifyViewModel = hiltViewModel()
+                                val sitesViewModel: NomadNetSitesViewModel = hiltViewModel()
+                                val browserState by browserViewModel.browserState.collectAsState()
+                                val browserFormFields by browserViewModel.formFields.collectAsState()
+                                val browserRenderingMode by browserViewModel.renderingMode.collectAsState()
+                                val browserIsIdentified by browserViewModel.isIdentified.collectAsState()
+                                val browserIdentifyInProgress by browserViewModel.identifyInProgress.collectAsState()
+                                val browserIdentifyError by browserViewModel.identifyError.collectAsState()
+                                val browserAutoIdentifyNodes by autoIdentifyViewModel.autoIdentifyNodes.collectAsState()
+                                val browserPartialStates by browserViewModel.partialStates.collectAsState()
+                                val browserImageStates by browserViewModel.imageStates.collectAsState()
+                                val browserImageLoadingMode by browserViewModel.imageLoadingMode.collectAsState()
+                                val browserPullRefreshing by browserViewModel.isPullRefreshing.collectAsState()
+                                val browserSavedPageKeys by sitesViewModel.savedKeys.collectAsState()
+                                val browserCanGoBack by browserViewModel.canGoBack.collectAsState()
+                                val browserDownloadState by browserViewModel.downloadState.collectAsState()
                                 NomadNetBrowserScreen(
                                     destinationHash = destHash,
                                     initialPath = path,
                                     restoreSession = restoreSession,
                                     initialRequestData = requestData,
+                                    browserState = browserState,
+                                    formFields = browserFormFields,
+                                    renderingMode = browserRenderingMode,
+                                    isIdentified = browserIsIdentified,
+                                    identifyInProgress = browserIdentifyInProgress,
+                                    identifyError = browserIdentifyError,
+                                    autoIdentifyNodes = browserAutoIdentifyNodes,
+                                    partialStates = browserPartialStates,
+                                    imageStates = browserImageStates,
+                                    navigationEvents = browserViewModel.navigationEvent,
+                                    imageLoadingMode = browserImageLoadingMode,
+                                    isPullRefreshing = browserPullRefreshing,
+                                    savedPageKeys = browserSavedPageKeys,
+                                    canGoBack = browserCanGoBack,
+                                    downloadState = browserDownloadState,
+                                    onLoadPage = { hash, pagePath, restore, reqData ->
+                                        browserViewModel.loadPage(hash, pagePath, restore, reqData)
+                                    },
+                                    onGoBack = browserViewModel::goBack,
+                                    onRefresh = browserViewModel::refresh,
+                                    onCancelLoading = browserViewModel::cancelLoading,
+                                    onRetry = browserViewModel::retry,
+                                    onNavigateToUrl = browserViewModel::navigateToUrl,
+                                    onNavigateToLink = browserViewModel::navigateToLink,
+                                    onUpdateField = browserViewModel::updateField,
+                                    onRetryPageImage = browserViewModel::retryPageImage,
+                                    onIdentifyToNode = browserViewModel::identifyToNode,
+                                    onClearIdentifyError = browserViewModel::clearIdentifyError,
+                                    onSetAutoIdentifyForNode = autoIdentifyViewModel::setAutoIdentifyForNode,
+                                    onSetRenderingMode = browserViewModel::setRenderingMode,
+                                    onSetImageLoadingMode = browserViewModel::setImageLoadingMode,
+                                    onLoadPageImages = browserViewModel::loadPageImages,
+                                    onClearImageCache = browserViewModel::clearImageCache,
+                                    onCloseSiteAction = browserViewModel::closeSite,
+                                    onClearDownload = browserViewModel::clearDownload,
+                                    onCancelDownload = browserViewModel::cancelDownload,
+                                    onToggleSaved = { hash, persistPath, label, reqData ->
+                                        sitesViewModel.toggleSaved(hash, persistPath, label, reqData)
+                                    },
+                                    onPinShortcut = { spec ->
+                                        NomadNetShortcutPinner.requestPin(context, spec)
+                                    },
                                     onBackClick = { navController.popBackStack() },
                                     // Close Site drops the persisted last node (see the
                                     // screen's closeSite() call) and then leaves the
@@ -2531,9 +3268,19 @@ fun ColumbaNavigation(
                             // browser lands here.
                             appComposable(AppDestination.NOMADNET_HOME) {
                                 DoubleBackToExitHandler(AppDestination.NOMADNET_HOME.routePattern)
+                                val nomadNetSitesViewModel: NomadNetSitesViewModel = hiltViewModel()
+                                val nomadNetSavedSites by nomadNetSitesViewModel.savedSites.collectAsState()
                                 NomadNetHomeScreen(
                                     lastPageNodeHash = settingsState.nomadNetLastNodeHash,
                                     lastPagePath = settingsState.nomadNetLastViewPath,
+                                    savedSites = nomadNetSavedSites,
+                                    nodeSummary = nomadNetSitesViewModel::nodeSummary,
+                                    onRemoveSaved = nomadNetSitesViewModel::removeSaved,
+                                    onRestoreSaved = nomadNetSitesViewModel::restoreSaved,
+                                    onPinShortcut = { spec ->
+                                        NomadNetShortcutPinner.requestPin(context, spec)
+                                    },
+                                    identiconBytes = NomadNetShortcutPinner::identiconBytes,
                                     onOpenPage = { nodeHash, path, requestData ->
                                         navController.openNomadNetPage(nodeHash, path, requestData = requestData)
                                     },
@@ -2552,12 +3299,22 @@ fun ColumbaNavigation(
 
                             // Offline Maps management screen
                             appComposable(AppDestination.OFFLINE_MAPS) {
+                                val offlineMapsVm: OfflineMapsViewModel = hiltViewModel()
+                                val offlineMapsState by offlineMapsVm.state.collectAsState()
                                 OfflineMapsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onNavigateToDownload = { navController.navigate("offline_map_download") },
                                     onNavigateToUpdate = { regionId ->
                                         navController.navigate("offline_map_download?updateRegionId=$regionId")
                                     },
+                                    state = offlineMapsState,
+                                    onImportMbtilesFile = { offlineMapsVm.importMbtilesFile(it) },
+                                    onClearError = { offlineMapsVm.clearError() },
+                                    onClearImportSuccess = { offlineMapsVm.clearImportSuccess() },
+                                    onDeleteRegion = { offlineMapsVm.deleteRegion(it) },
+                                    onCheckForUpdates = { offlineMapsVm.checkForUpdates(it) },
+                                    onSetDefaultRegion = { offlineMapsVm.setDefaultRegion(it) },
+                                    onClearDefaultRegion = { offlineMapsVm.clearDefaultRegion() },
                                 )
                             }
 
@@ -2573,7 +3330,30 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val updateRegionId = backStackEntry.arguments?.getLong("updateRegionId") ?: -1L
+                                val wizardViewModel: OfflineMapDownloadViewModel = hiltViewModel()
+                                val wizardState by wizardViewModel.state.collectAsState()
+                                val wizardActions =
+                                    remember(wizardViewModel) {
+                                        OfflineMapDownloadActions(
+                                            initForUpdate = wizardViewModel::initForUpdate,
+                                            previousStep = wizardViewModel::previousStep,
+                                            nextStep = wizardViewModel::nextStep,
+                                            setLocation = wizardViewModel::setLocation,
+                                            setLocationFromCurrent = wizardViewModel::setLocationFromCurrent,
+                                            setAddressQuery = wizardViewModel::setAddressQuery,
+                                            searchAddress = wizardViewModel::searchAddress,
+                                            selectAddressResult = wizardViewModel::selectAddressResult,
+                                            enableHttp = wizardViewModel::enableHttp,
+                                            setRadiusOption = wizardViewModel::setRadiusOption,
+                                            setZoomRange = wizardViewModel::setZoomRange,
+                                            setName = wizardViewModel::setName,
+                                            clearError = wizardViewModel::clearError,
+                                            cancelDownload = wizardViewModel::cancelDownload,
+                                        )
+                                    }
                                 OfflineMapDownloadScreen(
+                                    state = wizardState,
+                                    actions = wizardActions,
                                     onNavigateBack = { navController.popBackStack() },
                                     onDownloadComplete = {
                                         navController.completeCurrentFlow(AppDestination.OFFLINE_MAP_DOWNLOAD)
@@ -2603,7 +3383,7 @@ fun ColumbaNavigation(
                                 val profileCodeArg = backStackEntry.arguments?.getInt("profileCode") ?: -1
                                 val profileCode = if (profileCodeArg == -1) null else profileCodeArg
 
-                                VoiceCallScreen(
+                                VoiceCallScreenBinding(
                                     destinationHash = destinationHash,
                                     onEndCall = exitCallFlow,
                                     autoAnswer = autoAnswer,
@@ -2613,7 +3393,10 @@ fun ColumbaNavigation(
 
                             // New call — manual destination entry (identity or LXST destination hash)
                             appComposable(AppDestination.NEW_CALL) {
+                                val newCallPickerViewModel: NewCallPickerViewModel = hiltViewModel()
+                                val recentDestinations by newCallPickerViewModel.recentDestinations.collectAsStateWithLifecycle()
                                 NewCallScreen(
+                                    recentDestinations = recentDestinations,
                                     onBackClick = { navController.popBackStack() },
                                     onModeSelected = { mode ->
                                         val modeSegment =
@@ -2654,9 +3437,15 @@ fun ColumbaNavigation(
                                     } else {
                                         network.columba.app.viewmodel.NewCallInputMode.IDENTITY_HASH
                                     }
+                                val newCallViewModel: NewCallViewModel = hiltViewModel()
+                                val newCallLookupState by newCallViewModel.state.collectAsStateWithLifecycle()
+
                                 NewCallHashEntryScreen(
                                     mode = mode,
+                                    lookupState = newCallLookupState,
                                     initialHash = backStackEntry.arguments?.getString("initialHash"),
+                                    onSubmit = { hash -> newCallViewModel.submit(hash, mode) },
+                                    onSearchNetwork = { newCallViewModel.searchNetwork(it) },
                                     onBackClick = { navController.popBackStack() },
                                     onViewNodeDetails = { destinationHash ->
                                         val encodedHash = Uri.encode(destinationHash)
@@ -2678,9 +3467,16 @@ fun ColumbaNavigation(
                                     ),
                             ) { backStackEntry ->
                                 val identityHash = backStackEntry.arguments?.getString("identityHash").orEmpty()
+                                val incomingCallViewModel: CallViewModel = hiltViewModel()
+                                val incomingCallState by incomingCallViewModel.callState.collectAsStateWithLifecycle()
+                                val incomingPeerName by incomingCallViewModel.peerName.collectAsStateWithLifecycle()
 
                                 IncomingCallScreen(
                                     identityHash = identityHash,
+                                    callState = incomingCallState,
+                                    peerName = incomingPeerName,
+                                    onAnswer = incomingCallViewModel::answerCall,
+                                    onDecline = incomingCallViewModel::declineCall,
                                     onCallAnswered = {
                                         // Navigate to voice call screen when answered
                                         val encodedHash = Uri.encode(identityHash)

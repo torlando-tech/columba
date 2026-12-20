@@ -9,6 +9,7 @@ import io.mockk.unmockkObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import network.columba.app.rns.api.call.CallAttemptDirection
+import network.columba.app.rns.api.call.CallAttemptId
 import network.columba.app.rns.api.call.CallAttemptRequest
 import network.columba.app.rns.api.call.CallAttemptSnapshot
 import network.columba.app.rns.api.call.CallFailureReason
@@ -75,7 +76,7 @@ class NativeCallManagerOutgoingAdmissionTest {
             captured += req
             Result.success(
                 CallAttemptSnapshot(
-                    callAttemptId = "call-1",
+                    callAttemptId = CallAttemptId("call-1"),
                     direction = req.direction,
                     localIdentityHash = req.localIdentityHash,
                     remoteIdentityHash = req.remoteIdentityHash,
@@ -111,8 +112,8 @@ class NativeCallManagerOutgoingAdmissionTest {
 
         assertTrue("Outgoing attempt was not admitted", captured.isNotEmpty())
         assertEquals(CallAttemptDirection.OUTGOING, captured[0].direction)
-        assertEquals("deadbeefdeadbeef", captured[0].remoteIdentityHash)
-        assertEquals("aabbccddaabbccdd", captured[0].localIdentityHash)
+        assertEquals("deadbeefdeadbeef", captured[0].remoteIdentityHash.value)
+        assertEquals("aabbccddaabbccdd", captured[0].localIdentityHash.value)
         assertEquals(0x40, captured[0].codecProfileCode)
     }
 }

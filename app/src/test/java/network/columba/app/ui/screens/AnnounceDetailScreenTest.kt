@@ -11,19 +11,16 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceInterfaceSighting
+import network.columba.app.test.AnnounceDetailStub
 import network.columba.app.test.AnnounceDetailTestFixtures
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.AnnounceStreamViewModel
@@ -51,29 +48,14 @@ class AnnounceDetailScreenTest {
 
     val composeTestRule get() = composeRule
 
-    // The screen observes this flow unconditionally (autoIdentifyNodes); stub it
-    // so the default hiltViewModel() factory is never invoked under Robolectric.
-    // Empty set means no node is flagged, so the auto-identify card is OFF (and
-    // not shown for the lxmf.* announce fixtures used below).
-    private val mockAutoIdentifyViewModel =
-        mockk<NomadNetAutoIdentifyViewModel> {
-            every { autoIdentifyNodes } returns MutableStateFlow(emptySet())
-        }
-
     // ========== Transfer Size Limit Card Tests ==========
 
     @Test
     fun `transfer size limit card displays for propagation node with limit`() {
-        val mockViewModel = mockk<AnnounceStreamViewModel>()
         val announce = createPropagationNodeAnnounce(transferLimitKb = 25600) // 25 MB
 
-        every { mockViewModel.getAnnounceFlow(any()) } returns MutableStateFlow(announce)
-        every { mockViewModel.isContactFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isMyRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isPreferredRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isTransportEnabled } returns MutableStateFlow(false)
-        every { mockViewModel.getLinkedAnnouncesFlow(any()) } returns MutableStateFlow(emptyList())
-        every { mockViewModel.getRecentInterfaceSightings(any()) } returns MutableStateFlow(emptyList())
+
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(announce = announce)
 
         composeTestRule.setContent {
             MaterialTheme {
@@ -82,8 +64,8 @@ class AnnounceDetailScreenTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = mockViewModel,
-                    autoIdentifyViewModel = mockAutoIdentifyViewModel,
+                    announce = stub.announce,
+                    interfaceSightings = emptyList(),
                 )
             }
         }
@@ -98,16 +80,10 @@ class AnnounceDetailScreenTest {
 
     @Test
     fun `transfer size limit card displays KB for small limits`() {
-        val mockViewModel = mockk<AnnounceStreamViewModel>()
         val announce = createPropagationNodeAnnounce(transferLimitKb = 256)
 
-        every { mockViewModel.getAnnounceFlow(any()) } returns MutableStateFlow(announce)
-        every { mockViewModel.isContactFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isMyRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isPreferredRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isTransportEnabled } returns MutableStateFlow(false)
-        every { mockViewModel.getLinkedAnnouncesFlow(any()) } returns MutableStateFlow(emptyList())
-        every { mockViewModel.getRecentInterfaceSightings(any()) } returns MutableStateFlow(emptyList())
+
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(announce = announce)
 
         composeTestRule.setContent {
             MaterialTheme {
@@ -116,8 +92,8 @@ class AnnounceDetailScreenTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = mockViewModel,
-                    autoIdentifyViewModel = mockAutoIdentifyViewModel,
+                    announce = stub.announce,
+                    interfaceSightings = emptyList(),
                 )
             }
         }
@@ -128,16 +104,10 @@ class AnnounceDetailScreenTest {
 
     @Test
     fun `transfer size limit card displays fractional MB`() {
-        val mockViewModel = mockk<AnnounceStreamViewModel>()
         val announce = createPropagationNodeAnnounce(transferLimitKb = 1536) // 1.5 MB
 
-        every { mockViewModel.getAnnounceFlow(any()) } returns MutableStateFlow(announce)
-        every { mockViewModel.isContactFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isMyRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isPreferredRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isTransportEnabled } returns MutableStateFlow(false)
-        every { mockViewModel.getLinkedAnnouncesFlow(any()) } returns MutableStateFlow(emptyList())
-        every { mockViewModel.getRecentInterfaceSightings(any()) } returns MutableStateFlow(emptyList())
+
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(announce = announce)
 
         composeTestRule.setContent {
             MaterialTheme {
@@ -146,8 +116,8 @@ class AnnounceDetailScreenTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = mockViewModel,
-                    autoIdentifyViewModel = mockAutoIdentifyViewModel,
+                    announce = stub.announce,
+                    interfaceSightings = emptyList(),
                 )
             }
         }
@@ -158,16 +128,10 @@ class AnnounceDetailScreenTest {
 
     @Test
     fun `transfer size limit card not displayed when limit is null`() {
-        val mockViewModel = mockk<AnnounceStreamViewModel>()
         val announce = createPropagationNodeAnnounce(transferLimitKb = null)
 
-        every { mockViewModel.getAnnounceFlow(any()) } returns MutableStateFlow(announce)
-        every { mockViewModel.isContactFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isMyRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isPreferredRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isTransportEnabled } returns MutableStateFlow(false)
-        every { mockViewModel.getLinkedAnnouncesFlow(any()) } returns MutableStateFlow(emptyList())
-        every { mockViewModel.getRecentInterfaceSightings(any()) } returns MutableStateFlow(emptyList())
+
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(announce = announce)
 
         composeTestRule.setContent {
             MaterialTheme {
@@ -176,8 +140,8 @@ class AnnounceDetailScreenTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = mockViewModel,
-                    autoIdentifyViewModel = mockAutoIdentifyViewModel,
+                    announce = stub.announce,
+                    interfaceSightings = emptyList(),
                 )
             }
         }
@@ -187,16 +151,10 @@ class AnnounceDetailScreenTest {
 
     @Test
     fun `transfer size limit card not displayed for non-propagation nodes`() {
-        val mockViewModel = mockk<AnnounceStreamViewModel>()
         val announce = createLxmfPeerAnnounce()
 
-        every { mockViewModel.getAnnounceFlow(any()) } returns MutableStateFlow(announce)
-        every { mockViewModel.isContactFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isMyRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isPreferredRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isTransportEnabled } returns MutableStateFlow(false)
-        every { mockViewModel.getLinkedAnnouncesFlow(any()) } returns MutableStateFlow(emptyList())
-        every { mockViewModel.getRecentInterfaceSightings(any()) } returns MutableStateFlow(emptyList())
+
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(announce = announce)
 
         composeTestRule.setContent {
             MaterialTheme {
@@ -205,8 +163,8 @@ class AnnounceDetailScreenTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = mockViewModel,
-                    autoIdentifyViewModel = mockAutoIdentifyViewModel,
+                    announce = stub.announce,
+                    interfaceSightings = emptyList(),
                 )
             }
         }
@@ -216,12 +174,11 @@ class AnnounceDetailScreenTest {
 
     @Test
     fun `node details distinguishes current path from recent interfaces`() {
-        val mockViewModel = mockk<AnnounceStreamViewModel>()
         val announce = createLxmfPeerAnnounce().copy(
             receivingInterface = "TCPClientInterface[Backbone]",
             receivingInterfaceType = "TCP_CLIENT",
         )
-        val sightings =
+        val recentSightings =
             listOf(
                 AnnounceInterfaceSighting(
                     interfaceType = InterfaceType.TCP_CLIENT,
@@ -237,13 +194,7 @@ class AnnounceDetailScreenTest {
                 ),
             )
 
-        every { mockViewModel.getAnnounceFlow(any()) } returns MutableStateFlow(announce)
-        every { mockViewModel.isContactFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isMyRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isPreferredRelayFlow(any()) } returns MutableStateFlow(false)
-        every { mockViewModel.isTransportEnabled } returns MutableStateFlow(false)
-        every { mockViewModel.getLinkedAnnouncesFlow(any()) } returns MutableStateFlow(emptyList())
-        every { mockViewModel.getRecentInterfaceSightings(any()) } returns MutableStateFlow(sightings)
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(announce = announce)
 
         composeTestRule.setContent {
             MaterialTheme {
@@ -252,8 +203,8 @@ class AnnounceDetailScreenTest {
                     onBackClick = {},
                     onStartChat = { _, _ -> },
                     onViewAnnounce = {},
-                    viewModel = mockViewModel,
-                    autoIdentifyViewModel = mockAutoIdentifyViewModel,
+                    announce = stub.announce,
+                    interfaceSightings = recentSightings,
                 )
             }
         }
@@ -312,8 +263,8 @@ class AnnounceDetailScreenTest {
     // relay" gate, or blocks without navigating back leaves every card assertion green.
 
     private fun renderScreen(
-        viewModel: AnnounceStreamViewModel,
-        autoIdentifyViewModel: NomadNetAutoIdentifyViewModel = AnnounceDetailTestFixtures.autoIdentifyViewModel(),
+        stub: AnnounceDetailStub,
+        autoIdentifyNodes: Set<String> = emptySet(),
         onBackClick: () -> Unit = {},
         onStartChat: (String, String) -> Unit = { _, _ -> },
         onViewAnnounce: (String) -> Unit = {},
@@ -327,8 +278,21 @@ class AnnounceDetailScreenTest {
                     onStartChat = onStartChat,
                     onViewAnnounce = onViewAnnounce,
                     onBrowseNode = onBrowseNode,
-                    viewModel = viewModel,
-                    autoIdentifyViewModel = autoIdentifyViewModel,
+                    announce = stub.announce,
+                    isContact = stub.isContact,
+                    isMyRelay = stub.isMyRelay,
+                    isPreferredRelay = stub.isPreferredRelay,
+                    linkedAnnounces = stub.linkedAnnounces,
+                    isTransportEnabled = stub.transportEnabled,
+                    autoIdentifyNodes = autoIdentifyNodes,
+                    onToggleContact = { stub.toggledContacts += it },
+                    onSetAsMyRelay = { stub.setAsMyRelays += it },
+                    onAddToPriorityList = { hash, nickname -> stub.priorityAdds += hash to nickname },
+                    onBlockPeer = { hash, peerName, publicKey, blackhole ->
+                        stub.blocks += AnnounceDetailStub.BlockCall(hash, peerName, publicKey, blackhole)
+                    },
+                    onUnsetRelayAndDelete = { hash, autoSelect -> stub.unsets += hash to autoSelect },
+                    onSetAutoIdentifyForNode = { hash, enabled -> stub.autoIdentifyWrites += hash to enabled },
                 )
             }
         }
@@ -340,7 +304,7 @@ class AnnounceDetailScreenTest {
         // Given
         var backClicks = 0
         renderScreen(
-            AnnounceDetailTestFixtures.announceStreamViewModel(),
+            AnnounceDetailTestFixtures.announceDetailStub(),
             onBackClick = { backClicks++ },
         )
 
@@ -356,7 +320,7 @@ class AnnounceDetailScreenTest {
         // Given - the announce flow has nothing for this hash
         var backClicks = 0
         renderScreen(
-            AnnounceDetailTestFixtures.announceStreamViewModel(announce = null),
+            AnnounceDetailTestFixtures.announceDetailStub(announce = null),
             onBackClick = { backClicks++ },
         )
 
@@ -374,7 +338,7 @@ class AnnounceDetailScreenTest {
             AnnounceDetailTestFixtures.announce(peerName = "Harness Peer", aspect = "lxmf.delivery")
         var started: Pair<String, String>? = null
         renderScreen(
-            AnnounceDetailTestFixtures.announceStreamViewModel(announce = announce),
+            AnnounceDetailTestFixtures.announceDetailStub(announce = announce),
             onStartChat = { hash, name -> started = hash to name },
         )
 
@@ -388,8 +352,8 @@ class AnnounceDetailScreenTest {
     @Test
     fun `set as my relay asks the view model for this node`() {
         // Given - a relay the user does not yet use
-        val viewModel =
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Relay",
@@ -397,7 +361,7 @@ class AnnounceDetailScreenTest {
                         aspect = "lxmf.propagation",
                     ),
             )
-        renderScreen(viewModel)
+        renderScreen(stub)
 
         // When
         val action = composeTestRule.onNodeWithText("Set as My Relay")
@@ -405,14 +369,14 @@ class AnnounceDetailScreenTest {
         action.performClick()
 
         // Then
-        verify(exactly = 1) { viewModel.setAsMyRelay(AnnounceDetailTestFixtures.HASH) }
+        assertEquals(listOf(AnnounceDetailTestFixtures.HASH), stub.setAsMyRelays)
     }
 
     @Test
     fun `current relay button is disabled so a tap cannot re-set it`() {
         // Given - the same relay, now the active one
-        val viewModel =
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Relay",
@@ -421,7 +385,7 @@ class AnnounceDetailScreenTest {
                     ),
                 isMyRelay = true,
             )
-        renderScreen(viewModel)
+        renderScreen(stub)
 
         // When - the user taps the action anyway
         val action = composeTestRule.onNodeWithText("Current Relay")
@@ -429,14 +393,14 @@ class AnnounceDetailScreenTest {
         action.performClick()
 
         // Then - an M3 button keeps its handler and ignores it, so the contract is silence
-        verify(exactly = 0) { viewModel.setAsMyRelay(any()) }
+        assertEquals(0, stub.setAsMyRelays.size)
     }
 
     @Test
     fun `add to priority list keeps the peer name for the nickname`() {
         // Given
-        val viewModel =
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Relay",
@@ -444,7 +408,7 @@ class AnnounceDetailScreenTest {
                         aspect = "lxmf.propagation",
                     ),
             )
-        renderScreen(viewModel)
+        renderScreen(stub)
 
         // When
         val action = composeTestRule.onNodeWithText("Add to priority list")
@@ -452,16 +416,14 @@ class AnnounceDetailScreenTest {
         action.performClick()
 
         // Then
-        verify(exactly = 1) {
-            viewModel.addToPriorityList(AnnounceDetailTestFixtures.HASH, "Harness Relay")
-        }
+        assertEquals(listOf(AnnounceDetailTestFixtures.HASH to "Harness Relay"), stub.priorityAdds)
     }
 
     @Test
     fun `priority list button is disabled once the node is in it`() {
         // Given
-        val viewModel =
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Relay",
@@ -470,7 +432,7 @@ class AnnounceDetailScreenTest {
                     ),
                 isPreferredRelay = true,
             )
-        renderScreen(viewModel)
+        renderScreen(stub)
 
         // When
         val action = composeTestRule.onNodeWithText("In priority list")
@@ -478,42 +440,42 @@ class AnnounceDetailScreenTest {
         action.performClick()
 
         // Then
-        verify(exactly = 0) { viewModel.addToPriorityList(any(), any()) }
+        assertEquals(0, stub.priorityAdds.size)
     }
 
     @Test
     fun `save peer on an unknown destination adds it without asking`() {
         // Given - the star's content description says what the tap will do
-        val viewModel = AnnounceDetailTestFixtures.announceStreamViewModel(isContact = false)
-        renderScreen(viewModel)
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(isContact = false)
+        renderScreen(stub)
 
         // When
         composeTestRule.onNodeWithContentDescription("Save peer").performClick()
 
         // Then - adding is not destructive, so it happens directly
-        verify(exactly = 1) { viewModel.toggleContact(AnnounceDetailTestFixtures.HASH) }
+        assertEquals(listOf(AnnounceDetailTestFixtures.HASH), stub.toggledContacts)
         composeTestRule.onNodeWithText("Remove Contact?").assertDoesNotExist()
     }
 
     @Test
     fun `removing a saved peer asks before it happens`() {
         // Given
-        val viewModel = AnnounceDetailTestFixtures.announceStreamViewModel(isContact = true)
-        renderScreen(viewModel)
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(isContact = true)
+        renderScreen(stub)
 
         // When
         composeTestRule.onNodeWithContentDescription("Remove from saved").performClick()
 
         // Then - nothing is deleted until the dialog is answered
         composeTestRule.onNodeWithText("Remove Contact?").assertIsDisplayed()
-        verify(exactly = 0) { viewModel.toggleContact(any()) }
+        assertEquals(0, stub.toggledContacts.size)
     }
 
     @Test
     fun `remove contact confirmation removes the peer once`() {
         // Given - the confirmation summoned from the title bar
-        val viewModel = AnnounceDetailTestFixtures.announceStreamViewModel(isContact = true)
-        renderScreen(viewModel)
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(isContact = true)
+        renderScreen(stub)
         composeTestRule.onNodeWithContentDescription("Remove from saved").performClick()
 
         // When
@@ -521,15 +483,15 @@ class AnnounceDetailScreenTest {
         composeTestRule.waitForIdle()
 
         // Then
-        verify(exactly = 1) { viewModel.toggleContact(AnnounceDetailTestFixtures.HASH) }
+        assertEquals(listOf(AnnounceDetailTestFixtures.HASH), stub.toggledContacts)
         composeTestRule.onNodeWithText("Remove Contact?").assertDoesNotExist()
     }
 
     @Test
     fun `cancelling the remove confirmation keeps the peer`() {
         // Given
-        val viewModel = AnnounceDetailTestFixtures.announceStreamViewModel(isContact = true)
-        renderScreen(viewModel)
+        val stub = AnnounceDetailTestFixtures.announceDetailStub(isContact = true)
+        renderScreen(stub)
         composeTestRule.onNodeWithContentDescription("Remove from saved").performClick()
 
         // When
@@ -537,16 +499,16 @@ class AnnounceDetailScreenTest {
         composeTestRule.waitForIdle()
 
         // Then
-        verify(exactly = 0) { viewModel.toggleContact(any()) }
+        assertEquals(0, stub.toggledContacts.size)
         composeTestRule.onNodeWithText("Remove Contact?").assertDoesNotExist()
     }
 
     @Test
     fun `removing the current relay asks the relay question instead`() {
         // Given - a saved peer that is also the active relay
-        val viewModel =
-            AnnounceDetailTestFixtures.announceStreamViewModel(isContact = true, isMyRelay = true)
-        renderScreen(viewModel)
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(isContact = true, isMyRelay = true)
+        renderScreen(stub)
 
         // When
         composeTestRule.onNodeWithContentDescription("Remove from saved").performClick()
@@ -554,15 +516,15 @@ class AnnounceDetailScreenTest {
         // Then - dropping a relay needs the extra choice, not the plain confirm
         composeTestRule.onNodeWithText("Unset as Your Relay?").assertIsDisplayed()
         composeTestRule.onNodeWithText("Remove Contact?").assertDoesNotExist()
-        verify(exactly = 0) { viewModel.unsetRelayAndDelete(any(), any()) }
+        assertEquals(0, stub.unsets.size)
     }
 
     @Test
     fun `unset relay with auto-select removes it and picks a replacement`() {
         // Given
-        val viewModel =
-            AnnounceDetailTestFixtures.announceStreamViewModel(isContact = true, isMyRelay = true)
-        renderScreen(viewModel)
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(isContact = true, isMyRelay = true)
+        renderScreen(stub)
         composeTestRule.onNodeWithContentDescription("Remove from saved").performClick()
 
         // When
@@ -570,16 +532,16 @@ class AnnounceDetailScreenTest {
         composeTestRule.waitForIdle()
 
         // Then
-        verify(exactly = 1) { viewModel.unsetRelayAndDelete(AnnounceDetailTestFixtures.HASH, true) }
+        assertEquals(listOf(AnnounceDetailTestFixtures.HASH to true), stub.unsets)
         composeTestRule.onNodeWithText("Unset as Your Relay?").assertDoesNotExist()
     }
 
     @Test
     fun `unset relay without auto-select leaves the user with no relay`() {
         // Given
-        val viewModel =
-            AnnounceDetailTestFixtures.announceStreamViewModel(isContact = true, isMyRelay = true)
-        renderScreen(viewModel)
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(isContact = true, isMyRelay = true)
+        renderScreen(stub)
         composeTestRule.onNodeWithContentDescription("Remove from saved").performClick()
 
         // When
@@ -587,16 +549,16 @@ class AnnounceDetailScreenTest {
         composeTestRule.waitForIdle()
 
         // Then - the two answers are different actions, and the dialog closes either way
-        verify(exactly = 1) { viewModel.unsetRelayAndDelete(AnnounceDetailTestFixtures.HASH, false) }
+        assertEquals(listOf(AnnounceDetailTestFixtures.HASH to false), stub.unsets)
         composeTestRule.onNodeWithText("Unset as Your Relay?").assertDoesNotExist()
     }
 
     @Test
     fun `blocking a peer passes the blackhole choice and navigates back`() {
         // Given - the block dialog summoned from the screen
-        val viewModel = AnnounceDetailTestFixtures.announceStreamViewModel()
+        val stub = AnnounceDetailTestFixtures.announceDetailStub()
         var backClicks = 0
-        renderScreen(viewModel, onBackClick = { backClicks++ })
+        renderScreen(stub, onBackClick = { backClicks++ })
         composeTestRule.onNodeWithText("Block").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Block Harness Peer?").assertIsDisplayed()
 
@@ -615,23 +577,20 @@ class AnnounceDetailScreenTest {
         composeTestRule.waitForIdle()
 
         // Then - the flag survives the screen's wiring, and the user leaves a peer they just blocked
-        verify(exactly = 1) {
-            viewModel.blockPeer(
-                destinationHash = AnnounceDetailTestFixtures.HASH,
-                peerName = "Harness Peer",
-                publicKey = any(),
-                blackholeEnabled = true,
-            )
-        }
+        assertEquals(1, stub.blocks.size)
+        val block = stub.blocks.single()
+        assertEquals(AnnounceDetailTestFixtures.HASH, block.destinationHash)
+        assertEquals("Harness Peer", block.peerName)
+        assertEquals(true, block.blackholeEnabled)
         assertEquals("blocking navigates away from the blocked peer", 1, backClicks)
     }
 
     @Test
     fun `cancelling the block dialog blocks nobody`() {
         // Given
-        val viewModel = AnnounceDetailTestFixtures.announceStreamViewModel()
+        val stub = AnnounceDetailTestFixtures.announceDetailStub()
         var backClicks = 0
-        renderScreen(viewModel, onBackClick = { backClicks++ })
+        renderScreen(stub, onBackClick = { backClicks++ })
         composeTestRule.onNodeWithText("Block").performScrollTo().performClick()
 
         // When
@@ -639,7 +598,7 @@ class AnnounceDetailScreenTest {
         composeTestRule.waitForIdle()
 
         // Then
-        verify(exactly = 0) { viewModel.blockPeer(any(), any(), any(), any()) }
+        assertEquals(0, stub.blocks.size)
         assertEquals("dismissing the dialog must not navigate", 0, backClicks)
     }
 
@@ -659,7 +618,7 @@ class AnnounceDetailScreenTest {
             )
         var viewed: String? = null
         renderScreen(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce = telephony,
                 linkedAnnounces = listOf(messaging),
             ),
@@ -685,7 +644,7 @@ class AnnounceDetailScreenTest {
             )
         var viewed: String? = null
         renderScreen(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce = messaging,
                 linkedAnnounces = listOf(telephony),
             ),
@@ -704,7 +663,7 @@ class AnnounceDetailScreenTest {
         // Given
         var browsed: String? = null
         renderScreen(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Site",
@@ -725,17 +684,19 @@ class AnnounceDetailScreenTest {
     @Test
     fun `auto-identify toggle persists the choice and tells the user`() {
         // Given - a NomadNet node that is not currently auto-identified
-        val autoIdentifyViewModel = AnnounceDetailTestFixtures.autoIdentifyViewModel()
-        renderScreen(
-            AnnounceDetailTestFixtures.announceStreamViewModel(
+        val autoIdentifyNodes = setOf("other-node")
+        val stub =
+            AnnounceDetailTestFixtures.announceDetailStub(
                 announce =
                     AnnounceDetailTestFixtures.announce(
                         peerName = "Harness Site",
                         nodeType = "NODE",
                         aspect = "nomadnetwork.node",
                     ),
-            ),
-            autoIdentifyViewModel = autoIdentifyViewModel,
+            )
+        renderScreen(
+            stub,
+            autoIdentifyNodes = autoIdentifyNodes,
         )
 
         // When - the card's switch is the only toggle on the screen
@@ -744,9 +705,10 @@ class AnnounceDetailScreenTest {
         composeTestRule.waitForIdle()
 
         // Then - the write and the one-shot explanation, both required
-        verify(exactly = 1) {
-            autoIdentifyViewModel.setAutoIdentifyForNode(AnnounceDetailTestFixtures.HASH, true)
-        }
+        assertEquals(
+            listOf(AnnounceDetailTestFixtures.HASH to true),
+            stub.autoIdentifyWrites,
+        )
         composeTestRule
             .onNodeWithText("Always identifying to this node")
             .assertIsDisplayed()

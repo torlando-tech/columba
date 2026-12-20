@@ -40,110 +40,17 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.service.LocationSharingManager
 import network.columba.app.service.SharingSession
 import network.columba.app.service.TelemetryCollectorManager
+import network.columba.app.ui.model.ContactMarker
+import network.columba.app.ui.model.MarkerState
 import network.columba.app.ui.model.SharingDuration
 import network.columba.app.ui.util.InterfaceCategory
 import network.columba.app.ui.util.categorizeInterface
 import javax.inject.Inject
 
-/**
- * Represents the freshness state of a contact's location marker.
- */
-enum class MarkerState {
-    /** Location is fresh (received within stale threshold). */
-    FRESH,
-
-    /** Location is stale (older than threshold but sharing not yet expired). */
-    STALE,
-
-    /** Sharing has expired but within grace period (last known location). */
-    EXPIRED_GRACE_PERIOD,
-}
-
-/**
- * Represents a contact's location marker on the map.
- *
- * Locations come from LXMF location telemetry (field 7).
- */
-@Immutable
-data class ContactMarker(
-    val destinationHash: String,
-    val displayName: UiMessage,
-    val latitude: Double,
-    val longitude: Double,
-    val accuracy: Float = 0f,
-    val timestamp: Long = 0L,
-    val expiresAt: Long? = null,
-    val state: MarkerState = MarkerState.FRESH,
-    // Coarsening radius in meters (0 = precise)
-    val approximateRadius: Int = 0,
-    // Profile icon fields (null = use identicon/initials fallback)
-    // iconForegroundColor/iconBackgroundColor are Hex RGB e.g., "FFFFFF", "1E88E5"
-    val iconName: String? = null,
-    val iconForegroundColor: String? = null,
-    val iconBackgroundColor: String? = null,
-    // publicKey is for identicon fallback when no icon available
-    val publicKey: ByteArray? = null,
-)
-
-/**
- * Represents a discovered network interface with a known location, shown as a map pin.
- */
-@Immutable
-data class InterfaceMarker(
-    val id: String,
-    val name: String,
-    val type: String,
-    val category: network.columba.app.ui.util.InterfaceCategory,
-    val latitude: Double,
-    val longitude: Double,
-    val height: Double? = null,
-    val frequency: Long? = null,
-    val bandwidth: Int? = null,
-    val spreadingFactor: Int? = null,
-    val codingRate: Int? = null,
-    val modulation: String? = null,
-    val reachableOn: String? = null,
-    val port: Int? = null,
-    val status: String,
-    val lastHeard: Long,
-    val hops: Int,
-    val firstSeen: Long? = null,
-)
-
-internal fun InterfaceMarker.toFocusInterfaceDetails() =
-    network.columba.app.ui.screens.FocusInterfaceDetails(
-        name = name,
-        type = type,
-        latitude = latitude,
-        longitude = longitude,
-        height = height,
-        reachableOn = reachableOn,
-        port = port,
-        frequency = frequency,
-        bandwidth = bandwidth,
-        spreadingFactor = spreadingFactor,
-        codingRate = codingRate,
-        modulation = modulation,
-        status = status,
-        lastHeard = lastHeard,
-        hops = hops,
-        firstSeen = firstSeen,
-    )
-
 internal fun deduplicateContactMarkersByDestination(markers: List<ContactMarker>): List<ContactMarker> =
     markers
         .groupBy { it.destinationHash.lowercase() }
         .mapNotNull { (_, group) -> group.maxByOrNull { it.timestamp } }
-
-/**
- * Saved camera position for restoring viewport across tab switches.
- */
-@Immutable
-data class SavedCameraPosition(
-    val latitude: Double,
-    val longitude: Double,
-    val zoom: Double,
-)
 
 /**
  * UI state for the Map screen.

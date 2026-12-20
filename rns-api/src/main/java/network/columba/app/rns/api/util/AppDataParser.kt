@@ -2,6 +2,9 @@ package network.columba.app.rns.api.util
 
 import android.util.Log
 import network.columba.app.rns.api.model.IconAppearance
+import org.msgpack.core.MessagePack
+import org.msgpack.value.MapValue
+import org.msgpack.value.Value
 
 /**
  * Backend-agnostic announce `app_data` parsing.
@@ -137,6 +140,94 @@ object AppDataParser {
             null
         }
 
+    private const val PN_META_VERSION_KEY = 0x00
+    private const val PN_META_IMPL_NAME_KEY = 0xFE
+    private const val LXMD_IMPLEMENTATION_NAME = "lxmd"
+    private const val PROPAGATION_ARRAY_MIN_LENGTH = 7
+    private const val PROPAGATION_LEGACY_FLAG_INDEX = 0
+    private const val PROPAGATION_METADATA_INDEX = 6
+
+    /**
+     * Parse the modern LXMF 1.3.0+ propagation-node announce metadata contract.
+     *
+     * Eligibility is fail-closed: null/empty/malformed payloads, arrays shorter than 7,
+     * a non-Boolean or `true` legacy flag, non-map metadata, wrong-typed metadata entries,
+     * missing implementation/version keys, non-`lxmd` implementations, or unparseable
+     * versions all report [PropagationNodeEligibility.autoSelectable] = false.
+     */
+    fun parsePropagationNodeEligibility(appData: ByteArray?): PropagationNodeEligibility {
+        if (appData == null || appData.isEmpty()) {
+            return PropagationNodeEligibility(
+                legacyFlag = null,
+                implementationName = null,
+                version = null,
+                autoSelectable = false,
+            )
+        }
+        return try {
+            val topLevel = MessagePack.newDefaultUnpacker(appData).use { it.unpackValue() }
+            extractPropagationNodeEligibility(topLevel)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse propagation node eligibility: ${e.message}")
+            PropagationNodeEligibility(
+                legacyFlag = null,
+                implementationName = null,
+                version = null,
+                autoSelectable = false,
+            )
+        }
+    }
+
+    /** Fail-closed helper used by relay selection to filter announce candidates. */
+    fun isPropagationNodeAutoSelectable(appData: ByteArray?): Boolean = parsePropagationNodeEligibility(appData).autoSelectable
+
+    private fun extractPropagationNodeEligibility(value: Value): PropagationNodeEligibility {
+        if (!value.isArrayValue) {
+            return PropagationNodeEligibility(
+                legacyFlag = null,
+                implementationName = null,
+                version = null,
+                autoSelectable = false,
+            )
+        }
+        val array = value.asArrayValue()
+        if (array.size() < PROPAGATION_ARRAY_MIN_LENGTH) {
+            return PropagationNodeEligibility(
+                legacyFlag = null,
+                implementationName = null,
+                version = null,
+                autoSelectable = false,
+            )
+        }
+        val legacyFlag =
+            array
+                .get(PROPAGATION_LEGACY_FLAG_INDEX)
+                .takeIf { it.isBooleanValue }
+                ?.asBooleanValue()
+                ?.getBoolean()
+        val metadata =
+            array
+                .get(PROPAGATION_METADATA_INDEX)
+                .takeIf { it.isMapValue }
+                ?.asMapValue()
+        val implementationName = metadata?.let { metadataString(it, PN_META_IMPL_NAME_KEY) }
+        val version = metadata?.let { metadataString(it, PN_META_VERSION_KEY) }
+        val autoSelectable =
+            legacyFlag == false &&
+                implementationName == LXMD_IMPLEMENTATION_NAME &&
+                version != null &&
+                VersionComparator.isAtLeast(
+                    version,
+                    VersionComparator.MIN_PROPAGATION_NODE_VERSION,
+                )
+        return PropagationNodeEligibility(
+            legacyFlag = legacyFlag,
+            implementationName = implementationName,
+            version = version,
+            autoSelectable = autoSelectable,
+        )
+    }
+
     fun parsePeerStampCost(appData: ByteArray): Int? =
         try {
             val firstByte = appData[0].toInt() and 0xFF
@@ -232,3 +323,31 @@ object AppDataParser {
             else -> value.toString()
         }
 }
+
+private fun metadataString(
+    metadata: MapValue,
+    key: Int,
+): String? =
+    metadata
+        .entrySet()
+        .firstOrNull { entry ->
+            val integerKey = entry.key.takeIf { it.isIntegerValue }?.asIntegerValue()
+            integerKey != null && integerKey.isInIntRange() && integerKey.asInt() == key
+        }?.value
+        ?.takeIf { it.isStringValue }
+        ?.asStringValue()
+        ?.asString()
+
+/**
+ * Parsed LXMF propagation-node announce eligibility details.
+ *
+ * [legacyFlag] is index 0 of the announce array when it is a msgpack Boolean; null when the
+ * value is missing or a different type. [implementationName] and [version] come from the
+ * metadata map entries keyed `0xFE` and `0x00`, only when their values are msgpack strings.
+ */
+data class PropagationNodeEligibility(
+    val legacyFlag: Boolean?,
+    val implementationName: String?,
+    val version: String?,
+    val autoSelectable: Boolean,
+)

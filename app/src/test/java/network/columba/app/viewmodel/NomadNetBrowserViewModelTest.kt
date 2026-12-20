@@ -33,6 +33,10 @@ import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsNomadnet
 import network.columba.app.rns.api.model.NetworkStatus
 import network.columba.app.rns.api.model.NomadnetPageResult
+import network.columba.app.viewmodel.BrowserState
+import network.columba.app.viewmodel.DownloadState
+import network.columba.app.viewmodel.NavigationEvent
+import network.columba.app.viewmodel.RenderingMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,8 +166,8 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.browserState.value
-            assertTrue("Should be PageLoaded", state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            val loaded = state as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            assertTrue("Should be PageLoaded", state is BrowserState.PageLoaded)
+            val loaded = state as BrowserState.PageLoaded
             assertEquals(nodeHash, loaded.nodeHash)
             assertEquals("/page/index.mu", loaded.path)
             // The bottom-nav NomadNet tab reopens the exact page the user left
@@ -194,9 +198,9 @@ class NomadNetBrowserViewModelTest {
             val state = viewModel.browserState.value
             assertTrue(
                 "Should be PageLoaded, was $state",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                state is BrowserState.PageLoaded,
             )
-            assertEquals("/page/forum/thread.mu", (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).path)
+            assertEquals("/page/forum/thread.mu", (state as BrowserState.PageLoaded).path)
 
             // ...and that exact deep path was persisted for tab re-entry.
             coVerify {
@@ -233,7 +237,7 @@ class NomadNetBrowserViewModelTest {
             val state = viewModel.browserState.value
             assertTrue(
                 "Should be PageLoaded, was $state",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                state is BrowserState.PageLoaded,
             )
 
             // The persisted path must be the FULL path with the backtick block,
@@ -262,8 +266,8 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.browserState.value
-            assertTrue("Should be PageLoaded, was $state", state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            assertEquals("/page/forum/thread.mu", (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).path)
+            assertTrue("Should be PageLoaded, was $state", state is BrowserState.PageLoaded)
+            assertEquals("/page/forum/thread.mu", (state as BrowserState.PageLoaded).path)
             coVerify(exactly = 0) { protocol.requestNomadnetPage(any(), any(), any(), any()) }
             // Re-persisting must keep the backtick block so the next restore
             // hits this same cache key instead of a bare path the node rejects.
@@ -294,7 +298,7 @@ class NomadNetBrowserViewModelTest {
 
             assertTrue(
                 "cold restore must still load the page, was ${viewModel.browserState.value}",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                viewModel.browserState.value is BrowserState.PageLoaded,
             )
             coVerify(exactly = 1) {
                 protocol.requestNomadnetPage(nodeHash, "/page/forum/thread.mu", match { it != null }, any())
@@ -317,7 +321,7 @@ class NomadNetBrowserViewModelTest {
             Thread.sleep(100)
             assertTrue(
                 "initial load should be PageLoaded, was ${viewModel.browserState.value}",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                viewModel.browserState.value is BrowserState.PageLoaded,
             )
 
             viewModel.loadPage(nodeHash, fromSessionRestore = true)
@@ -326,7 +330,7 @@ class NomadNetBrowserViewModelTest {
 
             assertTrue(
                 "restore must show the page, was ${viewModel.browserState.value}",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                viewModel.browserState.value is BrowserState.PageLoaded,
             )
             coVerify(exactly = 1) { protocol.requestNomadnetPage(any(), any(), any(), any()) }
         }
@@ -347,7 +351,7 @@ class NomadNetBrowserViewModelTest {
             Thread.sleep(100)
             assertTrue(
                 "the re-fetch must land on the page, was ${viewModel.browserState.value}",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                viewModel.browserState.value is BrowserState.PageLoaded,
             )
             coVerify(exactly = 2) { protocol.requestNomadnetPage(any(), any(), any(), any()) }
         }
@@ -384,7 +388,7 @@ class NomadNetBrowserViewModelTest {
 
             assertTrue(
                 "restore must show the stored page, was ${restoredVm.browserState.value}",
-                restoredVm.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                restoredVm.browserState.value is BrowserState.PageLoaded,
             )
             // Exactly one request: the background identify refresh (plain
             // GET). Not a restore-blocking fetch, and never a re-submit.
@@ -423,7 +427,7 @@ class NomadNetBrowserViewModelTest {
 
             assertTrue(
                 "restore must serve the stored response, was ${restoredVm.browserState.value}",
-                restoredVm.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                restoredVm.browserState.value is BrowserState.PageLoaded,
             )
             coVerify(exactly = 0) { protocol.requestNomadnetPage(any(), any(), any(), any()) }
         }
@@ -451,7 +455,7 @@ class NomadNetBrowserViewModelTest {
 
             assertTrue(
                 "restore must show the page, was ${restoredVm.browserState.value}",
-                restoredVm.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                restoredVm.browserState.value is BrowserState.PageLoaded,
             )
             assertTrue(
                 "the form draft must survive the tab switch, got ${restoredVm.formFields.value}",
@@ -482,7 +486,7 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
             assertEquals(
                 request,
-                (viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded).requestData,
+                (viewModel.browserState.value as BrowserState.PageLoaded).requestData,
             )
             viewModel.saveSessionSnapshot()
 
@@ -500,7 +504,7 @@ class NomadNetBrowserViewModelTest {
             assertEquals(
                 "Continue must restore the saved request, was ${restoredVm.browserState.value}",
                 request,
-                (restoredVm.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded).requestData,
+                (restoredVm.browserState.value as BrowserState.PageLoaded).requestData,
             )
             // Restore is free: only the initial request was made.
             coVerify(exactly = 1) { protocol.requestNomadnetPage(any(), any(), any(), any()) }
@@ -542,7 +546,7 @@ class NomadNetBrowserViewModelTest {
             Thread.sleep(100)
             assertTrue(
                 "Back must serve the earlier page from memory, was ${restoredVm.browserState.value}",
-                restoredVm.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                restoredVm.browserState.value is BrowserState.PageLoaded,
             )
             // Initial load + the link navigation; restore and Back are free.
             coVerify(exactly = 2) { protocol.requestNomadnetPage(any(), any(), any(), any()) }
@@ -584,9 +588,9 @@ class NomadNetBrowserViewModelTest {
             val state = restoredVm.browserState.value
             assertTrue(
                 "Back must land on the var page, was $state",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                state is BrowserState.PageLoaded,
             )
-            state as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            state as BrowserState.PageLoaded
             assertTrue(
                 "history path must stay bare; the field block belongs to the tokens, got ${state.path}",
                 state.path == "/page/forum/thread.mu",
@@ -629,7 +633,7 @@ class NomadNetBrowserViewModelTest {
             Thread.sleep(100)
             assertTrue(
                 "Thread page should be loaded",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                viewModel.browserState.value is BrowserState.PageLoaded,
             )
 
             viewModel.refresh()
@@ -672,7 +676,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.goBack()
             advanceUntilIdle()
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertTrue(
                 "Displayed page after goBack must be the earlier (thread=a) page",
                 state.fieldTokens == listOf("thread=a"),
@@ -730,7 +734,7 @@ class NomadNetBrowserViewModelTest {
             Thread.sleep(100)
             assertTrue(
                 "First request should fail",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Error,
+                viewModel.browserState.value is BrowserState.Error,
             )
 
             viewModel.retry()
@@ -739,7 +743,7 @@ class NomadNetBrowserViewModelTest {
 
             assertTrue(
                 "Retry should recover the page",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                viewModel.browserState.value is BrowserState.PageLoaded,
             )
             coVerify {
                 settingsRepository.saveNomadNetLastNodeHash(
@@ -762,7 +766,7 @@ class NomadNetBrowserViewModelTest {
             Thread.sleep(100) // Wait for Dispatchers.IO coroutine
 
             val state = viewModel.browserState.value
-            assertTrue("Should be PageLoaded", state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
+            assertTrue("Should be PageLoaded", state is BrowserState.PageLoaded)
             verify { pageCache.put(nodeHash, "/page/index.mu", simplePage, any()) }
         }
 
@@ -778,8 +782,8 @@ class NomadNetBrowserViewModelTest {
             Thread.sleep(100) // Wait for Dispatchers.IO coroutine
 
             val state = viewModel.browserState.value
-            assertTrue("Should be Error", state is NomadNetBrowserViewModel.BrowserState.Error)
-            assertEquals(UiMessage.Raw("Connection timed out"), (state as NomadNetBrowserViewModel.BrowserState.Error).message)
+            assertTrue("Should be Error", state is BrowserState.Error)
+            assertEquals(UiMessage.Raw("Connection timed out"), (state as BrowserState.Error).message)
         }
 
     @Test
@@ -790,7 +794,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.loadPage(nodeHash, "/page/about.mu")
             advanceUntilIdle()
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals("/page/about.mu", state.path)
         }
 
@@ -882,7 +886,7 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             // Should still be on the original page, not navigated away
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals("/page/index.mu", state.path)
             assertFalse(viewModel.canGoBack.value)
         }
@@ -911,7 +915,7 @@ class NomadNetBrowserViewModelTest {
                 )
             }
             Thread.sleep(100) // Wait for Dispatchers.IO coroutine
-            assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded)
+            assertTrue(viewModel.browserState.value is BrowserState.PageLoaded)
         }
 
     // Regression for #917: a page-author-supplied default (e.g. a "display name"
@@ -1065,10 +1069,10 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             val event = eventDeferred.await()
-            assertTrue(event is NomadNetBrowserViewModel.NavigationEvent.OpenConversation)
+            assertTrue(event is NavigationEvent.OpenConversation)
             assertEquals(
                 "deadbeef01234567",
-                (event as NomadNetBrowserViewModel.NavigationEvent.OpenConversation).destinationHash,
+                (event as NavigationEvent.OpenConversation).destinationHash,
             )
         }
 
@@ -1109,7 +1113,7 @@ class NomadNetBrowserViewModelTest {
             val wentBack = viewModel.goBack()
             assertTrue(wentBack)
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals("/page/index.mu", state.path)
             assertEquals("test", viewModel.formFields.value["query"])
         }
@@ -1192,7 +1196,7 @@ class NomadNetBrowserViewModelTest {
         vm: NomadNetBrowserViewModel,
         timeoutMs: Int = 2000,
     ) {
-        waitFor(timeoutMs) { vm.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded }
+        waitFor(timeoutMs) { vm.browserState.value is BrowserState.PageLoaded }
     }
 
     /**
@@ -1273,7 +1277,7 @@ class NomadNetBrowserViewModelTest {
             // View resets to Initial so the tab home can swap to the address prompt.
             assertTrue(
                 "Should be Initial, was ${viewModel.browserState.value}",
-                viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Initial,
+                viewModel.browserState.value is BrowserState.Initial,
             )
             assertFalse(viewModel.canGoBack.value)
             assertTrue(viewModel.formFields.value.isEmpty())
@@ -1303,7 +1307,7 @@ class NomadNetBrowserViewModelTest {
 
             // requestNomadnetPage called for the refresh (cache bypassed)
             coVerify(atLeast = 1) { protocol.requestNomadnetPage(nodeHash, "/page/index.mu", null, any()) }
-            assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.PageLoaded)
+            assertTrue(viewModel.browserState.value is BrowserState.PageLoaded)
         }
 
     @Test
@@ -1311,7 +1315,7 @@ class NomadNetBrowserViewModelTest {
         runTest(testDispatcher) {
             viewModel.refresh() // Initial state, should not crash
             advanceUntilIdle()
-            assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Initial)
+            assertTrue(viewModel.browserState.value is BrowserState.Initial)
         }
 
     // ── cancelLoading ──
@@ -1323,8 +1327,8 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.browserState.value
-            assertTrue(state is NomadNetBrowserViewModel.BrowserState.Error)
-            assertEquals(UiMessage.Text(R.string.nomadnet_status_cancelled), (state as NomadNetBrowserViewModel.BrowserState.Error).message)
+            assertTrue(state is BrowserState.Error)
+            assertEquals(UiMessage.Text(R.string.nomadnet_status_cancelled), (state as BrowserState.Error).message)
         }
 
     // ── updateField ──
@@ -1351,11 +1355,11 @@ class NomadNetBrowserViewModelTest {
 
     @Test
     fun `setRenderingMode updates state`() {
-        assertEquals(NomadNetBrowserViewModel.RenderingMode.MONOSPACE_SCROLL, viewModel.renderingMode.value)
+        assertEquals(RenderingMode.MONOSPACE_SCROLL, viewModel.renderingMode.value)
 
-        viewModel.setRenderingMode(NomadNetBrowserViewModel.RenderingMode.PROPORTIONAL_WRAP)
+        viewModel.setRenderingMode(RenderingMode.PROPORTIONAL_WRAP)
 
-        assertEquals(NomadNetBrowserViewModel.RenderingMode.PROPORTIONAL_WRAP, viewModel.renderingMode.value)
+        assertEquals(RenderingMode.PROPORTIONAL_WRAP, viewModel.renderingMode.value)
     }
 
     @Test
@@ -1364,7 +1368,7 @@ class NomadNetBrowserViewModelTest {
             val savedMode = slot<String>()
             coEvery { settingsRepository.saveNomadNetRenderingMode(capture(savedMode)) } just Runs
 
-            viewModel.setRenderingMode(NomadNetBrowserViewModel.RenderingMode.MONOSPACE_ZOOM)
+            viewModel.setRenderingMode(RenderingMode.MONOSPACE_ZOOM)
             advanceUntilIdle()
 
             // Asserts the production enum→name conversion that gets persisted, not just the call.
@@ -1380,7 +1384,7 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NomadNetBrowserViewModel.RenderingMode.PROPORTIONAL_WRAP,
+                RenderingMode.PROPORTIONAL_WRAP,
                 restoredViewModel.renderingMode.value,
             )
         }
@@ -1392,7 +1396,7 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NomadNetBrowserViewModel.RenderingMode.MONOSPACE_SCROLL,
+                RenderingMode.MONOSPACE_SCROLL,
                 viewModel.renderingMode.value,
             )
         }
@@ -1408,7 +1412,7 @@ class NomadNetBrowserViewModelTest {
             val racingViewModel = NomadNetBrowserViewModel(protocol, pageCache, imageCache, settingsRepository, rnsCore)
 
             // User picks a mode before the persisted value has been read back.
-            racingViewModel.setRenderingMode(NomadNetBrowserViewModel.RenderingMode.MONOSPACE_ZOOM)
+            racingViewModel.setRenderingMode(RenderingMode.MONOSPACE_ZOOM)
 
             // The persisted value finally arrives, resuming the init coroutine.
             controllableFlow.emit("PROPORTIONAL_WRAP")
@@ -1416,7 +1420,7 @@ class NomadNetBrowserViewModelTest {
 
             // The guard must keep the user's selection, not the late-arriving persisted value.
             assertEquals(
-                NomadNetBrowserViewModel.RenderingMode.MONOSPACE_ZOOM,
+                RenderingMode.MONOSPACE_ZOOM,
                 racingViewModel.renderingMode.value,
             )
         }
@@ -1603,8 +1607,8 @@ class NomadNetBrowserViewModelTest {
             // The stale outcome for A must not mark B as identified.
             assertFalse(viewModel.isIdentified.value)
             val state = viewModel.browserState.value
-            assertTrue(state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            assertEquals(nodeB, (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).nodeHash)
+            assertTrue(state is BrowserState.PageLoaded)
+            assertEquals(nodeB, (state as BrowserState.PageLoaded).nodeHash)
         }
 
     @Test
@@ -1664,8 +1668,8 @@ class NomadNetBrowserViewModelTest {
             identifyGate.tryEmit(Unit)
             waitUntilIdentifySettled()
             val state = vm.browserState.value
-            assertTrue(state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            assertEquals(nodeB, (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).nodeHash)
+            assertTrue(state is BrowserState.PageLoaded)
+            assertEquals(nodeB, (state as BrowserState.PageLoaded).nodeHash)
             assertNull("A's stale identify must not surface an error for B", vm.identifyError.value)
             // B is a flagged node, so emitPageLoaded reflects the saved choice as
             // identified (manage mode). The identification itself is the backend's
@@ -1719,9 +1723,9 @@ class NomadNetBrowserViewModelTest {
             val state = vm.browserState.value
             assertTrue(
                 "the form page should remain loaded after the flag",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded,
+                state is BrowserState.PageLoaded,
             )
-            assertEquals(nodeHash, (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).nodeHash)
+            assertEquals(nodeHash, (state as BrowserState.PageLoaded).nodeHash)
         }
 
     @Test
@@ -1761,8 +1765,8 @@ class NomadNetBrowserViewModelTest {
             // The page landed as PageLoaded on the flagged node.
             val state = vm.browserState.value
             assertTrue("flag re-fetch lands on a loaded page",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            assertEquals(nodeHash, (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).nodeHash)
+                state is BrowserState.PageLoaded)
+            assertEquals(nodeHash, (state as BrowserState.PageLoaded).nodeHash)
         }
 
     @Test
@@ -1811,8 +1815,8 @@ class NomadNetBrowserViewModelTest {
             // The page remains loaded and unchanged after unflagging.
             val state = vm.browserState.value
             assertTrue("page stays loaded after unflag",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            assertEquals("/page/index.mu", (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).path)
+                state is BrowserState.PageLoaded)
+            assertEquals("/page/index.mu", (state as BrowserState.PageLoaded).path)
         }
 
     @Test
@@ -1913,8 +1917,8 @@ class NomadNetBrowserViewModelTest {
             }
             val state = vm.browserState.value
             assertTrue("back navigation lands on the restored plain page",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            assertEquals("/page/index.mu", (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).path)
+                state is BrowserState.PageLoaded)
+            assertEquals("/page/index.mu", (state as BrowserState.PageLoaded).path)
         }
 
     @Test
@@ -1978,8 +1982,8 @@ class NomadNetBrowserViewModelTest {
             // re-fetch attempt).
             val state = vm.browserState.value
             assertTrue("back navigation lands on the restored form page",
-                state is NomadNetBrowserViewModel.BrowserState.PageLoaded)
-            assertEquals("/page/checkout.mu", (state as NomadNetBrowserViewModel.BrowserState.PageLoaded).path)
+                state is BrowserState.PageLoaded)
+            assertEquals("/page/checkout.mu", (state as BrowserState.PageLoaded).path)
         }
 
     @Test
@@ -1993,9 +1997,9 @@ class NomadNetBrowserViewModelTest {
 
     @Test
     fun `initial state is correct`() {
-        assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Initial)
+        assertTrue(viewModel.browserState.value is BrowserState.Initial)
         assertTrue(viewModel.formFields.value.isEmpty())
-        assertEquals(NomadNetBrowserViewModel.RenderingMode.MONOSPACE_SCROLL, viewModel.renderingMode.value)
+        assertEquals(RenderingMode.MONOSPACE_SCROLL, viewModel.renderingMode.value)
         assertFalse(viewModel.isIdentified.value)
         assertFalse(viewModel.identifyInProgress.value)
         assertNull(viewModel.identifyError.value)
@@ -2072,7 +2076,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.navigateToUrl("$nodeHash:/page/about.mu")
             advanceUntilIdle()
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals(nodeHash, state.nodeHash)
             assertEquals("/page/about.mu", state.path)
         }
@@ -2085,7 +2089,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.navigateToUrl(nodeHash)
             advanceUntilIdle()
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals(nodeHash, state.nodeHash)
             assertEquals("/page/index.mu", state.path)
         }
@@ -2098,7 +2102,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.navigateToUrl("nomadnetwork://$nodeHash:/page/status.mu")
             advanceUntilIdle()
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals(nodeHash, state.nodeHash)
             assertEquals("/page/status.mu", state.path)
         }
@@ -2111,10 +2115,10 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
 
             val event = eventDeferred.await()
-            assertTrue(event is NomadNetBrowserViewModel.NavigationEvent.OpenConversation)
+            assertTrue(event is NavigationEvent.OpenConversation)
             assertEquals(
                 "deadbeef01234567",
-                (event as NomadNetBrowserViewModel.NavigationEvent.OpenConversation).destinationHash,
+                (event as NavigationEvent.OpenConversation).destinationHash,
             )
         }
 
@@ -2126,7 +2130,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.navigateToUrl("ABCDEF01234567890ABCDEF012345678:/page/index.mu")
             advanceUntilIdle()
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals("abcdef01234567890abcdef012345678", state.nodeHash)
         }
 
@@ -2136,7 +2140,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.navigateToUrl("")
             advanceUntilIdle()
 
-            assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Initial)
+            assertTrue(viewModel.browserState.value is BrowserState.Initial)
         }
 
     @Test
@@ -2147,7 +2151,7 @@ class NomadNetBrowserViewModelTest {
             viewModel.navigateToUrl("  $nodeHash:/page/test.mu  ")
             advanceUntilIdle()
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals(nodeHash, state.nodeHash)
             assertEquals("/page/test.mu", state.path)
         }
@@ -2170,7 +2174,7 @@ class NomadNetBrowserViewModelTest {
             // Should be able to go back to the first page
             assertTrue(viewModel.canGoBack.value)
             viewModel.goBack()
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals(nodeHash, state.nodeHash)
             assertEquals("/page/index.mu", state.path)
         }
@@ -2188,7 +2192,7 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
             Thread.sleep(100)
 
-            assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Error)
+            assertTrue(viewModel.browserState.value is BrowserState.Error)
 
             // Now make the retry succeed
             coEvery { protocol.requestNomadnetPage(any(), any(), any(), any()) } returns
@@ -2198,7 +2202,7 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
             Thread.sleep(100)
 
-            val state = viewModel.browserState.value as NomadNetBrowserViewModel.BrowserState.PageLoaded
+            val state = viewModel.browserState.value as BrowserState.PageLoaded
             assertEquals("/page/about.mu", state.path)
         }
 
@@ -2219,7 +2223,7 @@ class NomadNetBrowserViewModelTest {
             advanceUntilIdle()
             Thread.sleep(100)
 
-            assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Error)
+            assertTrue(viewModel.browserState.value is BrowserState.Error)
 
             // Retry should resubmit the form data
             coEvery { protocol.requestNomadnetPage(any(), any(), any(), any()) } returns
@@ -2245,7 +2249,7 @@ class NomadNetBrowserViewModelTest {
         runTest(testDispatcher) {
             viewModel.retry()
             advanceUntilIdle()
-            assertTrue(viewModel.browserState.value is NomadNetBrowserViewModel.BrowserState.Initial)
+            assertTrue(viewModel.browserState.value is BrowserState.Initial)
         }
 
     // ── Page images ──

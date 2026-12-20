@@ -50,26 +50,6 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
-/**
- * UI state for the Chats tab, including loading status.
- */
-data class ChatsState(
-    val conversations: List<Conversation> = emptyList(),
-    val isLoading: Boolean = true,
-)
-
-enum class ChatsSegment {
-    TEXT,
-    VOICE,
-}
-
-data class VoiceHistoryState(
-    val records: List<CallHistoryRecord> = emptyList(),
-    val isLoading: Boolean = true,
-    val hasError: Boolean = false,
-    val activeCallAttemptId: String? = null,
-)
-
 private data class VoiceHistoryScope(
     val localIdentityHash: String?,
     val query: String,
@@ -85,17 +65,6 @@ private fun CallState.isLiveCallState(): Boolean =
         is CallState.Connecting, is CallState.Ringing, is CallState.Incoming, is CallState.Active -> true
         else -> false
     }
-
-sealed interface CallHistoryNavigation {
-    data class Details(val callAttemptId: String) : CallHistoryNavigation
-
-    data class ActiveCall(
-        val callAttemptId: String,
-        val localIdentityHash: String,
-        val remoteIdentityHash: String,
-        val profileCode: Int,
-    ) : CallHistoryNavigation
-}
 
 @HiltViewModel
 // Single VM for the merged Chats+Voice screen (segments, cards, sync, call state);

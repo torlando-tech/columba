@@ -2,6 +2,8 @@
 
 package network.columba.app.viewmodel
 
+import network.columba.app.ui.model.ContactMarker
+import network.columba.app.ui.model.MarkerState
 import android.location.Location
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.SavedStateHandle

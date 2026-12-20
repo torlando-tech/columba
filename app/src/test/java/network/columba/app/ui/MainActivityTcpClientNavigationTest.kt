@@ -2,18 +2,15 @@ package network.columba.app.ui
 
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import network.columba.app.test.RecordingTcpClientWizardViewModel
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TcpClientWizardTestFixtures
-import network.columba.app.ui.screens.tcpclient.TcpClientWizardScreen
-import network.columba.app.viewmodel.TcpClientWizardViewModel
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.test.wizardScreen
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -41,13 +38,9 @@ class MainActivityTcpClientNavigationTest {
     @Test
     fun tcpClientWizard_routeRegistered_displaysContent() {
         // Given - Create a test NavHost with tcp_client_wizard route
-        val mockViewModel = mockk<TcpClientWizardViewModel>()
-        every { mockViewModel.state } returns
-            MutableStateFlow(
-                TcpClientWizardTestFixtures.serverSelectionState(),
-            )
-        every { mockViewModel.canProceed() } returns false
-        every { mockViewModel.getCommunityServers() } returns TcpClientWizardTestFixtures.testServers
+        val mockViewModel =
+            RecordingTcpClientWizardViewModel(TcpClientWizardTestFixtures.serverSelectionState())
+        mockViewModel.proceeds = false
 
         // When
         composeTestRule.setContent {
@@ -57,10 +50,8 @@ class MainActivityTcpClientNavigationTest {
                 startDestination = "tcp_client_wizard",
             ) {
                 composable("tcp_client_wizard") {
-                    TcpClientWizardScreen(
+                    mockViewModel.wizardScreen(
                         onNavigateBack = { navController.popBackStack() },
-                        onComplete = {},
-                        viewModel = mockViewModel,
                     )
                 }
             }

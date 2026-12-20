@@ -2,7 +2,14 @@ package network.columba.app.audio
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -21,6 +28,10 @@ import tech.torlando.lxst.recording.RecordedAudio
 
 import tech.torlando.lxst.recording.RecorderState
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -125,6 +136,35 @@ class VoiceMessageRecorderTest {
         assertEquals(1, backend.stopCount)
         assertTrue(controller.state.value.selectedRecording?.file?.isFile == true)
         controller.close()
+    }
+
+    @Test
+    fun `backend mirror does not overwrite active recording file`() {
+        val dispatcher = GatedDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val backend = CoordinatedRecorderBackend(dispatcher.tickerBlocked)
+        val controller =
+            VoiceMessageRecorder(
+                context = context,
+                scope = scope,
+                blockingDispatcher = Dispatchers.IO,
+                recorderFactory = { _, _ -> backend },
+            )
+        try {
+            controller.start(maxDurationMillis = 10_000L)
+            dispatcher.releaseTicker()
+            assertTrue(dispatcher.tickerRan.await(5, TimeUnit.SECONDS))
+
+            val recording = controller.stop()
+
+            assertTrue(recording.file.isFile)
+            assertEquals(recording, controller.state.value.selectedRecording)
+        } finally {
+            dispatcher.releaseTicker()
+            controller.close()
+            scope.cancel()
+            dispatcher.closeDispatcher()
+        }
     }
 
     @Test
@@ -253,6 +293,66 @@ private class FakeLxstAudioRecorder : LxstAudioRecorder {
 
     override fun stop(): RecordedAudio {
         val file = checkNotNull(outputFile)
+        file.writeBytes("OggS".encodeToByteArray())
+        val recording = RecordedAudio(file, 1_000L, file.length())
+        state.value = RecorderState.Completed(recording)
+        return recording
+    }
+
+    override fun cancel() {
+        state.value = RecorderState.Idle
+    }
+
+    override fun close() = cancel()
+}
+
+private class GatedDispatcher : CoroutineDispatcher() {
+    private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    val tickerBlocked = CountDownLatch(1)
+    val tickerRan = CountDownLatch(1)
+    private val tickerRelease = CountDownLatch(1)
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (context[CoroutineName]?.name == VoiceMessageRecorder.ELAPSED_TICKER_COROUTINE_NAME) {
+            tickerBlocked.countDown()
+            check(tickerRelease.await(5, TimeUnit.SECONDS)) { "Timed out waiting to release ticker dispatch" }
+            worker.dispatch(
+                context,
+                Runnable {
+                    block.run()
+                    tickerRan.countDown()
+                },
+            )
+        } else {
+            worker.dispatch(context, block)
+        }
+    }
+
+    fun releaseTicker() {
+        tickerRelease.countDown()
+    }
+
+    fun closeDispatcher() {
+        worker.close()
+    }
+}
+
+private class CoordinatedRecorderBackend(
+    private val tickerBlocked: CountDownLatch,
+) : VoiceRecorderBackend {
+    override val state = MutableStateFlow<RecorderState>(RecorderState.Idle)
+    override val isSupported = true
+    private var outputFile: File? = null
+
+    override fun start(outputFile: File) {
+        this.outputFile = outputFile
+        state.value = RecorderState.Recording(0L)
+        check(tickerBlocked.await(5, TimeUnit.SECONDS)) { "Ticker dispatch was not reached" }
+    }
+
+    override fun stop(): RecordedAudio {
+        val file = checkNotNull(outputFile)
+        file.parentFile?.mkdirs()
         file.writeBytes("OggS".encodeToByteArray())
         val recording = RecordedAudio(file, 1_000L, file.length())
         state.value = RecorderState.Completed(recording)

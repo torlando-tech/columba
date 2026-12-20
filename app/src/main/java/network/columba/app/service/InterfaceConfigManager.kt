@@ -85,8 +85,9 @@ class InterfaceConfigManager
          * This RESTARTS THE SERVICE PROCESS to ensure clean port release.
          * The process typically takes 8-12 seconds.
          *
-         * @param onServiceReady Called after Reticulum is initialized (Step 9) but before
-         *   post-init bookkeeping (identity restore, manager restart). Callers can use this
+         * @param onServiceReady Called as soon as Reticulum is initialized with the new
+         *   identity (inside the apply timeout, before snapshot writes and post-init
+         *   bookkeeping). Callers can use this
          *   to clear UI loading state early since the service is usable at this point.
          * @param onAppliedConfig Called right after the discovery settings are read from
          *   DataStore (and coerced) and just before the config is applied. Reports the
@@ -126,6 +127,34 @@ class InterfaceConfigManager
             return runCatching {
                 withTimeout(APPLY_CHANGES_TIMEOUT_MS) {
                     Log.i(TAG, "==== Applying Interface Configuration Changes (Service Restart) ====")
+
+                    // Step 0: Resolve the active identity's key BEFORE any
+                    // teardown. A password-protected identity whose password was
+                    // not supplied this process cannot be decrypted, and the
+                    // restart below stops the service before Step 9 would
+                    // previously have noticed — leaving the app offline with no
+                    // way to apply. Fail now, while the old (still-working)
+                    // Reticulum instance is untouched. An unlocked protected
+                    // identity has its key cached, so a password-protected but
+                    // already-unlocked state passes here and proceeds.
+                    val activeIdentityEarly = identityRepository.getActiveIdentitySync()
+                    val earlyDeliveryKey =
+                        if (activeIdentityEarly != null) {
+                            identityKeyProvider
+                                .getDecryptedKeyData(activeIdentityEarly.identityHash)
+                                .onFailure { Log.e(TAG, "Could not decrypt identity key: $it") }
+                                .getOrNull()
+                        } else {
+                            null
+                        }
+                    if (activeIdentityEarly != null && earlyDeliveryKey == null) {
+                        Log.w(
+                            TAG,
+                            "Active identity key not decryptable (password-protected and locked?) " +
+                                "- refusing to apply before service shutdown",
+                        )
+                        throw UiMessageException(UiMessage.Text(R.string.iface_apply_requires_unlock))
+                    }
 
                     // Step 1: Stop message collector
                     Log.d(TAG, "Step 1: Stopping message collector...")
@@ -291,45 +320,23 @@ class InterfaceConfigManager
                     // Step 9: Initialize Reticulum with new config
                     Log.d(TAG, "Step 9: Initializing Reticulum with new configuration...")
 
-                    // Load active identity and decrypt its key in memory — same pattern
-                    // ColumbaApplication uses on cold start. Writing the raw key to
-                    // files/reticulum/identity_<hash> here would recreate the plaintext
-                    // file on every interface toggle, defeating the on-disk scrub.
+                    // The key is decrypted in memory (never written to
+                    // files/reticulum/identity_<hash>), same pattern ColumbaApplication
+                    // uses on cold start, so interface toggles do not recreate the
+                    // plaintext file and defeat the on-disk scrub.
                     //
                     // The is_applying_config flag was set synchronously in Step 3 to keep
                     // ColumbaApplication.onCreate from racing us to reinitialize. The
                     // outer try/finally clears it on every exit path (success, throw,
                     // timeout), so individual early-return branches just throw.
-                    val activeIdentity = identityRepository.getActiveIdentitySync()
-                    if (activeIdentity != null &&
-                        runCatching {
-                            identityRepository.requiresPassword(activeIdentity.identityHash)
-                        }.getOrDefault(true)
-                    ) {
-                        Log.w(
-                            TAG,
-                            "Active identity ${activeIdentity.identityHash.take(8)}... is password-protected " +
-                                "(or password status unreadable) - skipping apply until unlock",
-                        )
-                        throw UiMessageException(UiMessage.Text(R.string.iface_apply_requires_unlock))
-                    }
-                    val deliveryKey =
-                        if (activeIdentity != null) {
-                            identityKeyProvider
-                                .getDecryptedKeyData(activeIdentity.identityHash)
-                                .onFailure { Log.e(TAG, "Could not decrypt identity key: $it") }
-                                .getOrNull()
-                        } else {
-                            null
-                        }
-                    if (activeIdentity != null && deliveryKey == null) {
-                        Log.e(
-                            TAG,
-                            "Active identity ${activeIdentity.identityHash.take(8)}... present but key decryption " +
-                                "returned null - refusing to restart with an ephemeral identity",
-                        )
-                        throw UiMessageException(UiMessage.Text(R.string.iface_apply_key_unavailable))
-                    }
+                    // The active identity and its key were resolved in Step 0,
+                    // BEFORE the service was shut down — an undecryptable
+                    // (password-locked) identity already failed the apply there,
+                    // while the old instance was still serving. Reuse that
+                    // snapshot instead of re-reading: re-decrypting here could
+                    // fail after the fact, when the service is already down.
+                    val activeIdentity = activeIdentityEarly
+                    val deliveryKey = earlyDeliveryKey
                     val displayName = activeIdentity?.displayName
                     Log.d(TAG, "Active identity: ${if (activeIdentity != null) "set (in-memory key)" else "none"}")
 
@@ -429,6 +436,13 @@ class InterfaceConfigManager
                     }
                     Log.d(TAG, "✓ Reticulum initialized successfully")
 
+                    // Signal caller that the service is usable BEFORE the
+                    // remaining bookkeeping: from this point Reticulum runs
+                    // the new identity, so the caller must treat the switch
+                    // as committed even if a later step fails or the 60s
+                    // apply window expires during snapshot writes.
+                    onServiceReady?.invoke()
+
                     // Refresh the persisted snapshot with the config we just
                     // applied. Without this, the snapshot only ever reflects
                     // ColumbaApplication.onCreate's cold-start config — so any
@@ -453,10 +467,8 @@ class InterfaceConfigManager
                     // an otherwise-successful restart (the daemon is already up).
                     SharedInstanceStatus.persist(rnsTransportAdmin, settingsRepository)
 
-                    // Signal caller that service is usable (before post-init bookkeeping)
-                    onServiceReady?.invoke()
                     Unit // Hint inference: function return is Result<Unit>.
-                } // withTimeout — wraps ONLY the critical-path RNS restart (Steps 1-9).
+                } // withTimeout — wraps ONLY the critical-path RNS restart (Steps 1-9, onServiceReady fires inside).
                 // Post-init bookkeeping (Steps 10-12) runs outside the timeout: by
                 // this point RNS is up and the user-facing apply has succeeded.
                 // Identity restoration on devices with thousands of stored peers
@@ -486,16 +498,28 @@ class InterfaceConfigManager
                 }
 
                 // Step 11: Restart message collector
+                // Best-effort: RNS is already up with the new identity, so a
+                // failure here must not fail the Result — callers would show
+                // an error for an apply that effectively succeeded (same rule
+                // as Steps 10/10b above).
                 Log.d(TAG, "Step 11: Starting message collector...")
-                messageCollector.startCollecting()
-                Log.d(TAG, "✓ Message collector started")
+                try {
+                    messageCollector.startCollecting()
+                    Log.d(TAG, "✓ Message collector started")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error starting message collector", e)
+                }
 
                 // Step 12: Restart managers (same as ColumbaApplication.onCreate)
                 Log.d(TAG, "Step 12: Restarting managers...")
-                autoAnnounceManager.start()
-                identityResolutionManager.start(applicationScope)
-                propagationNodeManager.start()
-                Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
+                try {
+                    autoAnnounceManager.start()
+                    identityResolutionManager.start(applicationScope)
+                    propagationNodeManager.start()
+                    Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error restarting managers", e)
+                }
 
                 Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
                 Unit // Hint inference: function return is Result<Unit>, not Result<Int> from Log.i.

@@ -569,7 +569,7 @@ class InterfaceConfigManager
                 outcome = Result.failure(e)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 outcome = Result.failure(e)
             } finally {
                 // Always clear the apply flag — even when initialize() failed, the
@@ -676,9 +676,8 @@ class InterfaceConfigManager
             var batch =
                 try {
                     fetchBatch(batchSize, offset)
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
+                    rethrowIfCancellation(e)
                     Log.e(TAG, "Error fetching initial $label batch", e)
                     emptyList()
                 }
@@ -693,7 +692,7 @@ class InterfaceConfigManager
                             totalRestored += count
                             Log.d(TAG, "✓ Restored $count $label from batch (total: $totalRestored)")
                         }.onFailure { error ->
-                            if (error is CancellationException) throw error
+                            rethrowIfCancellation(error)
                             Log.w(TAG, "Failed to restore $label batch at offset $offset: ${error.message}", error)
                         }
 
@@ -708,9 +707,8 @@ class InterfaceConfigManager
                             yield() // Let GC reclaim previous batch's bridge objects
                             fetchBatch(batchSize, offset)
                         }
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
+                    rethrowIfCancellation(e)
                     Log.e(TAG, "Error processing $label batch at offset $offset", e)
                     batch = emptyList()
                 }
@@ -718,6 +716,10 @@ class InterfaceConfigManager
 
             Log.d(TAG, "✓ Batch restore complete: $totalRestored $label restored")
             return totalRestored
+        }
+
+        private fun rethrowIfCancellation(error: Throwable) {
+            if (error is CancellationException) throw error
         }
 
         private suspend fun restorePeerIdentitiesInBatches() {

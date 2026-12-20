@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_messages">Сообщения</string>
+    <string name="notif_channel_messages_desc">Уведомления о полученных сообщениях</string>
+    <string name="notif_generic_message">Новое сообщение</string>
+</resources>

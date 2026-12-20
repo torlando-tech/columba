@@ -9,9 +9,11 @@ import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import network.columba.app.R
@@ -484,69 +486,82 @@ class InterfaceConfigManager
                 // STOP gate in ReticulumService keeps fielding any redelivered
                 // STOP cascades from the Step-4 shutdown.
 
-                // Step 10: Restore peer identities (uses batched loading to prevent OOM)
-                if (identityRestorationPolicy.restoreReconfigurationPeers) {
-                    Log.d(TAG, "Step 10: Batch restoring peer identities...")
-                    try {
-                        restorePeerIdentitiesInBatches()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Error batch restoring peer identities", e)
-                        // Not fatal - continue
-                    }
-                } else {
-                    Log.d(
-                        TAG,
-                        "Step 10: Skipping peer identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
-                    )
-                }
-
-                // Step 10b: Restore announce identities (uses batched loading to prevent OOM)
-                if (identityRestorationPolicy.restoreReconfigurationAnnounces) {
-                    Log.d(TAG, "Step 10b: Batch restoring announce identities...")
-                    try {
-                        restoreAnnounceIdentitiesInBatches()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Error batch restoring announce identities", e)
-                        // Not fatal - continue
-                    }
-                } else {
-                    Log.d(
-                        TAG,
-                        "Step 10b: Skipping announce identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
-                    )
-                }
-
-                // Step 11: Restart message collector
-                // Best-effort: RNS is already up with the new identity, so a
-                // failure here must not fail the Result — callers would show
-                // an error for an apply that effectively succeeded (same rule
-                // as Steps 10/10b above).
-                Log.d(TAG, "Step 11: Starting message collector...")
+                var cancellation: CancellationException? = null
                 try {
-                    messageCollector.startCollecting()
-                    Log.d(TAG, "✓ Message collector started")
+                    // Step 10: Restore peer identities (uses batched loading to prevent OOM)
+                    if (identityRestorationPolicy.restoreReconfigurationPeers) {
+                        Log.d(TAG, "Step 10: Batch restoring peer identities...")
+                        try {
+                            restorePeerIdentitiesInBatches()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Error batch restoring peer identities", e)
+                            // Not fatal - continue
+                        }
+                    } else {
+                        Log.d(
+                            TAG,
+                            "Step 10: Skipping peer identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
+                        )
+                    }
+
+                    // Step 10b: Restore announce identities (uses batched loading to prevent OOM)
+                    if (identityRestorationPolicy.restoreReconfigurationAnnounces) {
+                        Log.d(TAG, "Step 10b: Batch restoring announce identities...")
+                        try {
+                            restoreAnnounceIdentitiesInBatches()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Error batch restoring announce identities", e)
+                            // Not fatal - continue
+                        }
+                    } else {
+                        Log.d(
+                            TAG,
+                            "Step 10b: Skipping announce identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
+                        )
+                    }
                 } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error starting message collector", e)
+                    cancellation = e
                 }
 
-                // Step 12: Restart managers (same as ColumbaApplication.onCreate)
-                Log.d(TAG, "Step 12: Restarting managers...")
-                try {
-                    autoAnnounceManager.start()
-                    identityResolutionManager.start(applicationScope)
-                    propagationNodeManager.start()
-                    Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error restarting managers", e)
+                // Steps 11-12 restart app-owned collector/managers. Run this
+                // restart work even when the caller's scope was cancelled after
+                // onServiceReady, then propagate cancellation so managers are
+                // not left stopped until another apply or app restart.
+                withContext(NonCancellable) {
+                    // Step 11: Restart message collector
+                    // Best-effort: RNS is already up with the new identity, so a
+                    // failure here must not fail the Result — callers would show
+                    // an error for an apply that effectively succeeded (same rule
+                    // as Steps 10/10b above).
+                    Log.d(TAG, "Step 11: Starting message collector...")
+                    try {
+                        messageCollector.startCollecting()
+                        Log.d(TAG, "✓ Message collector started")
+                    } catch (e: CancellationException) {
+                        if (cancellation == null) cancellation = e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Error starting message collector", e)
+                    }
+
+                    // Step 12: Restart managers (same as ColumbaApplication.onCreate)
+                    Log.d(TAG, "Step 12: Restarting managers...")
+                    try {
+                        autoAnnounceManager.start()
+                        identityResolutionManager.start(applicationScope)
+                        propagationNodeManager.start()
+                        Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
+                    } catch (e: CancellationException) {
+                        if (cancellation == null) cancellation = e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Error restarting managers", e)
+                    }
                 }
+
+                cancellation?.let { throw it }
 
                 Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
                 outcome = Result.success(Unit)
@@ -678,6 +693,7 @@ class InterfaceConfigManager
                             totalRestored += count
                             Log.d(TAG, "✓ Restored $count $label from batch (total: $totalRestored)")
                         }.onFailure { error ->
+                            if (error is CancellationException) throw error
                             Log.w(TAG, "Failed to restore $label batch at offset $offset: ${error.message}", error)
                         }
 

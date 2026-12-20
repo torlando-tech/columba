@@ -212,19 +212,24 @@ class ColumbaApplicationTest {
             val rnsCore = mockk<RnsCore>()
             coEvery { contactRepository.getRestorableContactIdentitiesForActiveIdentity() } coAnswers {
                 counters.contactLookups++
+                counters.events += "contactLookup"
                 contactPairs
             }
             coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } coAnswers {
                 counters.peerFetches++
+                counters.events += "peerFetch"
                 counters.fetchCalls += firstArg<Int>() to secondArg<Int>()
                 pages[secondArg<Int>()] ?: emptyList()
             }
             coEvery { rnsCore.restorePeerIdentities(any()) } coAnswers {
                 counters.restoreIpcs++
-                counters.ipcBatches += firstArg<List<Pair<String, ByteArray>>>().map {
+                val batch = firstArg<List<Pair<String, ByteArray>>>()
+                counters.events +=
+                    if (batch.any { it.first == contactPair.first }) "contactRestore" else "peerRestore"
+                counters.ipcBatches += batch.map {
                     it.first to it.second.copyOf()
                 }
-                Result.success(firstArg<List<Pair<String, ByteArray>>>().size)
+                Result.success(batch.size)
             }
             val restorer =
                 StartupPeerIdentityRestorer(
@@ -232,6 +237,7 @@ class ColumbaApplicationTest {
                     conversationRepository = conversationRepository,
                     delayBeforeBulk = { duration ->
                         counters.delays++
+                        counters.events += "delay"
                         counters.delayDurationMs = duration
                     },
                     yieldBetweenBatches = { counters.yields++ },
@@ -245,6 +251,18 @@ class ColumbaApplicationTest {
             assertEquals(ColumbaApplication.PEER_IDENTITY_BULK_RESTORE_DELAY_MS, counters.delayDurationMs)
             assertEquals(1, counters.yields)
             assertEquals(3, counters.restoreIpcs)
+            assertEquals(
+                listOf(
+                    "contactLookup",
+                    "contactRestore",
+                    "delay",
+                    "peerFetch",
+                    "peerRestore",
+                    "peerFetch",
+                    "peerRestore",
+                ),
+                counters.events,
+            )
             assertPairsEqual(contactPairs, counters.ipcBatches[0])
             assertPairsEqual(firstPage.drop(1), counters.ipcBatches[1])
             assertFalse(counters.ipcBatches[1].any { it.first == contactPair.first })
@@ -405,6 +423,7 @@ class ColumbaApplicationTest {
         var yields = 0
         var restoreIpcs = 0
         var delayDurationMs = 0L
+        val events = mutableListOf<String>()
         val fetchCalls = mutableListOf<Pair<Int, Int>>()
         val ipcBatches = mutableListOf<List<Pair<String, ByteArray>>>()
     }

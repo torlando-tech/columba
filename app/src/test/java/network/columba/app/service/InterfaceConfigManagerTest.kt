@@ -245,6 +245,22 @@ class InterfaceConfigManagerTest {
         verify(exactly = 1) { propagationNodeManager.start() }
     }
 
+    private suspend fun assertRestoreCancellationRestartsManagers(core: RestoringRnsCore) {
+        var cancellation: CancellationException? = null
+        try {
+            managerWithRestoringCore(core, IdentityRestorationPolicy("python"))
+                .applyInterfaceChanges()
+            error("CancellationException should propagate")
+        } catch (e: CancellationException) {
+            cancellation = e
+        }
+
+        assertNotNull(cancellation)
+        assertEquals(1, core.peerRestoreCalls)
+        assertNextManagersStartedOnce()
+        verify(exactly = 1) { sharedPrefsEditor.putBoolean("is_applying_config", false) }
+    }
+
     private fun assertConsumedPairsEqual(
         expected: List<List<Pair<String, ByteArray>>>,
         actual: List<List<Pair<String, ByteArray>>>,
@@ -804,29 +820,25 @@ class InterfaceConfigManagerTest {
         }
 
     @Test
-    fun `applyInterfaceChanges - cancellation from restore propagates and clears apply flag`() =
+    fun `applyInterfaceChanges - direct restore cancellation propagates after restarting managers and clears apply flag`() =
         runTest {
             val core = RestoringRnsCore()
             core.peerRestoreHandler = { throw CancellationException("cancel restore") }
             val peerIdentities = listOf(Pair("hash1", byteArrayOf(1, 2, 3)))
             coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns peerIdentities
 
-            var cancellation: CancellationException? = null
-            try {
-                managerWithRestoringCore(core, IdentityRestorationPolicy("python"))
-                    .applyInterfaceChanges()
-                error("CancellationException should propagate")
-            } catch (e: CancellationException) {
-                cancellation = e
-            }
+            assertRestoreCancellationRestartsManagers(core)
+        }
 
-            assertNotNull(cancellation)
-            assertEquals(1, core.peerRestoreCalls)
-            verify(exactly = 0) { messageCollector.startCollecting() }
-            verify(exactly = 0) { autoAnnounceManager.start() }
-            verify(exactly = 0) { identityResolutionManager.start(applicationScope) }
-            verify(exactly = 0) { propagationNodeManager.start() }
-            verify(exactly = 1) { sharedPrefsEditor.putBoolean("is_applying_config", false) }
+    @Test
+    fun `applyInterfaceChanges - returned restore cancellation propagates after restarting managers and clears apply flag`() =
+        runTest {
+            val core = RestoringRnsCore()
+            core.peerRestoreHandler = { Result.failure(CancellationException("cancel restore result")) }
+            val peerIdentities = listOf(Pair("hash1", byteArrayOf(1, 2, 3)))
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns peerIdentities
+
+            assertRestoreCancellationRestartsManagers(core)
         }
 
     // ========== Shared Instance Status Persistence Tests ==========

@@ -10,7 +10,9 @@ import network.columba.app.data.model.InterfaceType
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.model.AnnounceEvent
 import network.columba.app.rns.api.model.LinkEvent
+import network.columba.app.rns.api.model.NodeType
 import network.columba.app.rns.api.util.AppDataParser
+import network.columba.app.rns.api.util.Aspects
 import network.columba.app.rns.host.notifications.ServiceMessageNotifier
 import network.columba.app.rns.host.util.PeerNameResolver
 import org.json.JSONObject
@@ -119,6 +121,15 @@ class PeerActivityCollector(
             parsedName?.takeIf(PeerNameResolver::isValidPeerName)
                 ?: PeerNameResolver.formatHashAsFallback(destinationHash)
         val receivedAt = now()
+        val isPropagationNode =
+            announce.nodeType == NodeType.PROPAGATION_NODE ||
+                announce.aspect == Aspects.LXMF_PROPAGATION
+        val propagationTransferLimitKb =
+            if (isPropagationNode) {
+                AppDataParser.parsePropagationTransferLimitKb(announce.appData)
+            } else {
+                null
+            }
 
         if (publicKey.isEmpty()) {
             // Without a validated identity key, do not let malformed or
@@ -143,7 +154,7 @@ class PeerActivityCollector(
             stampCost = announce.stampCost,
             stampCostFlexibility = announce.stampCostFlexibility,
             peeringCost = announce.peeringCost,
-            propagationTransferLimitKb = null,
+            propagationTransferLimitKb = propagationTransferLimitKb,
             announcePacketHash = announce.announcePacketHash?.toHex(),
             isPathResponse = announce.isPathResponse,
         )

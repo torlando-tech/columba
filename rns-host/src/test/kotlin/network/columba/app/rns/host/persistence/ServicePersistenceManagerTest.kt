@@ -288,7 +288,9 @@ class ServicePersistenceManagerTest {
             coVerify {
                 announceDao.upsertAnnounce(
                     match { entity ->
-                        entity.isFavorite && entity.peerName == "New Name"
+                        entity.isFavorite &&
+                            entity.favoritedTimestamp == existingAnnounce.favoritedTimestamp &&
+                            entity.peerName == "New Name"
                     },
                 )
             }
@@ -453,6 +455,36 @@ class ServicePersistenceManagerTest {
                 )
 
             assertFalse(persisted)
+            coVerify(exactly = 0) { announceDao.upsertAnnounce(any()) }
+            coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
+        }
+
+    @Test
+    fun `persistAnnounce rejects empty validated public key before touching storage`() =
+        runTest {
+            val persisted =
+                persistenceManager.persistAnnounce(
+                    destinationHash = testDestinationHash,
+                    peerName = "Test Peer",
+                    publicKey = ByteArray(0),
+                    appData = null,
+                    hops = 1,
+                    timestamp = 200L,
+                    nodeType = "PEER",
+                    receivingInterface = "BLE",
+                    receivingInterfaceType = "BLE",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "0a0b0c0d",
+                    isPathResponse = false,
+                )
+
+            assertFalse(persisted)
+            coVerify(exactly = 0) { database.withTransaction<Unit>(any()) }
+            coVerify(exactly = 0) { announceDao.getAnnounce(any()) }
             coVerify(exactly = 0) { announceDao.upsertAnnounce(any()) }
             coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
         }

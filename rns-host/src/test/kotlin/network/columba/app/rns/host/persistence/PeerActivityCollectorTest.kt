@@ -17,6 +17,7 @@ import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelemetry
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.AnnounceEvent
+import network.columba.app.rns.api.util.Aspects
 import network.columba.app.rns.api.model.DeliveryStatusUpdate
 import network.columba.app.rns.api.model.DeliveryStatus
 import network.columba.app.rns.api.model.Identity
@@ -25,6 +26,8 @@ import network.columba.app.rns.api.model.LinkEvent
 import network.columba.app.rns.api.model.LocationTelemetry
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.rns.api.model.ReceivedMessage
+import network.columba.app.data.model.InterfaceType
+import org.msgpack.core.MessagePack
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Before
@@ -109,6 +112,39 @@ class PeerActivityCollectorTest {
         advanceUntilIdle()
     }
 
+    @Test
+    fun `collector forwards propagation node metadata and transfer limit`() = runTest {
+        val job = collector.start(this)
+        runCurrent()
+
+        announces.emit(propagationAnnounce(source, announcePublicKey))
+        runCurrent()
+
+        coVerify(exactly = 1) {
+            persistence.persistAnnounce(
+                destinationHash = sourceHex(),
+                peerName = "Relay Alpha",
+                publicKey = announcePublicKey,
+                appData = any(),
+                hops = 4,
+                timestamp = 500L,
+                nodeType = NodeType.PROPAGATION_NODE.name,
+                receivingInterface = "RNodeInterface[Radio]",
+                receivingInterfaceType = InterfaceType.RNODE.storageName,
+                aspect = Aspects.LXMF_PROPAGATION,
+                stampCost = 16,
+                stampCostFlexibility = 3,
+                peeringCost = 18,
+                propagationTransferLimitKb = 256,
+                announcePacketHash = "0a0b0c0d",
+                isPathResponse = false,
+            )
+        }
+
+        job.cancel()
+        advanceUntilIdle()
+    }
+
     private val source = ByteArray(16) { it.toByte() }
     private val announcePublicKey = ByteArray(32) { (it + 1).toByte() }
 
@@ -161,6 +197,49 @@ class PeerActivityCollectorTest {
         announcePacketHash = byteArrayOf(1, 2, 3, 4),
         isPathResponse = false,
     )
+
+    private fun propagationAnnounce(
+        destinationHash: ByteArray,
+        publicKey: ByteArray,
+    ): AnnounceEvent {
+        val packer = MessagePack.newDefaultBufferPacker()
+        packer.packArrayHeader(7)
+        packer.packBoolean(false)
+        packer.packLong(1_700_000_000L)
+        packer.packBoolean(true)
+        packer.packDouble(256.0)
+        packer.packDouble(10240.0)
+        packer.packArrayHeader(3)
+        packer.packInt(16)
+        packer.packInt(3)
+        packer.packInt(18)
+        packer.packMapHeader(2)
+        packer.packInt(0xFE)
+        packer.packString("lxmd")
+        packer.packInt(0x01)
+        val name = "Relay Alpha".encodeToByteArray()
+        packer.packBinaryHeader(name.size)
+        packer.writePayload(name)
+        val appData = packer.toByteArray()
+        packer.close()
+
+        return AnnounceEvent(
+            destinationHash = destinationHash,
+            identity = Identity(ByteArray(16) { (it + 32).toByte() }, publicKey, null),
+            appData = appData,
+            hops = 4,
+            timestamp = Long.MAX_VALUE,
+            nodeType = NodeType.PROPAGATION_NODE,
+            receivingInterface = "RNodeInterface[Radio]",
+            aspect = Aspects.LXMF_PROPAGATION,
+            displayName = null,
+            stampCost = 16,
+            stampCostFlexibility = 3,
+            peeringCost = 18,
+            announcePacketHash = byteArrayOf(0x0a, 0x0b, 0x0c, 0x0d),
+            isPathResponse = false,
+        )
+    }
 
     private fun verifyMessagePersistence(
         persistence: ServicePersistenceManager,

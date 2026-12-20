@@ -157,60 +157,77 @@ class ServicePersistenceManager(
         propagationTransferLimitKb: Int?,
         announcePacketHash: String? = null,
         isPathResponse: Boolean = false,
-    ): Boolean =
-        try {
-            val normalizedHash = destinationHash.lowercase()
-            val activeIdentity = localIdentityDao.getActiveIdentitySync()
-            if (activeIdentity != null && isBlockedPeer(normalizedHash, activeIdentity.identityHash)) {
-                Log.d(TAG, "Ignoring announce from blocked peer: ${normalizedHash.take(16)}")
-                false
-            } else {
-                database.withTransaction {
-                    // Preserve favorite status and richer metadata if a later announce
-                    // omits fields which were previously learned.
-                    val existing = announceDao.getAnnounce(normalizedHash)
-                    val persistedName =
-                        peerName.takeIf(PeerNameResolver::isValidPeerName)
-                            ?: existing?.peerName?.takeIf(PeerNameResolver::isValidPeerName)
-                            ?: PeerNameResolver.formatHashAsFallback(normalizedHash)
-                    val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
-                    val canonicalInterfaceType =
-                        declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
-                            ?: InterfaceType.fromName(receivingInterface)
-                    val identityHash = HashUtils.computeIdentityHash(publicKey)
-                    val advancesLastSeen =
-                        !isPathResponse &&
-                            !announcePacketHash.isNullOrBlank() &&
-                            peerActivityDao.recordActivityOnce(
-                                eventId = "announce:$announcePacketHash",
-                                destinationHash = normalizedHash,
-                                receivedAt = timestamp,
-                                activityType = PeerActivityType.ANNOUNCE,
-                            )
-                    val lastSeenTimestamp =
-                        if (advancesLastSeen) timestamp else existing?.lastSeenTimestamp ?: 0L
+    ): Boolean {
+        if (publicKey.isEmpty()) {
+            Log.d(TAG, "Ignoring announce without validated public key")
+            return false
+        }
+        val normalizedHash = destinationHash.lowercase()
+        val activeIdentity = localIdentityDao.getActiveIdentitySync()
+        if (activeIdentity != null && isBlockedPeer(normalizedHash, activeIdentity.identityHash)) {
+            Log.d(TAG, "Ignoring announce from blocked peer: ${normalizedHash.take(16)}")
+            return false
+        }
 
-                    val entity =
-                        AnnounceEntity(
+        return try {
+            database.withTransaction {
+                // Preserve favorite status and richer metadata if a later announce
+                // omits fields which were previously learned.
+                val existing = announceDao.getAnnounce(normalizedHash)
+                val persistedName =
+                    peerName.takeIf(PeerNameResolver::isValidPeerName)
+                        ?: existing?.peerName?.takeIf(PeerNameResolver::isValidPeerName)
+                        ?: PeerNameResolver.formatHashAsFallback(normalizedHash)
+                val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
+                val canonicalInterfaceType =
+                    declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
+                        ?: InterfaceType.fromName(receivingInterface)
+                val identityHash = HashUtils.computeIdentityHash(publicKey)
+                val hasPacketHash = !announcePacketHash.isNullOrBlank()
+                val admittedPacket =
+                    !isPathResponse &&
+                        hasPacketHash &&
+                        peerActivityDao.recordActivityOnce(
+                            eventId = "announce:$announcePacketHash",
                             destinationHash = normalizedHash,
-                            peerName = persistedName,
-                            publicKey = publicKey,
-                            appData = appData,
-                            hops = hops,
-                            lastSeenTimestamp = lastSeenTimestamp,
-                            nodeType = nodeType,
-                            receivingInterface = receivingInterface,
-                            receivingInterfaceType = canonicalInterfaceType.storageName,
-                            aspect = aspect,
-                            isFavorite = existing?.isFavorite ?: false,
-                            favoritedTimestamp = existing?.favoritedTimestamp,
-                            stampCost = stampCost,
-                            stampCostFlexibility = stampCostFlexibility,
-                            peeringCost = peeringCost,
-                            propagationTransferLimitKb =
-                                propagationTransferLimitKb ?: existing?.propagationTransferLimitKb,
-                            computedIdentityHash = identityHash,
+                            receivedAt = timestamp,
+                            activityType = PeerActivityType.ANNOUNCE,
                         )
+                val repeatPacket = !isPathResponse && hasPacketHash && !admittedPacket
+                val newerObservation = existing == null || timestamp > existing.lastSeenTimestamp
+                val metadataMayAdvance = !repeatPacket && newerObservation
+                val advancesAnnounceSighting = admittedPacket && newerObservation
+                if (!metadataMayAdvance) {
+                    return@withTransaction
+                }
+                val lastSeenTimestamp =
+                    if (advancesAnnounceSighting) {
+                        timestamp
+                    } else {
+                        existing?.lastSeenTimestamp ?: 0L
+                    }
+
+                val entity =
+                    AnnounceEntity(
+                        destinationHash = normalizedHash,
+                        peerName = persistedName,
+                        publicKey = publicKey,
+                        appData = appData,
+                        hops = hops,
+                        lastSeenTimestamp = lastSeenTimestamp,
+                        nodeType = nodeType,
+                        receivingInterface = receivingInterface,
+                        receivingInterfaceType = canonicalInterfaceType.storageName,
+                        aspect = aspect,
+                        isFavorite = existing?.isFavorite ?: false,
+                        favoritedTimestamp = existing?.favoritedTimestamp,
+                        stampCost = stampCost,
+                        stampCostFlexibility = stampCostFlexibility,
+                        peeringCost = peeringCost,
+                        propagationTransferLimitKb =
+                            propagationTransferLimitKb ?: existing?.propagationTransferLimitKb,
+                        computedIdentityHash = identityHash,
+                    )
                     val sighting =
                         AnnounceInterfaceSightingEntity(
                             destinationHash = normalizedHash,
@@ -221,7 +238,7 @@ class ServicePersistenceManager(
                         )
 
                     announceDao.upsertAnnounce(entity)
-                    if (advancesLastSeen) {
+                    if (advancesAnnounceSighting) {
                         announceDao.upsertInterfaceSighting(sighting)
                     } else {
                         announceDao.upsertInterfaceSightingMetadata(sighting)
@@ -232,17 +249,23 @@ class ServicePersistenceManager(
                             peerHash = identityHash,
                             publicKey = publicKey,
                             lastSeenTimestamp =
-                                if (advancesLastSeen) timestamp else existingPeerIdentity?.lastSeenTimestamp ?: 0L,
+                                if (advancesAnnounceSighting) {
+                                    timestamp
+                                } else {
+                                    existingPeerIdentity?.lastSeenTimestamp ?: 0L
+                                },
                         ),
                     )
-                }
-                Log.d(TAG, "Service persisted announce: ${normalizedHash.take(16)}")
-                true
             }
+            Log.d(TAG, "Service persisted announce: ${normalizedHash.take(16)}")
+            true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error persisting announce in service: $destinationHash", e)
+            Log.e(TAG, "Error persisting announce in service", e)
             false
         }
+    }
 
     /**
      * Persist a peer's public key to the database.

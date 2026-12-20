@@ -10,6 +10,8 @@ import network.columba.app.rns.api.model.ReceivedMessage
 import network.reticulum.crypto.Hashes
 import network.reticulum.destination.Destination
 import network.columba.app.data.db.entity.AnnounceEntity
+import network.columba.app.data.db.entity.BlockedPeerEntity
+import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.ConversationEntity
 import network.columba.app.data.db.entity.MessageEntity
@@ -288,6 +290,319 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
 
             assertNotNull(announceDao.getAnnounce(destinationHash))
             assertNull(database.peerActivityDao().getActivity(destinationHash))
+        }
+
+    @Test
+    fun `service-only announce stores destination and identity keys without creating a conversation`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "orphan_key_peer"
+            val timestamp = 1_234L
+            val packetHash = "0a0b0c0d"
+
+            assertTrue(
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Orphan Key Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 2,
+                    timestamp = timestamp,
+                    nodeType = "PEER",
+                    receivingInterface = "TCPClientInterface[Backbone]",
+                    receivingInterfaceType = null,
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = packetHash,
+                    isPathResponse = false,
+                ),
+            )
+
+            val saved = announceDao.getAnnounce(destinationHash)
+            assertNotNull(saved)
+            val identityHash = HashUtils.computeIdentityHash(testPublicKey)
+            assertEquals(destinationHash, saved?.destinationHash)
+            assertEquals(identityHash, saved?.computedIdentityHash)
+            assertEquals(timestamp, saved?.lastSeenTimestamp)
+
+            val peerIdentity = peerIdentityDao.getPeerIdentity(identityHash)
+            assertNotNull("validated public key must be stored as the identity key", peerIdentity)
+            assertArrayEquals(testPublicKey, peerIdentity?.publicKey)
+            assertEquals(timestamp, peerIdentity?.lastSeenTimestamp)
+
+            assertNull("announce storage must not create a conversation", conversationDao.getConversation(destinationHash, TEST_IDENTITY_HASH))
+            val sightings = announceDao.getRecentInterfaceSightings(destinationHash, Long.MIN_VALUE).first()
+            assertEquals(1, sightings.size)
+            assertEquals(InterfaceType.TCP_CLIENT.storageName, sightings.single().interfaceType)
+            assertEquals("TCPClientInterface[Backbone]", sightings.single().receivingInterface)
+            assertEquals(2, sightings.single().hops)
+            assertEquals(timestamp, sightings.single().lastSeenTimestamp)
+        }
+
+    @Test
+    fun `propagation node announce persists transfer limit stamp fields interface and hops`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "propagation_peer"
+            val timestamp = 5_000L
+            val packetHash = "0e0f1011"
+
+            assertTrue(
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Relay Alpha",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 4,
+                    timestamp = timestamp,
+                    nodeType = "PROPAGATION_NODE",
+                    receivingInterface = "RNodeInterface[Radio]",
+                    receivingInterfaceType = null,
+                    aspect = "lxmf.propagation",
+                    stampCost = 16,
+                    stampCostFlexibility = 3,
+                    peeringCost = 18,
+                    propagationTransferLimitKb = 256,
+                    announcePacketHash = packetHash,
+                    isPathResponse = false,
+                ),
+            )
+
+            val saved = announceDao.getAnnounce(destinationHash)
+            assertNotNull(saved)
+            assertEquals("Relay Alpha", saved?.peerName)
+            assertEquals("PROPAGATION_NODE", saved?.nodeType)
+            assertEquals("lxmf.propagation", saved?.aspect)
+            assertEquals(4, saved?.hops)
+            assertEquals(16, saved?.stampCost)
+            assertEquals(3, saved?.stampCostFlexibility)
+            assertEquals(18, saved?.peeringCost)
+            assertEquals(256, saved?.propagationTransferLimitKb)
+            assertEquals("RNodeInterface[Radio]", saved?.receivingInterface)
+            assertEquals(InterfaceType.RNODE.storageName, saved?.receivingInterfaceType)
+            assertEquals(timestamp, saved?.lastSeenTimestamp)
+            assertEquals(HashUtils.computeIdentityHash(testPublicKey), saved?.computedIdentityHash)
+
+            val activity = database.peerActivityDao().getActivity(destinationHash)
+            assertEquals(timestamp, activity?.lastReceivedAt)
+            assertEquals("ANNOUNCE", activity?.activityType)
+            assertEquals(timestamp, peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey))?.lastSeenTimestamp)
+
+            val sightings = announceDao.getRecentInterfaceSightings(destinationHash, Long.MIN_VALUE).first()
+            assertEquals(1, sightings.size)
+            assertEquals(InterfaceType.RNODE.storageName, sightings.single().interfaceType)
+            assertEquals("RNodeInterface[Radio]", sightings.single().receivingInterface)
+            assertEquals(4, sightings.single().hops)
+            assertEquals(timestamp, sightings.single().lastSeenTimestamp)
+        }
+
+    @Test
+    fun `missing announce metadata preserves learned name limit favorites and favorite timestamp`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "preserved_metadata_peer"
+
+            assertTrue(
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Relay Alpha",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 4,
+                    timestamp = 2_000L,
+                    nodeType = "PROPAGATION_NODE",
+                    receivingInterface = "RNodeInterface[Radio]",
+                    receivingInterfaceType = null,
+                    aspect = "lxmf.propagation",
+                    stampCost = 16,
+                    stampCostFlexibility = 3,
+                    peeringCost = 18,
+                    propagationTransferLimitKb = 512,
+                    announcePacketHash = "01020304",
+                    isPathResponse = false,
+                ),
+            )
+            announceDao.updateFavoriteStatus(destinationHash, true, 1_500L)
+
+            assertTrue(
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Peer 01020304",
+                    publicKey = testPublicKey,
+                    appData = null,
+                    hops = 2,
+                    timestamp = 3_000L,
+                    nodeType = "PROPAGATION_NODE",
+                    receivingInterface = "Bluetooth_LE",
+                    receivingInterfaceType = null,
+                    aspect = "lxmf.propagation",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "05060708",
+                    isPathResponse = false,
+                ),
+            )
+
+            val saved = announceDao.getAnnounce(destinationHash)
+            assertNotNull(saved)
+            assertEquals("Relay Alpha", saved?.peerName)
+            assertEquals(512, saved?.propagationTransferLimitKb)
+            assertTrue(saved?.isFavorite == true)
+            assertEquals(1_500L, saved?.favoritedTimestamp)
+            assertEquals(3_000L, saved?.lastSeenTimestamp)
+            assertEquals(3_000L, peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey))?.lastSeenTimestamp)
+            assertEquals(3_000L, database.peerActivityDao().getActivity(destinationHash)?.lastReceivedAt)
+        }
+
+    @Test
+    fun `replay and stale packets do not erase a newer valid sighting`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "stale_replay_peer"
+
+            suspend fun persist(
+                timestamp: Long,
+                packetHash: String,
+                peerName: String,
+                hops: Int,
+                receivingInterface: String,
+                limitKb: Int,
+            ): Boolean =
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = peerName,
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = hops,
+                    timestamp = timestamp,
+                    nodeType = "PROPAGATION_NODE",
+                    receivingInterface = receivingInterface,
+                    receivingInterfaceType = null,
+                    aspect = "lxmf.propagation",
+                    stampCost = 16,
+                    stampCostFlexibility = 3,
+                    peeringCost = 18,
+                    propagationTransferLimitKb = limitKb,
+                    announcePacketHash = packetHash,
+                    isPathResponse = false,
+                )
+
+            // Packet A is the older valid announce.
+            assertTrue(persist(1_000L, "aaaa", "Old Packet", 5, "Bluetooth_LE", 128))
+            // Packet B is newer and becomes the current announce/sighting.
+            assertTrue(persist(2_000L, "bbbb", "Newest Packet", 2, "RNodeInterface[Radio]", 512))
+            // Packet A is replayed after B; it must not overwrite B.
+            assertTrue(persist(3_000L, "aaaa", "Old Packet", 5, "Bluetooth_LE", 128))
+            // A different but stale packet C also arrives after B; it must not erase B.
+            assertTrue(persist(1_500L, "cccc", "Stale Packet", 7, "TCPClientInterface[Backbone]", 64))
+
+            val saved = announceDao.getAnnounce(destinationHash)
+            assertNotNull(saved)
+            assertEquals("Newest Packet", saved?.peerName)
+            assertEquals(2, saved?.hops)
+            assertEquals("RNodeInterface[Radio]", saved?.receivingInterface)
+            assertEquals(InterfaceType.RNODE.storageName, saved?.receivingInterfaceType)
+            assertEquals(512, saved?.propagationTransferLimitKb)
+            assertEquals(2_000L, saved?.lastSeenTimestamp)
+
+            val activity = database.peerActivityDao().getActivity(destinationHash)
+            assertEquals(2_000L, activity?.lastReceivedAt)
+            assertEquals("ANNOUNCE", activity?.activityType)
+            assertEquals(2_000L, peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey))?.lastSeenTimestamp)
+
+            val sightings = announceDao.getRecentInterfaceSightings(destinationHash, 0L).first()
+            assertEquals(2, sightings.size)
+            val newestSighting = sightings.first { it.interfaceType == InterfaceType.RNODE.storageName }
+            assertEquals("RNodeInterface[Radio]", newestSighting.receivingInterface)
+            assertEquals(2, newestSighting.hops)
+            assertEquals(2_000L, newestSighting.lastSeenTimestamp)
+            val oldSighting = sightings.first { it.interfaceType == InterfaceType.BLE.storageName }
+            assertEquals("Bluetooth_LE", oldSighting.receivingInterface)
+            assertEquals(5, oldSighting.hops)
+            assertEquals(1_000L, oldSighting.lastSeenTimestamp)
+            assertNull(sightings.firstOrNull { it.interfaceType == InterfaceType.TCP_CLIENT.storageName })
+        }
+
+    @Test
+    fun `blocked and empty-key announces write no rows`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val blockedDestination = "blocked_announce_peer"
+            database.blockedPeerDao().insertBlockedPeer(
+                BlockedPeerEntity(
+                    peerHash = blockedDestination,
+                    identityHash = TEST_IDENTITY_HASH,
+                    peerIdentityHash = null,
+                    displayName = "Blocked",
+                    blockedTimestamp = 1L,
+                    isBlackholeEnabled = false,
+                ),
+            )
+
+            assertFalse(
+                persistenceManager.persistAnnounce(
+                    destinationHash = blockedDestination,
+                    peerName = "Blocked Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = 1_000L,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "0a0b0c0d",
+                    isPathResponse = false,
+                ),
+            )
+            assertNull(announceDao.getAnnounce(blockedDestination))
+            assertNull(database.peerActivityDao().getActivity(blockedDestination))
+            assertNull(peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey)))
+            assertNull(conversationDao.getConversation(blockedDestination, TEST_IDENTITY_HASH))
+
+            val emptyKeyDestination = "empty_key_peer"
+            assertFalse(
+                persistenceManager.persistAnnounce(
+                    destinationHash = emptyKeyDestination,
+                    peerName = "Empty Key Peer",
+                    publicKey = ByteArray(0),
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = 2_000L,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "1a2b3c4d",
+                    isPathResponse = false,
+                ),
+            )
+            assertNull(announceDao.getAnnounce(emptyKeyDestination))
+            assertNull(database.peerActivityDao().getActivity(emptyKeyDestination))
+            assertNull(peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(ByteArray(0))))
+            assertNull(conversationDao.getConversation(emptyKeyDestination, TEST_IDENTITY_HASH))
+
+            val admittedEvents =
+                database.openHelper.readableDatabase
+                    .query("SELECT COUNT(*) FROM peer_activity_events")
+                    .use { cursor ->
+                        cursor.moveToFirst()
+                        cursor.getInt(0)
+                    }
+            assertEquals(0, admittedEvents)
         }
 
     // Note: "persistAnnounce preserves favorite status on update" test was removed.

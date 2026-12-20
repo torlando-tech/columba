@@ -5,6 +5,7 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -452,20 +453,49 @@ class ConversationRepository
         suspend fun updatePeerPublicKey(
             peerHash: String,
             publicKey: ByteArray,
+            timestamp: Long = System.currentTimeMillis(),
         ) {
             try {
-                val peerIdentity =
-                    PeerIdentityEntity(
-                        peerHash = peerHash,
-                        publicKey = publicKey,
-                        lastSeenTimestamp = System.currentTimeMillis(),
-                    )
-                peerIdentityDao.insertPeerIdentity(peerIdentity)
-                android.util.Log.d("ConversationRepository", "Stored public key for peer: $peerHash (${publicKey.size} bytes)")
+                database.withTransaction {
+                    val existing = peerIdentityDao.getPeerIdentity(peerHash)
+                    if (existing != null &&
+                        existing.lastSeenTimestamp > timestamp &&
+                        !existing.publicKey.contentEquals(publicKey)
+                    ) {
+                        // A stale packet must not replace the identity of a newer sighting.
+                        return@withTransaction
+                    }
+                    val peerIdentity =
+                        PeerIdentityEntity(
+                            peerHash = peerHash,
+                            publicKey = publicKey,
+                            lastSeenTimestamp =
+                                maxOf(timestamp, existing?.lastSeenTimestamp ?: Long.MIN_VALUE),
+                        )
+                    peerIdentityDao.insertPeerIdentity(peerIdentity)
+                    android.util.Log.d("ConversationRepository", "Stored public key for peer: $peerHash (${publicKey.size} bytes)")
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("ConversationRepository", "Error storing peer public key", e)
             }
         }
+
+        /** Block-list policy for the app-side announce fallback; mirrors the service's check. */
+        suspend fun isBlockedPeer(
+            peerHash: String,
+            identityHash: String,
+        ): Boolean =
+            database
+                .blockedPeerDao()
+                .isBlocked(peerHash.lowercase(), identityHash)
+
+        /** Durable admission marker written by the service's announce transaction. */
+        suspend fun isAnnouncePacketAdmitted(eventId: String): Boolean =
+            database
+                .peerActivityDao()
+                .hasEvent(eventId)
 
         /**
          * Update an existing conversation's public key for the active identity.

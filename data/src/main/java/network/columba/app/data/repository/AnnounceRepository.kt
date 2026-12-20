@@ -4,6 +4,8 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import network.columba.app.data.db.dao.AnnounceArrivalMarker
 import network.columba.app.data.db.dao.AnnounceDao
 import network.columba.app.data.db.entity.AnnounceEntity
@@ -11,8 +13,7 @@ import network.columba.app.data.db.entity.AnnounceInterfaceSightingEntity
 import network.columba.app.data.model.EnrichedAnnounce
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.util.HashUtils
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import network.columba.app.data.util.PeerNameFallback
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -236,10 +237,12 @@ class AnnounceRepository
         /**
          * Live count of announces that sort above the floor and that the current filters can
          * show. Re-emits on announce writes so the UI can advertise arrivals while frozen.
+         * A null [sinceTimestamp] counts every matching row, including metadata-only rows
+         * whose last-seen timestamp stays 0.
          */
         @Suppress("LongParameterList") // Filter halves plus the floor key are bind params
         fun observeAnnounceCountNewerThan(
-            sinceTimestamp: Long,
+            sinceTimestamp: Long?,
             sinceHash: String,
             nodeTypes: List<String>,
             searchQuery: String,
@@ -287,7 +290,7 @@ class AnnounceRepository
         @Suppress("LongParameterList")
         suspend fun saveAnnounce(
             destinationHash: String,
-            peerName: String,
+            peerName: String?,
             publicKey: ByteArray,
             appData: ByteArray?,
             hops: Int,
@@ -302,17 +305,11 @@ class AnnounceRepository
             propagationTransferLimitKb: Int? = null,
         ) {
             val normalizedHash = destinationHash.lowercase()
-            // Preserve favorite status if announce already exists
-            // Note: Icons are stored separately in peer_icons table (from LXMF messages)
-            val existing = announceDao.getAnnounce(normalizedHash)
-
-            val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
-            val canonicalInterfaceType =
-                declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
-                    ?: InterfaceType.fromName(receivingInterface)
+            // Favorite status is preserved inside the DAO transaction against the latest row.
+            val canonicalInterfaceType = canonicalInterfaceType(receivingInterfaceType, receivingInterface)
             val entity =
-                AnnounceEntity(
-                    destinationHash = normalizedHash,
+                buildAnnounceEntity(
+                    normalizedHash = normalizedHash,
                     peerName = peerName,
                     publicKey = publicKey,
                     appData = appData,
@@ -320,15 +317,12 @@ class AnnounceRepository
                     lastSeenTimestamp = timestamp,
                     nodeType = nodeType,
                     receivingInterface = receivingInterface,
-                    receivingInterfaceType = canonicalInterfaceType.storageName,
+                    canonicalInterfaceType = canonicalInterfaceType,
                     aspect = aspect,
-                    isFavorite = existing?.isFavorite ?: false,
-                    favoritedTimestamp = existing?.favoritedTimestamp,
                     stampCost = stampCost,
                     stampCostFlexibility = stampCostFlexibility,
                     peeringCost = peeringCost,
                     propagationTransferLimitKb = propagationTransferLimitKb,
-                    computedIdentityHash = HashUtils.computeIdentityHash(publicKey),
                 )
             val sighting =
                 AnnounceInterfaceSightingEntity(
@@ -338,8 +332,97 @@ class AnnounceRepository
                     lastSeenTimestamp = timestamp,
                     hops = hops,
                 )
-            announceDao.upsertAnnounceWithSighting(entity, sighting)
+            announceDao.upsertAnnounceWithSighting(entity, sighting, peerName)
         }
+
+        /**
+         * Save announce metadata without admitting a newer peer sighting.
+         * Used for path responses and hashless announces: activity and sighting
+         * last-seen timestamps stay unchanged. Preserves favorites and learned limits.
+         */
+        @Suppress("LongParameterList")
+        suspend fun saveAnnounceMetadata(
+            destinationHash: String,
+            peerName: String?,
+            publicKey: ByteArray,
+            appData: ByteArray?,
+            hops: Int,
+            timestamp: Long,
+            nodeType: String,
+            receivingInterface: String? = null,
+            receivingInterfaceType: String? = null,
+            aspect: String? = null,
+            stampCost: Int? = null,
+            stampCostFlexibility: Int? = null,
+            peeringCost: Int? = null,
+            propagationTransferLimitKb: Int? = null,
+        ): Unit =
+            announceDao.upsertAnnounceMetadata(
+                buildAnnounceEntity(
+                    normalizedHash = destinationHash.lowercase(),
+                    peerName = peerName,
+                    publicKey = publicKey,
+                    appData = appData,
+                    hops = hops,
+                    lastSeenTimestamp = 0L,
+                    nodeType = nodeType,
+                    receivingInterface = receivingInterface,
+                    canonicalInterfaceType = canonicalInterfaceType(receivingInterfaceType, receivingInterface),
+                    aspect = aspect,
+                    stampCost = stampCost,
+                    stampCostFlexibility = stampCostFlexibility,
+                    peeringCost = peeringCost,
+                    propagationTransferLimitKb = propagationTransferLimitKb,
+                ),
+                timestamp,
+                peerName,
+            )
+
+        private fun canonicalInterfaceType(
+            receivingInterfaceType: String?,
+            receivingInterface: String?,
+        ): InterfaceType {
+            val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
+            return declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
+                ?: InterfaceType.fromName(receivingInterface)
+        }
+
+        @Suppress("LongParameterList")
+        private fun buildAnnounceEntity(
+            normalizedHash: String,
+            peerName: String?,
+            publicKey: ByteArray,
+            appData: ByteArray?,
+            hops: Int,
+            lastSeenTimestamp: Long,
+            nodeType: String,
+            receivingInterface: String?,
+            canonicalInterfaceType: InterfaceType,
+            aspect: String?,
+            stampCost: Int?,
+            stampCostFlexibility: Int?,
+            peeringCost: Int?,
+            propagationTransferLimitKb: Int?,
+        ): AnnounceEntity =
+            AnnounceEntity(
+                destinationHash = normalizedHash,
+                peerName = peerName ?: PeerNameFallback.formatHashAsFallback(normalizedHash),
+                publicKey = publicKey,
+                appData = appData,
+                hops = hops,
+                lastSeenTimestamp = lastSeenTimestamp,
+                nodeType = nodeType,
+                receivingInterface = receivingInterface,
+                receivingInterfaceType = canonicalInterfaceType.storageName,
+                aspect = aspect,
+                isFavorite = false,
+                favoritedTimestamp = null,
+                stampCost = stampCost,
+                stampCostFlexibility = stampCostFlexibility,
+                peeringCost = peeringCost,
+                propagationTransferLimitKb = propagationTransferLimitKb,
+                computedIdentityHash = HashUtils.computeIdentityHash(publicKey),
+            )
 
         fun getRecentInterfaceSightings(destinationHash: String): Flow<List<AnnounceInterfaceSighting>> =
             announceDao

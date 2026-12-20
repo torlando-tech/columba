@@ -90,6 +90,32 @@ class PeerActivityDaoTest {
     }
 
     @Test
+    fun `recordActivityOnce survives database restart and rejects replay`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "peer-activity-event-restart-test"
+        context.deleteDatabase(name)
+        var persistentDb = Room.databaseBuilder(context, ColumbaDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .build()
+        assertEquals(
+            true,
+            persistentDb.peerActivityDao().recordActivityOnce("announce:ABC", "peer", 100L, PeerActivityType.ANNOUNCE),
+        )
+        persistentDb.close()
+
+        persistentDb = Room.databaseBuilder(context, ColumbaDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .build()
+        assertEquals(
+            false,
+            persistentDb.peerActivityDao().recordActivityOnce("announce:abc", "peer", 200L, PeerActivityType.ANNOUNCE),
+        )
+        assertEquals(100L, persistentDb.peerActivityDao().getActivity("peer")?.lastReceivedAt)
+        persistentDb.close()
+        context.deleteDatabase(name)
+    }
+
+    @Test
     fun `enriched contact uses peer activity rather than outgoing conversation time`() = runTest {
         val identityHash = "owner"
         val peerHash = "peer"

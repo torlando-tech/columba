@@ -1,6 +1,7 @@
 package network.columba.app.reticulum.util
 
 import android.util.Log
+import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import org.msgpack.core.MessagePack
 import org.msgpack.value.ValueType
 
@@ -121,40 +122,12 @@ object AppDataParser {
         val array = value.asArrayValue().list()
         Log.d(TAG, "Propagation node array has ${array.size} elements")
 
-        val transferLimitKb = extractTransferLimit(array)
+        val transferLimitKb =
+            PropagationTransferLimitParser.parsePropagationTransferLimitKb(appData)
         val name = extractNodeName(array)
 
         unpacker.close()
         return PropagationNodeMetadata(name = name, transferLimitKb = transferLimitKb)
-    }
-
-    @Suppress("MagicNumber")
-    private fun extractTransferLimit(array: List<org.msgpack.value.Value>): Int? {
-        if (array.size <= 3) {
-            Log.d(TAG, "Array too small for transfer limit (need >3, got ${array.size})")
-            return null
-        }
-
-        val limitValue = array[3]
-        Log.d(
-            TAG,
-            "Index 3 value type: ${limitValue.valueType}, " +
-                "isInteger: ${limitValue.isIntegerValue}, isFloat: ${limitValue.isFloatValue}",
-        )
-
-        return when {
-            limitValue.isIntegerValue -> {
-                val limit = limitValue.asIntegerValue().toInt()
-                Log.d(TAG, "Extracted propagation transfer limit (int): $limit KB")
-                limit
-            }
-            limitValue.isFloatValue -> {
-                val limit = limitValue.asFloatValue().toDouble().toInt()
-                Log.d(TAG, "Extracted propagation transfer limit (float): $limit KB")
-                limit
-            }
-            else -> null
-        }
     }
 
     @Suppress("MagicNumber")

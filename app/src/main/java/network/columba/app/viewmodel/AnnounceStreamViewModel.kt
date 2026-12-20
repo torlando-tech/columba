@@ -250,11 +250,13 @@ class AnnounceStreamViewModel
                     if (typeStrings.isEmpty()) {
                         flowOf(0)
                     } else {
-                        // An empty (or not yet loaded) stream has no floor: counting every
-                        // matching row lets arrivals make the list fill itself.
+                        // An empty (or not yet loaded) stream has no floor: a null floor
+                        // counts every matching row, including metadata-only peers whose
+                        // last-seen timestamp stays 0, so arrivals fill the list themselves.
+                        val floor = gen.floor
                         announceRepository.observeAnnounceCountNewerThan(
-                            sinceTimestamp = gen.floor?.lastSeenTimestamp ?: 0L,
-                            sinceHash = gen.floor?.destinationHash ?: "",
+                            sinceTimestamp = floor?.lastSeenTimestamp,
+                            sinceHash = floor?.destinationHash ?: "",
                             nodeTypes = typeStrings,
                             searchQuery = params.query.trim(),
                             interfaceTypes = params.selectedInterfaces.map { it.storageName },
@@ -450,47 +452,16 @@ class AnnounceStreamViewModel
 
         private fun startCollectingAnnounces() {
             viewModelScope.launch {
-                rnsCore.observeAnnounces().collect { announce ->
-                    val hashHex = announce.destinationHash.joinToString("") { "%02x".format(it) }
-                    Log.d(TAG, "Received announce: ${hashHex.take(16)}")
-
-                    // Extract peer name from app_data using smart parser
-                    // Prefers displayName from Python's LXMF.display_name_from_app_data()
-                    val peerName =
-                        network.columba.app.reticulum.util.AppDataParser.extractPeerName(
-                            announce.appData,
-                            hashHex,
-                            announce.displayName,
-                        )
-
-                    // Upsert to database - updates timestamp if exists, inserts if new
-                    // This automatically moves re-announces to the top due to ORDER BY lastSeenTimestamp DESC
-                    try {
-                        Log.d(TAG, "Saving announce: ${hashHex.take(16)} with interface: ${announce.receivingInterface}")
-                        announceRepository.saveAnnounce(
-                            destinationHash = hashHex,
-                            peerName = peerName,
-                            publicKey = announce.identity.publicKey,
-                            appData = announce.appData,
-                            hops = announce.hops,
-                            timestamp = announce.timestamp,
-                            nodeType = announce.nodeType.name,
-                            receivingInterface = announce.receivingInterface,
-                            receivingInterfaceType = InterfaceType.fromName(announce.receivingInterface).storageName,
-                            aspect = announce.aspect,
-                            stampCost = announce.stampCost,
-                            stampCostFlexibility = announce.stampCostFlexibility,
-                            peeringCost = announce.peeringCost,
-                        )
-                        Log.d(TAG, "Saved/updated announce in database: ${hashHex.take(16)}")
-
-                        // Mark dirty so periodic timer triggers an update
+                try {
+                    // The service owns announce persistence. The screen only refreshes
+                    // path reachability, which is independent of whether the UI wrote a row.
+                    rnsCore.observeAnnounces().collect {
                         reachableCountDirty.set(true)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to save announce to database", e)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error observing announces", e)
                 }
             }
         }

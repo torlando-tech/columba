@@ -28,7 +28,10 @@ import network.columba.app.data.repository.Message as DataMessage
 import network.columba.app.notifications.NotificationHelper
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
+import network.columba.app.rns.api.model.AnnounceEvent
+import network.columba.app.rns.api.model.Identity
 import network.columba.app.rns.api.model.ReceivedMessage
+import java.io.IOException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -248,6 +251,67 @@ class MessageCollectorTest {
             messageCollector.stopCollecting()
             val result = runCatching { messageCollector.startCollecting() }
             assertTrue("restart after stop must succeed", result.isSuccess)
+        }
+
+    @Test
+    fun `failed conversation peer-name update does not stop later announce fallback`() =
+        runBlocking {
+            val announceFlow = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 10)
+            every { rnsCore.observeAnnounces() } returns trackedPass(announceFlow)
+            coEvery { conversationRepository.isBlockedPeer(any(), any()) } returns false
+            coEvery { conversationRepository.isAnnouncePacketAdmitted(any()) } returns false
+            coEvery { conversationRepository.updatePeerName(any(), any()) } throws IOException("name write failed")
+            coEvery {
+                announceRepository.saveAnnounce(
+                    any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(), any(),
+                )
+            } just Runs
+            coEvery { notificationHelper.notifyAnnounceHeard(any(), any(), any(), any(), any()) } just Runs
+
+            fun announce(
+                destination: ByteArray,
+                packet: ByteArray,
+                timestamp: Long,
+                name: String,
+            ) = AnnounceEvent(
+                destinationHash = destination,
+                identity = Identity(
+                    hash = ByteArray(16) { 0x51.toByte() },
+                    publicKey = ByteArray(32) { (it + 1).toByte() },
+                    privateKey = null,
+                ),
+                appData = null,
+                hops = 1,
+                timestamp = timestamp,
+                displayName = name,
+                announcePacketHash = packet,
+            )
+
+            messageCollector.startCollecting()
+            delay(50)
+            assertTrue(
+                announceFlow.tryEmit(
+                    announce(ByteArray(16) { 0x41.toByte() }, ByteArray(16) { 0x61.toByte() }, 2_000L, "First Peer"),
+                ),
+            )
+            delay(200)
+            assertTrue(
+                announceFlow.tryEmit(
+                    announce(ByteArray(16) { 0x42.toByte() }, ByteArray(16) { 0x62.toByte() }, 2_001L, "Second Peer"),
+                ),
+            )
+            delay(200)
+
+            coVerify(timeout = 2_000, exactly = 2) {
+                announceRepository.saveAnnounce(
+                    any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(), any(),
+                )
+            }
+            coVerify(timeout = 2_000, exactly = 2) {
+                notificationHelper.notifyAnnounceHeard(any(), any(), any(), any(), any())
+            }
         }
 
     @Test

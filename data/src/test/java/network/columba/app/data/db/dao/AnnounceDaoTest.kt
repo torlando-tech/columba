@@ -9,10 +9,12 @@ import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.entity.AnnounceEntity
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.data.db.entity.ReceivedLocationEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -92,6 +94,18 @@ class AnnounceDaoTest {
         addedTimestamp = System.currentTimeMillis(),
         addedVia = "ANNOUNCE",
     )
+
+    private fun createTestReceivedLocation(senderHash: String) =
+        ReceivedLocationEntity(
+            id = "loc_$senderHash",
+            senderHash = senderHash,
+            latitude = 37.7749,
+            longitude = -122.4194,
+            accuracy = 10f,
+            timestamp = System.currentTimeMillis(),
+            expiresAt = null,
+            receivedAt = System.currentTimeMillis(),
+        )
 
     private fun createTestIdentity(identityHash: String = "test_identity_hash") =
         LocalIdentityEntity(
@@ -663,5 +677,35 @@ class AnnounceDaoTest {
 
             assertEquals(3, deleted)
             assertEquals(3, dao.getAllAnnouncesSync().size)
+        }
+
+    @Test
+    fun getAnnouncesForLocationSenders_returnsEmptyForEmptyFixtures() =
+        runTest {
+            dao.getAnnouncesForLocationSenders().test {
+                assertTrue(awaitItem().isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun getAnnouncesForLocationSenders_preservesMixedCaseRowsAndProjection() =
+        runTest {
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "AbCdEf1234", peerName = "Mixed Peer"))
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "otherPeer", peerName = "Other"))
+            database.receivedLocationDao().insert(createTestReceivedLocation("abcdef1234"))
+
+            dao.getAnnouncesForLocationSenders().test {
+                val lookups = awaitItem()
+                assertEquals(1, lookups.size)
+                val row = lookups.single()
+                assertEquals("AbCdEf1234", row.destinationHash)
+                assertEquals("Mixed Peer", row.peerName)
+                assertNotNull(row.publicKey)
+                assertNull(row.iconName)
+                assertNull(row.iconForegroundColor)
+                assertNull(row.iconBackgroundColor)
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 }

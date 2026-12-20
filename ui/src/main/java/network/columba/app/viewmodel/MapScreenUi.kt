@@ -25,6 +25,8 @@ data class MapUiState(
     val hasLocationPermission: Boolean = false,
     val contactMarkers: List<ContactMarker> = emptyList(),
     val isLoading: Boolean = true,
+    /** True after the current resumed map session emitted its first fresh marker result */
+    val contactMarkersReady: Boolean = false,
     val isSharing: Boolean = false,
     val activeSessions: List<SharingSession> = emptyList(),
     val mapStyleResult: MapStyleResult? = null,

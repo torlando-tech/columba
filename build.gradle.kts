@@ -206,6 +206,17 @@ tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
     finalizedBy(cpdBudget, cancellationBudget, budgetTests)
 }
 
+// Report-only Room query regression review. Defaults to HEAD..HEAD for a clean
+// local smoke run; override the revisions with -PqueryReviewBase/-PqueryReviewHead.
+val queryReviewBase = (findProperty("queryReviewBase") as String?) ?: "HEAD"
+val queryReviewHead = (findProperty("queryReviewHead") as String?) ?: "HEAD"
+tasks.register<Exec>("queryReview") {
+    group = "verification"
+    description = "Report-only Room query regression review between two git revisions."
+    workingDir = rootDir
+    commandLine("python3", "scripts/diagnostics/room_query_review.py", queryReviewBase, queryReviewHead)
+}
+
 // Module import-boundary architecture tests (:domain, pure JVM, source-tree
 // scanner — see domain/src/test/.../arch/ModuleBoundaryArchTest.kt). They ride
 // the lint job's existing `cpdCheck` invocation via finalizedBy, same pattern

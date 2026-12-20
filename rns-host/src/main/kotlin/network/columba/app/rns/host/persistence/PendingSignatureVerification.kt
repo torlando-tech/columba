@@ -40,6 +40,8 @@ internal class PendingSignatureVerification(
     internal interface WorkerInstrumentation {
         suspend fun beforeReconcile() = Unit
 
+        suspend fun beforeKeySubscription() = Unit
+
         suspend fun afterDirectSenderScan() = Unit
 
         fun afterReconcile() = Unit
@@ -117,6 +119,7 @@ internal class PendingSignatureVerification(
         var backoffMs = INITIAL_RETRY_MS
         while (true) {
             try {
+                instrumentation?.beforeKeySubscription()
                 // emitInitialState=true emits after Room registers the observer, so
                 // the first emission closes a key write in the subscribe race.
                 keyObservation().collect {

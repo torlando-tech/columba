@@ -241,6 +241,71 @@ class NotificationHelperTest {
             assertTrue("Notification should be posted (general covers favorites)", notifications.isNotEmpty())
         }
 
+    // ========== Announce Notification Tests ==========
+
+    @Test
+    fun `notifyAnnounceHeard posts when master and heard-announce preferences are enabled`() =
+        runBlocking {
+            coEvery { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(true)
+            coEvery { settingsRepository.notificationsEnabledFlow } returns flowOf(true)
+
+            notificationHelper.notifyAnnounceHeard(
+                destinationHash = "112233445566",
+                peerName = "Loud Node",
+                hops = 2,
+            )
+
+            val posted =
+                shadowOf(notificationManager).allNotifications.firstOrNull {
+                    it.extras.getCharSequence(Notification.EXTRA_TITLE) == "Announce from Loud Node"
+                }
+            assertNotNull("Enabled announce notification must be posted", posted)
+        }
+
+    @Test
+    fun `notifyAnnounceHeard does not post when the heard-announce preference is off`() =
+        runBlocking {
+            coEvery { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationsEnabledFlow } returns flowOf(true)
+
+            notificationHelper.notifyAnnounceHeard(
+                destinationHash = "223344556677",
+                peerName = "Quiet Node",
+                hops = 2,
+            )
+
+            val posted =
+                shadowOf(notificationManager).allNotifications.any {
+                    it.extras.getCharSequence(Notification.EXTRA_TITLE) == "Announce from Quiet Node"
+                }
+            assertFalse("Disabled heard-announce preference must suppress posting", posted)
+        }
+
+    @Test
+    fun `notifyAnnounceHeard does not post when the master notification toggle is off`() =
+        runBlocking {
+            coEvery { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(true)
+            coEvery { settingsRepository.notificationsEnabledFlow } returns flowOf(false)
+
+            notificationHelper.notifyAnnounceHeard(
+                destinationHash = "334455667788",
+                peerName = "Muted Node",
+                hops = 2,
+            )
+
+            val posted =
+                shadowOf(notificationManager).allNotifications.any {
+                    it.extras.getCharSequence(Notification.EXTRA_TITLE) == "Announce from Muted Node"
+                }
+            assertFalse("Master toggle off must suppress announce posting", posted)
+        }
+
     // ========== Message Privacy Tests ==========
 
     @Test

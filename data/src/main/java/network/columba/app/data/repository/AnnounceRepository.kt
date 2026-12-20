@@ -341,6 +341,68 @@ class AnnounceRepository
             announceDao.upsertAnnounceWithSighting(entity, sighting)
         }
 
+        /**
+         * Save announce metadata without admitting a newer peer sighting.
+         * Used for path responses and hashless announces: activity and sighting
+         * last-seen timestamps stay unchanged. Preserves favorites and learned limits.
+         */
+        @Suppress("LongParameterList")
+        suspend fun saveAnnounceMetadata(
+            destinationHash: String,
+            peerName: String,
+            publicKey: ByteArray,
+            appData: ByteArray?,
+            hops: Int,
+            timestamp: Long,
+            nodeType: String,
+            receivingInterface: String? = null,
+            receivingInterfaceType: String? = null,
+            aspect: String? = null,
+            stampCost: Int? = null,
+            stampCostFlexibility: Int? = null,
+            peeringCost: Int? = null,
+            propagationTransferLimitKb: Int? = null,
+        ) {
+            val normalizedHash = destinationHash.lowercase()
+            val existing = announceDao.getAnnounce(normalizedHash)
+            if (existing != null && timestamp <= existing.lastSeenTimestamp) return
+
+            val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
+            val canonicalInterfaceType =
+                declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
+                    ?: InterfaceType.fromName(receivingInterface)
+            val entity =
+                AnnounceEntity(
+                    destinationHash = normalizedHash,
+                    peerName = peerName,
+                    publicKey = publicKey,
+                    appData = appData,
+                    hops = hops,
+                    lastSeenTimestamp = existing?.lastSeenTimestamp ?: 0L,
+                    nodeType = nodeType,
+                    receivingInterface = receivingInterface,
+                    receivingInterfaceType = canonicalInterfaceType.storageName,
+                    aspect = aspect,
+                    isFavorite = existing?.isFavorite ?: false,
+                    favoritedTimestamp = existing?.favoritedTimestamp,
+                    stampCost = stampCost,
+                    stampCostFlexibility = stampCostFlexibility,
+                    peeringCost = peeringCost,
+                    propagationTransferLimitKb = propagationTransferLimitKb ?: existing?.propagationTransferLimitKb,
+                    computedIdentityHash = HashUtils.computeIdentityHash(publicKey),
+                )
+            val sighting =
+                AnnounceInterfaceSightingEntity(
+                    destinationHash = normalizedHash,
+                    interfaceType = canonicalInterfaceType.storageName,
+                    receivingInterface = receivingInterface,
+                    lastSeenTimestamp = 0L,
+                    hops = hops,
+                )
+            announceDao.upsertAnnounce(entity)
+            announceDao.upsertInterfaceSightingMetadata(sighting)
+        }
+
         fun getRecentInterfaceSightings(destinationHash: String): Flow<List<AnnounceInterfaceSighting>> =
             announceDao
                 .getRecentInterfaceSightings(

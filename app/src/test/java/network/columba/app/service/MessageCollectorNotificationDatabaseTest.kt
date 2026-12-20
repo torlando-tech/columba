@@ -41,6 +41,8 @@ import network.columba.app.notifications.NotificationHelper
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
+import network.columba.app.rns.api.model.AnnounceEvent
+import network.columba.app.rns.api.model.Identity
 import network.columba.app.rns.api.model.ReceivedMessage
 import network.columba.app.test.DatabaseTest
 import org.junit.After
@@ -633,6 +635,105 @@ class MessageCollectorNotificationDatabaseTest : DatabaseTest() {
                 notification.publicVersion.extras.getString(Notification.EXTRA_TITLE),
             )
             assertNull(notification.publicVersion.extras.getString(Notification.EXTRA_TEXT))
+        }
+
+    @Suppress("LongMethod")
+    @Test
+    fun `message delivery and notification are not delayed by an announce burst`() =
+        runBlocking {
+            val identity =
+                LocalIdentityEntity(
+                    identityHash = "burst-identity",
+                    displayName = "Test Identity",
+                    destinationHash = ownDestHash.joinToString("") { "%02x".format(it) },
+                    filePath = "/data/identity_burst",
+                    keyData = null,
+                    createdTimestamp = 1_000L,
+                    lastUsedTimestamp = 1_000L,
+                    isActive = true,
+                )
+            localIdentityDao.insert(identity)
+            val announceFlow = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 64)
+            every { rnsCore.observeAnnounces() } returns announceFlow
+            coEvery { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(false)
+            coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(false)
+            val firstAnnounceStarted = CompletableDeferred<Unit>()
+            val releaseAnnounceWrites = CompletableDeferred<Unit>()
+            var completedAnnounceWrites = 0
+            coEvery {
+                announceRepository.saveAnnounce(
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                )
+            } coAnswers {
+                firstAnnounceStarted.complete(Unit)
+                releaseAnnounceWrites.await()
+                completedAnnounceWrites++
+            }
+
+            startCollector()
+            withTimeout(5_000) {
+                while (announceFlow.subscriptionCount.value == 0 || messageFlow.subscriptionCount.value == 0) delay(20)
+            }
+
+            val announceEvent =
+                AnnounceEvent(
+                    destinationHash = ByteArray(16) { 0x41.toByte() },
+                    identity = Identity(
+                        hash = ByteArray(16) { 0x51.toByte() },
+                        publicKey = ByteArray(32) { (it + 1).toByte() },
+                        privateKey = null,
+                    ),
+                    appData = null,
+                    hops = 1,
+                    timestamp = 2_000L,
+                    announcePacketHash = ByteArray(16) { 0x61.toByte() },
+                )
+            assertTrue(announceFlow.tryEmit(announceEvent))
+            withTimeout(5_000) { firstAnnounceStarted.await() }
+            repeat(64) { index ->
+                assertTrue(
+                    announceFlow.tryEmit(
+                        announceEvent.copy(
+                            destinationHash = ByteArray(16) { (0x70 + index).toByte() },
+                            announcePacketHash = ByteArray(16) { (0x01 + index).toByte() },
+                        ),
+                    ),
+                )
+            }
+            assertTrue(messageFlow.tryEmit(inbound("burst-delivery", "During burst")))
+
+            awaitNotification(senderHashHex)
+            awaitHandled(identity.identityHash, "burst-delivery")
+            assertEquals(0, completedAnnounceWrites)
+            assertEquals(
+                1,
+                notificationManager.activeNotifications.count {
+                    it.tag == NotificationHelper.messageNotificationTag(senderHashHex)
+                },
+            )
+
+            releaseAnnounceWrites.complete(Unit)
+            assertNotNull(activeMessageNotification(senderHashHex))
+            assertEquals(
+                1,
+                notificationManager.activeNotifications.count {
+                    it.tag == NotificationHelper.messageNotificationTag(senderHashHex)
+                },
+            )
         }
 
     @Test

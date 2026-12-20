@@ -58,6 +58,9 @@ interface PeerActivityDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertEventIfMissing(event: PeerActivityEventEntity): Long
 
+    @Query("SELECT EXISTS(SELECT 1 FROM peer_activity_events WHERE eventId = LOWER(:eventId))")
+    suspend fun hasEvent(eventId: String): Boolean
+
     @Query(
         """
         UPDATE peer_activity

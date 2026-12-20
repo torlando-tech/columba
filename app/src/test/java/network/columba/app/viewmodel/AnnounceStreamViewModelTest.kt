@@ -23,6 +23,7 @@ import network.columba.app.rns.api.RnsCore
 import network.columba.app.service.IdentityResolutionManager
 import network.columba.app.service.PropagationNodeManager
 import io.mockk.*
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -392,7 +393,7 @@ class AnnounceStreamViewModelTest {
                 )
             } answers {
                 writeAttempts.incrementAndGet()
-                throw Exception("Database error")
+                throw IOException("Database error")
             }
 
             viewModel =

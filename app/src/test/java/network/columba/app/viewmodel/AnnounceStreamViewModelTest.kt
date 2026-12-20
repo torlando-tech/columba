@@ -770,7 +770,7 @@ class AnnounceStreamViewModelTest {
 
             verify {
                 announceRepository.observeAnnounceCountNewerThan(
-                    0L,
+                    isNull(),
                     "",
                     listOf("PEER"),
                     "",

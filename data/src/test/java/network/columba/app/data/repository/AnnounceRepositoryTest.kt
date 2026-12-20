@@ -406,6 +406,40 @@ class AnnounceRepositoryTest {
         }
 
     @Test
+    fun metadataOnlyRow_isCountedWhenEmptyStreamHasNoFloor() =
+        runTest {
+            val destinationHash = "abcdef1234567890abcdef1234567890"
+            repository.saveAnnounceMetadata(
+                destinationHash = destinationHash,
+                peerName = "Path Peer",
+                publicKey = ByteArray(32) { 0x31.toByte() },
+                appData = null,
+                hops = 2,
+                timestamp = 1_000L,
+                nodeType = "PEER",
+                receivingInterface = "TCPClientInterface[Path]",
+                receivingInterfaceType = InterfaceType.TCP_CLIENT.storageName,
+                aspect = "lxmf.delivery",
+            )
+
+            val row = requireNotNull(database.announceDao().getAnnounce(destinationHash))
+            assertEquals(0L, row.lastSeenTimestamp)
+            val sighting = database.announceDao().getRecentInterfaceSightings(destinationHash, 0L).first().single()
+            assertEquals(0L, sighting.lastSeenTimestamp)
+
+            val count =
+                repository
+                    .observeAnnounceCountNewerThan(
+                        sinceTimestamp = null,
+                        sinceHash = "",
+                        nodeTypes = listOf("PEER"),
+                        searchQuery = "",
+                        interfaceTypes = emptyList(),
+                    ).first()
+            assertEquals("Metadata-only peer is counted when there is no paging floor", 1, count)
+        }
+
+    @Test
     fun newArrivalQueries_respectNodeTypeFilterAndTopOfStreamFloor() =
         runTest {
             val now = System.currentTimeMillis()

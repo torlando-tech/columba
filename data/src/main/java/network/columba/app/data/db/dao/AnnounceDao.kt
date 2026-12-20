@@ -897,7 +897,8 @@ interface AnnounceDao {
         SELECT COUNT(*)
         FROM announces a
         WHERE (
-            a.lastSeenTimestamp > :sinceTimestamp
+            :sinceTimestamp IS NULL
+            OR a.lastSeenTimestamp > :sinceTimestamp
             OR (a.lastSeenTimestamp = :sinceTimestamp AND a.destinationHash < :sinceHash)
         )
         AND (:nodeTypeCount = 0 OR a.nodeType IN (:nodeTypes))
@@ -915,7 +916,7 @@ interface AnnounceDao {
         """,
     )
     fun observeAnnounceCountNewerThan(
-        sinceTimestamp: Long,
+        sinceTimestamp: Long?,
         sinceHash: String,
         nodeTypes: List<String>,
         nodeTypeCount: Int,

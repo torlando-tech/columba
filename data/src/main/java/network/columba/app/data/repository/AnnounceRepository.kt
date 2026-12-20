@@ -236,10 +236,12 @@ class AnnounceRepository
         /**
          * Live count of announces that sort above the floor and that the current filters can
          * show. Re-emits on announce writes so the UI can advertise arrivals while frozen.
+         * A null [sinceTimestamp] counts every matching row, including metadata-only rows
+         * whose last-seen timestamp stays 0.
          */
         @Suppress("LongParameterList") // Filter halves plus the floor key are bind params
         fun observeAnnounceCountNewerThan(
-            sinceTimestamp: Long,
+            sinceTimestamp: Long?,
             sinceHash: String,
             nodeTypes: List<String>,
             searchQuery: String,

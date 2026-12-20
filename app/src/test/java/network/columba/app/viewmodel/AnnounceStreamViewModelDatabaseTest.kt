@@ -214,6 +214,40 @@ class AnnounceStreamViewModelDatabaseTest {
         }
 
     @Test
+    fun `empty discovery stream counts metadata-only peer arrival without advancing activity`() =
+        runBlocking {
+            networkStatus.value = NetworkStatus.READY
+            val vm = buildViewModel()
+            viewModel = vm
+            val destination = "6a".repeat(16)
+
+            vm.newAnnounceCount.test(timeout = 5.seconds) {
+                assertEquals(0, awaitItem())
+                appRepository.saveAnnounceMetadata(
+                    destinationHash = destination,
+                    peerName = "Path Peer",
+                    publicKey = ByteArray(32) { 0x6A.toByte() },
+                    appData = null,
+                    hops = 2,
+                    timestamp = 1_000L,
+                    nodeType = NodeType.PEER.name,
+                    receivingInterface = "TCPClientInterface[Path]",
+                    receivingInterfaceType = InterfaceType.TCP_CLIENT.storageName,
+                    aspect = Aspects.LXMF_DELIVERY,
+                )
+                assertEquals(1, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            val row = requireNotNull(appDb.announceDao().getAnnounce(destination))
+            assertEquals("Path Peer", row.peerName)
+            assertEquals(0L, row.lastSeenTimestamp)
+            val sighting = appDb.announceDao().getRecentInterfaceSightings(destination, 0L).first().single()
+            assertEquals(0L, sighting.lastSeenTimestamp)
+            assertNull(serviceDb.peerActivityDao().getActivity(destination))
+        }
+
+    @Test
     @Suppress("SleepInsteadOfDelay") // pump Robolectric's paused main looper while waiting on Room
     fun `already-running screen updates while visible and reads latest state after pause`() =
         runBlocking {

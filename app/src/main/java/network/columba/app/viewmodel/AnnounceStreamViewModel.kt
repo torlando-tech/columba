@@ -250,11 +250,13 @@ class AnnounceStreamViewModel
                     if (typeStrings.isEmpty()) {
                         flowOf(0)
                     } else {
-                        // An empty (or not yet loaded) stream has no floor: counting every
-                        // matching row lets arrivals make the list fill itself.
+                        // An empty (or not yet loaded) stream has no floor: a null floor
+                        // counts every matching row, including metadata-only peers whose
+                        // last-seen timestamp stays 0, so arrivals fill the list themselves.
+                        val floor = gen.floor
                         announceRepository.observeAnnounceCountNewerThan(
-                            sinceTimestamp = gen.floor?.lastSeenTimestamp ?: 0L,
-                            sinceHash = gen.floor?.destinationHash ?: "",
+                            sinceTimestamp = floor?.lastSeenTimestamp,
+                            sinceHash = floor?.destinationHash ?: "",
                             nodeTypes = typeStrings,
                             searchQuery = params.query.trim(),
                             interfaceTypes = params.selectedInterfaces.map { it.storageName },

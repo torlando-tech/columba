@@ -33,6 +33,10 @@ class AnnouncePagingSource(
     private val searchQuery: String,
     private val interfaceTypes: List<String>,
 ) : PagingSource<AnnounceCursor, EnrichedAnnounce>() {
+    // A row deleted and re-inserted with an older timestamp mid-generation would be returned
+    // again by a later page; LazyColumn keys by destinationHash, so each hash may load once.
+    private val loadedHashes = mutableSetOf<String>()
+
     override suspend fun load(params: LoadParams<AnnounceCursor>): LoadResult<AnnounceCursor, EnrichedAnnounce> {
         val cursor = params.key
         return try {
@@ -72,8 +76,12 @@ class AnnouncePagingSource(
             val hasMore = rows.size == params.loadSize
             val firstCursor = pageRows.firstOrNull()?.let { AnnounceCursor(it.lastSeenTimestamp, it.destinationHash) }
             val lastCursor = pageRows.lastOrNull()?.let { AnnounceCursor(it.lastSeenTimestamp, it.destinationHash) }
+            val freshRows =
+                synchronized(loadedHashes) {
+                    pageRows.filter { loadedHashes.add(it.destinationHash) }
+                }
             LoadResult.Page(
-                data = pageRows,
+                data = freshRows,
                 prevKey =
                     when (params) {
                         // A refresh always starts at the newest row, so nothing is above it.

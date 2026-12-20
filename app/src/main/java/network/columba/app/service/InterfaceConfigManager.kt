@@ -7,10 +7,13 @@ import android.os.Process
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import network.columba.app.R
@@ -25,9 +28,10 @@ import network.columba.app.rns.api.model.ReticulumConfig
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.host.ReticulumService
-import network.columba.app.service.manager.InterfaceTransportObserver
 import network.columba.app.rns.host.manager.filterByTransport
 import network.columba.app.rns.host.persistence.ReticulumConfigSnapshot
+import network.columba.app.service.manager.InterfaceTransportObserver
+import network.columba.app.startup.IdentityRestorationPolicy
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.UiMessageException
 import javax.inject.Inject
@@ -70,6 +74,7 @@ class InterfaceConfigManager
         private val propagationNodeManager: PropagationNodeManager,
         private val transportObserver: InterfaceTransportObserver,
         @ApplicationScope private val applicationScope: CoroutineScope,
+        private val identityRestorationPolicy: IdentityRestorationPolicy = IdentityRestorationPolicy(),
     ) {
         companion object {
             private const val TAG = "InterfaceConfigManager"
@@ -124,7 +129,9 @@ class InterfaceConfigManager
                     .putBoolean("is_applying_config", false)
                     .commit()
             }
-            return runCatching {
+            var outcome: Result<Unit> =
+                Result.failure(IllegalStateException("Interface config apply did not complete"))
+            try {
                 withTimeout(APPLY_CHANGES_TIMEOUT_MS) {
                     Log.i(TAG, "==== Applying Interface Configuration Changes (Service Restart) ====")
 
@@ -475,63 +482,109 @@ class InterfaceConfigManager
                 // can take 45-60s on its own, which used to trip the apply-wide
                 // 60s timeout and incorrectly mark the apply as failed even though
                 // RNS was healthy. The is_applying_config flag (cleared in the
-                // outer .also) stays set across these steps too, so the stale-
+                // outer finally) stays set across these steps too, so the stale-
                 // STOP gate in ReticulumService keeps fielding any redelivered
                 // STOP cascades from the Step-4 shutdown.
 
-                // Step 10: Restore peer identities (uses batched loading to prevent OOM)
-                Log.d(TAG, "Step 10: Batch restoring peer identities...")
+                var cancellation: CancellationException? = null
                 try {
-                    restorePeerIdentitiesInBatches()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error batch restoring peer identities", e)
-                    // Not fatal - continue
+                    // Step 10: Restore peer identities (uses batched loading to prevent OOM)
+                    if (identityRestorationPolicy.restoreReconfigurationPeers) {
+                        Log.d(TAG, "Step 10: Batch restoring peer identities...")
+                        try {
+                            restorePeerIdentitiesInBatches()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Error batch restoring peer identities", e)
+                            // Not fatal - continue
+                        }
+                    } else {
+                        Log.d(
+                            TAG,
+                            "Step 10: Skipping peer identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
+                        )
+                    }
+
+                    // Step 10b: Restore announce identities (uses batched loading to prevent OOM)
+                    if (identityRestorationPolicy.restoreReconfigurationAnnounces) {
+                        Log.d(TAG, "Step 10b: Batch restoring announce identities...")
+                        try {
+                            restoreAnnounceIdentitiesInBatches()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Error batch restoring announce identities", e)
+                            // Not fatal - continue
+                        }
+                    } else {
+                        Log.d(
+                            TAG,
+                            "Step 10b: Skipping announce identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    cancellation = e
                 }
 
-                // Step 10b: Restore announce identities (uses batched loading to prevent OOM)
-                Log.d(TAG, "Step 10b: Batch restoring announce identities...")
-                try {
-                    restoreAnnounceIdentitiesInBatches()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error batch restoring announce identities", e)
-                    // Not fatal - continue
+                // Steps 11-12 restart app-owned collector/managers. Run this
+                // restart work even when the caller's scope was cancelled after
+                // onServiceReady, then propagate cancellation so managers are
+                // not left stopped until another apply or app restart.
+                withContext(NonCancellable) {
+                    // Step 11: Restart message collector
+                    // Best-effort: RNS is already up with the new identity, so a
+                    // failure here must not fail the Result — callers would show
+                    // an error for an apply that effectively succeeded (same rule
+                    // as Steps 10/10b above).
+                    Log.d(TAG, "Step 11: Starting message collector...")
+                    try {
+                        messageCollector.startCollecting()
+                        Log.d(TAG, "✓ Message collector started")
+                    } catch (e: CancellationException) {
+                        if (cancellation == null) cancellation = e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Error starting message collector", e)
+                    }
+
+                    // Step 12: Restart managers (same as ColumbaApplication.onCreate)
+                    Log.d(TAG, "Step 12: Restarting managers...")
+                    try {
+                        autoAnnounceManager.start()
+                        identityResolutionManager.start(applicationScope)
+                        propagationNodeManager.start()
+                        Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
+                    } catch (e: CancellationException) {
+                        if (cancellation == null) cancellation = e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Error restarting managers", e)
+                    }
                 }
 
-                // Step 11: Restart message collector
-                // Best-effort: RNS is already up with the new identity, so a
-                // failure here must not fail the Result — callers would show
-                // an error for an apply that effectively succeeded (same rule
-                // as Steps 10/10b above).
-                Log.d(TAG, "Step 11: Starting message collector...")
-                try {
-                    messageCollector.startCollecting()
-                    Log.d(TAG, "✓ Message collector started")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error starting message collector", e)
-                }
-
-                // Step 12: Restart managers (same as ColumbaApplication.onCreate)
-                Log.d(TAG, "Step 12: Restarting managers...")
-                try {
-                    autoAnnounceManager.start()
-                    identityResolutionManager.start(applicationScope)
-                    propagationNodeManager.start()
-                    Log.d(TAG, "✓ AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager started")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error restarting managers", e)
-                }
+                cancellation?.let { throw it }
 
                 Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
-                Unit // Hint inference: function return is Result<Unit>, not Result<Int> from Log.i.
-            }.also {
-                // Always clear the apply flag — even when initialize() failed or the
-                // withTimeout fired. Keeping it set across the whole apply (Step 3 → here)
-                // means ReticulumService.onStartCommand's stale-STOP gate stays live
-                // until the apply has actually finished one way or the other, preventing
-                // the redelivered ACTION_STOP cascade that turned into "Backend not ready".
-                Log.d(TAG, "Clearing is_applying_config flag (apply complete: success=${it.isSuccess})")
+                outcome = Result.success(Unit)
+            } catch (e: TimeoutCancellationException) {
+                outcome = Result.failure(e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                outcome = Result.failure(e)
+            } finally {
+                // Always clear the apply flag — even when initialize() failed, the
+                // withTimeout fired, or cancellation propagated. Keeping it set across
+                // the whole apply (Step 3 → here) means ReticulumService.onStartCommand's
+                // stale-STOP gate stays live until the apply has finished one way or
+                // the other, preventing the redelivered ACTION_STOP cascade that turned
+                // into "Backend not ready".
+                Log.d(
+                    TAG,
+                    "Clearing is_applying_config flag (apply complete: success=${outcome.isSuccess})",
+                )
                 clearApplyFlag()
             }
+            return outcome
         }
 
         /**
@@ -624,6 +677,7 @@ class InterfaceConfigManager
                 try {
                     fetchBatch(batchSize, offset)
                 } catch (e: Exception) {
+                    rethrowIfCancellation(e)
                     Log.e(TAG, "Error fetching initial $label batch", e)
                     emptyList()
                 }
@@ -638,6 +692,7 @@ class InterfaceConfigManager
                             totalRestored += count
                             Log.d(TAG, "✓ Restored $count $label from batch (total: $totalRestored)")
                         }.onFailure { error ->
+                            rethrowIfCancellation(error)
                             Log.w(TAG, "Failed to restore $label batch at offset $offset: ${error.message}", error)
                         }
 
@@ -653,6 +708,7 @@ class InterfaceConfigManager
                             fetchBatch(batchSize, offset)
                         }
                 } catch (e: Exception) {
+                    rethrowIfCancellation(e)
                     Log.e(TAG, "Error processing $label batch at offset $offset", e)
                     batch = emptyList()
                 }
@@ -660,6 +716,10 @@ class InterfaceConfigManager
 
             Log.d(TAG, "✓ Batch restore complete: $totalRestored $label restored")
             return totalRestored
+        }
+
+        private fun rethrowIfCancellation(error: Throwable) {
+            if (error is CancellationException) throw error
         }
 
         private suspend fun restorePeerIdentitiesInBatches() {

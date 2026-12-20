@@ -2474,6 +2474,11 @@ class NativeRnsBackendImpl(
     // Callers that need explicit reseeding will pass restored entries through
     // future helpers — for now we acknowledge the call by reporting
     // `entries.size` so call sites that block on a real count don't spin.
+    //
+    // App-side skip gates live in IdentityRestorationPolicy (app module) and
+    // currently skip these two calls for the kotlin flavor. Revisit this backend
+    // implementation site and both call sites if these methods start consuming
+    // peer or announce entries.
 
     override suspend fun restorePeerIdentities(peerIdentities: List<Pair<String, ByteArray>>): Result<Int> = Result.success(peerIdentities.size)
 

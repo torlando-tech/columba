@@ -15,6 +15,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +26,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import network.columba.app.BuildConfig
 import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.dao.AnnounceDao
 import network.columba.app.data.db.entity.AnnounceEntity
@@ -36,7 +38,11 @@ import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.host.persistence.ReticulumConfigSnapshot
+import network.columba.app.startup.IdentityRestorationPolicy
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -70,6 +76,7 @@ class InterfaceConfigManagerTest {
     private lateinit var applicationScope: CoroutineScope
 
     private lateinit var manager: InterfaceConfigManager
+    private lateinit var announceDao: AnnounceDao
     private lateinit var sharedPrefs: SharedPreferences
     private lateinit var sharedPrefsEditor: SharedPreferences.Editor
 
@@ -146,7 +153,7 @@ class InterfaceConfigManagerTest {
         coEvery { identityRepository.getActiveIdentitySync() } returns null
 
         // Setup database mock
-        val announceDao = mockk<AnnounceDao>()
+        announceDao = mockk<AnnounceDao>()
         every { database.announceDao() } returns announceDao
         coEvery { announceDao.getAnnouncesBatch(any(), any()) } returns emptyList()
 
@@ -206,6 +213,66 @@ class InterfaceConfigManagerTest {
                 transportObserver = transportObserver,
                 applicationScope = applicationScope,
             )
+    }
+
+    private fun managerWithRestoringCore(
+        serviceRnsCore: RnsCore,
+        policy: IdentityRestorationPolicy,
+    ): InterfaceConfigManager =
+        InterfaceConfigManager(
+            context = context,
+            rnsCore = serviceRnsCore,
+            rnsTransportAdmin = rnsTransportAdmin,
+            interfaceRepository = interfaceRepository,
+            identityRepository = identityRepository,
+            identityKeyProvider = identityKeyProvider,
+            conversationRepository = conversationRepository,
+            messageCollector = messageCollector,
+            database = database,
+            settingsRepository = settingsRepository,
+            autoAnnounceManager = autoAnnounceManager,
+            identityResolutionManager = identityResolutionManager,
+            propagationNodeManager = propagationNodeManager,
+            transportObserver = transportObserver,
+            applicationScope = applicationScope,
+            identityRestorationPolicy = policy,
+        )
+
+    private fun assertNextManagersStartedOnce() {
+        verify(exactly = 1) { messageCollector.startCollecting() }
+        verify(exactly = 1) { autoAnnounceManager.start() }
+        verify(exactly = 1) { identityResolutionManager.start(applicationScope) }
+        verify(exactly = 1) { propagationNodeManager.start() }
+    }
+
+    private suspend fun assertRestoreCancellationRestartsManagers(core: RestoringRnsCore) {
+        var cancellation: CancellationException? = null
+        try {
+            managerWithRestoringCore(core, IdentityRestorationPolicy("python"))
+                .applyInterfaceChanges()
+            error("CancellationException should propagate")
+        } catch (e: CancellationException) {
+            cancellation = e
+        }
+
+        assertNotNull(cancellation)
+        assertEquals(1, core.peerRestoreCalls)
+        assertNextManagersStartedOnce()
+        verify(exactly = 1) { sharedPrefsEditor.putBoolean("is_applying_config", false) }
+    }
+
+    private fun assertConsumedPairsEqual(
+        expected: List<List<Pair<String, ByteArray>>>,
+        actual: List<List<Pair<String, ByteArray>>>,
+    ) {
+        assertEquals(expected.size, actual.size)
+        expected.zip(actual).forEach { (expectedBatch, actualBatch) ->
+            assertEquals(expectedBatch.size, actualBatch.size)
+            expectedBatch.zip(actualBatch).forEach { (expectedPair, actualPair) ->
+                assertEquals(expectedPair.first, actualPair.first)
+                assertArrayEquals(expectedPair.second, actualPair.second)
+            }
+        }
     }
 
     @After
@@ -516,61 +583,117 @@ class InterfaceConfigManagerTest {
     // ========== Bulk Restore Tests ==========
 
     @Test
-    fun `applyInterfaceChanges - calls restorePeerIdentities when peer identities exist`() =
+    fun `applyInterfaceChanges - python policy consumes peer page and skips announce batch`() =
         runTest {
-            // Given: NativeReticulumProtocol with peer identities
-            val serviceRnsCore = mockk<RnsCore>()
-            val serviceRnsTransportAdmin = mockk<RnsTransportAdmin>(relaxed = true)
-            coEvery { serviceRnsCore.shutdown() } returns Result.success(Unit)
-            coEvery { serviceRnsCore.initialize(any()) } returns Result.success(Unit)
-            coEvery { serviceRnsCore.restorePeerIdentities(any()) } returns Result.success(5)
-            coEvery { serviceRnsCore.restoreAnnounceIdentities(any()) } returns Result.success(0)
-
+            val core = RestoringRnsCore()
             val peerIdentities =
                 listOf(
                     Pair("hash1", byteArrayOf(1, 2, 3)),
                     Pair("hash2", byteArrayOf(4, 5, 6)),
                 )
-            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns peerIdentities
+            val peerFetchCalls = mutableListOf<Pair<Int, Int>>()
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } coAnswers {
+                peerFetchCalls += firstArg<Int>() to secondArg<Int>()
+                peerIdentities
+            }
 
-            val managerWithServiceProtocol =
-                InterfaceConfigManager(
-                    context = context,
-                    rnsCore = serviceRnsCore,
-                    rnsTransportAdmin = serviceRnsTransportAdmin,
-                    interfaceRepository = interfaceRepository,
-                    identityRepository = identityRepository,
-                    identityKeyProvider = identityKeyProvider,
-                    conversationRepository = conversationRepository,
-                    messageCollector = messageCollector,
-                    database = database,
-                    settingsRepository = settingsRepository,
-                    autoAnnounceManager = autoAnnounceManager,
-                    identityResolutionManager = identityResolutionManager,
-                    propagationNodeManager = propagationNodeManager,
-                    transportObserver = transportObserver,
-                    applicationScope = applicationScope,
-                )
+            val result =
+                managerWithRestoringCore(core, IdentityRestorationPolicy("python"))
+                    .applyInterfaceChanges()
 
-            // When
-            val result = managerWithServiceProtocol.applyInterfaceChanges()
-
-            // Then: Should succeed and restorePeerIdentities should be called
             assertTrue("applyInterfaceChanges should succeed", result.isSuccess)
-            coVerify { serviceRnsCore.restorePeerIdentities(peerIdentities) }
+            assertEquals(listOf(200 to 0), peerFetchCalls)
+            assertEquals(1, core.peerRestoreCalls)
+            assertConsumedPairsEqual(listOf(peerIdentities), core.consumedPeerIdentities)
+            assertEquals(0, core.announceRestoreCalls)
+            coVerify(exactly = 0) { announceDao.getAnnouncesBatch(any(), any()) }
+            verify(exactly = 0) { database.announceDao() }
+            assertNextManagersStartedOnce()
         }
 
     @Test
-    fun `applyInterfaceChanges - calls restoreAnnounceIdentities when announces exist`() =
+    fun `applyInterfaceChanges - kotlin policy skips peer fetch announce fetch and restoration IPC`() =
         runTest {
-            // Given: NativeReticulumProtocol with announce identities
-            val serviceRnsCore = mockk<RnsCore>()
-            val serviceRnsTransportAdmin = mockk<RnsTransportAdmin>(relaxed = true)
-            coEvery { serviceRnsCore.shutdown() } returns Result.success(Unit)
-            coEvery { serviceRnsCore.initialize(any()) } returns Result.success(Unit)
-            coEvery { serviceRnsCore.restoreAnnounceIdentities(any()) } returns Result.success(3)
-            coEvery { serviceRnsCore.restorePeerIdentities(any()) } returns Result.success(0)
+            val core = RestoringRnsCore()
 
+            val result =
+                managerWithRestoringCore(core, IdentityRestorationPolicy("kotlin"))
+                    .applyInterfaceChanges()
+
+            assertTrue("applyInterfaceChanges should succeed", result.isSuccess)
+            coVerify(exactly = 0) { conversationRepository.getPeerIdentitiesBatch(any(), any()) }
+            coVerify(exactly = 0) { announceDao.getAnnouncesBatch(any(), any()) }
+            verify(exactly = 0) { database.announceDao() }
+            assertEquals(0, core.peerRestoreCalls)
+            assertEquals(0, core.announceRestoreCalls)
+            assertNextManagersStartedOnce()
+        }
+
+    @Test
+    fun `applyInterfaceChanges - current build flavor policy matches flavor matrix`() =
+        runTest {
+            val core = RestoringRnsCore()
+            val peerIdentities = listOf(Pair("hash1", byteArrayOf(1, 2, 3)))
+            val announces =
+                listOf(
+                    AnnounceEntity(
+                        destinationHash = "destHash1",
+                        peerName = "Test1",
+                        publicKey = byteArrayOf(1, 2, 3),
+                        appData = null,
+                        hops = 1,
+                        lastSeenTimestamp = System.currentTimeMillis(),
+                        nodeType = "lxmf",
+                        receivingInterface = null,
+                        aspect = "lxmf.delivery",
+                    ),
+                )
+            val peerFetchCalls = mutableListOf<Pair<Int, Int>>()
+            var announceFetchCalls = 0
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } coAnswers {
+                peerFetchCalls += firstArg<Int>() to secondArg<Int>()
+                peerIdentities
+            }
+            coEvery { announceDao.getAnnouncesBatch(any(), any()) } coAnswers {
+                announceFetchCalls++
+                announces
+            }
+
+            val result =
+                managerWithRestoringCore(core, IdentityRestorationPolicy(BuildConfig.RNS_IMPL))
+                    .applyInterfaceChanges()
+
+            assertTrue("applyInterfaceChanges should succeed", result.isSuccess)
+            when (BuildConfig.RNS_IMPL) {
+                "kotlin" -> {
+                    assertEquals(0, peerFetchCalls.size)
+                    assertEquals(0, announceFetchCalls)
+                    assertEquals(0, core.peerRestoreCalls)
+                    assertEquals(0, core.announceRestoreCalls)
+                }
+                "python" -> {
+                    assertEquals(listOf(200 to 0), peerFetchCalls)
+                    assertEquals(1, core.peerRestoreCalls)
+                    assertConsumedPairsEqual(listOf(peerIdentities), core.consumedPeerIdentities)
+                    assertEquals(0, announceFetchCalls)
+                    assertEquals(0, core.announceRestoreCalls)
+                }
+                else -> error("Unexpected BuildConfig.RNS_IMPL=${BuildConfig.RNS_IMPL}")
+            }
+            coVerify(exactly = 0) { announceDao.getAnnouncesBatch(any(), any()) }
+            verify(exactly = 0) { database.announceDao() }
+            assertNextManagersStartedOnce()
+        }
+
+    @Test
+    fun `applyInterfaceChanges - future policy preserves peer and announce restoration`() =
+        runTest {
+            val core = RestoringRnsCore()
+            val peerIdentities =
+                listOf(
+                    Pair("hash1", byteArrayOf(1, 2, 3)),
+                    Pair("hash2", byteArrayOf(4, 5, 6)),
+                )
             val announces =
                 listOf(
                     AnnounceEntity(
@@ -596,177 +719,75 @@ class InterfaceConfigManagerTest {
                         aspect = "lxmf.delivery",
                     ),
                 )
-            val announceDao = mockk<AnnounceDao>()
-            every { database.announceDao() } returns announceDao
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns peerIdentities
             coEvery { announceDao.getAnnouncesBatch(any(), any()) } returns announces
 
-            val managerWithServiceProtocol =
-                InterfaceConfigManager(
-                    context = context,
-                    rnsCore = serviceRnsCore,
-                    rnsTransportAdmin = serviceRnsTransportAdmin,
-                    interfaceRepository = interfaceRepository,
-                    identityRepository = identityRepository,
-                    identityKeyProvider = identityKeyProvider,
-                    conversationRepository = conversationRepository,
-                    messageCollector = messageCollector,
-                    database = database,
-                    settingsRepository = settingsRepository,
-                    autoAnnounceManager = autoAnnounceManager,
-                    identityResolutionManager = identityResolutionManager,
-                    propagationNodeManager = propagationNodeManager,
-                    transportObserver = transportObserver,
-                    applicationScope = applicationScope,
-                )
+            val result =
+                managerWithRestoringCore(core, IdentityRestorationPolicy("future"))
+                    .applyInterfaceChanges()
 
-            // When
-            val result = managerWithServiceProtocol.applyInterfaceChanges()
-
-            // Then: Should succeed and restoreAnnounceIdentities should be called
             assertTrue("applyInterfaceChanges should succeed", result.isSuccess)
-            coVerify {
-                serviceRnsCore.restoreAnnounceIdentities(
-                    match { list ->
-                        list.size == 2 &&
-                            list[0].first == "destHash1" &&
-                            list[1].first == "destHash2"
-                    },
-                )
+            assertEquals(1, core.peerRestoreCalls)
+            assertConsumedPairsEqual(listOf(peerIdentities), core.consumedPeerIdentities)
+            assertEquals(1, core.announceRestoreCalls)
+            assertConsumedPairsEqual(
+                listOf(
+                    listOf(
+                        "destHash1" to byteArrayOf(1, 2, 3),
+                        "destHash2" to byteArrayOf(4, 5, 6),
+                    ),
+                ),
+                core.consumedAnnounceIdentities,
+            )
+            assertNextManagersStartedOnce()
+        }
+
+    @Test
+    fun `applyInterfaceChanges - python policy empty peer page starts managers once`() =
+        runTest {
+            val core = RestoringRnsCore()
+            val peerFetchCalls = mutableListOf<Pair<Int, Int>>()
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } coAnswers {
+                peerFetchCalls += firstArg<Int>() to secondArg<Int>()
+                emptyList()
             }
-        }
 
-    @Test
-    fun `applyInterfaceChanges - skips restorePeerIdentities when list is empty`() =
-        runTest {
-            // Given: NativeReticulumProtocol with no peer identities
-            val serviceRnsCore = mockk<RnsCore>()
-            val serviceRnsTransportAdmin = mockk<RnsTransportAdmin>(relaxed = true)
-            coEvery { serviceRnsCore.shutdown() } returns Result.success(Unit)
-            coEvery { serviceRnsCore.initialize(any()) } returns Result.success(Unit)
+            val result =
+                managerWithRestoringCore(core, IdentityRestorationPolicy("python"))
+                    .applyInterfaceChanges()
 
-            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns emptyList()
-
-            val managerWithServiceProtocol =
-                InterfaceConfigManager(
-                    context = context,
-                    rnsCore = serviceRnsCore,
-                    rnsTransportAdmin = serviceRnsTransportAdmin,
-                    interfaceRepository = interfaceRepository,
-                    identityRepository = identityRepository,
-                    identityKeyProvider = identityKeyProvider,
-                    conversationRepository = conversationRepository,
-                    messageCollector = messageCollector,
-                    database = database,
-                    settingsRepository = settingsRepository,
-                    autoAnnounceManager = autoAnnounceManager,
-                    identityResolutionManager = identityResolutionManager,
-                    propagationNodeManager = propagationNodeManager,
-                    transportObserver = transportObserver,
-                    applicationScope = applicationScope,
-                )
-
-            // When
-            val result = managerWithServiceProtocol.applyInterfaceChanges()
-
-            // Then: Should succeed and restorePeerIdentities should NOT be called
             assertTrue("applyInterfaceChanges should succeed", result.isSuccess)
-            coVerify(exactly = 0) { serviceRnsCore.restorePeerIdentities(any()) }
+            assertEquals(listOf(200 to 0), peerFetchCalls)
+            assertEquals(0, core.peerRestoreCalls)
+            coVerify(exactly = 0) { announceDao.getAnnouncesBatch(any(), any()) }
+            verify(exactly = 0) { database.announceDao() }
+            assertNextManagersStartedOnce()
         }
 
     @Test
-    fun `applyInterfaceChanges - skips restoreAnnounceIdentities when list is empty`() =
+    fun `applyInterfaceChanges - peer restore failure stays nonfatal under python policy`() =
         runTest {
-            // Given: NativeReticulumProtocol with no announces
-            val serviceRnsCore = mockk<RnsCore>()
-            val serviceRnsTransportAdmin = mockk<RnsTransportAdmin>(relaxed = true)
-            coEvery { serviceRnsCore.shutdown() } returns Result.success(Unit)
-            coEvery { serviceRnsCore.initialize(any()) } returns Result.success(Unit)
-
-            val announceDao = mockk<AnnounceDao>()
-            every { database.announceDao() } returns announceDao
-            coEvery { announceDao.getAnnouncesBatch(any(), any()) } returns emptyList()
-
-            val managerWithServiceProtocol =
-                InterfaceConfigManager(
-                    context = context,
-                    rnsCore = serviceRnsCore,
-                    rnsTransportAdmin = serviceRnsTransportAdmin,
-                    interfaceRepository = interfaceRepository,
-                    identityRepository = identityRepository,
-                    identityKeyProvider = identityKeyProvider,
-                    conversationRepository = conversationRepository,
-                    messageCollector = messageCollector,
-                    database = database,
-                    settingsRepository = settingsRepository,
-                    autoAnnounceManager = autoAnnounceManager,
-                    identityResolutionManager = identityResolutionManager,
-                    propagationNodeManager = propagationNodeManager,
-                    transportObserver = transportObserver,
-                    applicationScope = applicationScope,
-                )
-
-            // When
-            val result = managerWithServiceProtocol.applyInterfaceChanges()
-
-            // Then: Should succeed and restoreAnnounceIdentities should NOT be called
-            assertTrue("applyInterfaceChanges should succeed", result.isSuccess)
-            coVerify(exactly = 0) { serviceRnsCore.restoreAnnounceIdentities(any()) }
-        }
-
-    @Test
-    fun `applyInterfaceChanges - continues when restorePeerIdentities fails`() =
-        runTest {
-            // Given: NativeReticulumProtocol where restorePeerIdentities fails
-            val serviceRnsCore = mockk<RnsCore>()
-            val serviceRnsTransportAdmin = mockk<RnsTransportAdmin>(relaxed = true)
-            coEvery { serviceRnsCore.shutdown() } returns Result.success(Unit)
-            coEvery { serviceRnsCore.initialize(any()) } returns Result.success(Unit)
-            coEvery { serviceRnsCore.restorePeerIdentities(any()) } returns Result.failure(Exception("Test failure"))
-            coEvery { serviceRnsCore.restoreAnnounceIdentities(any()) } returns Result.success(0)
-
+            val core = RestoringRnsCore()
+            core.peerRestoreHandler = { Result.failure(IllegalStateException("Test failure")) }
             val peerIdentities = listOf(Pair("hash1", byteArrayOf(1, 2, 3)))
             coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns peerIdentities
 
-            val managerWithServiceProtocol =
-                InterfaceConfigManager(
-                    context = context,
-                    rnsCore = serviceRnsCore,
-                    rnsTransportAdmin = serviceRnsTransportAdmin,
-                    interfaceRepository = interfaceRepository,
-                    identityRepository = identityRepository,
-                    identityKeyProvider = identityKeyProvider,
-                    conversationRepository = conversationRepository,
-                    messageCollector = messageCollector,
-                    database = database,
-                    settingsRepository = settingsRepository,
-                    autoAnnounceManager = autoAnnounceManager,
-                    identityResolutionManager = identityResolutionManager,
-                    propagationNodeManager = propagationNodeManager,
-                    transportObserver = transportObserver,
-                    applicationScope = applicationScope,
-                )
+            val result =
+                managerWithRestoringCore(core, IdentityRestorationPolicy("python"))
+                    .applyInterfaceChanges()
 
-            // When
-            val result = managerWithServiceProtocol.applyInterfaceChanges()
-
-            // Then: Should still succeed (peer restore failure is not fatal)
-            assertTrue("applyInterfaceChanges should succeed even if peer restore fails", result.isSuccess)
-
-            // And: Message collector should still be started
-            verify { messageCollector.startCollecting() }
+            assertTrue("peer restore failure must not fail apply", result.isSuccess)
+            assertEquals(1, core.peerRestoreCalls)
+            assertConsumedPairsEqual(listOf(peerIdentities), core.consumedPeerIdentities)
+            assertEquals(0, core.announceRestoreCalls)
+            assertNextManagersStartedOnce()
         }
 
     @Test
-    fun `applyInterfaceChanges - continues when restoreAnnounceIdentities fails`() =
+    fun `applyInterfaceChanges - announce restore failure stays nonfatal under future policy`() =
         runTest {
-            // Given: NativeReticulumProtocol where restoreAnnounceIdentities fails
-            val serviceRnsCore = mockk<RnsCore>()
-            val serviceRnsTransportAdmin = mockk<RnsTransportAdmin>(relaxed = true)
-            coEvery { serviceRnsCore.shutdown() } returns Result.success(Unit)
-            coEvery { serviceRnsCore.initialize(any()) } returns Result.success(Unit)
-            coEvery { serviceRnsCore.restoreAnnounceIdentities(any()) } returns Result.failure(Exception("Test failure"))
-            coEvery { serviceRnsCore.restorePeerIdentities(any()) } returns Result.success(0)
-
+            val core = RestoringRnsCore()
+            core.announceRestoreHandler = { Result.failure(IllegalStateException("Test failure")) }
             val announces =
                 listOf(
                     AnnounceEntity(
@@ -781,37 +802,43 @@ class InterfaceConfigManagerTest {
                         aspect = "lxmf.delivery",
                     ),
                 )
-            val announceDao = mockk<AnnounceDao>()
-            every { database.announceDao() } returns announceDao
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns emptyList()
             coEvery { announceDao.getAnnouncesBatch(any(), any()) } returns announces
 
-            val managerWithServiceProtocol =
-                InterfaceConfigManager(
-                    context = context,
-                    rnsCore = serviceRnsCore,
-                    rnsTransportAdmin = serviceRnsTransportAdmin,
-                    interfaceRepository = interfaceRepository,
-                    identityRepository = identityRepository,
-                    identityKeyProvider = identityKeyProvider,
-                    conversationRepository = conversationRepository,
-                    messageCollector = messageCollector,
-                    database = database,
-                    settingsRepository = settingsRepository,
-                    autoAnnounceManager = autoAnnounceManager,
-                    identityResolutionManager = identityResolutionManager,
-                    propagationNodeManager = propagationNodeManager,
-                    transportObserver = transportObserver,
-                    applicationScope = applicationScope,
-                )
+            val result =
+                managerWithRestoringCore(core, IdentityRestorationPolicy("future"))
+                    .applyInterfaceChanges()
 
-            // When
-            val result = managerWithServiceProtocol.applyInterfaceChanges()
+            assertTrue("announce restore failure must not fail apply", result.isSuccess)
+            assertEquals(0, core.peerRestoreCalls)
+            assertEquals(1, core.announceRestoreCalls)
+            assertConsumedPairsEqual(
+                listOf(listOf("destHash1" to byteArrayOf(1, 2, 3))),
+                core.consumedAnnounceIdentities,
+            )
+            assertNextManagersStartedOnce()
+        }
 
-            // Then: Should still succeed (announce restore failure is not fatal)
-            assertTrue("applyInterfaceChanges should succeed even if announce restore fails", result.isSuccess)
+    @Test
+    fun `applyInterfaceChanges - direct restore cancellation propagates after restarting managers and clears apply flag`() =
+        runTest {
+            val core = RestoringRnsCore()
+            core.peerRestoreHandler = { throw CancellationException("cancel restore") }
+            val peerIdentities = listOf(Pair("hash1", byteArrayOf(1, 2, 3)))
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns peerIdentities
 
-            // And: Message collector should still be started
-            verify { messageCollector.startCollecting() }
+            assertRestoreCancellationRestartsManagers(core)
+        }
+
+    @Test
+    fun `applyInterfaceChanges - returned restore cancellation propagates after restarting managers and clears apply flag`() =
+        runTest {
+            val core = RestoringRnsCore()
+            core.peerRestoreHandler = { Result.failure(CancellationException("cancel restore result")) }
+            val peerIdentities = listOf(Pair("hash1", byteArrayOf(1, 2, 3)))
+            coEvery { conversationRepository.getPeerIdentitiesBatch(any(), any()) } returns peerIdentities
+
+            assertRestoreCancellationRestartsManagers(core)
         }
 
     // ========== Shared Instance Status Persistence Tests ==========

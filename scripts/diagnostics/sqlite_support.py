@@ -84,9 +84,13 @@ def schema_statements(database: dict[str, Any]) -> Iterable[str]:
         yield view_sql.replace("${TABLE_NAME}", view_name)
 
 
-def build_database(database: dict[str, Any]) -> sqlite3.Connection:
-    """Create a fresh in-memory SQLite database from an exported Room schema."""
-    connection = sqlite3.connect(":memory:")
+def build_database(
+    database: dict[str, Any],
+    *,
+    path: Path | None = None,
+) -> sqlite3.Connection:
+    """Create a fresh SQLite database (in memory by default) from an exported Room schema."""
+    connection = sqlite3.connect(":memory:" if path is None else str(path))
     connection.execute("PRAGMA foreign_keys = OFF")
     for statement in schema_statements(database):
         connection.execute(statement)

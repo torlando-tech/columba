@@ -45,6 +45,19 @@ DEFAULT_SIZES = (1000, 10000, 40000)
 DEFAULT_SENDERS = 50
 CURRENT_CAP = 5_000_000
 
+ANNOUNCE_COLUMNS = (
+    "destinationHash, peerName, publicKey, appData, hops, lastSeenTimestamp, nodeType, "
+    "receivingInterface, receivingInterfaceType, aspect, isFavorite, favoritedTimestamp, "
+    "stampCost, stampCostFlexibility, peeringCost, propagationTransferLimitKb, computedIdentityHash"
+)
+PEER_ICON_COLUMNS = (
+    "destinationHash, iconName, foregroundColor, backgroundColor, updatedTimestamp"
+)
+RECEIVED_LOCATION_COLUMNS = (
+    "id, senderHash, latitude, longitude, accuracy, timestamp, expiresAt, receivedAt, "
+    "approximateRadius, appearanceJson"
+)
+
 
 def find_target_query(root: Path) -> QueryDeclaration:
     dao_path = root / DAO_PATH
@@ -141,12 +154,12 @@ def populate_fixture(
             )
         )
     connection.executemany(
-        "INSERT INTO announces VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        f"INSERT INTO announces ({ANNOUNCE_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         announce_rows,
     )
     if icons and sender_hashes:
         connection.executemany(
-            "INSERT INTO peer_icons VALUES (?,?,?,?,?)",
+            f"INSERT INTO peer_icons ({PEER_ICON_COLUMNS}) VALUES (?,?,?,?,?)",
             [
                 (hash_value, f"icon-{i}", f"#{i:02x}1111", f"#{i:02x}2222", i + 1)
                 for i, hash_value in enumerate(sender_hashes)
@@ -154,7 +167,7 @@ def populate_fixture(
         )
     if sender_hashes:
         connection.executemany(
-            "INSERT INTO received_locations VALUES (?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT INTO received_locations ({RECEIVED_LOCATION_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?)",
             [
                 # Exercise uppercase sender lookup against lowercase destination keys.
                 (
@@ -196,6 +209,7 @@ def probe(
             directory_size=directory_size,
             sender_count=sender_count,
         )
+        connection.execute("PRAGMA query_only = ON")
         result = execute_with_work(
             connection,
             sql,

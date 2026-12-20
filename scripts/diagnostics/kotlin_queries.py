@@ -53,8 +53,41 @@ def normalize_whitespace(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def normalize_sql_whitespace(sql: str) -> str:
+    """Collapse SQL whitespace outside quoted literals and identifiers."""
+    out: list[str] = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        char = sql[i]
+        if char in ("'", '"', "`"):
+            quote = char
+            out.append(char)
+            i += 1
+            while i < n:
+                inner = sql[i]
+                out.append(inner)
+                i += 1
+                if inner == quote:
+                    if quote in ("'", '"') and i < n and sql[i] == quote:
+                        out.append(sql[i])
+                        i += 1
+                    else:
+                        break
+            continue
+        if char.isspace():
+            while i < n and sql[i].isspace():
+                i += 1
+            if out and out[-1] != " ":
+                out.append(" ")
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out).strip()
+
+
 def query_fingerprint(sql: str) -> str:
-    return normalize_whitespace(sql)
+    return normalize_sql_whitespace(sql)
 
 
 def _skip_quoted(source: str, start: int) -> int:

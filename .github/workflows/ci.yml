@@ -703,13 +703,38 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Run map query scaling diagnostic (report-only)
-        run: python3 scripts/diagnostics/map_query_scaling.py | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Run Room query review against the PR's first parent (report-only)
+      - name: Run query diagnostics (report-only)
+        shell: bash
         run: |
+          set -o pipefail
+          run_report() {
+            local label="$1"
+            shift
+            local report errors status
+            report=$(mktemp)
+            errors=$(mktemp)
+            if "$@" >"$report" 2>"$errors"; then
+              cat "$report" >> "$GITHUB_STEP_SUMMARY"
+              cat "$report"
+              status=0
+            else
+              status=$?
+              cat "$report" >> "$GITHUB_STEP_SUMMARY"
+              cat "$report"
+              cat "$errors" >&2
+              {
+                printf '\n**%s diagnostic failed (exit %s); report missing.**\n\n```text\n' "$label" "$status"
+                cat "$errors"
+                printf '\n```\n'
+              } | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "::warning::${label} diagnostic exited ${status}; report missing"
+            fi
+            rm -f "$report" "$errors"
+            return "$status"
+          }
+          run_report "Map scaling" python3 scripts/diagnostics/map_query_scaling.py || exit $?
           base=$(git rev-parse HEAD^1)
-          python3 scripts/diagnostics/room_query_review.py "$base" HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          run_report "Room query review" python3 scripts/diagnostics/room_query_review.py "$base" HEAD || exit $?
 
   module-tests:
     name: Module Tests (reticulum + data + micron)

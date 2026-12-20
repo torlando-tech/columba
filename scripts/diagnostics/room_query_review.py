@@ -28,11 +28,17 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from kotlin_queries import GapDeclaration, QueryDeclaration, scan_declarations
+from kotlin_queries import (
+    GapDeclaration,
+    QueryDeclaration,
+    normalize_sql_whitespace,
+    scan_declarations,
+)
 from sqlite_support import (
     DiagnosticError,
     WorkProbe,
@@ -49,6 +55,11 @@ FIXTURE_SIZES = (1000, 40000)
 MATCHING_ROWS = 10
 MATCHING_TIMESTAMP = 2
 OTHER_TIMESTAMP = 0
+ANNOUNCE_COLUMNS = (
+    "destinationHash, peerName, publicKey, appData, hops, lastSeenTimestamp, nodeType, "
+    "receivingInterface, receivingInterfaceType, aspect, isFavorite, favoritedTimestamp, "
+    "stampCost, stampCostFlexibility, peeringCost, propagationTransferLimitKb, computedIdentityHash"
+)
 PROGRESS_INTERVAL = 100
 PROBE_CAP = 20_000
 FIXTURE_VERSION = "room-query-review-v1"
@@ -232,7 +243,7 @@ def load_schema(repository: Repository, revision: RevisionInfo) -> SchemaInfo:
 
 
 def _normalize_sql(sql: str) -> str:
-    return re.sub(r"\s+", " ", sql.strip())
+    return normalize_sql_whitespace(sql)
 
 
 def schema_fingerprint(database: dict[str, Any]) -> str:
@@ -453,30 +464,46 @@ def populate_announces(connection: sqlite3.Connection, total_rows: int) -> None:
             )
         )
     connection.executemany(
-        "INSERT INTO announces VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        f"INSERT INTO announces ({ANNOUNCE_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         rows,
     )
 
 
 class FixtureCache:
-    """Reusable synthetic databases keyed by schema fingerprint and size."""
+    """Populated synthetic databases keyed by schema fingerprint and size.
+
+    Each probe opens a fresh read-only connection to avoid warm-state work
+    variance between base and head comparisons.
+    """
 
     def __init__(self) -> None:
-        self._connections: dict[tuple[str, int], sqlite3.Connection] = {}
+        self._directory = tempfile.TemporaryDirectory()
+        self._paths: dict[tuple[str, int], Path] = {}
+        self._connections: list[sqlite3.Connection] = []
 
     def connection(self, schema: SchemaInfo, size: int) -> sqlite3.Connection:
         key = (schema.fingerprint, size)
-        connection = self._connections.get(key)
-        if connection is None:
-            connection = build_database(schema.database)
-            populate_announces(connection, size)
-            self._connections[key] = connection
+        path = self._paths.get(key)
+        if path is None:
+            path = Path(self._directory.name) / f"fixture-{len(self._paths)}.sqlite"
+            writer = build_database(schema.database, path=path)
+            try:
+                populate_announces(writer, size)
+                writer.commit()
+            finally:
+                writer.close()
+            self._paths[key] = path
+        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+        connection.execute("PRAGMA query_only = ON")
+        self._connections.append(connection)
         return connection
 
     def close(self) -> None:
-        for connection in self._connections.values():
+        for connection in self._connections:
             connection.close()
         self._connections.clear()
+        self._paths.clear()
+        self._directory.cleanup()
 
 
 def probe_query(
@@ -717,17 +744,32 @@ def review(
                 )
             )
 
-        # Schema change replay for unchanged queries (indexes, tables, migrations).
+        # Schema change replay for unchanged and renamed queries (indexes, tables, migrations).
         replayed = 0
         if schema_changed:
-            for key in unchanged_keys:
-                query = head_queries[key]
+            replay_pairs = [
+                (
+                    base_queries[key],
+                    head_queries[key],
+                    "unchanged query replayed because the schema changed",
+                )
+                for key in unchanged_keys
+            ]
+            replay_pairs.extend(
+                (
+                    base_queries[old_key],
+                    head_queries[new_key],
+                    "renamed query replayed because the schema changed",
+                )
+                for old_key, new_key in moved_pairs
+            )
+            for base_query, head_query, note in replay_pairs:
                 base_probes = {
-                    str(size): probe_query(query.sql, base_schema, size, fixtures)
+                    str(size): probe_query(base_query.sql, base_schema, size, fixtures)
                     for size in FIXTURE_SIZES
                 }
                 head_probes = {
-                    str(size): probe_query(query.sql, head_schema, size, fixtures)
+                    str(size): probe_query(head_query.sql, head_schema, size, fixtures)
                     for size in FIXTURE_SIZES
                 }
                 replayed += 1
@@ -744,23 +786,23 @@ def review(
                     findings.append(
                         Finding(
                             kind="schema_replay",
-                            dao=query.dao,
-                            signature=query.signature,
-                            method=query.method,
-                            line=query.line,
+                            dao=head_query.dao,
+                            signature=head_query.signature,
+                            method=head_query.method,
+                            line=head_query.line,
                             base={
-                                "record": _query_record(base_queries[key]),
+                                "record": _query_record(base_query),
                                 "probes": base_probes,
                             },
                             head={
-                                "record": _query_record(query),
+                                "record": _query_record(head_query),
                                 "probes": head_probes,
                             },
-                            callers=repository.callers(head_info.resolved, query.method),
+                            callers=repository.callers(head_info.resolved, head_query.method),
                             reproduce=reproduce_command(base_revision, head_revision),
                             high_work=_is_high_work(base_probes, head_probes),
                             plan_changed=plan_changed,
-                            notes=["unchanged query replayed because the schema changed"],
+                            notes=[note],
                         )
                     )
     finally:

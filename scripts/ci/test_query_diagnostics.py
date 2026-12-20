@@ -60,6 +60,13 @@ RECEIVED_LOCATIONS_INDEX = (
 )
 
 
+def add_nullable_column(create_sql: str) -> str:
+    marker = "PRIMARY KEY(`"
+    if marker not in create_sql:
+        raise ValueError("schema fixture has no PRIMARY KEY marker")
+    return create_sql.replace(marker, "`extraNullable` TEXT, " + marker, 1)
+
+
 def schema_document(version: int, *, last_seen_index: bool) -> dict:
     indices = []
     if last_seen_index:
@@ -135,6 +142,16 @@ interface SampleDao {
         self.assertIn("unexpected tokens", by_kind["parse_failure"].reason)
         self.assertIn("@RawQuery", by_kind["raw_query"].reason)
         self.assertIn("@Insert", by_kind["generated_operation"].reason)
+
+    def test_sql_fingerprint_preserves_quoted_whitespace(self):
+        self.assertNotEqual(
+            kotlin.query_fingerprint("SELECT 'a b' AS value"),
+            kotlin.query_fingerprint("SELECT 'a  b' AS value"),
+        )
+        self.assertEqual(
+            kotlin.query_fingerprint("SELECT   1\nFROM   table"),
+            kotlin.query_fingerprint("SELECT 1 FROM table"),
+        )
 
     def test_named_query_argument_and_trailing_comma_are_accepted(self):
         source = """\
@@ -308,6 +325,18 @@ interface AnnounceDao {
         self.assertIn("getAnnouncesForLocationSenders", err.getvalue())
         self.assertIn("generated_operation", err.getvalue())
 
+    def test_fixture_inserts_survive_extra_nullable_columns(self):
+        schema_path = self.root / map_scaling.SCHEMA_DIR / "1.json"
+        document = json.loads(schema_path.read_text(encoding="utf-8"))
+        for entity in document["database"]["entities"]:
+            entity["createSql"] = add_nullable_column(entity["createSql"])
+        schema_path.write_text(json.dumps(document), encoding="utf-8")
+
+        result = map_scaling.diagnose(self.root, sizes=(100, 1000), senders=5)
+        for row in result["sizes"]:
+            self.assertEqual(row["current_rows"], 5)
+            self.assertEqual(row["bare_rows"], 5)
+
     def test_bare_rewrite_only_touches_destination_column(self):
         sql = (
             "SELECT a.destinationHash FROM announces a "
@@ -337,6 +366,9 @@ interface SampleDao {
 
     @Query("SELECT destinationHash FROM announces WHERE lastSeenTimestamp > :sinceTimestamp")
     suspend fun timeWindow(sinceTimestamp: Long): List<String>
+
+    @Query("SELECT destinationHash FROM announces WHERE lastSeenTimestamp > :sinceTimestamp")
+    suspend fun renamedTimeWindow(sinceTimestamp: Long): List<String>
 
     @Query("SELECT destinationHash FROM announces ORDER BY destinationHash LIMIT :limit")
     fun exportRows(limit: Int): Flow<List<String>>
@@ -368,6 +400,9 @@ interface SampleDao {
 
     @Query("SELECT destinationHash FROM announces WHERE lastSeenTimestamp > :sinceTimestamp")
     suspend fun timeWindow(sinceTimestamp: Long): List<String>
+
+    @Query("SELECT destinationHash FROM announces WHERE lastSeenTimestamp > :sinceTimestamp")
+    suspend fun renamedTimeWindowAfter(sinceTimestamp: Long): List<String>
 
     @Query("SELECT destinationHash FROM announces ORDER BY destinationHash LIMIT :limit")
     fun exportRowsAfterRename(limit: Int): Flow<List<String>>
@@ -496,9 +531,17 @@ class RoomQueryReviewTest(unittest.TestCase):
         )
 
         replay = by_kind["schema_replay"]
-        self.assertEqual([finding["method"] for finding in replay], ["timeWindow"])
-        self.assertTrue(replay[0]["plan_changed"])
-        self.assertTrue(replay[0]["high_work"])
+        self.assertEqual(
+            sorted(finding["method"] for finding in replay),
+            ["renamedTimeWindowAfter", "timeWindow"],
+        )
+        self.assertTrue(all(finding["plan_changed"] for finding in replay))
+        self.assertTrue(all(finding["high_work"] for finding in replay))
+        renamed_replay = next(
+            finding for finding in replay if finding["method"] == "renamedTimeWindowAfter"
+        )
+        self.assertEqual(renamed_replay["base"]["record"]["method"], "renamedTimeWindow")
+        self.assertIn("renamed query replayed", renamed_replay["notes"][0])
 
         added = by_kind["added"]
         self.assertEqual(
@@ -511,9 +554,19 @@ class RoomQueryReviewTest(unittest.TestCase):
         self.assertEqual(export["head"]["probes"]["1000"]["rows"], 1000)
 
         self.assertEqual([record["method"] for record in result["removed"]], ["removedProbe"])
-        self.assertEqual(len(result["renamed"]), 1)
-        self.assertEqual(result["renamed"][0]["base"]["method"], "exportRows")
-        self.assertEqual(result["renamed"][0]["head"]["method"], "exportRowsAfterRename")
+        self.assertEqual(
+            {
+                (record["base"]["method"], record["head"]["method"])
+                for record in result["renamed"]
+            },
+            {
+                ("exportRows", "exportRowsAfterRename"),
+                ("renamedTimeWindow", "renamedTimeWindowAfter"),
+            },
+        )
+        self.assertNotIn(
+            "renamedTimeWindowAfter", [finding["method"] for finding in added]
+        )
 
         new_gaps = result["gaps"]["new"]
         new_gap_kinds = {gap["kind"] for gap in new_gaps}
@@ -536,6 +589,48 @@ class RoomQueryReviewTest(unittest.TestCase):
         self.assertIn("[CHANGED]", report)
         self.assertIn("[HIGH WORK]", report)
         self.assertIn("Report-only: findings and gaps are printed without failing the run.", report)
+
+    def test_extra_nullable_announce_column_still_reviews(self):
+        self._write_head()
+        schema_path = self.root / room_review.SCHEMA_PREFIX / "2.json"
+        document = json.loads(schema_path.read_text(encoding="utf-8"))
+        document["database"]["entities"][0]["createSql"] = add_nullable_column(
+            document["database"]["entities"][0]["createSql"]
+        )
+        schema_path.write_text(json.dumps(document), encoding="utf-8")
+        self._commit("extra nullable column", tag="extra")
+
+        result = room_review.review(self.root, "head", "extra")
+        self.assertTrue(result["summary"]["schema_changed"])
+        self.assertGreater(result["summary"]["schema_replayed_queries"], 0)
+        self.assertEqual(result["findings"], [])
+
+    def test_with_write_probe_is_blocked_without_mutating_fixture(self):
+        database = schema_document(1, last_seen_index=True)["database"]
+        schema = room_review.SchemaInfo(
+            version=database["version"],
+            database=database,
+            fingerprint=room_review.schema_fingerprint(database),
+            database_source_fingerprint="test",
+            source_changed_note=None,
+        )
+        fixtures = room_review.FixtureCache()
+        try:
+            probe = room_review.probe_query(
+                "WITH ignored AS (SELECT 1) DELETE FROM announces",
+                schema,
+                20,
+                fixtures,
+            )
+            self.assertFalse(probe["executed"])
+            self.assertIn("readonly", probe["reason"].lower())
+            connection = fixtures.connection(schema, 20)
+            remaining = connection.execute(
+                "SELECT COUNT(*) FROM announces"
+            ).fetchone()[0]
+            self.assertEqual(remaining, 20)
+        finally:
+            fixtures.close()
 
     def test_clean_unchanged_comparison_has_no_findings_or_new_gaps(self):
         result = room_review.review(self.root, "head", "head")

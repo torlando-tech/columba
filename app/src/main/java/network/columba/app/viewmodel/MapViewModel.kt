@@ -453,16 +453,6 @@ class MapViewModel
                     }
             }
 
-        private fun markerFallbackName(senderHash: String): UiMessage =
-            if (senderHash.length >= 8) {
-                UiMessage.Text(
-                    R.string.map_marker_peer_fallback,
-                    listOf(senderHash.take(8).uppercase()),
-                )
-            } else {
-                UiMessage.Text(R.string.map_marker_unknown_peer)
-            }
-
         /**
          * Resolve display names, icons, freshness and dedup for a marker snapshot.
          */
@@ -535,7 +525,15 @@ class MapViewModel
                     //      which used to leak through and read as
                     //      "ugly hex" in the marker label.
                     val senderHashLower = loc.senderHash.lowercase()
-                    val fallbackName: UiMessage = markerFallbackName(loc.senderHash)
+                    val fallbackName: UiMessage =
+                        if (loc.senderHash.length >= 8) {
+                            UiMessage.Text(
+                                R.string.map_marker_peer_fallback,
+                                listOf(loc.senderHash.take(8).uppercase()),
+                            )
+                        } else {
+                            UiMessage.Text(R.string.map_marker_unknown_peer)
+                        }
                     val displayName: UiMessage =
                         contactMap[loc.senderHash]?.displayName?.let { UiMessage.Raw(it) }
                             ?: contactMapLower[senderHashLower]?.displayName?.let { UiMessage.Raw(it) }

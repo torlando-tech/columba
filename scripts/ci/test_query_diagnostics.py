@@ -625,9 +625,12 @@ class RoomQueryReviewTest(unittest.TestCase):
             self.assertFalse(probe["executed"])
             self.assertIn("readonly", probe["reason"].lower())
             connection = fixtures.connection(schema, 20)
-            remaining = connection.execute(
-                "SELECT COUNT(*) FROM announces"
-            ).fetchone()[0]
+            try:
+                remaining = connection.execute(
+                    "SELECT COUNT(*) FROM announces"
+                ).fetchone()[0]
+            finally:
+                connection.close()
             self.assertEqual(remaining, 20)
         finally:
             fixtures.close()

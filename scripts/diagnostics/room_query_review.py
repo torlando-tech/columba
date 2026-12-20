@@ -479,7 +479,6 @@ class FixtureCache:
     def __init__(self) -> None:
         self._directory = tempfile.TemporaryDirectory()
         self._paths: dict[tuple[str, int], Path] = {}
-        self._connections: list[sqlite3.Connection] = []
 
     def connection(self, schema: SchemaInfo, size: int) -> sqlite3.Connection:
         key = (schema.fingerprint, size)
@@ -495,13 +494,9 @@ class FixtureCache:
             self._paths[key] = path
         connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
         connection.execute("PRAGMA query_only = ON")
-        self._connections.append(connection)
         return connection
 
     def close(self) -> None:
-        for connection in self._connections:
-            connection.close()
-        self._connections.clear()
         self._paths.clear()
         self._directory.cleanup()
 
@@ -524,41 +519,44 @@ def probe_query(
         }
     connection = fixtures.connection(schema, size)
     try:
-        plan = query_plan(connection, sql, params)
-    except sqlite3.Error as exc:
+        try:
+            plan = query_plan(connection, sql, params)
+        except sqlite3.Error as exc:
+            return {
+                "executed": False,
+                "reason": f"EXPLAIN QUERY PLAN failed: {exc}",
+                "callbacks": None,
+                "rows": None,
+                "capped": False,
+                "plan": None,
+            }
+        try:
+            result: WorkProbe = execute_with_work(
+                connection,
+                sql,
+                params,
+                interval=PROGRESS_INTERVAL,
+                cap=PROBE_CAP,
+            )
+        except sqlite3.Error as exc:
+            return {
+                "executed": False,
+                "reason": f"probe execution failed: {exc}",
+                "callbacks": None,
+                "rows": None,
+                "capped": False,
+                "plan": plan,
+            }
         return {
-            "executed": False,
-            "reason": f"EXPLAIN QUERY PLAN failed: {exc}",
-            "callbacks": None,
-            "rows": None,
-            "capped": False,
-            "plan": None,
-        }
-    try:
-        result: WorkProbe = execute_with_work(
-            connection,
-            sql,
-            params,
-            interval=PROGRESS_INTERVAL,
-            cap=PROBE_CAP,
-        )
-    except sqlite3.Error as exc:
-        return {
-            "executed": False,
-            "reason": f"probe execution failed: {exc}",
-            "callbacks": None,
-            "rows": None,
-            "capped": False,
+            "executed": True,
+            "reason": None,
+            "callbacks": result.callbacks,
+            "rows": result.row_count,
+            "capped": result.capped,
             "plan": plan,
         }
-    return {
-        "executed": True,
-        "reason": None,
-        "callbacks": result.callbacks,
-        "rows": result.row_count,
-        "capped": result.capped,
-        "plan": plan,
-    }
+    finally:
+        connection.close()
 
 
 def probe_both(

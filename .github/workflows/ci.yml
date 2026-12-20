@@ -732,9 +732,11 @@ jobs:
             rm -f "$report" "$errors"
             return "$status"
           }
-          run_report "Map scaling" python3 scripts/diagnostics/map_query_scaling.py || exit $?
+          status=0
+          run_report "Map scaling" python3 scripts/diagnostics/map_query_scaling.py || status=$?
           base=$(git rev-parse HEAD^1)
-          run_report "Room query review" python3 scripts/diagnostics/room_query_review.py "$base" HEAD || exit $?
+          run_report "Room query review" python3 scripts/diagnostics/room_query_review.py "$base" HEAD || status=$?
+          exit "$status"
 
   module-tests:
     name: Module Tests (reticulum + data + micron)

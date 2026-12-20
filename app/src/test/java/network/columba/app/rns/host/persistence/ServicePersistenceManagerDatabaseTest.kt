@@ -529,6 +529,92 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
         }
 
     @Test
+    fun `same millisecond distinct packets across interfaces admit both and record each sighting once`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "same_millisecond_interfaces"
+
+            suspend fun persist(
+                timestamp: Long,
+                packetHash: String,
+                peerName: String,
+                hops: Int,
+                receivingInterface: String,
+                limitKb: Int,
+            ): Boolean =
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = peerName,
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = hops,
+                    timestamp = timestamp,
+                    nodeType = "PROPAGATION_NODE",
+                    receivingInterface = receivingInterface,
+                    receivingInterfaceType = null,
+                    aspect = "lxmf.propagation",
+                    stampCost = 16,
+                    stampCostFlexibility = 3,
+                    peeringCost = 18,
+                    propagationTransferLimitKb = limitKb,
+                    announcePacketHash = packetHash,
+                    isPathResponse = false,
+                )
+
+            assertTrue(persist(2_000L, "11111111", "Newest Packet", 2, "Bluetooth_LE", 256))
+            assertTrue(persist(2_000L, "22222222", "Other Interface", 1, "RNodeInterface[Radio]", 512))
+
+            assertTrue(database.peerActivityDao().hasEvent("announce:11111111"))
+            assertTrue(database.peerActivityDao().hasEvent("announce:22222222"))
+            val saved = announceDao.getAnnounce(destinationHash)
+            assertNotNull(saved)
+            assertEquals("Newest Packet", saved?.peerName)
+            assertEquals(2, saved?.hops)
+            assertEquals("Bluetooth_LE", saved?.receivingInterface)
+            assertEquals(InterfaceType.BLE.storageName, saved?.receivingInterfaceType)
+            assertEquals(256, saved?.propagationTransferLimitKb)
+            assertEquals(2_000L, saved?.lastSeenTimestamp)
+            assertEquals(2_000L, database.peerActivityDao().getActivity(destinationHash)?.lastReceivedAt)
+            assertEquals("ANNOUNCE", database.peerActivityDao().getActivity(destinationHash)?.activityType)
+            assertEquals(
+                2_000L,
+                peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey))?.lastSeenTimestamp,
+            )
+
+            val sightings = announceDao.getRecentInterfaceSightings(destinationHash, 0L).first()
+            assertEquals(2, sightings.size)
+            val bleSighting = sightings.first { it.interfaceType == InterfaceType.BLE.storageName }
+            assertEquals("Bluetooth_LE", bleSighting.receivingInterface)
+            assertEquals(2, bleSighting.hops)
+            assertEquals(2_000L, bleSighting.lastSeenTimestamp)
+            val rnodeSighting = sightings.first { it.interfaceType == InterfaceType.RNODE.storageName }
+            assertEquals("RNodeInterface[Radio]", rnodeSighting.receivingInterface)
+            assertEquals(1, rnodeSighting.hops)
+            assertEquals(2_000L, rnodeSighting.lastSeenTimestamp)
+            assertNull(sightings.firstOrNull { it.interfaceType == InterfaceType.TCP_CLIENT.storageName })
+
+            val eventCountBeforeReplay =
+                database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM peer_activity_events").use { cursor ->
+                    cursor.moveToFirst()
+                    cursor.getInt(0)
+                }
+            assertEquals(2, eventCountBeforeReplay)
+            assertTrue(persist(3_000L, "22222222", "Other Interface", 1, "RNodeInterface[Radio]", 512))
+            assertEquals(
+                eventCountBeforeReplay,
+                database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM peer_activity_events").use { cursor ->
+                    cursor.moveToFirst()
+                    cursor.getInt(0)
+                },
+            )
+            assertEquals(
+                sightings,
+                announceDao.getRecentInterfaceSightings(destinationHash, 0L).first(),
+            )
+            assertEquals(saved, announceDao.getAnnounce(destinationHash))
+        }
+
+    @Test
     fun `blocked and empty-key announces write no rows`() =
         testScope.runTest {
             insertTestIdentity()

@@ -2,6 +2,29 @@ package network.columba.app.rns.host.persistence
 
 import android.content.Context
 import androidx.room.withTransaction
+import io.mockk.Runs
+import io.mockk.clearAllMocks
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.slot
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.dao.AnnounceDao
 import network.columba.app.data.db.dao.BlockedPeerDao
@@ -18,28 +41,25 @@ import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.ConversationEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.db.entity.MessageEntity
+import network.columba.app.data.db.entity.PeerActivityType
 import network.columba.app.data.db.entity.PendingDeliveryStatusEntity
 import network.columba.app.data.util.HashUtils
+import network.columba.app.rns.api.model.AnnounceEvent
 import network.columba.app.rns.api.model.DeliveryStatus
 import network.columba.app.rns.api.model.DeliveryStatusUpdate
+import network.columba.app.rns.api.model.Identity
+import network.columba.app.rns.api.model.LinkEvent
+import network.columba.app.rns.api.model.LocationTelemetry
+import network.columba.app.rns.api.model.NodeType
+import network.columba.app.rns.api.model.ReceivedMessage
+import network.columba.app.rns.api.RnsBackend
+import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsLxmf
+import network.columba.app.rns.api.RnsTelemetry
+import network.columba.app.rns.api.RnsTransportAdmin
+import network.columba.app.rns.api.util.toHex
 import network.columba.app.rns.host.di.ServiceDatabaseProvider
-import io.mockk.Runs
-import io.mockk.clearAllMocks
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.slot
-import io.mockk.just
-import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.mockkStatic
-import io.mockk.unmockkObject
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
+import network.columba.app.rns.host.notifications.ServiceMessageNotifier
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -48,6 +68,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Unit tests for ServicePersistenceManager.
@@ -455,9 +477,430 @@ class ServicePersistenceManagerTest {
                 )
 
             assertFalse(persisted)
+            coVerify(exactly = 1) { database.withTransaction<Unit>(any()) }
+            coVerify(exactly = 1) { localIdentityDao.getActiveIdentitySync() }
             coVerify(exactly = 0) { announceDao.upsertAnnounce(any()) }
             coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
         }
+
+    @Test
+    fun `persistAnnounce retries transient after-write storage failure with original timestamp and packet hash`() =
+        runTest {
+            coEvery { announceDao.getAnnounce(any()) } returns null
+            coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } returns true
+            var upsertAttempts = 0
+            coEvery { announceDao.upsertAnnounce(any()) } coAnswers {
+                upsertAttempts++
+                if (upsertAttempts == 1) throw IOException("transient storage failure")
+                Unit
+            }
+
+            val persisted =
+                persistenceManager.persistAnnounce(
+                    destinationHash = testDestinationHash,
+                    peerName = "Retry Peer",
+                    publicKey = testPublicKey,
+                    appData = null,
+                    hops = 1,
+                    timestamp = 777L,
+                    nodeType = "PEER",
+                    receivingInterface = "BLE",
+                    receivingInterfaceType = "BLE",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "a1b2c3d4",
+                    isPathResponse = false,
+                )
+
+            assertTrue(persisted)
+            assertEquals(2, upsertAttempts)
+            assertEquals(0, persistenceManager.announcePersistenceFailureCount)
+            coVerify(exactly = 2) { database.withTransaction<Unit>(any()) }
+            coVerify(exactly = 2) {
+                peerActivityDao.recordActivityOnce(
+                    eventId = "announce:a1b2c3d4",
+                    destinationHash = testDestinationHash,
+                    receivedAt = 777L,
+                    activityType = PeerActivityType.ANNOUNCE,
+                )
+            }
+            coVerify(exactly = 1) { peerIdentityDao.insertPeerIdentity(any()) }
+        }
+
+    @Test
+    fun `persistAnnounce bounds persistent after-write storage failure and records aggregate`() =
+        runTest {
+            coEvery { announceDao.getAnnounce(any()) } returns null
+            coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } returns true
+            var upsertAttempts = 0
+            coEvery { announceDao.upsertAnnounce(any()) } coAnswers {
+                upsertAttempts++
+                throw IOException("persistent storage failure")
+            }
+
+            val persisted =
+                persistenceManager.persistAnnounce(
+                    destinationHash = testDestinationHash,
+                    peerName = "Retry Peer",
+                    publicKey = testPublicKey,
+                    appData = null,
+                    hops = 1,
+                    timestamp = 888L,
+                    nodeType = "PEER",
+                    receivingInterface = "BLE",
+                    receivingInterfaceType = "BLE",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "d4c3b2a1",
+                    isPathResponse = false,
+                )
+
+            assertFalse(persisted)
+            assertEquals(3, upsertAttempts)
+            assertEquals(1, persistenceManager.announcePersistenceFailureCount)
+            coVerify(exactly = 3) { database.withTransaction<Unit>(any()) }
+            coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
+        }
+
+    @Test
+    fun `persistAnnounce cancels during the retry delay without another attempt`() =
+        runTest {
+            coEvery { announceDao.getAnnounce(any()) } returns null
+            coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } returns true
+            var upsertAttempts = 0
+            coEvery { announceDao.upsertAnnounce(any()) } coAnswers {
+                upsertAttempts++
+                throw IOException("transient storage failure")
+            }
+            val thrown = kotlinx.coroutines.CompletableDeferred<Throwable>()
+            val job =
+                launch {
+                    try {
+                        persistenceManager.persistAnnounce(
+                            destinationHash = testDestinationHash,
+                            peerName = "Cancel Retry Peer",
+                            publicKey = testPublicKey,
+                            appData = null,
+                            hops = 1,
+                            timestamp = 600L,
+                            nodeType = "PEER",
+                            receivingInterface = "BLE",
+                            receivingInterfaceType = "BLE",
+                            aspect = "lxmf.delivery",
+                            stampCost = null,
+                            stampCostFlexibility = null,
+                            peeringCost = null,
+                            propagationTransferLimitKb = null,
+                            announcePacketHash = "12345678",
+                            isPathResponse = false,
+                        )
+                    } catch (e: Throwable) {
+                        thrown.complete(e)
+                    }
+                }
+            runCurrent()
+            assertEquals(1, upsertAttempts)
+            job.cancel()
+            runCurrent()
+            assertTrue("Cancellation during retry delay must propagate", thrown.await() is CancellationException)
+            assertEquals(1, upsertAttempts)
+            assertEquals(0, persistenceManager.announcePersistenceFailureCount)
+            coVerify(exactly = 1) { database.withTransaction<Unit>(any()) }
+        }
+
+    @Test
+    fun `persistAnnounce propagates cancellation from a controllable DAO`() =
+        runTest {
+            coEvery { announceDao.getAnnounce(any()) } returns null
+            coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } returns true
+            coEvery { announceDao.upsertAnnounce(any()) } throws CancellationException("cancel while writing")
+
+            val thrown =
+                runCatching {
+                    persistenceManager.persistAnnounce(
+                        destinationHash = testDestinationHash,
+                        peerName = "Cancel Peer",
+                        publicKey = testPublicKey,
+                        appData = null,
+                        hops = 1,
+                        timestamp = 500L,
+                        nodeType = "PEER",
+                        receivingInterface = "BLE",
+                        receivingInterfaceType = "BLE",
+                        aspect = "lxmf.delivery",
+                        stampCost = null,
+                        stampCostFlexibility = null,
+                        peeringCost = null,
+                        propagationTransferLimitKb = null,
+                        announcePacketHash = "01020304",
+                        isPathResponse = false,
+                    )
+                }.exceptionOrNull()
+
+            assertTrue("CancellationException must propagate", thrown is CancellationException)
+            assertEquals("cancel while writing", thrown?.message)
+            coVerify(exactly = 1) { database.withTransaction<Unit>(any()) }
+            coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
+        }
+
+    @Suppress("LongMethod")
+    @Test
+    fun `collector skips failed first identity read then persists next event on same subscription`() =
+        runTest {
+            coEvery { announceDao.getAnnounce(any()) } returns null
+            coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } returns true
+            var identityReads = 0
+            coEvery { localIdentityDao.getActiveIdentitySync() } coAnswers {
+                identityReads++
+                if (identityReads == 1) {
+                    throw IOException("active identity read failed")
+                }
+                null
+            }
+
+            val announces = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 4)
+            val (backend, core) = announceBackend(announces)
+            val collector =
+                PeerActivityCollector(
+                    backend = backend,
+                    persistence = persistenceManager,
+                    notifier = mockk<ServiceMessageNotifier>(),
+                    now = { 500L },
+                )
+            val collectionJob = collector.start(this)
+            runCurrent()
+            assertEquals(1, announces.subscriptionCount.value)
+
+            val first = validAnnounceEvent(0x01, 0x11, "First Peer")
+            announces.emit(first)
+            runCurrent()
+
+            coVerify(exactly = 1) { database.withTransaction<Unit>(any()) }
+            assertEquals(1, persistenceManager.announcePersistenceFailureCount)
+            coVerify(exactly = 0) { announceDao.getAnnounce(any()) }
+            coVerify(exactly = 0) { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { announceDao.upsertAnnounce(any()) }
+            coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
+            assertEquals(1, announces.subscriptionCount.value)
+
+            val second = validAnnounceEvent(0x02, 0x22, "Second Peer")
+            announces.emit(second)
+            runCurrent()
+
+            val secondDestination = second.destinationHash.toHex()
+            coVerify(exactly = 1) {
+                peerActivityDao.recordActivityOnce(
+                    eventId = "announce:${second.announcePacketHash!!.toHex()}",
+                    destinationHash = secondDestination,
+                    receivedAt = 500L,
+                    activityType = PeerActivityType.ANNOUNCE,
+                )
+            }
+            coVerify(exactly = 1) {
+                announceDao.upsertAnnounce(
+                    match {
+                        it.destinationHash == secondDestination &&
+                            it.peerName == "Second Peer" &&
+                            it.lastSeenTimestamp == 500L &&
+                            it.computedIdentityHash == HashUtils.computeIdentityHash(second.identity.publicKey)
+                    },
+                )
+            }
+            coVerify(exactly = 1) {
+                announceDao.upsertInterfaceSighting(
+                    match { sighting ->
+                        sighting.destinationHash == secondDestination &&
+                            sighting.lastSeenTimestamp == 500L
+                    },
+                )
+            }
+            coVerify(exactly = 1) {
+                peerIdentityDao.insertPeerIdentity(
+                    match { identity ->
+                        identity.peerHash == HashUtils.computeIdentityHash(second.identity.publicKey) &&
+                            identity.lastSeenTimestamp == 500L
+                    },
+                )
+            }
+            assertEquals(2, identityReads)
+            assertEquals(1, announces.subscriptionCount.value)
+            coVerify(exactly = 1) { core.observeAnnounces() }
+            coVerify(exactly = 2) { database.withTransaction<Unit>(any()) }
+            assertEquals(1, persistenceManager.announcePersistenceFailureCount)
+            assertTrue(collectionJob.isActive)
+
+            collectionJob.cancel()
+            advanceUntilIdle()
+        }
+
+    @Suppress("LongMethod")
+    @Test
+    fun `collector cancellation unsubscribes the announce stream instead of being swallowed`() =
+        runTest {
+            coEvery { announceDao.getAnnounce(any()) } throws CancellationException("cancel collector")
+            coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } returns true
+
+            val announces = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 4)
+            val (backend, _) = announceBackend(announces)
+            val collector =
+                PeerActivityCollector(
+                    backend = backend,
+                    persistence = persistenceManager,
+                    notifier = mockk<ServiceMessageNotifier>(),
+                    now = { 500L },
+                )
+            val collectionJob = collector.start(this)
+            runCurrent()
+            assertEquals(1, announces.subscriptionCount.value)
+
+            announces.emit(validAnnounceEvent(0x03, 0x33, "Cancel Peer"))
+            runCurrent()
+            assertEquals(0, announces.subscriptionCount.value)
+
+            // The supervisor parent survives one child cancellation; the subscription
+            // count is the actual proof that cancellation propagated out of persistAnnounce.
+            assertTrue(collectionJob.isActive)
+            announces.emit(validAnnounceEvent(0x04, 0x44, "After Cancel"))
+            runCurrent()
+            coVerify(exactly = 1) { announceDao.getAnnounce(any()) }
+
+            collectionJob.cancel()
+            advanceUntilIdle()
+        }
+
+    @Test
+    fun `burst over sixty-four announcements reports upstream drops and commits separately`() =
+        runTest {
+            val attempts = 200
+            val announces = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 64)
+            val (backend, _) = announceBackend(announces)
+            val collector =
+                PeerActivityCollector(
+                    backend = backend,
+                    persistence = persistenceManager,
+                    notifier = mockk<ServiceMessageNotifier>(),
+                    now = { 500L },
+                )
+            val collectionJob = collector.start(this)
+            runCurrent()
+            assertEquals(1, announces.subscriptionCount.value)
+
+            val persistenceAttempts = AtomicInteger(0)
+            val activityAttempts = AtomicInteger(0)
+            val committedDestinations = mutableSetOf<String>()
+            val announceSlot = slot<AnnounceEntity>()
+            coEvery { announceDao.getAnnounce(any()) } coAnswers {
+                persistenceAttempts.incrementAndGet()
+                null
+            }
+            coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } coAnswers {
+                activityAttempts.incrementAndGet()
+                delay(5)
+                true
+            }
+            coEvery { announceDao.upsertAnnounce(capture(announceSlot)) } coAnswers {
+                committedDestinations.add(announceSlot.captured.destinationHash)
+                Unit
+            }
+
+            var acceptedByTryEmit = 0
+            var rejectedByTryEmit = 0
+            repeat(attempts) { index ->
+                val event = validAnnounceEvent(index, index, "Burst Peer $index")
+                if (announces.tryEmit(event)) {
+                    acceptedByTryEmit++
+                } else {
+                    rejectedByTryEmit++
+                }
+            }
+            advanceUntilIdle()
+
+            assertEquals(attempts, acceptedByTryEmit + rejectedByTryEmit)
+            assertEquals(64, acceptedByTryEmit)
+            assertEquals(136, rejectedByTryEmit)
+            assertEquals(1, announces.subscriptionCount.value)
+            assertEquals(64, persistenceAttempts.get())
+            assertEquals(64, activityAttempts.get())
+            assertEquals(64, committedDestinations.size)
+            coVerify(exactly = 64) { announceDao.upsertAnnounce(any()) }
+            coVerify(exactly = 64) { peerIdentityDao.insertPeerIdentity(any()) }
+
+            collectionJob.cancel()
+            advanceUntilIdle()
+        }
+
+    @Test
+    fun `zero-subscriber tryEmit accepts events while delivering none after subscribe`() =
+        runTest {
+            val announces = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 64)
+            var acceptedByTryEmit = 0
+            repeat(200) { index ->
+                if (announces.tryEmit(validAnnounceEvent(index, index, "Dropped Peer $index"))) {
+                    acceptedByTryEmit++
+                }
+            }
+            assertEquals(200, acceptedByTryEmit)
+            assertEquals(0, announces.subscriptionCount.value)
+
+            val received = mutableListOf<AnnounceEvent>()
+            val collectJob =
+                launch {
+                    announces.collect { received.add(it) }
+                }
+            runCurrent()
+            assertEquals(1, announces.subscriptionCount.value)
+            assertTrue(received.isEmpty())
+            collectJob.cancel()
+            advanceUntilIdle()
+        }
+
+    private fun validAnnounceEvent(
+        destinationByte: Int,
+        packetByte: Int,
+        displayName: String,
+    ) = AnnounceEvent(
+        destinationHash = ByteArray(16) { destinationByte.toByte() },
+        identity =
+            Identity(
+                hash = ByteArray(16) { (destinationByte + 0x20).toByte() },
+                publicKey = ByteArray(32) { (packetByte + it).toByte() },
+                privateKey = null,
+            ),
+        appData = null,
+        hops = 2,
+        timestamp = 500L,
+        nodeType = NodeType.PEER,
+        receivingInterface = "Bluetooth_LE",
+        aspect = "lxmf.delivery",
+        displayName = displayName,
+        announcePacketHash = ByteArray(4) { (packetByte + it).toByte() },
+        isPathResponse = false,
+    )
+
+    private fun announceBackend(announces: MutableSharedFlow<AnnounceEvent>): Pair<RnsBackend, RnsCore> {
+        val backend = mockk<RnsBackend>()
+        val core = mockk<RnsCore>()
+        val lxmf = mockk<RnsLxmf>()
+        val telemetry = mockk<RnsTelemetry>()
+        val transportAdmin = mockk<RnsTransportAdmin>()
+        every { backend.core } returns core
+        every { backend.lxmf } returns lxmf
+        every { backend.telemetry } returns telemetry
+        every { backend.transportAdmin } returns transportAdmin
+        every { core.observeAnnounces() } returns announces
+        every { core.observeLinks() } returns emptyFlow<LinkEvent>()
+        every { lxmf.observeMessages() } returns emptyFlow<ReceivedMessage>()
+        every { lxmf.observeDeliveryStatus() } returns emptyFlow<DeliveryStatusUpdate>()
+        every { telemetry.locationTelemetryFlow } returns MutableSharedFlow<LocationTelemetry>()
+        every { transportAdmin.reactionReceivedFlow } returns MutableSharedFlow<String>()
+        return backend to core
+    }
 
     @Test
     fun `persistAnnounce rejects empty validated public key before touching storage`() =

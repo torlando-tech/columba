@@ -4,34 +4,36 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import network.columba.app.data.db.entity.PeerActivityType
-import network.columba.app.rns.host.notifications.ServiceMessageNotifier
-import network.columba.app.rns.api.RnsBackend
-import network.columba.app.rns.api.RnsCore
-import network.columba.app.rns.api.RnsLxmf
-import network.columba.app.rns.api.RnsTelemetry
-import network.columba.app.rns.api.RnsTransportAdmin
+import network.columba.app.data.model.InterfaceType
 import network.columba.app.rns.api.model.AnnounceEvent
-import network.columba.app.rns.api.util.Aspects
-import network.columba.app.rns.api.model.DeliveryStatusUpdate
 import network.columba.app.rns.api.model.DeliveryStatus
+import network.columba.app.rns.api.model.DeliveryStatusUpdate
 import network.columba.app.rns.api.model.Identity
 import network.columba.app.rns.api.model.Link
 import network.columba.app.rns.api.model.LinkEvent
 import network.columba.app.rns.api.model.LocationTelemetry
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.rns.api.model.ReceivedMessage
-import network.columba.app.data.model.InterfaceType
-import org.msgpack.core.MessagePack
+import network.columba.app.rns.api.RnsBackend
+import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsLxmf
+import network.columba.app.rns.api.RnsTelemetry
+import network.columba.app.rns.api.RnsTransportAdmin
+import network.columba.app.rns.api.util.Aspects
+import network.columba.app.rns.host.notifications.ServiceMessageNotifier
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
+import org.msgpack.core.MessagePack
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PeerActivityCollectorTest {
@@ -84,7 +86,22 @@ class PeerActivityCollectorTest {
         coEvery { persistence.persistTelemetryActivity(any(), any(), any(), any()) } returns true
         coEvery {
             persistence.persistAnnounce(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
             )
         } returns true
 
@@ -120,6 +137,7 @@ class PeerActivityCollectorTest {
         announces.emit(propagationAnnounce(source, announcePublicKey))
         runCurrent()
 
+        val propagationTransferLimitSlot = slot<Int>()
         coVerify(exactly = 1) {
             persistence.persistAnnounce(
                 destinationHash = sourceHex(),
@@ -135,11 +153,12 @@ class PeerActivityCollectorTest {
                 stampCost = 16,
                 stampCostFlexibility = 3,
                 peeringCost = 18,
-                propagationTransferLimitKb = 256,
+                propagationTransferLimitKb = capture(propagationTransferLimitSlot),
                 announcePacketHash = "0a0b0c0d",
                 isPathResponse = false,
             )
         }
+        assertEquals(256, propagationTransferLimitSlot.captured)
 
         job.cancel()
         advanceUntilIdle()

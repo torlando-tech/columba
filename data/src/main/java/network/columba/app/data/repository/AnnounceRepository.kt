@@ -364,9 +364,6 @@ class AnnounceRepository
             propagationTransferLimitKb: Int? = null,
         ) {
             val normalizedHash = destinationHash.lowercase()
-            val existing = announceDao.getAnnounce(normalizedHash)
-            if (existing != null && timestamp <= existing.lastSeenTimestamp) return
-
             val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
             val canonicalInterfaceType =
                 declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
@@ -378,29 +375,21 @@ class AnnounceRepository
                     publicKey = publicKey,
                     appData = appData,
                     hops = hops,
-                    lastSeenTimestamp = existing?.lastSeenTimestamp ?: 0L,
+                    lastSeenTimestamp = 0L,
                     nodeType = nodeType,
                     receivingInterface = receivingInterface,
                     receivingInterfaceType = canonicalInterfaceType.storageName,
                     aspect = aspect,
-                    isFavorite = existing?.isFavorite ?: false,
-                    favoritedTimestamp = existing?.favoritedTimestamp,
+                    isFavorite = false,
+                    favoritedTimestamp = null,
                     stampCost = stampCost,
                     stampCostFlexibility = stampCostFlexibility,
                     peeringCost = peeringCost,
-                    propagationTransferLimitKb = propagationTransferLimitKb ?: existing?.propagationTransferLimitKb,
+                    propagationTransferLimitKb = propagationTransferLimitKb,
                     computedIdentityHash = HashUtils.computeIdentityHash(publicKey),
                 )
-            val sighting =
-                AnnounceInterfaceSightingEntity(
-                    destinationHash = normalizedHash,
-                    interfaceType = canonicalInterfaceType.storageName,
-                    receivingInterface = receivingInterface,
-                    lastSeenTimestamp = 0L,
-                    hops = hops,
-                )
+            entity.metadataObservationTimestamp = timestamp
             announceDao.upsertAnnounce(entity)
-            announceDao.upsertInterfaceSightingMetadata(sighting)
         }
 
         fun getRecentInterfaceSightings(destinationHash: String): Flow<List<AnnounceInterfaceSighting>> =

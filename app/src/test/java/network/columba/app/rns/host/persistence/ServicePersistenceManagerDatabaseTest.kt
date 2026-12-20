@@ -500,6 +500,9 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
             assertTrue(persist(3_000L, "aaaa", "Old Packet", 5, "Bluetooth_LE", 128))
             // A different but stale packet C also arrives after B; it must not erase B.
             assertTrue(persist(1_500L, "cccc", "Stale Packet", 7, "TCPClientInterface[Backbone]", 64))
+            assertTrue(database.peerActivityDao().hasEvent("announce:cccc"))
+            // Replaying C later must also stay stale because its event ID was recorded.
+            assertTrue(persist(3_000L, "cccc", "Stale Replay", 8, "TCPClientInterface[Backbone]", 32))
 
             val saved = announceDao.getAnnounce(destinationHash)
             assertNotNull(saved)

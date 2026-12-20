@@ -518,6 +518,54 @@ class AnnounceStreamViewModelDatabaseTest {
         return AppHarness(collector, notificationCalls)
     }
 
+    @Test
+    fun reviewStaleReplay() = runBlocking {
+        insertActiveIdentity()
+        val fresh = propagationAnnounceEvent(0x61, 0x11, 2000L)
+        val stale = propagationAnnounceEvent(0x61, 0x12, 1500L)
+        assertTrue(persistFromEvent(fresh))
+        assertTrue(persistFromEvent(stale))
+        assertTrue(persistFromEvent(stale.copy(timestamp = 3000L)))
+        assertEquals(2000L, serviceDb.peerActivityDao().getActivity(fresh.destinationHash.toHex())?.lastReceivedAt)
+    }
+
+    @Test
+    fun reviewInterleavedMetadata() = runBlocking {
+        insertActiveIdentity()
+        val first = propagationAnnounceEvent(0x61, 0x11, 1000L)
+        val fresh = propagationAnnounceEvent(0x61, 0x12, 3000L)
+        assertTrue(persistFromEvent(first))
+        val dao = appDb.announceDao()
+        val proxy = object : network.columba.app.data.db.dao.AnnounceDao by dao {
+            override suspend fun upsertAnnounce(announce: network.columba.app.data.db.entity.AnnounceEntity) {
+                assertTrue(persistFromEvent(fresh))
+                dao.upsertAnnounce(announce)
+            }
+        }
+        val destination = first.destinationHash.toHex()
+        AnnounceRepository(proxy).saveAnnounceMetadata(destination, "Path", PUBLIC_KEY, null, 4, 2000L, "PROPAGATION_NODE")
+        assertEquals(3000L, serviceDb.announceDao().getAnnounce(destination)?.lastSeenTimestamp)
+    }
+
+    @Test
+    fun reviewRecentFailure() = runBlocking {
+        insertActiveIdentity()
+        val now = System.currentTimeMillis()
+        val first = propagationAnnounceEvent(0x61, 0x11, now - 1000L)
+        val next = propagationAnnounceEvent(0x61, 0x12, now, propagationAppData("Beta", 512))
+        assertTrue(persistFromEvent(first))
+        val key = HashUtils.computeIdentityHash(PUBLIC_KEY)
+        installFailIdentityTrigger("review_fail", key)
+        assertFalse(persistFromEvent(next))
+        dropTrigger("review_fail")
+        val flow = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 4)
+        val harness = buildAppHarness(flow)
+        awaitFlowSubscription(flow)
+        flow.emit(next)
+        awaitEventually("fallback finished") { harness.notificationCalls.value == 1 }
+        assertEquals(512, serviceDb.announceDao().getAnnounce(first.destinationHash.toHex())?.propagationTransferLimitKb)
+    }
+
     @Suppress("LongMethod")
     @Test
     fun `service-only and active observers converge to identical state with no duplicate app writes`() =
@@ -858,7 +906,7 @@ class AnnounceStreamViewModelDatabaseTest {
         }
 
     @Test
-    fun `recent row failure keeps existing announce and fallback does not rescue newer sighting`() =
+    fun `recent row service failure lets fallback rescue newer announce metadata without service activity`() =
         runBlocking {
             insertActiveIdentity()
             val now = System.currentTimeMillis()
@@ -905,12 +953,16 @@ class AnnounceStreamViewModelDatabaseTest {
                 serviceDb.peerIdentityDao().getPeerIdentity(newIdentityHash)?.lastSeenTimestamp == now + 1L &&
                     harness.notificationCalls.value >= 1
             }
-            assertEquals(existing, serviceDb.announceDao().getAnnounce(destination))
-            assertEquals(now, serviceDb.announceDao().getAnnounce(destination)?.lastSeenTimestamp)
+            val rescued = serviceDb.announceDao().getAnnounce(destination)
+            assertEquals("Relay Beta", rescued?.peerName)
+            assertEquals(512, rescued?.propagationTransferLimitKb)
+            assertEquals(newIdentityHash, rescued?.computedIdentityHash)
+            assertEquals(now + 1L, rescued?.lastSeenTimestamp)
+            assertEquals(now, existing?.lastSeenTimestamp)
             val sightings =
                 serviceDb.announceDao().getRecentInterfaceSightings(destination, Long.MIN_VALUE).first()
             assertEquals(1, sightings.size)
-            assertEquals(now, sightings.single().lastSeenTimestamp)
+            assertEquals(now + 1L, sightings.single().lastSeenTimestamp)
             assertFalse(serviceDb.peerActivityDao().hasEvent(packetId(newEvent)))
             assertEquals(now, serviceDb.peerActivityDao().getActivity(destination)?.lastReceivedAt)
             assertEquals(now, serviceDb.peerIdentityDao().getPeerIdentity(oldIdentityHash)?.lastSeenTimestamp)

@@ -456,23 +456,25 @@ class ConversationRepository
             timestamp: Long = System.currentTimeMillis(),
         ) {
             try {
-                val existing = peerIdentityDao.getPeerIdentity(peerHash)
-                if (existing != null &&
-                    existing.lastSeenTimestamp > timestamp &&
-                    !existing.publicKey.contentEquals(publicKey)
-                ) {
-                    // A stale packet must not replace the identity of a newer sighting.
-                    return
+                database.withTransaction {
+                    val existing = peerIdentityDao.getPeerIdentity(peerHash)
+                    if (existing != null &&
+                        existing.lastSeenTimestamp > timestamp &&
+                        !existing.publicKey.contentEquals(publicKey)
+                    ) {
+                        // A stale packet must not replace the identity of a newer sighting.
+                        return@withTransaction
+                    }
+                    val peerIdentity =
+                        PeerIdentityEntity(
+                            peerHash = peerHash,
+                            publicKey = publicKey,
+                            lastSeenTimestamp =
+                                maxOf(timestamp, existing?.lastSeenTimestamp ?: Long.MIN_VALUE),
+                        )
+                    peerIdentityDao.insertPeerIdentity(peerIdentity)
+                    android.util.Log.d("ConversationRepository", "Stored public key for peer: $peerHash (${publicKey.size} bytes)")
                 }
-                val peerIdentity =
-                    PeerIdentityEntity(
-                        peerHash = peerHash,
-                        publicKey = publicKey,
-                        lastSeenTimestamp =
-                            maxOf(timestamp, existing?.lastSeenTimestamp ?: Long.MIN_VALUE),
-                    )
-                peerIdentityDao.insertPeerIdentity(peerIdentity)
-                android.util.Log.d("ConversationRepository", "Stored public key for peer: $peerHash (${publicKey.size} bytes)")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

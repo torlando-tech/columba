@@ -11,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.data.db.entity.PeerIdentityEntity
 import network.columba.app.data.di.DatabaseModule
 import network.columba.app.data.storage.AttachmentStorageManager
 import network.columba.app.domain.model.SignatureStatus
@@ -184,6 +185,56 @@ class ConversationRepositoryConcurrencyTest {
             assertEquals(original.identityHash, database.messageDao().getMessageById("no-active-identity", original.identityHash)?.identityHash)
         } finally {
             database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun `concurrent peer key updates never let a stale key overwrite a newer sighting`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "concurrent-peer-key-updates"
+        context.deleteDatabase(name)
+        val first = DatabaseModule.buildColumbaDatabase(context, name, multiInstanceInvalidation = false)
+        val second = DatabaseModule.buildColumbaDatabase(context, name, multiInstanceInvalidation = false)
+        try {
+            val peerHash = "peer-key"
+            val initialKey = ByteArray(64) { 1 }
+            val staleKey = ByteArray(64) { 2 }
+            val newerKey = ByteArray(64) { 3 }
+            first.peerIdentityDao().insertPeerIdentity(
+                PeerIdentityEntity(peerHash, initialKey, 1_000L),
+            )
+            val writers = listOf(repository(first, context), repository(second, context))
+            coroutineScope {
+                val start = CompletableDeferred<Unit>()
+                val updates =
+                    (0 until 16).map { index ->
+                        async(Dispatchers.Default) {
+                            start.await()
+                            if (index % 2 == 0) {
+                                writers[index % writers.size].updatePeerPublicKey(
+                                    peerHash,
+                                    staleKey,
+                                    timestamp = 1_500L,
+                                )
+                            } else {
+                                writers[index % writers.size].updatePeerPublicKey(
+                                    peerHash,
+                                    newerKey,
+                                    timestamp = 3_000L,
+                                )
+                            }
+                        }
+                    }
+                start.complete(Unit)
+                updates.awaitAll()
+            }
+            val saved = requireNotNull(first.peerIdentityDao().getPeerIdentity(peerHash))
+            assertArrayEquals(newerKey, saved.publicKey)
+            assertEquals(3_000L, saved.lastSeenTimestamp)
+        } finally {
+            first.close()
+            second.close()
             context.deleteDatabase(name)
         }
     }

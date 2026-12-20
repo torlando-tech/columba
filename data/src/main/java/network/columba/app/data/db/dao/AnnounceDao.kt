@@ -21,8 +21,52 @@ interface AnnounceDao {
      * the row is updated in place (updating the timestamp and other fields).
      * This implements the "move to top" behavior when a peer re-announces.
      */
+    suspend fun upsertAnnounce(announce: AnnounceEntity) {
+        val observationTimestamp = announce.metadataObservationTimestamp
+        if (observationTimestamp == null) {
+            upsertAnnounceRow(announce)
+            return
+        }
+        upsertAnnounceMetadata(announce, observationTimestamp)
+    }
+
+    /**
+     * Atomically apply a metadata-only observation: reject stale input against the
+     * latest committed row, merge favorites/learned fields, update the announce, and
+     * update the interface sighting metadata in one Room transaction.
+     */
+    @Transaction
+    suspend fun upsertAnnounceMetadata(
+        announce: AnnounceEntity,
+        observationTimestamp: Long,
+    ) {
+        val existing = getAnnounce(announce.destinationHash)
+        if (existing != null && observationTimestamp <= existing.lastSeenTimestamp) return
+        upsertAnnounceRow(
+            announce.copy(
+                lastSeenTimestamp = existing?.lastSeenTimestamp ?: announce.lastSeenTimestamp,
+                isFavorite = existing?.isFavorite ?: announce.isFavorite,
+                favoritedTimestamp = existing?.favoritedTimestamp ?: announce.favoritedTimestamp,
+                propagationTransferLimitKb = announce.propagationTransferLimitKb ?: existing?.propagationTransferLimitKb,
+            ),
+        )
+        val declaredInterfaceType = InterfaceType.fromName(announce.receivingInterfaceType)
+        val canonicalInterfaceType =
+            declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
+                ?: InterfaceType.fromName(announce.receivingInterface)
+        upsertInterfaceSightingMetadata(
+            AnnounceInterfaceSightingEntity(
+                destinationHash = announce.destinationHash,
+                interfaceType = canonicalInterfaceType.storageName,
+                receivingInterface = announce.receivingInterface,
+                lastSeenTimestamp = 0L,
+                hops = announce.hops,
+            ),
+        )
+    }
+
     @Upsert
-    suspend fun upsertAnnounce(announce: AnnounceEntity)
+    suspend fun upsertAnnounceRow(announce: AnnounceEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertInterfaceSighting(sighting: AnnounceInterfaceSightingEntity): Long
@@ -99,7 +143,7 @@ interface AnnounceDao {
     ) {
         val existing = getAnnounce(announce.destinationHash)
         if (existing == null || announce.lastSeenTimestamp > existing.lastSeenTimestamp) {
-            upsertAnnounce(
+            upsertAnnounceRow(
                 announce.copy(
                     isFavorite = existing?.isFavorite ?: announce.isFavorite,
                     favoritedTimestamp = existing?.favoritedTimestamp ?: announce.favoritedTimestamp,

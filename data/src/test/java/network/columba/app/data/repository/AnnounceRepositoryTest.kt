@@ -112,6 +112,82 @@ class AnnounceRepositoryTest {
         }
 
     @Test
+    fun metadataObservation_mergesFieldsWithoutAdvancingSightingOrRegressingNewerRow() =
+        runTest {
+            val destinationHash = "1234567890abcdef1234567890abcdef"
+            val now = System.currentTimeMillis()
+            saveTestAnnounce(destinationHash, "RNodeInterface[Radio]", now, hops = 2)
+            val dao = database.announceDao()
+            dao.updateFavoriteStatus(destinationHash, isFavorite = true, timestamp = now - 50)
+
+            repository.saveAnnounceMetadata(
+                destinationHash = destinationHash,
+                peerName = "Path Metadata",
+                publicKey = ByteArray(32) { (it + 1).toByte() },
+                appData = null,
+                hops = 4,
+                timestamp = now + 1_000,
+                nodeType = "PROPAGATION_NODE",
+                receivingInterface = "TCPClientInterface[Path]",
+                receivingInterfaceType = InterfaceType.TCP_CLIENT.storageName,
+                aspect = "lxmf.propagation",
+                propagationTransferLimitKb = 512,
+            )
+
+            val saved = requireNotNull(dao.getAnnounce(destinationHash))
+            assertEquals("Path Metadata", saved.peerName)
+            assertTrue(saved.isFavorite)
+            assertEquals(now - 50, saved.favoritedTimestamp)
+            assertEquals(512, saved.propagationTransferLimitKb)
+            assertEquals(now, saved.lastSeenTimestamp)
+            assertEquals(4, saved.hops)
+            assertEquals(InterfaceType.TCP_CLIENT.storageName, saved.receivingInterfaceType)
+            val sightings = dao.getRecentInterfaceSightings(destinationHash, 0L).first()
+            assertEquals(2, sightings.size)
+            val radioSighting = requireNotNull(sightings.firstOrNull { it.interfaceType == InterfaceType.RNODE.storageName })
+            assertEquals(now, radioSighting.lastSeenTimestamp)
+            val pathSighting = requireNotNull(sightings.firstOrNull { it.interfaceType == InterfaceType.TCP_CLIENT.storageName })
+            assertEquals(0L, pathSighting.lastSeenTimestamp)
+            assertEquals(4, pathSighting.hops)
+
+            repository.saveAnnounceMetadata(
+                destinationHash = destinationHash,
+                peerName = "Path Metadata Two",
+                publicKey = ByteArray(32) { (it + 1).toByte() },
+                appData = null,
+                hops = 3,
+                timestamp = now + 2_000,
+                nodeType = "PROPAGATION_NODE",
+                receivingInterface = "TCPClientInterface[Path]",
+                receivingInterfaceType = InterfaceType.TCP_CLIENT.storageName,
+                aspect = "lxmf.propagation",
+                propagationTransferLimitKb = null,
+            )
+            val merged = requireNotNull(dao.getAnnounce(destinationHash))
+            assertEquals("Path Metadata Two", merged.peerName)
+            assertEquals(512, merged.propagationTransferLimitKb)
+            assertEquals(now, merged.lastSeenTimestamp)
+
+            repository.saveAnnounceMetadata(
+                destinationHash = destinationHash,
+                peerName = "Stale Metadata",
+                publicKey = ByteArray(32) { 0x7F.toByte() },
+                appData = null,
+                hops = 1,
+                timestamp = now - 100,
+                nodeType = "PROPAGATION_NODE",
+                receivingInterface = "RNodeInterface[Stale]",
+                receivingInterfaceType = InterfaceType.RNODE.storageName,
+                aspect = "lxmf.propagation",
+                propagationTransferLimitKb = 64,
+            )
+            val afterStale = requireNotNull(dao.getAnnounce(destinationHash))
+            assertEquals("Path Metadata Two", afterStale.peerName)
+            assertEquals(512, afterStale.propagationTransferLimitKb)
+            assertEquals(now, afterStale.lastSeenTimestamp)
+        }
+
+    @Test
     fun staleSighting_isExcludedFromHistoryButFavoriteMatchesItsCurrentInterface() =
         runTest {
             val destinationHash = "fedcba9876543210fedcba9876543210"

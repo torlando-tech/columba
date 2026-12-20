@@ -15,6 +15,7 @@ import network.columba.app.data.db.entity.AnnounceEntity
 import network.columba.app.data.db.entity.AnnounceInterfaceSightingEntity
 import network.columba.app.data.db.entity.ConversationEntity
 import network.columba.app.data.db.entity.MessageEntity
+import network.columba.app.data.db.entity.PeerActivityEventEntity
 import network.columba.app.data.db.entity.PeerActivityType
 import network.columba.app.data.db.entity.PeerIconEntity
 import network.columba.app.data.db.entity.PeerIdentityEntity
@@ -191,6 +192,7 @@ class ServicePersistenceManager(
         var rejected: Boolean = false,
         var writesStarted: Boolean = false,
         var wroteAnyRow: Boolean = false,
+        var wroteAnnounceRow: Boolean = false,
     )
 
     private data class AnnounceAdmission(
@@ -328,10 +330,10 @@ class ServicePersistenceManager(
                 }
             Log.d(
                 TAG,
-                if (state.wroteAnyRow) {
-                    "Service persisted announce: ${normalizedHash.take(16)}"
-                } else {
-                    "Service skipped announce without a write: ${normalizedHash.take(16)}"
+                when {
+                    state.wroteAnnounceRow -> "Service persisted announce: ${normalizedHash.take(16)}"
+                    state.wroteAnyRow -> "Service recorded stale announce packet: ${normalizedHash.take(16)}"
+                    else -> "Service skipped announce without a write: ${normalizedHash.take(16)}"
                 },
             )
             AnnouncePersistAttempt(outcome)
@@ -373,6 +375,7 @@ class ServicePersistenceManager(
             state.writesStarted = true
             announceDao.upsertAnnounce(entity)
             state.wroteAnyRow = true
+            state.wroteAnnounceRow = true
         }
 
         val sighting =
@@ -387,10 +390,12 @@ class ServicePersistenceManager(
             state.writesStarted = true
             announceDao.upsertInterfaceSighting(sighting)
             state.wroteAnyRow = true
+            state.wroteAnnounceRow = true
         } else if (admission.metadataMayAdvance) {
             state.writesStarted = true
             announceDao.upsertInterfaceSightingMetadata(sighting)
             state.wroteAnyRow = true
+            state.wroteAnnounceRow = true
         }
 
         if (admission.metadataMayAdvance || admission.recordsInterfaceSighting) {
@@ -402,6 +407,7 @@ class ServicePersistenceManager(
                 recordsInterfaceSighting = admission.recordsInterfaceSighting,
             )
             state.wroteAnyRow = true
+            state.wroteAnnounceRow = true
         }
     }
 
@@ -414,7 +420,11 @@ class ServicePersistenceManager(
         val eligiblePacket = !input.isPathResponse && !input.announcePacketHash.isNullOrBlank()
         val stalePacket = eligiblePacket && existing != null && input.timestamp < existing.lastSeenTimestamp
         if (stalePacket) {
-            Log.d(TAG, "Ignoring stale announce packet: ${normalizedHash.take(16)}")
+            state.writesStarted = true
+            val eventId = "announce:${input.announcePacketHash.orEmpty()}"
+            val inserted = peerActivityDao.insertEventIfMissing(PeerActivityEventEntity(eventId.lowercase()))
+            state.wroteAnyRow = inserted != -1L
+            Log.d(TAG, "Ignoring stale announce packet without advancing activity: ${normalizedHash.take(16)}")
             return null
         }
         if (eligiblePacket) state.writesStarted = true

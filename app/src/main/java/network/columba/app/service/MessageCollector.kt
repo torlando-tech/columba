@@ -316,8 +316,15 @@ class MessageCollector
                             peerNames[peerHash] = peerName
                             Log.d(TAG, "Learned peer name for ${peerHash.take(16)}")
 
-                            // Update existing conversation with the new name
-                            conversationRepository.updatePeerName(peerHash, peerName)
+                            // Update existing conversation with the new name. A failed
+                            // conversation write must not terminate announce fallback.
+                            try {
+                                conversationRepository.updatePeerName(peerHash, peerName)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Could not update peer name for conversation (${peerHash.take(16)})", e)
+                            }
                         }
 
                         val existingAnnounce =
@@ -406,51 +413,40 @@ class MessageCollector
                                     Log.w(TAG, "Could not store public key for peer (${peerHash.take(16)})", e)
                                 }
 
-                                val fiveSecondsAgo = System.currentTimeMillis() - 5000
-                                val needsTransferLimitUpdate =
-                                    existingAnnounce != null &&
-                                        existingAnnounce.nodeType == "PROPAGATION_NODE" &&
-                                        existingAnnounce.propagationTransferLimitKb == null &&
-                                        parsedTransferLimitKb != null
-                                val alreadyPersistedRecently =
-                                    existingAnnounce != null &&
-                                        existingAnnounce.lastSeenTimestamp > fiveSecondsAgo &&
-                                        !needsTransferLimitUpdate
-                                if (alreadyPersistedRecently) {
-                                    Log.d(TAG, "Announce already persisted by service: ${peerHash.take(16)}")
-                                } else {
-                                    try {
-                                        announceRepository.saveAnnounce(
-                                            destinationHash = peerHash,
-                                            peerName = effectivePeerName,
-                                            publicKey = publicKey,
-                                            appData = appData,
-                                            hops = announce.hops,
-                                            timestamp = announce.timestamp,
-                                            nodeType = announce.nodeType.name,
-                                            receivingInterface = announce.receivingInterface,
-                                            receivingInterfaceType =
-                                                InterfaceType.fromName(announce.receivingInterface).storageName,
-                                            aspect = announce.aspect,
-                                            stampCost = announce.stampCost,
-                                            stampCostFlexibility = announce.stampCostFlexibility,
-                                            peeringCost = announce.peeringCost,
-                                            propagationTransferLimitKb = effectiveTransferLimitKb,
-                                        )
-                                        Log.d(
-                                            TAG,
-                                            "Persisted announce to database (fallback): ${peerHash.take(16)}" +
-                                                if (parsedTransferLimitKb != null) {
-                                                    " (transfer limit: ${parsedTransferLimitKb}KB)"
-                                                } else {
-                                                    ""
-                                                },
-                                        )
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        Log.e(TAG, "Failed to persist announce to database (fallback)", e)
-                                    }
+                                // Exact packet admission plus the repository's transactional
+                                // freshness check avoids duplicate or stale writes without a
+                                // wall-clock heuristic that would lose legitimate updates.
+                                try {
+                                    announceRepository.saveAnnounce(
+                                        destinationHash = peerHash,
+                                        peerName = effectivePeerName,
+                                        publicKey = publicKey,
+                                        appData = appData,
+                                        hops = announce.hops,
+                                        timestamp = announce.timestamp,
+                                        nodeType = announce.nodeType.name,
+                                        receivingInterface = announce.receivingInterface,
+                                        receivingInterfaceType =
+                                            InterfaceType.fromName(announce.receivingInterface).storageName,
+                                        aspect = announce.aspect,
+                                        stampCost = announce.stampCost,
+                                        stampCostFlexibility = announce.stampCostFlexibility,
+                                        peeringCost = announce.peeringCost,
+                                        propagationTransferLimitKb = effectiveTransferLimitKb,
+                                    )
+                                    Log.d(
+                                        TAG,
+                                        "Persisted announce to database (fallback): ${peerHash.take(16)}" +
+                                            if (parsedTransferLimitKb != null) {
+                                                " (transfer limit: ${parsedTransferLimitKb}KB)"
+                                            } else {
+                                                ""
+                                            },
+                                    )
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Failed to persist announce to database (fallback)", e)
                                 }
                             }
                         }

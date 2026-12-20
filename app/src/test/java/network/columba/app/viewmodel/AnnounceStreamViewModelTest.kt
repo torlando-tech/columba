@@ -132,7 +132,6 @@ class AnnounceStreamViewModelTest {
         every { announceRepository.getAnnouncesByTypes(any()) } returns flowOf(emptyList())
         every { announceRepository.getAnnouncesPaged(any(), any(), any()) } returns flowOf(PagingData.empty())
         every { announceRepository.getAnnounceCountFlow() } returns flowOf(0)
-        coEvery { announceRepository.saveAnnounce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } just Runs
         coEvery { announceRepository.getAnnounceCount() } returns 0
         coEvery { announceRepository.countReachableAnnounces(any()) } returns 0
         coEvery { announceRepository.deleteAllAnnouncesExceptContacts(any()) } just Runs
@@ -262,12 +261,26 @@ class AnnounceStreamViewModelTest {
             verify(exactly = 0) { reticulumProtocol.observeAnnounces() }
         }
 
+    @Suppress("SleepInsteadOfDelay") // Room-style IO dispatcher is not controlled by the test scheduler
     @Test
-    fun `processes announces and saves to database`() =
+    fun `announce observation dirties reachable refresh without repository writes`() =
         runTest {
-            // Setup: Start with READY status
+            AnnounceStreamViewModel.updateIntervalMs = 100L
             networkStatusFlow.value = NetworkStatus.READY
-            coEvery { announceRepository.getAnnounceCount() } returns 1
+            val pathTableCalls = AtomicInteger(0)
+            val countCalls = AtomicInteger(0)
+            val firstCount = CountDownLatch(1)
+            val secondCount = CountDownLatch(1)
+            coEvery { reticulumProtocol.getPathTableHashes() } answers {
+                pathTableCalls.incrementAndGet()
+                listOf("reachable-peer")
+            }
+            coEvery { announceRepository.countReachableAnnounces(listOf("reachable-peer")) } answers {
+                val count = countCalls.incrementAndGet()
+                if (count == 1) firstCount.countDown()
+                if (count == 2) secondCount.countDown()
+                count
+            }
 
             viewModel =
                 AnnounceStreamViewModel(
@@ -279,42 +292,48 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
-            advanceUntilIdle()
 
-            // Emit an announce
-            announceFlow.emit(testAnnounce)
-            advanceUntilIdle()
-
-            // Verify: Announce was saved to database with correct parameters
-            val savedAnnounce = slot<String>()
-            coVerify {
-                announceRepository.saveAnnounce(
-                    destinationHash = capture(savedAnnounce),
-                    peerName = any(),
-                    publicKey = testIdentity.publicKey,
-                    appData = testAnnounce.appData,
-                    hops = 2,
-                    timestamp = 1000L,
-                    nodeType = "NODE",
-                    receivingInterface = "ble0",
-                    receivingInterfaceType = "BLE",
-                    aspect = any(),
-                    stampCost = any(),
-                    stampCostFlexibility = any(),
-                    peeringCost = any(),
-                )
+            fun waitUntil(
+                condition: () -> Boolean,
+                message: String,
+            ) {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                while (!condition() && System.nanoTime() < deadline) {
+                    testScheduler.runCurrent()
+                    Thread.sleep(5)
+                }
+                assertTrue(message, condition())
             }
-            assertTrue("Destination hash should start with 'abab'", savedAnnounce.captured.startsWith("abab"))
+
+            try {
+                runCurrent()
+                waitUntil({ viewModel.reachableAnnounceCount.value == 1 }, "initial reachable refresh must publish")
+                assertTrue(firstCount.await(1L, TimeUnit.SECONDS))
+
+                announceFlow.emit(testAnnounce)
+                runCurrent()
+                advanceTimeBy(100L)
+
+                waitUntil({ viewModel.reachableAnnounceCount.value == 2 }, "announce must dirty reachable refresh")
+                assertTrue(secondCount.await(1L, TimeUnit.SECONDS))
+                assertEquals(2, pathTableCalls.get())
+                coVerify(exactly = 2) { announceRepository.countReachableAnnounces(listOf("reachable-peer")) }
+                coVerify(exactly = 0) {
+                    announceRepository.saveAnnounce(
+                        any(), any(), any(), any(), any(), any(), any(),
+                        any(), any(), any(), any(), any(), any(),
+                    )
+                }
+            } finally {
+                viewModel.viewModelScope.cancel()
+                runCurrent()
+            }
         }
 
     @Test
-    fun `processes multiple announces sequentially`() =
+    fun `announce burst keeps live observation without forcing a paging refresh`() =
         runTest {
             networkStatusFlow.value = NetworkStatus.READY
-            var saveCount = 0
-            coEvery {
-                announceRepository.saveAnnounce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
-            } answers { saveCount++ }
 
             viewModel =
                 AnnounceStreamViewModel(
@@ -328,7 +347,10 @@ class AnnounceStreamViewModelTest {
                 )
             advanceUntilIdle()
 
-            // Emit multiple announces
+            val initialPage = viewModel.announces.first()
+            advanceUntilIdle()
+            assertNotNull(initialPage)
+
             val announce2 =
                 testAnnounce.copy(
                     destinationHash = ByteArray(16) { 0xCD.toByte() },
@@ -347,20 +369,31 @@ class AnnounceStreamViewModelTest {
             announceFlow.emit(announce3)
             advanceUntilIdle()
 
-            // Verify all announces were saved
-            assertEquals("Count should reflect 3 saved announces", 3, saveCount)
-            coVerify(exactly = 3) {
-                announceRepository.saveAnnounce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            verify(exactly = 1) {
+                announceRepository.getAnnouncesPaged(listOf("PEER"), "", emptyList())
+            }
+            coVerify(exactly = 0) {
+                announceRepository.saveAnnounce(
+                    any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(),
+                )
             }
         }
 
     @Test
-    fun `handles database save errors gracefully`() =
+    fun `repository write errors do not affect announce observation or paging`() =
         runTest {
             networkStatusFlow.value = NetworkStatus.READY
+            val writeAttempts = AtomicInteger(0)
             coEvery {
-                announceRepository.saveAnnounce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
-            } throws Exception("Database error")
+                announceRepository.saveAnnounce(
+                    any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(),
+                )
+            } answers {
+                writeAttempts.incrementAndGet()
+                throw Exception("Database error")
+            }
 
             viewModel =
                 AnnounceStreamViewModel(
@@ -374,17 +407,15 @@ class AnnounceStreamViewModelTest {
                 )
             advanceUntilIdle()
 
-            // Emit an announce - should not crash
             announceFlow.emit(testAnnounce)
             advanceUntilIdle()
 
-            // Verify: saveAnnounce was attempted
-            coVerify {
-                announceRepository.saveAnnounce(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            assertEquals(0, writeAttempts.get())
+            assertNotNull(viewModel.announces.first())
+            verify(exactly = 1) {
+                announceRepository.getAnnouncesPaged(listOf("PEER"), "", emptyList())
             }
-
-            // ViewModel should still be functioning
-            assertNotNull(viewModel)
+            coVerify(exactly = 0) { announceRepository.getAnnounce(any()) }
         }
 
     @Test
@@ -445,10 +476,9 @@ class AnnounceStreamViewModelTest {
         }
 
     @Test
-    fun `extractsPeerName from announce appData`() =
+    fun `announce appData is not parsed or persisted by discovery screen`() =
         runTest {
             networkStatusFlow.value = NetworkStatus.READY
-
             val announceWithName =
                 testAnnounce.copy(
                     appData = "MyCustomNode".toByteArray(),
@@ -469,26 +499,17 @@ class AnnounceStreamViewModelTest {
             announceFlow.emit(announceWithName)
             advanceUntilIdle()
 
-            // Capture the appData passed to verify it matches what we emitted
-            val capturedAppData = slot<ByteArray?>()
-            coVerify {
+            assertNotNull(viewModel.announces.first())
+            verify(exactly = 1) {
+                announceRepository.getAnnouncesPaged(listOf("PEER"), "", emptyList())
+            }
+            coVerify(exactly = 0) {
                 announceRepository.saveAnnounce(
-                    destinationHash = any(),
-                    peerName = any(), // AppDataParser will extract this
-                    publicKey = any(),
-                    appData = captureNullable(capturedAppData),
-                    hops = any(),
-                    timestamp = any(),
-                    nodeType = any(),
-                    receivingInterface = any(),
-                    receivingInterfaceType = any(),
-                    aspect = any(),
-                    stampCost = any(),
-                    stampCostFlexibility = any(),
-                    peeringCost = any(),
+                    any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(),
                 )
             }
-            assertEquals("AppData should be passed through", "MyCustomNode", capturedAppData.captured?.let { String(it) })
+            coVerify(exactly = 0) { announceRepository.getAnnounce(any()) }
         }
 
     @Test

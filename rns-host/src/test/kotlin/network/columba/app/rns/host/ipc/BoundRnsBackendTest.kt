@@ -158,6 +158,31 @@ class BoundRnsBackendTest {
     }
 
     @Test
+    fun `BoundRnsCore observeAnnounces follows rebinds and delivers from new backend`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val core = BoundRnsCore(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend()
+            val second = FakeRnsBackend()
+            val firstEvent = announceEvent(0x11)
+            val secondEvent = announceEvent(0x22)
+
+            core.observeAnnounces().test {
+                flow.value = first
+                advanceUntilIdle()
+                first.coreFake.announceEmitter.emit(firstEvent)
+                assertEquals(firstEvent, awaitItem())
+
+                flow.value = second
+                advanceUntilIdle()
+                second.coreFake.announceEmitter.emit(secondEvent)
+                assertEquals(secondEvent, awaitItem())
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
     fun `BoundRnsTransportAdmin fire-and-forget mutator reaches bound backend`() = runTest {
         val flow = MutableStateFlow<RnsBackend?>(null)
         // Use a scope bound to the test's scheduler. backgroundScope is convenient
@@ -229,6 +254,21 @@ class BoundRnsBackendTest {
         }
     }
 
+    private fun announceEvent(destinationByte: Int): AnnounceEvent =
+        AnnounceEvent(
+            destinationHash = ByteArray(16) { destinationByte.toByte() },
+            identity =
+                Identity(
+                    hash = ByteArray(16) { (destinationByte + 1).toByte() },
+                    publicKey = ByteArray(32) { (destinationByte + 2).toByte() },
+                    privateKey = null,
+                ),
+            appData = null,
+            hops = 2,
+            timestamp = destinationByte.toLong(),
+            receivingInterface = "BLE",
+        )
+
     private companion object {
         val REFERENCE_CONFIG = ReticulumConfig(
             storagePath = "/tmp/test",
@@ -268,6 +308,7 @@ class BoundRnsBackendTest {
     private class FakeRnsCore : RnsCore {
         var initializeCalls = 0
         val networkStatusEmitter = MutableStateFlow<NetworkStatus>(NetworkStatus.INITIALIZING)
+        val announceEmitter = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 4)
 
         override suspend fun initialize(config: ReticulumConfig): Result<Unit> {
             initializeCalls++
@@ -306,7 +347,8 @@ class BoundRnsBackendTest {
         override suspend fun establishConversationLink(destinationHash: ByteArray, timeoutSeconds: Float): Result<ConversationLinkResult> = error("not used")
         override suspend fun closeConversationLink(destinationHash: ByteArray) = Result.success(false)
         override suspend fun getConversationLinkStatus(destinationHash: ByteArray): ConversationLinkResult = error("not used")
-        override fun observeAnnounces() = kotlinx.coroutines.flow.emptyFlow<AnnounceEvent>()
+
+        override fun observeAnnounces(): SharedFlow<AnnounceEvent> = announceEmitter.asSharedFlow()
         override suspend fun restorePeerIdentities(peerIdentities: List<Pair<String, ByteArray>>) = Result.success(0)
         override suspend fun restoreAnnounceIdentities(announces: List<Pair<String, ByteArray>>) = Result.success(0)
         override suspend fun blockDestination(destinationHashHex: String) = Result.success(Unit)

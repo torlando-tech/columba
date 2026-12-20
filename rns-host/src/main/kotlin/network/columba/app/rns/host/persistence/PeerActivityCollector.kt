@@ -13,6 +13,7 @@ import network.columba.app.rns.api.model.LinkEvent
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.rns.api.util.AppDataParser
 import network.columba.app.rns.api.util.Aspects
+import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import network.columba.app.rns.host.notifications.ServiceMessageNotifier
 import network.columba.app.rns.host.util.PeerNameResolver
 import org.json.JSONObject
@@ -126,7 +127,7 @@ class PeerActivityCollector(
                 announce.aspect == Aspects.LXMF_PROPAGATION
         val propagationTransferLimitKb =
             if (isPropagationNode) {
-                AppDataParser.parsePropagationTransferLimitKb(announce.appData)
+                PropagationTransferLimitParser.parsePropagationTransferLimitKb(announce.appData)
             } else {
                 null
             }

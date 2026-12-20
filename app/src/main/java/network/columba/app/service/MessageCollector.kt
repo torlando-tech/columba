@@ -38,6 +38,7 @@ import network.columba.app.rns.api.model.IconAppearance
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.rns.api.util.AppDataParser
 import network.columba.app.rns.api.util.Aspects
+import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import network.columba.app.rns.api.util.ThreadFieldCodec
 import network.columba.app.rns.api.util.toHex
 import network.columba.app.rns.host.util.PeerNameResolver
@@ -347,7 +348,7 @@ class MessageCollector
                                 announce.aspect == Aspects.LXMF_PROPAGATION
                         val parsedTransferLimitKb =
                             if (isPropagationNode) {
-                                AppDataParser.parsePropagationTransferLimitKb(appData)
+                                PropagationTransferLimitParser.parsePropagationTransferLimitKb(appData)
                             } else {
                                 null
                             }

@@ -78,6 +78,7 @@ import network.columba.app.rns.api.model.NodeType
 import network.columba.app.rns.api.model.ReceivedMessage
 import network.columba.app.rns.api.util.AppDataParser
 import network.columba.app.rns.api.util.Aspects
+import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import network.columba.app.rns.api.util.toHex
 import network.columba.app.rns.host.di.ServiceDatabaseProvider
 import network.columba.app.rns.host.notifications.ServiceMessageNotifier
@@ -399,7 +400,7 @@ class AnnounceStreamViewModelDatabaseTest {
             event.nodeType == NodeType.PROPAGATION_NODE || event.aspect == Aspects.LXMF_PROPAGATION
         val transferLimitKb =
             if (isPropagationNode) {
-                AppDataParser.parsePropagationTransferLimitKb(event.appData)
+                PropagationTransferLimitParser.parsePropagationTransferLimitKb(event.appData)
             } else {
                 null
             }

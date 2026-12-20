@@ -16,42 +16,42 @@ import org.robolectric.RobolectricTestRunner
 class AppDataParserTransferLimitTest {
     @Test
     fun `null empty short and non-array payloads return null`() {
-        assertNull(AppDataParser.parsePropagationTransferLimitKb(null))
-        assertNull(AppDataParser.parsePropagationTransferLimitKb(ByteArray(0)))
+        assertNull(PropagationTransferLimitParser.parsePropagationTransferLimitKb(null))
+        assertNull(PropagationTransferLimitParser.parsePropagationTransferLimitKb(ByteArray(0)))
 
         val shortArray = packArray(3) {
             it.packInt(0)
             it.packInt(12345)
             it.packInt(256)
         }
-        assertNull(AppDataParser.parsePropagationTransferLimitKb(shortArray))
+        assertNull(PropagationTransferLimitParser.parsePropagationTransferLimitKb(shortArray))
 
         val nonArrayPacker = MessagePack.newDefaultBufferPacker()
         nonArrayPacker.packString("not-an-array")
         val nonArray = nonArrayPacker.toByteArray()
         nonArrayPacker.close()
-        assertNull(AppDataParser.parsePropagationTransferLimitKb(nonArray))
+        assertNull(PropagationTransferLimitParser.parsePropagationTransferLimitKb(nonArray))
     }
 
     @Test
     fun `integer and float field 3 values keep KB units`() {
         val integerPayload = propagationArray { it.packInt(256) }
-        assertEquals(256, AppDataParser.parsePropagationTransferLimitKb(integerPayload))
+        assertEquals(256, PropagationTransferLimitParser.parsePropagationTransferLimitKb(integerPayload))
 
         val floatPayload = propagationArray { it.packDouble(256.75) }
-        assertEquals(256, AppDataParser.parsePropagationTransferLimitKb(floatPayload))
+        assertEquals(256, PropagationTransferLimitParser.parsePropagationTransferLimitKb(floatPayload))
 
         val largerPayload = propagationArray { it.packDouble(25600.0) }
-        assertEquals(25600, AppDataParser.parsePropagationTransferLimitKb(largerPayload))
+        assertEquals(25600, PropagationTransferLimitParser.parsePropagationTransferLimitKb(largerPayload))
     }
 
     @Test
     fun `wrong type and malformed msgpack fail closed`() {
         val wrongType = propagationArray { it.packString("256") }
-        assertNull(AppDataParser.parsePropagationTransferLimitKb(wrongType))
+        assertNull(PropagationTransferLimitParser.parsePropagationTransferLimitKb(wrongType))
 
         val malformed = byteArrayOf(0x93.toByte(), 0xc1.toByte())
-        assertNull(AppDataParser.parsePropagationTransferLimitKb(malformed))
+        assertNull(PropagationTransferLimitParser.parsePropagationTransferLimitKb(malformed))
     }
 
     private fun propagationArray(packLimit: (MessagePacker) -> Unit): ByteArray =

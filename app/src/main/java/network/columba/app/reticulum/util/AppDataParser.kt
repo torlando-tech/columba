@@ -1,6 +1,7 @@
 package network.columba.app.reticulum.util
 
 import android.util.Log
+import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import org.msgpack.core.MessagePack
 import org.msgpack.value.ValueType
 
@@ -122,7 +123,7 @@ object AppDataParser {
         Log.d(TAG, "Propagation node array has ${array.size} elements")
 
         val transferLimitKb =
-            network.columba.app.rns.api.util.AppDataParser.parsePropagationTransferLimitKb(appData)
+            PropagationTransferLimitParser.parsePropagationTransferLimitKb(appData)
         val name = extractNodeName(array)
 
         unpacker.close()

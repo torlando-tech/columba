@@ -119,30 +119,6 @@ object AppDataParser {
         return null
     }
 
-    /**
-     * Per-message transfer limit (KB) from propagation-node announce index 3.
-     *
-     * Accepts msgpack integers or floats and fails closed to null for missing,
-     * wrong-typed, or malformed payloads.
-     */
-    fun parsePropagationTransferLimitKb(appData: ByteArray?): Int? {
-        if (appData == null || appData.isEmpty()) return null
-        return try {
-            val topLevel = MessagePack.newDefaultUnpacker(appData).use { it.unpackValue() }
-            val array = topLevel.takeIf { it.isArrayValue }?.asArrayValue() ?: return null
-            if (array.size() <= PROPAGATION_TRANSFER_LIMIT_INDEX) return null
-            val limitValue = array.get(PROPAGATION_TRANSFER_LIMIT_INDEX)
-            when {
-                limitValue.isIntegerValue -> limitValue.asIntegerValue().toInt()
-                limitValue.isFloatValue -> limitValue.asFloatValue().toDouble().toInt()
-                else -> null
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to parse propagation transfer limit: ${e.message}")
-            null
-        }
-    }
-
     fun parsePropagationStampMeta(appData: ByteArray): Triple<Int?, Int?, Int?>? =
         try {
             val unpacker =
@@ -164,7 +140,6 @@ object AppDataParser {
             null
         }
 
-    private const val PROPAGATION_TRANSFER_LIMIT_INDEX = 3
     private const val PN_META_VERSION_KEY = 0x00
     private const val PN_META_IMPL_NAME_KEY = 0xFE
     private const val LXMD_IMPLEMENTATION_NAME = "lxmd"

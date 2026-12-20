@@ -4,6 +4,8 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import network.columba.app.data.db.dao.AnnounceArrivalMarker
 import network.columba.app.data.db.dao.AnnounceDao
 import network.columba.app.data.db.entity.AnnounceEntity
@@ -11,8 +13,7 @@ import network.columba.app.data.db.entity.AnnounceInterfaceSightingEntity
 import network.columba.app.data.model.EnrichedAnnounce
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.util.HashUtils
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import network.columba.app.data.util.PeerNameFallback
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -289,7 +290,7 @@ class AnnounceRepository
         @Suppress("LongParameterList")
         suspend fun saveAnnounce(
             destinationHash: String,
-            peerName: String,
+            peerName: String?,
             publicKey: ByteArray,
             appData: ByteArray?,
             hops: Int,
@@ -304,17 +305,11 @@ class AnnounceRepository
             propagationTransferLimitKb: Int? = null,
         ) {
             val normalizedHash = destinationHash.lowercase()
-            // Preserve favorite status if announce already exists
-            // Note: Icons are stored separately in peer_icons table (from LXMF messages)
-            val existing = announceDao.getAnnounce(normalizedHash)
-
-            val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
-            val canonicalInterfaceType =
-                declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
-                    ?: InterfaceType.fromName(receivingInterface)
+            // Favorite status is preserved inside the DAO transaction against the latest row.
+            val canonicalInterfaceType = canonicalInterfaceType(receivingInterfaceType, receivingInterface)
             val entity =
-                AnnounceEntity(
-                    destinationHash = normalizedHash,
+                buildAnnounceEntity(
+                    normalizedHash = normalizedHash,
                     peerName = peerName,
                     publicKey = publicKey,
                     appData = appData,
@@ -322,15 +317,12 @@ class AnnounceRepository
                     lastSeenTimestamp = timestamp,
                     nodeType = nodeType,
                     receivingInterface = receivingInterface,
-                    receivingInterfaceType = canonicalInterfaceType.storageName,
+                    canonicalInterfaceType = canonicalInterfaceType,
                     aspect = aspect,
-                    isFavorite = existing?.isFavorite ?: false,
-                    favoritedTimestamp = existing?.favoritedTimestamp,
                     stampCost = stampCost,
                     stampCostFlexibility = stampCostFlexibility,
                     peeringCost = peeringCost,
                     propagationTransferLimitKb = propagationTransferLimitKb,
-                    computedIdentityHash = HashUtils.computeIdentityHash(publicKey),
                 )
             val sighting =
                 AnnounceInterfaceSightingEntity(
@@ -340,7 +332,7 @@ class AnnounceRepository
                     lastSeenTimestamp = timestamp,
                     hops = hops,
                 )
-            announceDao.upsertAnnounceWithSighting(entity, sighting)
+            announceDao.upsertAnnounceWithSighting(entity, sighting, peerName)
         }
 
         /**
@@ -351,7 +343,7 @@ class AnnounceRepository
         @Suppress("LongParameterList")
         suspend fun saveAnnounceMetadata(
             destinationHash: String,
-            peerName: String,
+            peerName: String?,
             publicKey: ByteArray,
             appData: ByteArray?,
             hops: Int,
@@ -364,15 +356,10 @@ class AnnounceRepository
             stampCostFlexibility: Int? = null,
             peeringCost: Int? = null,
             propagationTransferLimitKb: Int? = null,
-        ) {
-            val normalizedHash = destinationHash.lowercase()
-            val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
-            val canonicalInterfaceType =
-                declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
-                    ?: InterfaceType.fromName(receivingInterface)
-            val entity =
-                AnnounceEntity(
-                    destinationHash = normalizedHash,
+        ): Unit =
+            announceDao.upsertAnnounceMetadata(
+                buildAnnounceEntity(
+                    normalizedHash = destinationHash.lowercase(),
                     peerName = peerName,
                     publicKey = publicKey,
                     appData = appData,
@@ -380,19 +367,62 @@ class AnnounceRepository
                     lastSeenTimestamp = 0L,
                     nodeType = nodeType,
                     receivingInterface = receivingInterface,
-                    receivingInterfaceType = canonicalInterfaceType.storageName,
+                    canonicalInterfaceType = canonicalInterfaceType(receivingInterfaceType, receivingInterface),
                     aspect = aspect,
-                    isFavorite = false,
-                    favoritedTimestamp = null,
                     stampCost = stampCost,
                     stampCostFlexibility = stampCostFlexibility,
                     peeringCost = peeringCost,
                     propagationTransferLimitKb = propagationTransferLimitKb,
-                    computedIdentityHash = HashUtils.computeIdentityHash(publicKey),
-                )
-            entity.metadataObservationTimestamp = timestamp
-            announceDao.upsertAnnounce(entity)
+                ),
+                timestamp,
+                peerName,
+            )
+
+        private fun canonicalInterfaceType(
+            receivingInterfaceType: String?,
+            receivingInterface: String?,
+        ): InterfaceType {
+            val declaredInterfaceType = InterfaceType.fromName(receivingInterfaceType)
+            return declaredInterfaceType.takeUnless { it == InterfaceType.UNKNOWN }
+                ?: InterfaceType.fromName(receivingInterface)
         }
+
+        @Suppress("LongParameterList")
+        private fun buildAnnounceEntity(
+            normalizedHash: String,
+            peerName: String?,
+            publicKey: ByteArray,
+            appData: ByteArray?,
+            hops: Int,
+            lastSeenTimestamp: Long,
+            nodeType: String,
+            receivingInterface: String?,
+            canonicalInterfaceType: InterfaceType,
+            aspect: String?,
+            stampCost: Int?,
+            stampCostFlexibility: Int?,
+            peeringCost: Int?,
+            propagationTransferLimitKb: Int?,
+        ): AnnounceEntity =
+            AnnounceEntity(
+                destinationHash = normalizedHash,
+                peerName = peerName ?: PeerNameFallback.formatHashAsFallback(normalizedHash),
+                publicKey = publicKey,
+                appData = appData,
+                hops = hops,
+                lastSeenTimestamp = lastSeenTimestamp,
+                nodeType = nodeType,
+                receivingInterface = receivingInterface,
+                receivingInterfaceType = canonicalInterfaceType.storageName,
+                aspect = aspect,
+                isFavorite = false,
+                favoritedTimestamp = null,
+                stampCost = stampCost,
+                stampCostFlexibility = stampCostFlexibility,
+                peeringCost = peeringCost,
+                propagationTransferLimitKb = propagationTransferLimitKb,
+                computedIdentityHash = HashUtils.computeIdentityHash(publicKey),
+            )
 
         fun getRecentInterfaceSightings(destinationHash: String): Flow<List<AnnounceInterfaceSighting>> =
             announceDao

@@ -500,7 +500,10 @@ class AnnounceStreamViewModelDatabaseTest {
         return job
     }
 
-    private fun buildAppHarness(announceFlow: MutableSharedFlow<AnnounceEvent>): AppHarness {
+    private fun buildAppHarness(
+        announceFlow: MutableSharedFlow<AnnounceEvent>,
+        announceDaoForFallback: network.columba.app.data.db.dao.AnnounceDao = appDb.announceDao(),
+    ): AppHarness {
         val core = mockk<RnsCore>()
         every { core.observeAnnounces() } returns announceFlow
         val lxmf = mockk<RnsLxmf>()
@@ -536,7 +539,7 @@ class AnnounceStreamViewModelDatabaseTest {
                 rnsCore = core,
                 rnsLxmf = lxmf,
                 conversationRepository = conversationRepository,
-                announceRepository = AnnounceRepository(appDb.announceDao()),
+                announceRepository = AnnounceRepository(announceDaoForFallback),
                 contactRepository =
                     ContactRepository(
                         contactDao = appDb.contactDao(),
@@ -572,9 +575,13 @@ class AnnounceStreamViewModelDatabaseTest {
         assertTrue(persistFromEvent(first))
         val dao = appDb.announceDao()
         val proxy = object : network.columba.app.data.db.dao.AnnounceDao by dao {
-            override suspend fun upsertAnnounce(announce: network.columba.app.data.db.entity.AnnounceEntity) {
+            override suspend fun upsertAnnounceMetadata(
+                announce: network.columba.app.data.db.entity.AnnounceEntity,
+                observationTimestamp: Long,
+                incomingPeerName: String?,
+            ) {
                 assertTrue(persistFromEvent(fresh))
-                dao.upsertAnnounce(announce)
+                dao.upsertAnnounceMetadata(announce, observationTimestamp, incomingPeerName)
             }
         }
         val destination = first.destinationHash.toHex()
@@ -599,6 +606,42 @@ class AnnounceStreamViewModelDatabaseTest {
         flow.emit(next)
         awaitEventually("fallback finished") { harness.notificationCalls.value == 1 }
         assertEquals(512, serviceDb.announceDao().getAnnounce(first.destinationHash.toHex())?.propagationTransferLimitKb)
+    }
+
+    @Test
+    fun missingPathMetadataPreservesInterveningServiceUpdate() = runBlocking {
+        checkMissingMetadata(true)
+    }
+
+    @Test
+    fun missingFallbackMetadataPreservesInterveningServiceUpdate() = runBlocking {
+        checkMissingMetadata(false)
+    }
+
+    private suspend fun checkMissingMetadata(pathResponse: Boolean) {
+        insertActiveIdentity()
+        val first = propagationAnnounceEvent(0x61, 0x11, 1000L)
+        val second = propagationAnnounceEvent(0x61, 0x12, 2000L, propagationAppData("Beta", 512))
+        val third = propagationAnnounceEvent(0x61, 0x13, 3000L).copy(appData = null, isPathResponse = pathResponse)
+        val destination = first.destinationHash.toHex()
+        assertTrue(persistFromEvent(first))
+        val dao = appDb.announceDao()
+        val proxy = object : network.columba.app.data.db.dao.AnnounceDao by dao {
+            override suspend fun getAnnounce(destinationHash: String): network.columba.app.data.db.entity.AnnounceEntity? {
+                val old = dao.getAnnounce(destinationHash)
+                // A pending service write completes after the fallback read but before its transaction.
+                check(persistFromEvent(second))
+                return old
+            }
+        }
+        val flow = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 4)
+        val harness = buildAppHarness(flow, proxy)
+        awaitFlowSubscription(flow)
+        flow.emit(third)
+        awaitEventually("app fallback complete") { harness.notificationCalls.value == 1 }
+        val row = requireNotNull(serviceDb.announceDao().getAnnounce(destination))
+        assertEquals(if (pathResponse) 2000L else 3000L, row.lastSeenTimestamp)
+        assertEquals("Beta" to 512, row.peerName to row.propagationTransferLimitKb)
     }
 
     @Suppress("LongMethod")

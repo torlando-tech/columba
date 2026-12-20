@@ -308,19 +308,18 @@ class MessageCollector
                                 ?: appData?.let {
                                     AppDataParser.parseDisplayName(it, announce.aspect.orEmpty())
                                 }
-                        val peerName =
-                            parsedName?.takeIf(PeerNameResolver::isValidPeerName)
-                                ?: PeerNameResolver.formatHashAsFallback(peerHash)
+                        val incomingPeerName = parsedName?.takeIf(PeerNameResolver::isValidPeerName)
+                        val peerName = incomingPeerName ?: PeerNameResolver.formatHashAsFallback(peerHash)
 
                         // Cache and update peer name if successfully extracted.
-                        if (PeerNameResolver.isValidPeerName(peerName)) {
-                            peerNames[peerHash] = peerName
+                        if (incomingPeerName != null) {
+                            peerNames[peerHash] = incomingPeerName
                             Log.d(TAG, "Learned peer name for ${peerHash.take(16)}")
 
                             // Update existing conversation with the new name. A failed
                             // conversation write must not terminate announce fallback.
                             try {
-                                conversationRepository.updatePeerName(peerHash, peerName)
+                                conversationRepository.updatePeerName(peerHash, incomingPeerName)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -338,11 +337,9 @@ class MessageCollector
                                 null
                             }
                         val effectivePeerName =
-                            if (PeerNameResolver.isValidPeerName(peerName)) {
-                                peerName
-                            } else {
-                                existingAnnounce?.peerName?.takeIf(PeerNameResolver::isValidPeerName) ?: peerName
-                            }
+                            incomingPeerName
+                                ?: existingAnnounce?.peerName?.takeIf(PeerNameResolver::isValidPeerName)
+                                ?: peerName
                         val isPropagationNode =
                             announce.nodeType == NodeType.PROPAGATION_NODE ||
                                 announce.aspect == Aspects.LXMF_PROPAGATION
@@ -352,8 +349,6 @@ class MessageCollector
                             } else {
                                 null
                             }
-                        val effectiveTransferLimitKb =
-                            parsedTransferLimitKb ?: existingAnnounce?.propagationTransferLimitKb
                         val hasPacketHash = announce.announcePacketHash?.isNotEmpty() == true
                         val eligiblePacket = !announce.isPathResponse && hasPacketHash
                         val packetHashHex = announce.announcePacketHash?.toHex()
@@ -383,7 +378,7 @@ class MessageCollector
                                         conversationRepository.updatePeerPublicKey(identityHash, publicKey, 0L)
                                         announceRepository.saveAnnounceMetadata(
                                             destinationHash = peerHash,
-                                            peerName = effectivePeerName,
+                                            peerName = incomingPeerName,
                                             publicKey = publicKey,
                                             appData = appData,
                                             hops = announce.hops,
@@ -396,7 +391,7 @@ class MessageCollector
                                             stampCost = announce.stampCost,
                                             stampCostFlexibility = announce.stampCostFlexibility,
                                             peeringCost = announce.peeringCost,
-                                            propagationTransferLimitKb = effectiveTransferLimitKb,
+                                            propagationTransferLimitKb = parsedTransferLimitKb,
                                         )
                                         Log.d(TAG, "Persisted announce metadata (fallback): ${peerHash.take(16)}")
                                     } catch (e: CancellationException) {
@@ -420,7 +415,7 @@ class MessageCollector
                                 try {
                                     announceRepository.saveAnnounce(
                                         destinationHash = peerHash,
-                                        peerName = effectivePeerName,
+                                        peerName = incomingPeerName,
                                         publicKey = publicKey,
                                         appData = appData,
                                         hops = announce.hops,
@@ -433,7 +428,7 @@ class MessageCollector
                                         stampCost = announce.stampCost,
                                         stampCostFlexibility = announce.stampCostFlexibility,
                                         peeringCost = announce.peeringCost,
-                                        propagationTransferLimitKb = effectiveTransferLimitKb,
+                                        propagationTransferLimitKb = parsedTransferLimitKb,
                                     )
                                     Log.d(
                                         TAG,

@@ -1,6 +1,7 @@
 package network.columba.app.rns.host.util
 
 import android.util.Log
+import network.columba.app.data.util.PeerNameFallback
 
 /**
  * Centralized peer name resolution logic.
@@ -65,18 +66,10 @@ object PeerNameResolver {
     /**
      * Check if a peer name is valid (not a placeholder or fallback).
      */
-    fun isValidPeerName(name: String?): Boolean =
-        !name.isNullOrBlank() &&
-            name != "Unknown" &&
-            !name.startsWith("Peer ")
+    fun isValidPeerName(name: String?): Boolean = PeerNameFallback.isValidPeerName(name)
 
     /**
      * Format a peer hash as a fallback display name.
      */
-    fun formatHashAsFallback(peerHash: String): String =
-        if (peerHash.length >= 8) {
-            "Peer ${peerHash.take(8).uppercase()}"
-        } else {
-            "Unknown Peer"
-        }
+    fun formatHashAsFallback(peerHash: String): String = PeerNameFallback.formatHashAsFallback(peerHash)
 }

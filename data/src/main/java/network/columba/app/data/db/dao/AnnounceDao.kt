@@ -6,12 +6,13 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
 import network.columba.app.data.db.entity.AnnounceEntity
 import network.columba.app.data.db.entity.AnnounceInterfaceSightingEntity
 import network.columba.app.data.model.EnrichedAnnounce
 import network.columba.app.data.model.InterfaceType
 import network.columba.app.data.model.MapAnnounceLookup
-import kotlinx.coroutines.flow.Flow
+import network.columba.app.data.util.PeerNameFallback
 
 @Dao
 @Suppress("TooManyFunctions") // DAO provides comprehensive query interface for announces + icon enrichment
@@ -21,33 +22,24 @@ interface AnnounceDao {
      * the row is updated in place (updating the timestamp and other fields).
      * This implements the "move to top" behavior when a peer re-announces.
      */
-    suspend fun upsertAnnounce(announce: AnnounceEntity) {
-        val observationTimestamp = announce.metadataObservationTimestamp
-        if (observationTimestamp == null) {
-            upsertAnnounceRow(announce)
-            return
-        }
-        upsertAnnounceMetadata(announce, observationTimestamp)
-    }
+    suspend fun upsertAnnounce(announce: AnnounceEntity) = upsertAnnounceRow(announce)
 
     /**
      * Atomically apply a metadata-only observation: reject stale input against the
-     * latest committed row, merge favorites/learned fields, update the announce, and
-     * update the interface sighting metadata in one Room transaction.
+     * latest committed row, merge incoming and learned fields, update the announce,
+     * and update the interface sighting metadata in one Room transaction.
      */
     @Transaction
     suspend fun upsertAnnounceMetadata(
         announce: AnnounceEntity,
         observationTimestamp: Long,
+        incomingPeerName: String?,
     ) {
         val existing = getAnnounce(announce.destinationHash)
         if (existing != null && observationTimestamp <= existing.lastSeenTimestamp) return
         upsertAnnounceRow(
-            announce.copy(
+            mergePersistedMetadata(announce, existing, incomingPeerName).copy(
                 lastSeenTimestamp = existing?.lastSeenTimestamp ?: announce.lastSeenTimestamp,
-                isFavorite = existing?.isFavorite ?: announce.isFavorite,
-                favoritedTimestamp = existing?.favoritedTimestamp ?: announce.favoritedTimestamp,
-                propagationTransferLimitKb = announce.propagationTransferLimitKb ?: existing?.propagationTransferLimitKb,
             ),
         )
         val declaredInterfaceType = InterfaceType.fromName(announce.receivingInterfaceType)
@@ -140,15 +132,11 @@ interface AnnounceDao {
     suspend fun upsertAnnounceWithSighting(
         announce: AnnounceEntity,
         sighting: AnnounceInterfaceSightingEntity,
+        incomingPeerName: String?,
     ) {
         val existing = getAnnounce(announce.destinationHash)
         if (existing == null || announce.lastSeenTimestamp > existing.lastSeenTimestamp) {
-            upsertAnnounceRow(
-                announce.copy(
-                    isFavorite = existing?.isFavorite ?: announce.isFavorite,
-                    favoritedTimestamp = existing?.favoritedTimestamp ?: announce.favoritedTimestamp,
-                ),
-            )
+            upsertAnnounceRow(mergePersistedMetadata(announce, existing, incomingPeerName))
         }
         upsertInterfaceSighting(sighting)
     }
@@ -852,8 +840,8 @@ interface AnnounceDao {
         limit: Int,
     ): List<EnrichedAnnounce>
 
-
     /**
+@@
      * The row that sorts first among the rows the current filters can show: the boundary of
      * the first page, using the paging order (`lastSeenTimestamp DESC, destinationHash ASC`).
      * Null when the filtered stream is empty. The "N new announces" counter compares against
@@ -897,8 +885,7 @@ interface AnnounceDao {
         SELECT COUNT(*)
         FROM announces a
         WHERE (
-            :sinceTimestamp IS NULL
-            OR a.lastSeenTimestamp > :sinceTimestamp
+            a.lastSeenTimestamp > COALESCE(:sinceTimestamp, -1)
             OR (a.lastSeenTimestamp = :sinceTimestamp AND a.destinationHash < :sinceHash)
         )
         AND (:nodeTypeCount = 0 OR a.nodeType IN (:nodeTypes))
@@ -935,6 +922,27 @@ interface AnnounceDao {
     @Query("SELECT nodeType, COUNT(*) as count FROM announces GROUP BY nodeType")
     suspend fun getNodeTypeCounts(): List<NodeTypeCount>
 }
+
+/**
+ * Merge incoming metadata with the latest committed row while preserving favorites, a
+ * previously learned name/limit and the distinction between supplied and missing fields.
+ */
+private fun mergePersistedMetadata(
+    announce: AnnounceEntity,
+    existing: AnnounceEntity?,
+    incomingPeerName: String?,
+): AnnounceEntity =
+    announce.copy(
+        peerName =
+            PeerNameFallback.resolvePersistedName(
+                incomingPeerName = incomingPeerName,
+                existingPeerName = existing?.peerName,
+                destinationHash = announce.destinationHash,
+            ),
+        isFavorite = existing?.isFavorite ?: announce.isFavorite,
+        favoritedTimestamp = existing?.favoritedTimestamp ?: announce.favoritedTimestamp,
+        propagationTransferLimitKb = announce.propagationTransferLimitKb ?: existing?.propagationTransferLimitKb,
+    )
 
 /**
  * Data class for nodeType count results.

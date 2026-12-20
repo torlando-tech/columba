@@ -1,7 +1,6 @@
 package network.columba.app.data.db.entity
 
 import androidx.room.Entity
-import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -36,9 +35,6 @@ data class AnnounceEntity(
     val propagationTransferLimitKb: Int? = null, // Per-message size limit for propagation nodes (in KB)
     val computedIdentityHash: String? = null, // Pre-computed SHA-256(publicKey)[:16] for O(1) identity hash lookup
 ) {
-    // Operation-local marker for metadata-only observations; never stored in the schema.
-    @Ignore
-    var metadataObservationTimestamp: Long? = null
     @Suppress("CyclomaticComplexMethod") // Equals must compare all fields for correctness
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

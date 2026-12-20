@@ -26,6 +26,7 @@ import network.columba.app.service.IdentityResolutionManager
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.service.MessageCollector
 import network.columba.app.service.PropagationNodeManager
+import network.columba.app.startup.IdentityRestorationPolicy
 import javax.inject.Provider
 import javax.inject.Qualifier
 import javax.inject.Singleton
@@ -89,6 +90,14 @@ object InterfaceDatabaseModule {
     fun provideClock(): Clock = Clock.systemUTC()
 
     /**
+     * Provides the app-side identity restoration policy for the compile-time
+     * backend flavor fixed in [network.columba.app.BuildConfig.RNS_IMPL].
+     */
+    @Provides
+    @Singleton
+    fun provideIdentityRestorationPolicy(): IdentityRestorationPolicy = IdentityRestorationPolicy()
+
+    /**
      * Provides the Interface database singleton.
      */
     @Provides
@@ -136,6 +145,7 @@ object InterfaceDatabaseModule {
         propagationNodeManager: PropagationNodeManager,
         transportObserver: network.columba.app.service.manager.InterfaceTransportObserver,
         @ApplicationScope applicationScope: CoroutineScope,
+        identityRestorationPolicy: IdentityRestorationPolicy,
     ): InterfaceConfigManager =
         InterfaceConfigManager(
             context = context,
@@ -153,5 +163,6 @@ object InterfaceDatabaseModule {
             propagationNodeManager = propagationNodeManager,
             transportObserver = transportObserver,
             applicationScope = applicationScope,
+            identityRestorationPolicy = identityRestorationPolicy,
         )
 }

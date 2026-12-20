@@ -1354,6 +1354,9 @@ class PythonRnsCore(
 
     // ==================== Peer / Announce identity restoration ====================
 
+    // App-side skip gates live in IdentityRestorationPolicy (app module). If this
+    // backend starts consuming peer entries differently, revisit that policy and
+    // the startup/reconfiguration call sites.
     override suspend fun restorePeerIdentities(peerIdentities: List<Pair<String, ByteArray>>): Result<Int> =
         pyResult {
             val identityClass = runtime.rnsModule["Identity"] ?: error("RNS.Identity missing")
@@ -1369,6 +1372,9 @@ class PythonRnsCore(
             restored
         }
 
+    // App-side skip gates live in IdentityRestorationPolicy (app module). If this
+    // backend starts consuming announce entries, revisit that policy and the
+    // reconfiguration call site.
     override suspend fun restoreAnnounceIdentities(announces: List<Pair<String, ByteArray>>): Result<Int> =
         pyResult {
             // Parity with NativeRnsBackendImpl, whose impl is literally

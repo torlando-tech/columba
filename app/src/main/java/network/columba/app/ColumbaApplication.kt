@@ -3,10 +3,10 @@ package network.columba.app
 import android.app.Application
 import android.os.StrictMode
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,8 +27,10 @@ import network.columba.app.service.PropagationNodeManager
 import network.columba.app.service.SharedInstanceStatus
 import network.columba.app.service.TelemetryCollectorManager
 import network.columba.app.startup.ConfigApplyFlagManager
+import network.columba.app.startup.IdentityRestorationPolicy
 import network.columba.app.startup.ServiceIdentityVerifier
 import network.columba.app.startup.StartupConfigLoader
+import network.columba.app.startup.StartupPeerIdentityRestorer
 import network.columba.app.telemetry.CrashReporter
 import network.columba.app.telemetry.CrashReporterProvider
 import network.columba.app.util.CrashReportManager
@@ -75,6 +77,9 @@ class ColumbaApplication : Application() {
 
     @Inject
     lateinit var serviceIdentityVerifier: ServiceIdentityVerifier
+
+    @Inject
+    lateinit var identityRestorationPolicy: IdentityRestorationPolicy
 
     @Inject
     lateinit var messageCollector: MessageCollector
@@ -1028,123 +1033,28 @@ class ColumbaApplication : Application() {
 
     /** Helper to restore peer identities in background after Reticulum initialization. */
     private fun restorePeerIdentities(rnsCore: RnsCore) {
+        if (!identityRestorationPolicy.shouldStartStartupPeerRestoration) {
+            android.util.Log.d(
+                "ColumbaApplication",
+                "Skipping startup peer identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
+            )
+            return
+        }
+
+        val restorer =
+            StartupPeerIdentityRestorer(
+                contactRepository = contactRepository,
+                conversationRepository = conversationRepository,
+            )
         applicationScope.launch(Dispatchers.IO) {
             try {
-                val restoredContactIdentityHashes = restoreContactIdentities(rnsCore)
-                delay(PEER_IDENTITY_BULK_RESTORE_DELAY_MS)
-                restorePeerIdentitiesInBatches(rnsCore, restoredContactIdentityHashes)
+                restorer.restore(rnsCore, identityRestorationPolicy)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("ColumbaApplication", "Error restoring peer identities", e)
             }
         }
-    }
-
-    private suspend fun restoreContactIdentities(rnsCore: RnsCore): Set<String> {
-        val contactIdentities = contactRepository.getRestorableContactIdentitiesForActiveIdentity()
-        if (contactIdentities.isEmpty()) {
-            android.util.Log.d("ColumbaApplication", "No restorable contact identities found")
-            return emptySet()
-        }
-
-        val batchSize = 500
-        val restoredIdentityHashes = mutableSetOf<String>()
-
-        contactIdentities.chunked(batchSize).forEachIndexed { index, chunk ->
-            try {
-                val result = rnsCore.restorePeerIdentities(chunk)
-                result
-                    .onSuccess { count ->
-                        android.util.Log.d(
-                            "ColumbaApplication",
-                            "✓ Restored $count prioritized contact identities from chunk ${index + 1}",
-                        )
-                        restoredIdentityHashes.addAll(chunk.map { it.first })
-                    }.onFailure { error ->
-                        android.util.Log.w(
-                            "ColumbaApplication",
-                            "Failed to restore prioritized contact identities chunk ${index + 1}: ${error.message}",
-                            error,
-                        )
-                    }
-            } catch (e: Exception) {
-                android.util.Log.e(
-                    "ColumbaApplication",
-                    "Error restoring prioritized contact identities chunk ${index + 1}",
-                    e,
-                )
-            }
-        }
-
-        return restoredIdentityHashes
-    }
-
-    /**
-     * Restore peer identities in batches to prevent OOM on devices with large amounts of identity data.
-     * Uses pagination to load peer identities in manageable chunks.
-     */
-    private suspend fun restorePeerIdentitiesInBatches(
-        rnsCore: RnsCore,
-        alreadyRestoredIdentityHashes: Set<String>,
-    ) {
-        val batchSize = 500 // Process 500 peer identities at a time to limit memory usage
-        var offset = 0
-        var totalRestored = 0
-        var hasMoreBatches = true
-
-        android.util.Log.d("ColumbaApplication", "Starting batched peer identity restoration (batch size: $batchSize)")
-
-        while (hasMoreBatches) {
-            val rawBatch =
-                try {
-                    conversationRepository.getPeerIdentitiesBatch(batchSize, offset)
-                } catch (e: Exception) {
-                    android.util.Log.e("ColumbaApplication", "Error fetching peer identity batch at offset $offset", e)
-                    emptyList()
-                }
-
-            if (rawBatch.isEmpty()) {
-                hasMoreBatches = false
-                continue
-            }
-
-            val batch = rawBatch.filterNot { alreadyRestoredIdentityHashes.contains(it.first) }
-            val skippedCount = rawBatch.size - batch.size
-            android.util.Log.d(
-                "ColumbaApplication",
-                "Processing batch ${offset / batchSize + 1}: ${batch.size}/${rawBatch.size} peer identities (offset $offset)",
-            )
-            if (skippedCount > 0) {
-                android.util.Log.d(
-                    "ColumbaApplication",
-                    "Skipped $skippedCount already-restored peer identities in batch ${offset / batchSize + 1}",
-                )
-            }
-
-            val batchCount = rawBatch.size
-            try {
-                if (batch.isNotEmpty()) {
-                    rnsCore
-                        .restorePeerIdentities(batch)
-                        .onSuccess { count ->
-                            totalRestored += count
-                            android.util.Log.d("ColumbaApplication", "✓ Restored $count peer identities from batch (total: $totalRestored)")
-                        }.onFailure { error ->
-                            android.util.Log.w("ColumbaApplication", "Failed to restore peer identity batch at offset $offset: ${error.message}", error)
-                        }
-                }
-
-                offset += batchSize
-                hasMoreBatches = batchCount >= batchSize
-                if (hasMoreBatches) {
-                    kotlinx.coroutines.yield()
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("ColumbaApplication", "Error processing peer identity batch at offset $offset", e)
-                hasMoreBatches = false
-            }
-        }
-
-        android.util.Log.d("ColumbaApplication", "✓ Batch restore complete: $totalRestored peer identities restored")
     }
 
 }

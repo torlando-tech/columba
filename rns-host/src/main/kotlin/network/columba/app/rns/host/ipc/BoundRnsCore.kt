@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -191,7 +192,9 @@ internal class BoundRnsCore(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeAnnounces(): Flow<AnnounceEvent> =
-        backendFlow.filterNotNull().flatMapLatest { it.core.observeAnnounces() }
+        backendFlow.flatMapLatest { backend ->
+            backend?.core?.observeAnnounces() ?: emptyFlow()
+        }
 
     override suspend fun restorePeerIdentities(
         peerIdentities: List<Pair<String, ByteArray>>,

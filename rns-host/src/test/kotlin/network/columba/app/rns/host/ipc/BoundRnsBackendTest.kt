@@ -165,6 +165,8 @@ class BoundRnsBackendTest {
             val first = FakeRnsBackend()
             val second = FakeRnsBackend()
             val firstEvent = announceEvent(0x11)
+            val disconnectedEvent = announceEvent(0x12)
+            val lateFirstEvent = announceEvent(0x13)
             val secondEvent = announceEvent(0x22)
 
             core.observeAnnounces().test {
@@ -173,10 +175,63 @@ class BoundRnsBackendTest {
                 first.coreFake.announceEmitter.emit(firstEvent)
                 assertEquals(firstEvent, awaitItem())
 
+                flow.value = null
+                advanceUntilIdle()
+                expectNoEvents()
+                assertEquals(0, first.coreFake.announceEmitter.subscriptionCount.value)
+
+                // A's stale backend can still emit while disconnected and after B attaches;
+                // neither must reach the subscribed app flow.
+                first.coreFake.announceEmitter.emit(disconnectedEvent)
+                advanceUntilIdle()
+                expectNoEvents()
+
                 flow.value = second
                 advanceUntilIdle()
+                assertEquals(1, second.coreFake.announceEmitter.subscriptionCount.value)
+                assertEquals(0, first.coreFake.announceEmitter.subscriptionCount.value)
                 second.coreFake.announceEmitter.emit(secondEvent)
                 assertEquals(secondEvent, awaitItem())
+
+                first.coreFake.announceEmitter.emit(lateFirstEvent)
+                advanceUntilIdle()
+                expectNoEvents()
+                assertEquals(1, second.coreFake.announceEmitter.subscriptionCount.value)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `BoundRnsCore observeAnnounces rebinds from A to null to A`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val core = BoundRnsCore(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend()
+            val firstEvent = announceEvent(0x31)
+            val disconnectedEvent = announceEvent(0x32)
+            val secondEvent = announceEvent(0x33)
+
+            core.observeAnnounces().test {
+                flow.value = first
+                advanceUntilIdle()
+                first.coreFake.announceEmitter.emit(firstEvent)
+                assertEquals(firstEvent, awaitItem())
+
+                flow.value = null
+                advanceUntilIdle()
+                expectNoEvents()
+                assertEquals(0, first.coreFake.announceEmitter.subscriptionCount.value)
+                first.coreFake.announceEmitter.emit(disconnectedEvent)
+                advanceUntilIdle()
+                expectNoEvents()
+
+                flow.value = first
+                advanceUntilIdle()
+                assertEquals(1, first.coreFake.announceEmitter.subscriptionCount.value)
+                first.coreFake.announceEmitter.emit(secondEvent)
+                assertEquals(secondEvent, awaitItem())
+                expectNoEvents()
 
                 cancelAndIgnoreRemainingEvents()
             }

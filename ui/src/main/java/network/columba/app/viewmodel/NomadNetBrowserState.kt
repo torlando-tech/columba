@@ -37,6 +37,10 @@ sealed class NavigationEvent {
     data class OpenConversation(
         val destinationHash: String,
     ) : NavigationEvent()
+
+    data class OpenUrl(
+        val url: String,
+    ) : NavigationEvent()
 }
 
 enum class RenderingMode {

@@ -1094,6 +1094,64 @@ class NomadNetBrowserViewModelTest {
             assertFalse(viewModel.canGoBack.value)
         }
 
+    @Test
+    fun `navigateToLink with http url emits OpenUrl event`() =
+        runTest(testDispatcher) {
+            every { pageCache.get(any(), any()) } returns simplePage
+
+            viewModel.loadPage(nodeHash)
+            advanceUntilIdle()
+
+            val eventDeferred = async { viewModel.navigationEvent.first() }
+            viewModel.navigateToLink("http://example.com", emptyList())
+            advanceUntilIdle()
+
+            val event = eventDeferred.await()
+            assertTrue(event is NavigationEvent.OpenUrl)
+            assertEquals(
+                "http://example.com",
+                (event as NavigationEvent.OpenUrl).url,
+            )
+        }
+
+    @Test
+    fun `navigateToLink with https url emits OpenUrl event`() =
+        runTest(testDispatcher) {
+            every { pageCache.get(any(), any()) } returns simplePage
+
+            viewModel.loadPage(nodeHash)
+            advanceUntilIdle()
+
+            val eventDeferred = async { viewModel.navigationEvent.first() }
+            viewModel.navigateToLink("https://example.com", emptyList())
+            advanceUntilIdle()
+
+            val event = eventDeferred.await()
+            assertTrue(event is NavigationEvent.OpenUrl)
+            assertEquals(
+                "https://example.com",
+                (event as NavigationEvent.OpenUrl).url,
+            )
+        }
+
+    @Test
+    fun `navigateToLink with http url does not push history`() =
+        runTest(testDispatcher) {
+            every { pageCache.get(any(), any()) } returns simplePage
+
+            viewModel.loadPage(nodeHash)
+            advanceUntilIdle()
+
+            // Collect event to avoid suspension
+            val eventDeferred = async { viewModel.navigationEvent.first() }
+            viewModel.navigateToLink("http://example.com", emptyList())
+            advanceUntilIdle()
+            eventDeferred.await()
+
+            // Should NOT have pushed to history
+            assertFalse(viewModel.canGoBack.value)
+        }
+
     // ── goBack ──
 
     @Test

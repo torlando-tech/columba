@@ -128,6 +128,7 @@ internal fun ContactsBinding(
         onAssignSharedText = sharedTextViewModel::assignToDestination,
         onAssignSharedImages = sharedImageViewModel::assignToDestination,
         networkTab = { filtersExpanded, onExpandFiltersRequest, showSearchFilter, onPeerClick, onStartChatSlot, modifier ->
+            announceViewModel.presentation.Bind()
             AnnounceStreamContent(
                 announces = announceViewModel.announces,
                 searchQuery = announceSearchQuery,

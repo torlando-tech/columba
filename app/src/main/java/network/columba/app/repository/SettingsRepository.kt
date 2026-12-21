@@ -34,6 +34,7 @@ import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.data.repository.CustomThemeRepository
 import network.columba.app.nomadnet.NomadNetSavedSite
 import network.columba.app.nomadnet.NomadNetSavedSites
+import network.columba.app.notifications.AnnouncementNotificationPolicy
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.notify.MessageNotificationBridge
 import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
@@ -51,7 +52,7 @@ import javax.inject.Singleton
  */
 private val SETTINGS_CORRUPTION_RECOVERED = booleanPreferencesKey("settings_corruption_recovered")
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "settings",
     corruptionHandler =
         ReplaceFileCorruptionHandler {
@@ -96,11 +97,20 @@ data class AppLockSettings(
 @Suppress("LargeClass") // Repository managing many user preferences
 @Singleton
 class SettingsRepository
-    @Inject
-    constructor(
-        @ApplicationContext private val context: Context,
+    internal constructor(
+        private val context: Context,
         private val customThemeRepository: CustomThemeRepository,
+        private val settingsStore: DataStore<Preferences>,
     ) {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            customThemeRepository: CustomThemeRepository,
+        ) : this(context, customThemeRepository, context.settingsDataStore)
+
+        // All preference flows and edits share the same store, including in tests.
+        private val Context.dataStore: DataStore<Preferences> get() = settingsStore
+
         private object PreferencesKeys {
             // Notification preferences
             val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
@@ -476,6 +486,20 @@ class SettingsRepository
             context.dataStore.edit { preferences ->
                 preferences[PreferencesKeys.NOTIFICATION_ANNOUNCE_EXCLUDE_TCP] = enabled
             }
+        }
+
+        /**
+         * Read one consistent snapshot for the announce notification decision.
+         * Permission remains a separate, fresh runtime check in NotificationHelper.
+         */
+        suspend fun announcementNotificationPolicy(): AnnouncementNotificationPolicy {
+            val preferences = context.dataStore.data.first()
+            return AnnouncementNotificationPolicy(
+                notificationsEnabled = preferences[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
+                heardAnnounceEnabled = preferences[PreferencesKeys.NOTIFICATION_HEARD_ANNOUNCE] ?: false,
+                directOnly = preferences[PreferencesKeys.NOTIFICATION_ANNOUNCE_DIRECT_ONLY] ?: true,
+                excludeTcp = preferences[PreferencesKeys.NOTIFICATION_ANNOUNCE_EXCLUDE_TCP] ?: true,
+            )
         }
 
         /**

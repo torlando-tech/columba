@@ -15,6 +15,7 @@ internal data class Finding(
     val operation: String,
     val ownership: String,
     val violation: String? = null,
+    val rule: String = "PresentationWork",
 ) {
     private fun quote(value: String): String = buildString {
         append('"')
@@ -30,7 +31,7 @@ internal data class Finding(
 
     fun json(): String =
         listOf(
-            "rule" to "PresentationWork",
+            "rule" to rule,
             "module" to path.substringBefore("/src/"),
             "sourceSet" to path.substringAfter("/src/").substringBefore("/"),
             "path" to path,
@@ -72,17 +73,17 @@ internal object Architecture {
     fun run(enforce: Boolean) {
         val root = File(".")
         val sources = sources(root, System.getProperty("architecture.modules").split(","))
-        val findings = PresentationWork.scan(sources)
-            .sortedWith(compareBy(Finding::path, Finding::line, Finding::operation))
+        val findings = (PresentationWork.scan(sources) + AnnounceNotificationPolicy.scan(sources))
+            .sortedWith(compareBy(Finding::path, Finding::line, Finding::rule, Finding::operation))
         val report = root.resolve("detekt-rules/build/reports/architecture/background.json")
         report.parentFile.mkdirs()
         report.writeText(findings.joinToString(",\n", "[\n", "\n]\n") { it.json() })
         val failures = findings.filter { it.violation != null }
         println("${findings.size} sites, ${failures.size} violations. Inventory: $report")
         failures.forEach {
-            System.err.println("${it.path}:${it.line}: [PresentationWork] ${it.owner} / ${it.operation} — ${it.violation}")
+            System.err.println("${it.path}:${it.line}: [${it.rule}] ${it.owner} / ${it.operation} — ${it.violation}")
         }
-        check(!enforce || failures.isEmpty()) { "Unowned presentation work. See $report for details." }
+        check(!enforce || failures.isEmpty()) { "Background architecture violations. See $report for details." }
     }
 }
 

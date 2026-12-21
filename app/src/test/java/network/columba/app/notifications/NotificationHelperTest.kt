@@ -97,6 +97,13 @@ class NotificationHelperTest {
         // Threads are off by default: one flat list, so suppression stays per peer.
         every { settingsRepository.threadsEnabledFlow } returns flowOf(false)
         coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(true)
+        coEvery { settingsRepository.announcementNotificationPolicy() } returns
+            AnnouncementNotificationPolicy(
+                notificationsEnabled = true,
+                heardAnnounceEnabled = true,
+                directOnly = false,
+                excludeTcp = false,
+            )
         coEvery { settingsRepository.notificationBleConnectedFlow } returns flowOf(true)
         coEvery { settingsRepository.notificationBleDisconnectedFlow } returns flowOf(true)
         coEvery { settingsRepository.notificationPrivacyLevelFlow } returns flowOf(NotificationPrivacyLevel.FULL)
@@ -246,10 +253,13 @@ class NotificationHelperTest {
     @Test
     fun `notifyAnnounceHeard posts when master and heard-announce preferences are enabled`() =
         runBlocking {
-            coEvery { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(false)
-            coEvery { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(false)
-            coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(true)
-            coEvery { settingsRepository.notificationsEnabledFlow } returns flowOf(true)
+            coEvery { settingsRepository.announcementNotificationPolicy() } returns
+                AnnouncementNotificationPolicy(
+                    notificationsEnabled = true,
+                    heardAnnounceEnabled = true,
+                    directOnly = false,
+                    excludeTcp = false,
+                )
 
             notificationHelper.notifyAnnounceHeard(
                 destinationHash = "112233445566",
@@ -267,10 +277,13 @@ class NotificationHelperTest {
     @Test
     fun `notifyAnnounceHeard does not post when the heard-announce preference is off`() =
         runBlocking {
-            coEvery { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(false)
-            coEvery { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(false)
-            coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(false)
-            coEvery { settingsRepository.notificationsEnabledFlow } returns flowOf(true)
+            coEvery { settingsRepository.announcementNotificationPolicy() } returns
+                AnnouncementNotificationPolicy(
+                    notificationsEnabled = true,
+                    heardAnnounceEnabled = false,
+                    directOnly = false,
+                    excludeTcp = false,
+                )
 
             notificationHelper.notifyAnnounceHeard(
                 destinationHash = "223344556677",
@@ -288,10 +301,13 @@ class NotificationHelperTest {
     @Test
     fun `notifyAnnounceHeard does not post when the master notification toggle is off`() =
         runBlocking {
-            coEvery { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(false)
-            coEvery { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(false)
-            coEvery { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(true)
-            coEvery { settingsRepository.notificationsEnabledFlow } returns flowOf(false)
+            coEvery { settingsRepository.announcementNotificationPolicy() } returns
+                AnnouncementNotificationPolicy(
+                    notificationsEnabled = false,
+                    heardAnnounceEnabled = true,
+                    directOnly = false,
+                    excludeTcp = false,
+                )
 
             notificationHelper.notifyAnnounceHeard(
                 destinationHash = "334455667788",

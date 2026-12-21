@@ -3,6 +3,7 @@ package network.columba.app.notifications
 import android.Manifest
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -13,14 +14,15 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import io.mockk.Runs
 import io.mockk.clearAllMocks
-import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -60,7 +62,6 @@ class NotificationHelperAnnouncementPolicyTest {
     private lateinit var context: Context
     private lateinit var notificationManager: NotificationManager
     private lateinit var settingsRepository: SettingsRepository
-    private lateinit var realSettingsRepository: SettingsRepository
     private lateinit var notificationHelper: NotificationHelper
     private lateinit var storeScope: CoroutineScope
     private lateinit var countingStore: CountingDataStore
@@ -84,10 +85,13 @@ class NotificationHelperAnnouncementPolicyTest {
             postedNotifications += thirdArg<Notification>()
         }
 
+        openStore()
+    }
+
+    private fun openStore() {
         val customThemeRepository = mockk<CustomThemeRepository>()
         every { customThemeRepository.getAllThemes() } returns flowOf(emptyList())
         every { customThemeRepository.getThemeByIdFlow(any()) } returns flowOf(null)
-        realSettingsRepository = SettingsRepository(context, customThemeRepository)
 
         storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val storeFile = File(temporaryFolder.root, "settings.preferences_pb")
@@ -98,10 +102,7 @@ class NotificationHelperAnnouncementPolicyTest {
             )
         countingStore = CountingDataStore(delegate, subscriptions, failNextRead)
 
-        settingsRepository = mockk()
-        coEvery { settingsRepository.announcementNotificationPolicy() } coAnswers {
-            realSettingsRepository.announcementNotificationPolicy(countingStore.data)
-        }
+        settingsRepository = SettingsRepository(context, customThemeRepository, countingStore)
         notificationHelper =
             NotificationHelper(
                 SystemServiceContext(context, notificationManager),
@@ -112,14 +113,14 @@ class NotificationHelperAnnouncementPolicyTest {
 
     @After
     fun tearDown() {
-        storeScope.cancel()
+        runBlocking { closeStore() }
         clearAllMocks()
     }
 
     @Test
     fun `unset keys use the existing notification defaults`() =
         runTest {
-            val policy = realSettingsRepository.announcementNotificationPolicy(countingStore.data)
+            val policy = settingsRepository.announcementNotificationPolicy()
 
             assertEquals(
                 AnnouncementNotificationPolicy(
@@ -261,28 +262,80 @@ class NotificationHelperAnnouncementPolicyTest {
     fun `legacy four reads compare with one snapshot read`() =
         runTest {
             writePolicy()
-            val legacyReads = AtomicInteger()
-            val legacyData =
-                flow {
-                    legacyReads.incrementAndGet()
-                    countingStore.data.collect { emit(it) }
-                }
             val subscriptionsBefore = subscriptions.get()
+            val notificationsEnabled = settingsRepository.notificationsEnabledFlow.first()
+            val heardAnnounce = settingsRepository.notificationHeardAnnounceFlow.first()
+            val directOnly = settingsRepository.notificationAnnounceDirectOnlyFlow.first()
+            val excludeTcp = settingsRepository.notificationAnnounceExcludeTcpFlow.first()
 
-            val notificationsEnabled = legacyData.first()[NOTIFICATIONS_ENABLED] ?: true
-            val heardAnnounce = legacyData.first()[HEARD_ANNOUNCE] ?: false
-            val directOnly = legacyData.first()[DIRECT_ONLY] ?: true
-            val excludeTcp = legacyData.first()[EXCLUDE_TCP] ?: true
-
-            assertEquals(4, legacyReads.get())
             assertEquals(4, subscriptions.get() - subscriptionsBefore)
             assertTrue(
                 notificationsEnabled && heardAnnounce && !directOnly && !excludeTcp,
             )
 
             val beforeSnapshot = subscriptions.get()
-            realSettingsRepository.announcementNotificationPolicy(countingStore.data)
+            settingsRepository.announcementNotificationPolicy()
             assertEquals(1, subscriptions.get() - beforeSnapshot)
+        }
+
+    private suspend fun closeStore() {
+        storeScope.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test
+    fun `first event after restart waits for the persisted policy`() =
+        runTest {
+            writePolicy(directOnly = false, excludeTcp = false)
+            closeStore()
+            openStore()
+            val release = CompletableDeferred<Unit>()
+            countingStore.ready = release
+            val event =
+                launch {
+                    notificationHelper.notifyAnnounceHeard("cold", "Peer", 2, InterfaceType.TCP_CLIENT)
+                }
+            countingStore.started.await()
+            assertTrue(event.isActive)
+            assertTrue(postedNotifications.isEmpty())
+            release.complete(Unit)
+            event.join()
+            assertEquals(1, postedNotifications.size)
+            assertEquals(1, subscriptions.get())
+        }
+
+    @Test
+    fun `cancelling a pending read aborts the event and leaves later events working`() =
+        runTest {
+            writePolicy()
+            val release = CompletableDeferred<Unit>()
+            countingStore.ready = release
+            val event =
+                launch {
+                    notificationHelper.notifyAnnounceHeard("cancelled", "Peer", hops = 1)
+                    throw AssertionError("The helper swallowed cancellation")
+                }
+            countingStore.started.await()
+            event.cancelAndJoin()
+            assertTrue(postedNotifications.isEmpty())
+            release.complete(Unit)
+            notificationHelper.notifyAnnounceHeard("next", "Peer", hops = 1)
+            assertEquals(1, postedNotifications.size)
+            assertEquals(2, subscriptions.get())
+        }
+
+    @Test
+    fun `disabled announce channel stays disabled and is never bypassed`() =
+        runTest {
+            writePolicy()
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val channelId = "announces"
+            manager.createNotificationChannel(NotificationChannel(channelId, "Heard", NotificationManager.IMPORTANCE_NONE))
+            val helper = NotificationHelper(context, settingsRepository, mockk<ActiveConversationManager>())
+            helper.notifyAnnounceHeard("disabled-channel", "Peer", hops = 1)
+            assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(channelId).importance)
+            // Android decides delivery. Robolectric may retain a post even on a muted channel.
+            assertTrue(manager.activeNotifications.all { it.notification.channelId == channelId })
+            assertEquals(1, subscriptions.get())
         }
 
     private suspend fun writePolicy(
@@ -306,9 +359,14 @@ class NotificationHelperAnnouncementPolicyTest {
         private val subscriptions: AtomicInteger,
         private val failNextRead: AtomicBoolean,
     ) : DataStore<Preferences> {
+        val started = CompletableDeferred<Unit>()
+        var ready: CompletableDeferred<Unit>? = null
+
         override val data: Flow<Preferences> =
             flow {
                 subscriptions.incrementAndGet()
+                started.complete(Unit)
+                ready?.await()
                 if (failNextRead.compareAndSet(true, false)) {
                     throw IOException("synthetic store failure")
                 }

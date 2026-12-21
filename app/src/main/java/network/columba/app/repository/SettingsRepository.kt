@@ -52,7 +52,7 @@ import javax.inject.Singleton
  */
 private val SETTINGS_CORRUPTION_RECOVERED = booleanPreferencesKey("settings_corruption_recovered")
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "settings",
     corruptionHandler =
         ReplaceFileCorruptionHandler {
@@ -97,11 +97,20 @@ data class AppLockSettings(
 @Suppress("LargeClass") // Repository managing many user preferences
 @Singleton
 class SettingsRepository
-    @Inject
-    constructor(
-        @ApplicationContext private val context: Context,
+    internal constructor(
+        private val context: Context,
         private val customThemeRepository: CustomThemeRepository,
+        private val settingsStore: DataStore<Preferences>,
     ) {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            customThemeRepository: CustomThemeRepository,
+        ) : this(context, customThemeRepository, context.settingsDataStore)
+
+        // All preference flows and edits share the same store, including in tests.
+        private val Context.dataStore: DataStore<Preferences> get() = settingsStore
+
         private object PreferencesKeys {
             // Notification preferences
             val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
@@ -483,13 +492,8 @@ class SettingsRepository
          * Read one consistent snapshot for the announce notification decision.
          * Permission remains a separate, fresh runtime check in NotificationHelper.
          */
-        suspend fun announcementNotificationPolicy(): AnnouncementNotificationPolicy =
-            announcementNotificationPolicy(context.dataStore.data)
-
-        internal suspend fun announcementNotificationPolicy(
-            data: Flow<Preferences>,
-        ): AnnouncementNotificationPolicy {
-            val preferences = data.first()
+        suspend fun announcementNotificationPolicy(): AnnouncementNotificationPolicy {
+            val preferences = context.dataStore.data.first()
             return AnnouncementNotificationPolicy(
                 notificationsEnabled = preferences[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
                 heardAnnounceEnabled = preferences[PreferencesKeys.NOTIFICATION_HEARD_ANNOUNCE] ?: false,

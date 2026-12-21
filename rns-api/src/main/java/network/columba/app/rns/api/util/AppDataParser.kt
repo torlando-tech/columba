@@ -1,6 +1,7 @@
 package network.columba.app.rns.api.util
 
 import android.util.Log
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.api.model.IconAppearance
 import org.msgpack.core.MessagePack
 import org.msgpack.value.MapValue
@@ -43,7 +44,7 @@ object AppDataParser {
                 else -> parsePeerDisplayName(appData)
             }
         } catch (e: Exception) {
-            val preview = appData.take(16).joinToString(" ") { "%02x".format(it) }
+            val preview = HexCodec.encodeDelimited(appData, 0, minOf(16, appData.size), " ")
             Log.w(TAG, "Failed to parse display name (aspect=$aspect, size=${appData.size}, first16=[$preview])", e)
             null
         }
@@ -287,7 +288,7 @@ object AppDataParser {
 
     private fun hexOrStringOrNull(value: Any?): String? =
         when (value) {
-            is ByteArray -> value.joinToString("") { "%02x".format(it) }.takeIf { it.isNotEmpty() }
+            is ByteArray -> HexCodec.encode(value).takeIf { it.isNotEmpty() }
             is String -> value.takeIf { it.isNotEmpty() }
             else -> null
         }
@@ -311,7 +312,7 @@ object AppDataParser {
             is String -> value
             is Number -> value
             is Boolean -> value
-            is ByteArray -> value.joinToString("") { "%02x".format(it) }
+            is ByteArray -> HexCodec.encode(value)
             is List<*> ->
                 org.json.JSONArray().also { arr ->
                     for (item in value) arr.put(serializeFieldValue(item))

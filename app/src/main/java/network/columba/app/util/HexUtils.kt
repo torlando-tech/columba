@@ -1,4 +1,5 @@
 package network.columba.app.util
+import network.columba.app.domain.util.HexCodec
 
 /**
  * Utility functions for hex string conversion.
@@ -11,7 +12,7 @@ object HexUtils {
      *
      * @return Lowercase hex string representation
      */
-    fun ByteArray.toHexString(): String = joinToString("") { "%02x".format(it) }
+    fun ByteArray.toHexString(): String = HexCodec.encode(this)
 
     /**
      * Convert a hex string to a ByteArray.
@@ -20,10 +21,7 @@ object HexUtils {
      * @return ByteArray parsed from the hex string
      * @throws NumberFormatException if string contains invalid hex characters
      */
-    fun String.hexStringToByteArray(): ByteArray =
-        chunked(2)
-            .map { it.toInt(16).toByte() }
-            .toByteArray()
+    fun String.hexStringToByteArray(): ByteArray = HexCodec.decodeChunkedPadded(this)
 
     /**
      * Convert a hex string to a ByteArray, handling spaces and mixed case.
@@ -33,11 +31,5 @@ object HexUtils {
      * @throws IllegalArgumentException if string has odd length after removing spaces
      * @throws NumberFormatException if string contains invalid hex characters
      */
-    fun hexToBytes(hex: String): ByteArray {
-        val cleanHex = hex.replace(" ", "").lowercase()
-        require(cleanHex.length % 2 == 0) { "Hex string must have even length" }
-        return ByteArray(cleanHex.length / 2) { i ->
-            cleanHex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-        }
-    }
+    fun hexToBytes(hex: String): ByteArray = HexCodec.decodeIgnoringSpacesStrict(hex)
 }

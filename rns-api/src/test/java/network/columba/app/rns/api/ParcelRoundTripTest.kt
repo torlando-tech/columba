@@ -413,13 +413,13 @@ class ParcelRoundTripTest {
     fun `AnnounceEvent provenance round-trips`() {
         val original =
             AnnounceEvent(
-                destinationHash = byteArrayOf(1, 2),
-                identity = Identity(byteArrayOf(3, 4), byteArrayOf(5, 6), null),
-                appData = byteArrayOf(7, 8),
+                destinationHash = byteArrayOf(0x00, 0x80.toByte(), 0xFF.toByte(), 0x01),
+                identity = Identity(byteArrayOf(0x00, 0xFF.toByte()), byteArrayOf(0x00, 0x80.toByte(), 0xFF.toByte()), null),
+                appData = byteArrayOf(0x00, 0x80.toByte(), 0xFF.toByte()),
                 hops = 2,
                 timestamp = 123L,
                 nodeType = NodeType.PEER,
-                announcePacketHash = byteArrayOf(9, 10),
+                announcePacketHash = byteArrayOf(0x00, 0x80.toByte(), 0xFF.toByte(), 0x01),
                 isPathResponse = true,
             )
         val restored = roundTripViaFramework(original)

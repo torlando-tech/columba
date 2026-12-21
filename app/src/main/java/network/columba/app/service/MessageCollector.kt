@@ -156,7 +156,7 @@ class MessageCollector
 
                             // Service-side persistence also saves icons; retain callback enrichment
                             // for messages stored through paths without icon data.
-                            val sourceHash = receivedMessage.sourceHash.joinToString("") { "%02x".format(it) }
+                            val sourceHash = receivedMessage.sourceHash.toHex()
 
                             persistIconAppearance(sourceHash, receivedMessage.iconAppearance)
 
@@ -171,7 +171,7 @@ class MessageCollector
                             return@collect
                         }
 
-                        val messageDestHash = receivedMessage.destinationHash.joinToString("") { "%02x".format(it) }
+                        val messageDestHash = receivedMessage.destinationHash.toHex()
                         if (messageDestHash != activeIdentity.destinationHash) {
                             Log.w(
                                 TAG,
@@ -183,7 +183,7 @@ class MessageCollector
 
                         _messagesCollected.value++
 
-                        val sourceHash = receivedMessage.sourceHash.joinToString("") { "%02x".format(it) }
+                        val sourceHash = receivedMessage.sourceHash.toHex()
                         Log.d(TAG, "Received new message #${_messagesCollected.value} from $sourceHash")
 
                         // Create data message for storage

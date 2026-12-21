@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.DiscoveredInterface
@@ -774,7 +775,7 @@ internal fun isOrphanedSubInterface(
 
 internal fun formatSharedInstanceAccessConfig(isHosting: Boolean, rpcKey: ByteArray?): String? {
     if (!isHosting || rpcKey == null || rpcKey.isEmpty()) return null
-    val hexKey = rpcKey.joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and 0xff) }
+    val hexKey = HexCodec.encode(rpcKey)
     return """[reticulum]
   share_instance = yes
   shared_instance_type = tcp

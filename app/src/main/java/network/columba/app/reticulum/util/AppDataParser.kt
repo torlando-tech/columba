@@ -1,6 +1,7 @@
 package network.columba.app.reticulum.util
 
 import android.util.Log
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.api.util.PropagationTransferLimitParser
 import org.msgpack.core.MessagePack
 import org.msgpack.value.ValueType
@@ -162,7 +163,7 @@ object AppDataParser {
         appData: ByteArray,
         e: Exception,
     ) {
-        val preview = appData.take(20).joinToString(" ") { "%02x".format(it) }
+        val preview = HexCodec.encodeDelimited(appData, 0, minOf(20, appData.size), " ")
         Log.d(TAG, "Failed to parse propagation node metadata: ${e.message}")
         Log.d(TAG, "Data preview (first 20 bytes): $preview")
     }

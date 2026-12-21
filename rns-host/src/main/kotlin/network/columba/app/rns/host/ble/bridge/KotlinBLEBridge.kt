@@ -3,6 +3,7 @@ package network.columba.app.rns.host.ble.bridge
 import com.chaquo.python.PyObject
 import network.columba.app.rns.api.annotation.ReflectivelyKept
 import network.columba.app.rns.api.util.toHex
+import network.columba.app.domain.util.HexCodec
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -2205,7 +2206,7 @@ class KotlinBLEBridge(
         val duplicateCallback = onDuplicateIdentityDetected
         if (duplicateCallback != null) {
             try {
-                val identityBytes = identityHash.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                val identityBytes = HexCodec.decodeChunkedPadded(identityHash)
                 val isDuplicate = duplicateCallback.callAttr("__call__", address, identityBytes)
                     ?.toBoolean() == true
                 if (isDuplicate) {

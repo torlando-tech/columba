@@ -1,6 +1,7 @@
 package network.columba.app.nomadnet
 
 import java.security.MessageDigest
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.micron.MicronDocument
 import network.columba.app.micron.MicronElement
 
@@ -87,7 +88,7 @@ object NomadNetShortcuts {
             NomadNetSavedSites.normalizeRequestData(requestData)?.let { append('\u0000').append(it) }
         }
         val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
-        val suffix = digest.take(ID_DIGEST_BYTES).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
+        val suffix = HexCodec.encode(digest, 0, minOf(digest.size, ID_DIGEST_BYTES))
         return "nomadnet-${nodeHash.take(HASH_PREFIX)}-$suffix"
     }
 

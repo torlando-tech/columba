@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.api.call.AcceptedCallLifecycle
 import network.columba.app.rns.api.call.CallAttemptDirection
 import network.columba.app.rns.api.call.CallAttemptRequest
@@ -317,7 +318,7 @@ class PythonCallManager(
     /** Profile-aware overload — invoked from PythonRnsTelephony via the hook. */
     fun call(destinationHash: String, profileCode: Int?) {
         scope.launch {
-            val destBytes = destinationHash.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val destBytes = HexCodec.decodeChunkedPadded(destinationHash)
             val profile = profileCode?.let { code ->
                 Profile.fromId(code).also {
                     if (it == null) Log.w(TAG, "Unknown LXST profile code 0x${code.toString(16)}, defaulting")

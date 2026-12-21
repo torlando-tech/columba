@@ -1,6 +1,7 @@
 package network.columba.app.migration
 
 import java.io.ByteArrayInputStream
+import network.columba.app.domain.util.HexCodec
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -177,9 +178,7 @@ object MigrationCrypto {
                     tmp.writeBytes(decryptLegacy(full, password))
                 }
                 else -> throw InvalidExportFileException(
-                    "Unrecognized export format (version byte: 0x${
-                        String.format(java.util.Locale.ROOT, "%02X", firstByte)
-                    })",
+                    "Unrecognized export format (version byte: 0x${HexCodec.encodeUpperByte(firstByte.toByte())})",
                 )
             }
             if (!tmp.renameTo(encryptedFile)) {
@@ -288,9 +287,7 @@ object MigrationCrypto {
                 decryptStream(encrypted.inputStream(), password).use { it.readBytes() }
             }
             else -> throw InvalidExportFileException(
-                "Unrecognized export format (version byte: 0x${
-                    String.format(java.util.Locale.ROOT, "%02X", encrypted[0])
-                })",
+                "Unrecognized export format (version byte: 0x${HexCodec.encodeUpperByte(encrypted[0])})",
             )
         }
     }
@@ -375,9 +372,7 @@ object MigrationCrypto {
                 )
             }
             else -> throw InvalidExportFileException(
-                "Unrecognized export format (version byte: 0x${
-                    String.format(java.util.Locale.ROOT, "%02X", first)
-                })",
+                "Unrecognized export format (version byte: 0x${HexCodec.encodeUpperByte(first.toByte())})",
             )
         }
     }
@@ -398,9 +393,7 @@ object MigrationCrypto {
             return false
         }
         throw InvalidExportFileException(
-            "Unrecognized export file format (starts with 0x${
-                String.format(java.util.Locale.ROOT, "%02X", header[0])
-            })",
+            "Unrecognized export file format (starts with 0x${HexCodec.encodeUpperByte(header[0])})",
         )
     }
 

@@ -1,4 +1,5 @@
 package network.columba.app.util
+import network.columba.app.domain.util.HexCodec
 
 /**
  * The canonical display name for a peer whose name is cleared or unset.
@@ -35,10 +36,6 @@ fun displayNameForAnnounce(name: String?): String =
  * @return A formatted display name string (e.g., "Peer A1B2C3D4")
  */
 fun generateDefaultDisplayName(hash: ByteArray): String {
-    val hashHex =
-        hash.joinToString("") { byte ->
-            "%02X".format(byte)
-        }
-    val truncatedHash = hashHex.take(8)
+    val truncatedHash = HexCodec.encodeUpper(hash, 0, minOf(hash.size, 4))
     return "Peer $truncatedHash"
 }

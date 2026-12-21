@@ -9,8 +9,9 @@ import network.columba.app.rns.api.annotation.ReflectivelyKept
  *
  * `event_bridge.py`'s `register_callbacks(...)` takes five of these (announce /
  * packet / link / lxmf-delivery / lxmf-failure). Python calls `onEvent(payload)`
- * where `payload` is a Python `dict` of JSON-primitive values — bytes are
- * hex-encoded strings so the Kotlin side never reasons about jarray vs bytes.
+ * where `payload` is a Python `dict`. Private binary callback fields are
+ * Python bytes converted directly by Chaquopy; text-required identifiers,
+ * JSON and log-oriented fields remain strings.
  *
  * Implemented by `PythonEventBridge` (Kotlin side), which translates the dict
  * into the `:rns-api` model types and publishes onto the same

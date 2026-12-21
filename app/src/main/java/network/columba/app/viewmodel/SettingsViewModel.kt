@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import network.columba.app.BuildConfig
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.R
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.ui.model.ImageCompressionPreset
@@ -715,7 +716,7 @@ class SettingsViewModel
                     }
 
                     // Convert to hex strings
-                    val identityHashHex = identity.hash.joinToString("") { "%02x".format(it) }
+                    val identityHashHex = HexCodec.encode(identity.hash)
                     val destinationHashHex = destination.hexHash
 
                     Log.d(TAG, "Successfully loaded identity info on attempt ${attemptCount + 1}")

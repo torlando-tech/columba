@@ -76,6 +76,7 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import network.columba.app.ui.R
+import network.columba.app.domain.util.HexCodec
 import kotlinx.coroutines.launch
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.ui.components.AddContactConfirmationDialog
@@ -329,11 +330,11 @@ fun QrScannerScreen(
                     onConfirm = { nickname ->
                         // Add the contact
                         addContactFromQrCode(
-                            "lxma://$pendingContactHash:${pendingContactPubKey?.joinToString("") { "%02x".format(it) }}",
+                            "lxma://$pendingContactHash:${pendingContactPubKey?.let { HexCodec.encode(it) }}",
                             nickname,
                         )
                         // Call the original callback for compatibility
-                        onQrScanned("lxma://$pendingContactHash:${pendingContactPubKey?.joinToString("") { "%02x".format(it) }}")
+                        onQrScanned("lxma://$pendingContactHash:${pendingContactPubKey?.let { HexCodec.encode(it) }}")
                         // Dismiss scanner
                         onBackClick()
                     },

@@ -10,6 +10,7 @@ import android.net.Uri
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.MainActivity
 import network.columba.app.nomadnet.NomadNetShortcuts
 import network.columba.app.nomadnet.NomadNetShortcutSpec
@@ -159,10 +160,7 @@ object NomadNetShortcutPinner {
     /** Destination hashes are hex; anything else (test fixtures, odd formats) hashes to bytes via UTF-8. */
     private fun String.hexBytes(): ByteArray {
         if (length % 2 == 0 && all { it.isHexDigit() }) {
-            val bytes = ByteArray(length / 2)
-            for (i in bytes.indices) {
-                bytes[i] = substring(i * 2, i * 2 + 2).toInt(16).toByte()
-            }
+            val bytes = HexCodec.decodeStrict(this)
             // A few bytes are not enough for the grid lookup: pad deterministically.
             return if (bytes.size >= GRID_HALF_COLUMNS * GRID) bytes else padded(bytes)
         }

@@ -1,6 +1,7 @@
 package network.columba.app.rns.host.ble.server
 
 import network.columba.app.rns.api.util.toHex
+import network.columba.app.domain.util.HexCodec
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
@@ -577,7 +578,7 @@ class BleGattServer(
         }
 
         // Convert hex string to bytes and store
-        val identityBytes = identityHash.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val identityBytes = HexCodec.decodeChunkedPadded(identityHash)
 
         identityMutex.withLock {
             addressToIdentity[address] = identityBytes

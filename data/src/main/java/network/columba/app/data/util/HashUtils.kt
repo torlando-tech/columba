@@ -1,6 +1,7 @@
 package network.columba.app.data.util
 
 import java.security.MessageDigest
+import network.columba.app.domain.util.HexCodec
 
 /**
  * Centralized hash computation and formatting utilities.
@@ -24,8 +25,8 @@ object HashUtils {
     fun computeIdentityHash(publicKey: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val hash = digest.digest(publicKey)
-        // Take first 16 bytes and convert to hex
-        return hash.copyOf(16).toHexString()
+        // Take first 16 bytes and convert to hex without copying the prefix.
+        return HexCodec.encode(hash, 0, 16)
     }
 
     /**
@@ -33,31 +34,13 @@ object HashUtils {
      *
      * @return Lowercase hex string representation
      */
-    fun ByteArray.toHexString(): String {
-        val hexChars = CharArray(size * 2)
-        for (i in indices) {
-            val v = this[i].toInt() and 0xFF
-            hexChars[i * 2] = HEX_CHARS[v ushr 4]
-            hexChars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
-        }
-        return String(hexChars)
-    }
+    fun ByteArray.toHexString(): String = HexCodec.encode(this)
 
     /**
      * Convert a list of bytes to a lowercase hex string.
      *
      * @return Lowercase hex string representation
      */
-    fun List<Byte>.toHexString(): String {
-        val hexChars = CharArray(size * 2)
-        var i = 0
-        for (b in this) {
-            val v = b.toInt() and 0xFF
-            hexChars[i++] = HEX_CHARS[v ushr 4]
-            hexChars[i++] = HEX_CHARS[v and 0x0F]
-        }
-        return String(hexChars)
-    }
+    fun List<Byte>.toHexString(): String = HexCodec.encodeList(this)
 
-    private val HEX_CHARS = "0123456789abcdef".toCharArray()
 }

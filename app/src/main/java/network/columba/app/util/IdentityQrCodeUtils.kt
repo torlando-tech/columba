@@ -1,4 +1,5 @@
 package network.columba.app.util
+import network.columba.app.domain.util.HexCodec
 
 import network.columba.app.ui.util.validation.ValidationConstants
 
@@ -63,8 +64,8 @@ object IdentityQrCodeUtils {
             return null
         }
 
-        val destHashHex = destinationHash.toHexString()
-        val publicKeyHex = publicKey.toHexString()
+        val destHashHex = HexCodec.encode(destinationHash)
+        val publicKeyHex = HexCodec.encode(publicKey)
 
         return "$QR_PREFIX$destHashHex:$publicKeyHex"
     }
@@ -100,14 +101,14 @@ object IdentityQrCodeUtils {
 
         val destinationHash =
             try {
-                destHashHex.hexStringToByteArray()
+                HexCodec.decodeStrict(destHashHex)
             } catch (e: Exception) {
                 return null
             }
 
         val publicKey =
             try {
-                publicKeyHex.hexStringToByteArray()
+                HexCodec.decodeStrict(publicKeyHex)
             } catch (e: Exception) {
                 return null
             }
@@ -129,8 +130,8 @@ object IdentityQrCodeUtils {
         destinationHash: ByteArray,
         publicKey: ByteArray,
     ): String {
-        val destHashHex = destinationHash.toHexString()
-        val publicKeyHex = publicKey.toHexString()
+        val destHashHex = HexCodec.encode(destinationHash)
+        val publicKeyHex = HexCodec.encode(publicKey)
 
         return buildString {
             appendLine("Reticulum/LXMF Identity")
@@ -147,26 +148,6 @@ object IdentityQrCodeUtils {
         }
     }
 
-    /**
-     * Converts a byte array to a hexadecimal string.
-     */
-    private fun ByteArray.toHexString(): String {
-        return joinToString("") { "%02x".format(it) }
-    }
-
-    /**
-     * Converts a hexadecimal string to a byte array.
-     * @throws IllegalArgumentException if the string is not valid hex
-     */
-    private fun String.hexStringToByteArray(): ByteArray {
-        if (length % 2 != 0) {
-            throw IllegalArgumentException("Hex string must have even length")
-        }
-
-        return chunked(2)
-            .map { it.toInt(16).toByte() }
-            .toByteArray()
-    }
 
     /**
      * Formats a hash for display with ellipsis in the middle.
@@ -181,7 +162,7 @@ object IdentityQrCodeUtils {
         prefixLength: Int = 8,
         suffixLength: Int = 8,
     ): String {
-        val hexString = hash.toHexString()
+        val hexString = HexCodec.encode(hash)
         if (hexString.length <= prefixLength + suffixLength) {
             return hexString
         }

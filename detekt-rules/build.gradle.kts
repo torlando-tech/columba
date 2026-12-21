@@ -22,6 +22,56 @@ tasks.withType<Test> {
 
 // Sink-equivalence dumper (i18n ticket 23). Usage:
 //   ./gradlew :detekt-rules:uiTextDump -PdumpRoot=<repoRoot> -PdumpOut=<file> [-PdumpFiles=a.kt,b.kt]
+tasks.register<JavaExec>("hexConversionCheck") {
+    group = "verification"
+    description = "Full-source production Kotlin scan for per-byte hex formatting and chunk-list hex decoding"
+    mainClass.set("network.columba.app.detekt.architecture.HexConversionMainKt")
+    classpath = files(sourceSets.main.get().output, configurations.compileClasspath.get())
+    workingDir = rootDir
+    argumentProviders +=
+        CommandLineArgumentProvider {
+            var root = "."
+            if (project.hasProperty("hexScanRoot")) {
+                root = project.findProperty("hexScanRoot") as String
+            }
+            buildList {
+                add("--root"); add(root)
+            }
+        }
+}
+
+val bridgeManifestFile = layout.buildDirectory.file("bridge-contract.tsv").get().asFile
+
+tasks.register<JavaExec>("bridgeContractDump") {
+    group = "verification"
+    description = "Full-source Kotlin PSI inventory for the private Python/JVM callback bridge"
+    mainClass.set("network.columba.app.detekt.architecture.BridgeContractMainKt")
+    classpath = files(sourceSets.main.get().output, configurations.compileClasspath.get())
+    workingDir = rootDir
+    argumentProviders +=
+        CommandLineArgumentProvider {
+            buildList {
+                add("--root"); add(".")
+                add("--out"); add(bridgeManifestFile.absolutePath)
+            }
+        }
+}
+
+tasks.register<Exec>("bridgeHexCheck") {
+    group = "verification"
+    description = "Fails on hex encode→decode pairs in private Python/JVM callback payload contracts"
+    dependsOn("bridgeContractDump")
+    workingDir = rootDir
+    commandLine(
+        "python3",
+        "scripts/ci/check_bridge_hex_pairs.py",
+        "--root",
+        ".",
+        "--manifest",
+        bridgeManifestFile.relativeTo(rootDir).path,
+    )
+}
+
 tasks.register<JavaExec>("uiTextDump") {
     group = "verification"
     description = "Dump ordered UI-text skeletons for the sink-equivalence gate"

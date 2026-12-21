@@ -5,6 +5,7 @@ import network.columba.app.data.db.entity.ContactStatus
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.ConversationRepository
 import network.columba.app.rns.api.RnsCore
+import network.columba.app.domain.util.HexCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -125,11 +126,7 @@ class IdentityResolutionManager
                         }
 
                         // Try to recall identity from Reticulum's cache
-                        val destHashBytes =
-                            contact.destinationHash
-                                .chunked(2)
-                                .map { it.toInt(16).toByte() }
-                                .toByteArray()
+                        val destHashBytes = HexCodec.decodeChunkedPadded(contact.destinationHash)
 
                         val identity = rnsCore.recallIdentity(destHashBytes)
 
@@ -164,11 +161,7 @@ class IdentityResolutionManager
          */
         suspend fun requestPathForContact(destinationHash: String) {
             try {
-                val destHashBytes =
-                    destinationHash
-                        .chunked(2)
-                        .map { it.toInt(16).toByte() }
-                        .toByteArray()
+                val destHashBytes = HexCodec.decodeChunkedPadded(destinationHash)
 
                 requestPathIfNeeded(destHashBytes, destinationHash)
             } catch (e: Exception) {
@@ -193,11 +186,7 @@ class IdentityResolutionManager
 
                 for (peerHash in recentPeerHashes) {
                     try {
-                        val destHashBytes =
-                            peerHash
-                                .chunked(2)
-                                .map { it.toInt(16).toByte() }
-                                .toByteArray()
+                        val destHashBytes = HexCodec.decodeChunkedPadded(peerHash)
 
                         requestPathIfNeeded(destHashBytes, peerHash)
                     } catch (e: Exception) {
@@ -223,11 +212,7 @@ class IdentityResolutionManager
             Log.d(TAG, "Retry resolution for ${destinationHash.take(8)}...")
 
             try {
-                val destHashBytes =
-                    destinationHash
-                        .chunked(2)
-                        .map { it.toInt(16).toByte() }
-                        .toByteArray()
+                val destHashBytes = HexCodec.decodeChunkedPadded(destinationHash)
 
                 requestPathIfNeeded(destHashBytes, destinationHash)
             } catch (e: Exception) {

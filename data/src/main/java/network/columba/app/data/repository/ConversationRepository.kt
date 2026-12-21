@@ -37,6 +37,7 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 import network.columba.app.domain.model.SignatureStatus
+import network.columba.app.domain.util.HexCodec
 
 data class Conversation(
     val peerHash: String,
@@ -1491,21 +1492,14 @@ class ConversationRepository
          * Columba backends hex-encode ByteArray filename fields while Sideband
          * sends plain strings; this mirrors MessageMapper's decoding behavior.
          */
-        @Suppress("SwallowedException")
         private fun decodeHexFilenameOrNull(s: String): String? {
             if (s.length < 2 || s.length % 2 != 0) return null
             if (!s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
-            return try {
-                val bytes = ByteArray(s.length / 2) {
-                    ((Character.digit(s[it * 2], 16) shl 4) + Character.digit(s[it * 2 + 1], 16)).toByte()
-                }
-                val decoded = String(bytes, Charsets.UTF_8)
-                // Filenames are practically always printable; reject if decode
-                // produced control characters (other than tab/newline)
-                if (decoded.any { it.code in 0..31 && it != '\t' && it != '\n' }) null else decoded
-            } catch (e: Exception) {
-                null
-            }
+            val bytes = HexCodec.decodeCharacterDigitStrictEven(s)
+            val decoded = String(bytes, Charsets.UTF_8)
+            // Filenames are practically always printable; reject if decode
+            // produced control characters (other than tab/newline)
+            return if (decoded.any { it.code in 0..31 && it != '\t' && it != '\n' }) null else decoded
         }
 
         // --- Threads (P1, threads-spec §5) ---

@@ -679,19 +679,41 @@ def _enqueue_announce(
     announce_packet_hash,
     is_path_response,
 ):
-    """Hand a raw announce to the dispatch worker without blocking."""
+    """Hand a raw announce to the dispatch worker without blocking.
+
+    Snapshot every mutable input and identity field at this ownership boundary
+    before enqueueing. The worker and Kotlin payload never retain a borrowed
+    RNS object or source buffer, so mutation after `received_announce` cannot
+    change a queued announce. Conversion errors are queued as a rejected item
+    so the callback thread never receives an exception and FIFO/worker behavior
+    stays unchanged.
+    """
     global _announce_dropped, _announce_drop_logged_at
+
+    validation_error = None
+    try:
+        destination_snapshot = _snapshot_bytes(destination_hash)
+        app_data_snapshot = _snapshot_bytes(app_data)
+        packet_hash_snapshot = _snapshot_bytes(announce_packet_hash)
+        identity_snapshot = _snapshot_announce_identity(announced_identity)
+    except Exception as e:  # noqa: BLE001 — preserve worker-side rejection
+        destination_snapshot = None
+        app_data_snapshot = None
+        packet_hash_snapshot = None
+        identity_snapshot = ("invalid", None, None, e)
+        validation_error = str(e)
 
     try:
         _announce_queue.put_nowait(
             (
                 _announce_generation,
                 aspect,
-                destination_hash,
-                announced_identity,
-                app_data,
-                announce_packet_hash,
-                is_path_response,
+                destination_snapshot,
+                identity_snapshot,
+                app_data_snapshot,
+                packet_hash_snapshot,
+                bool(is_path_response),
+                validation_error,
             )
         )
     except queue.Full:
@@ -732,6 +754,35 @@ def _hex(b):
     if isinstance(b, str):
         return b
     return bytes(b).hex()
+
+
+def _snapshot_bytes(value):
+    """Return an owned immutable bytes snapshot, preserving None.
+
+    bytes are immutable and can be shared safely; mutable byte-like inputs
+    (bytearray, memoryview, Chaquopy jarray, list/tuple) are copied now. A
+    legacy hex string input is decoded so the private bridge payload always
+    carries Python bytes rather than text.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, str):
+        return bytes.fromhex(value)
+    return bytes(value)
+
+
+def _snapshot_announce_identity(announced_identity):
+    """Capture identity fields without retaining the live RNS identity."""
+    if announced_identity is None:
+        return ("absent", None, None, None)
+    try:
+        identity_hash = _snapshot_bytes(announced_identity.hash)
+        public_key = _snapshot_bytes(announced_identity.get_public_key())
+    except Exception as e:  # noqa: BLE001 — worker rejects invalid identities
+        return ("invalid", None, None, e)
+    return ("present", identity_hash, public_key, None)
 
 
 # The Telemeter codec (pack_telemetry_location, pack_columba_meta,
@@ -928,10 +979,11 @@ def _dispatch_announce(
     generation,
     aspect,
     destination_hash,
-    announced_identity,
+    identity_snapshot,
     app_data,
     announce_packet_hash,
     is_path_response,
+    validation_error=None,
 ):
     """Enrich one announce and emit it to Kotlin. Runs on the dispatch worker.
 
@@ -941,10 +993,22 @@ def _dispatch_announce(
     `aspect_filter` of the handler that received the announce — RNS 1.6.0 only
     delivers an announce to handlers whose aspect name hash matches, so the
     aspect needs no resolution and untracked aspects never reach this worker.
+
+    All byte inputs are snapshots captured by `_enqueue_announce`; the payload
+    carries private Python bytes fields directly to Kotlin with no `_hex`
+    intermediate. Validation/rejection behavior matches the legacy worker:
+    absent/invalid identities and malformed field snapshots are dropped.
     """
     if generation != _announce_generation:
         return
-    if announced_identity is None:
+    if validation_error is not None:
+        RNS.log(f"event_bridge: announce dispatch failed: {validation_error}", RNS.LOG_ERROR)
+        return
+    identity_kind, identity_hash, public_key, identity_error = identity_snapshot
+    if identity_kind == "absent":
+        return
+    if identity_kind == "invalid":
+        RNS.log(f"event_bridge: announce dispatch failed: {identity_error}", RNS.LOG_ERROR)
         return
 
     hops = 0
@@ -977,11 +1041,11 @@ def _dispatch_announce(
         )
 
     payload = {
-        "destination_hash": _hex(destination_hash),
-        "identity_hash": _hex(announced_identity.hash),
-        "public_key": _hex(announced_identity.get_public_key()),
-        "app_data": _hex(app_data),
-        "announce_packet_hash": _hex(announce_packet_hash),
+        "destination_hash": destination_hash,
+        "identity_hash": identity_hash,
+        "public_key": public_key,
+        "app_data": app_data,
+        "announce_packet_hash": announce_packet_hash,
         "is_path_response": bool(is_path_response),
         "receiving_interface": recv_iface_name,
         "aspect": aspect,
@@ -1547,6 +1611,8 @@ def _lxmf_delivery_callback(message):
         recv_iface = getattr(message, "receiving_interface", None)
         recv_hops = getattr(message, "receiving_hops", None)
         source_hash_bytes = getattr(message, "source_hash", None)
+        source_hash_snapshot = _snapshot_bytes(source_hash_bytes)
+        destination_hash_snapshot = _snapshot_bytes(getattr(message, "destination_hash", None))
         if (recv_iface is None or recv_hops is None) and source_hash_bytes is not None:
             try:
                 if recv_iface is None:
@@ -1576,16 +1642,18 @@ def _lxmf_delivery_callback(message):
         snr = getattr(message, "snr", None)
 
         payload = {
+            # Message hash remains a persistent/identifier key in textual hex;
+            # only the private byte-only callback fields cross as Python bytes.
             "hash": _hex(getattr(message, "hash", None)),
-            "source_hash": _hex(getattr(message, "source_hash", None)),
-            "destination_hash": _hex(getattr(message, "destination_hash", None)),
+            "source_hash": source_hash_snapshot,
+            "destination_hash": destination_hash_snapshot,
             "title": message.title.decode("utf-8", "replace") if getattr(message, "title", None) else "",
             "content": message.content.decode("utf-8", "replace") if getattr(message, "content", None) else "",
             "timestamp": getattr(message, "timestamp", None),
             "signature_validated": bool(getattr(message, "signature_validated", False)),
             "unverified_reason": getattr(message, "unverified_reason", None),
             "signature_evidence": (
-                getattr(message, "packed", None)
+                _snapshot_bytes(getattr(message, "packed", None))
                 if not getattr(message, "signature_validated", False)
                 and getattr(message, "unverified_reason", None) == LXMF.LXMessage.SOURCE_UNKNOWN
                 else None

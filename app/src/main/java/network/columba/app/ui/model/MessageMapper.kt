@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import network.columba.app.data.repository.Message
 import network.columba.app.rns.api.util.LxmfFields
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.api.util.toHex
 import network.columba.app.util.FileUtils
 import network.columba.app.util.ImageUtils
@@ -169,11 +170,7 @@ internal fun parseReplyQuoteFromFields(fieldsJson: String?): String? {
         val hex = fields.optString("49", "")
         if (hex.isEmpty()) return null
         runCatching {
-            val bytes = ByteArray(hex.length / 2) {
-                ((Character.digit(hex[it * 2], 16) shl 4) +
-                    Character.digit(hex[it * 2 + 1], 16)).toByte()
-            }
-            String(bytes, Charsets.UTF_8)
+            String(HexCodec.decodeCharacterDigitTruncated(hex), Charsets.UTF_8)
         }.getOrNull()
     } catch (e: Exception) {
         null
@@ -521,7 +518,7 @@ internal fun loadImageBytes(fieldsJson: String?): ByteArray? {
             }
 
         if (hexImageData.isEmpty()) return null
-        hexStringToByteArray(hexImageData)
+        HexCodec.decodeCharacterDigitStrict(hexImageData)
     } catch (e: Exception) {
         Log.e(TAG, "Failed to extract image bytes", e)
         null
@@ -595,11 +592,7 @@ private fun decodeImageFromFields(fieldsJson: String?): ImageBitmap? {
         if (hexImageData.isEmpty()) return null
 
         // Convert hex string to bytes
-        val imageBytes =
-            hexImageData
-                .chunked(2)
-                .map { it.toInt(16).toByte() }
-                .toByteArray()
+        val imageBytes = HexCodec.decodeChunkedPadded(hexImageData)
 
         // Decode bitmap
         BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)?.asImageBitmap()
@@ -812,18 +805,12 @@ private fun parsePositionalAttachment(
 private fun decodeHexFilenameOrNull(s: String): String? {
     if (s.length < 2 || s.length % 2 != 0) return null
     if (!s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
-    return try {
-        val bytes = ByteArray(s.length / 2) {
-            ((Character.digit(s[it * 2], 16) shl 4) + Character.digit(s[it * 2 + 1], 16)).toByte()
-        }
-        val decoded = String(bytes, Charsets.UTF_8)
-        // Filenames are practically always printable; reject if decode
-        // produced control characters (other than tab/newline) — that's
-        // a hex literal that just happened to look hex-shaped.
-        if (decoded.any { it.code in 0..31 && it != '\t' && it != '\n' }) null else decoded
-    } catch (e: Exception) {
-        null
-    }
+    val bytes = HexCodec.decodeCharacterDigitStrictEven(s)
+    val decoded = String(bytes, Charsets.UTF_8)
+    // Filenames are practically always printable; reject if decode
+    // produced control characters (other than tab/newline) — that's
+    // a hex literal that just happened to look hex-shaped.
+    return if (decoded.any { it.code in 0..31 && it != '\t' && it != '\n' }) null else decoded
 }
 
 /**
@@ -902,7 +889,7 @@ private fun loadFileAttachmentDataFromObject(
     if (attachment.has(DATA_REF_KEY)) {
         val filePath = attachment.getString(DATA_REF_KEY)
         val hexData = loadAttachmentFromDisk(filePath) ?: return null
-        return hexStringToByteArray(hexData).also {
+        return HexCodec.decodeCharacterDigitStrict(hexData).also {
             Log.d(TAG, "Loaded file attachment at index $index from disk (${it.size} bytes)")
         }
     }
@@ -914,7 +901,7 @@ private fun loadFileAttachmentDataFromObject(
         return null
     }
 
-    return hexStringToByteArray(hexData).also {
+    return HexCodec.decodeCharacterDigitStrict(hexData).also {
         Log.d(TAG, "Loaded file attachment at index $index inline (${it.size} bytes)")
     }
 }
@@ -932,7 +919,7 @@ private fun loadFileAttachmentDataFromPositional(
         Log.w(TAG, "Positional file attachment at $index has empty data")
         return null
     }
-    return hexStringToByteArray(hexData).also {
+    return HexCodec.decodeCharacterDigitStrict(hexData).also {
         Log.d(TAG, "Loaded positional file attachment at index $index (${it.size} bytes)")
     }
 }
@@ -1058,24 +1045,4 @@ private fun isWebP(bytes: ByteArray): Boolean =
         bytes[10] == 0x42.toByte() &&
         bytes[11] == 0x50.toByte()
 
-/**
- * Efficiently convert a hex string to byte array.
- * Uses direct array allocation and character arithmetic instead of
- * chunked/map which creates many intermediate objects.
- *
- * @throws IllegalArgumentException if hex string has odd length or invalid characters
- */
-private fun hexStringToByteArray(hex: String): ByteArray {
-    val len = hex.length
-    require(len % 2 == 0) { "Hex string must have even length, got: $len" }
-    val result = ByteArray(len / 2)
-    var i = 0
-    while (i < len) {
-        val high = Character.digit(hex[i], 16)
-        val low = Character.digit(hex[i + 1], 16)
-        require(high != -1 && low != -1) { "Invalid hex character at position $i" }
-        result[i / 2] = ((high shl 4) or low).toByte()
-        i += 2
-    }
-    return result
-}
+

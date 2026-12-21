@@ -30,6 +30,7 @@ import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.rns.api.model.VoiceCallState
 import network.columba.app.ui.model.CodecProfile
+import network.columba.app.domain.util.HexCodec
 
 const val CALL_AGAIN_FAILURE_RESULT = "callAgainFailure"
 private const val LIVE_OWNERSHIP_RETRY_MILLIS = 500L
@@ -184,7 +185,7 @@ class CallDetailsViewModel
 
         private fun String.hexToBytesOrNull(): ByteArray? {
             if (!matches(Regex("^[0-9a-fA-F]{32}$"))) return null
-            return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            return HexCodec.decodeStrict(this)
         }
 
         fun toggleBlocked(blackholeEnabled: Boolean = false) {

@@ -222,7 +222,7 @@ tasks.register<Exec>("queryReview") {
 // the lint job's existing `cpdCheck` invocation via finalizedBy, same pattern
 // as the budget ratchets above, so no separate workflow step can drift.
 tasks.named("cpdCheck") {
-    finalizedBy(":domain:test")
+    finalizedBy(":domain:test", ":detekt-rules:hexConversionCheck", ":detekt-rules:bridgeHexCheck")
 }
 
 // Android Lint — progressive enforcement, NO baseline by design.

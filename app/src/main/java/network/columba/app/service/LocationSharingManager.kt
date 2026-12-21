@@ -20,6 +20,7 @@ import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelemetry
 import network.columba.app.ui.model.SharingDuration
 import network.columba.app.util.LocationCompat
+import network.columba.app.domain.util.HexCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -321,7 +322,7 @@ class LocationSharingManager
                     )
 
                 try {
-                    val destHashBytes = hexStringToByteArray(recipientHash)
+                    val destHashBytes = HexCodec.decodeIgnoringSpaceColon(recipientHash)
                     rnsTelemetry.sendLocationTelemetry(
                         destinationHash = destHashBytes,
                         telemetry = ceaseTelemetry,
@@ -504,7 +505,7 @@ class LocationSharingManager
                 // Send to each recipient
                 sessions.forEach { session ->
                     try {
-                        val destHashBytes = hexStringToByteArray(session.destinationHash)
+                        val destHashBytes = HexCodec.decodeIgnoringSpaceColon(session.destinationHash)
 
                         val result =
                             rnsTelemetry.sendLocationTelemetry(
@@ -630,17 +631,7 @@ class LocationSharingManager
             }
         }
 
-        private fun hexStringToByteArray(hex: String): ByteArray {
-            val cleanHex = hex.replace(" ", "").replace(":", "")
-            val len = cleanHex.length
-            val data = ByteArray(len / 2)
-            var i = 0
-            while (i < len) {
-                data[i / 2] = ((Character.digit(cleanHex[i], 16) shl 4) + Character.digit(cleanHex[i + 1], 16)).toByte()
-                i += 2
-            }
-            return data
-        }
+
     }
 
 /**

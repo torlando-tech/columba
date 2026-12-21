@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import network.columba.app.ui.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.db.entity.ContactStatus
 import network.columba.app.rns.api.model.NodeType
 import network.columba.app.service.RelayInfo
@@ -800,7 +801,7 @@ fun ContactsScreen(
             },
             onConfirm = { nickname ->
                 // Add the contact
-                val lxmaUrl = "lxma://$deepLinkHash:${deepLinkKey?.joinToString("") { "%02x".format(it) }}"
+                val lxmaUrl = "lxma://$deepLinkHash:${deepLinkKey?.let { HexCodec.encode(it) }}"
                 onAddContactFromQrCode(lxmaUrl, nickname)
                 showDeepLinkConfirmation = false
                 deepLinkDestinationHash = null

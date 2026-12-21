@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import network.columba.app.domain.util.HexCodec
 import java.io.File
 import network.columba.app.ui.R
 import network.columba.app.ui.util.FileAttachment
@@ -481,8 +482,6 @@ object FileUtils {
     }
 }
 
-private val HEX_CHARS = "0123456789abcdef".toCharArray()
-
 /**
  * Stream this ByteArray to a file as hex characters, two per byte.
  *
@@ -493,10 +492,6 @@ private val HEX_CHARS = "0123456789abcdef".toCharArray()
  */
 fun ByteArray.streamHexToFile(outputFile: File) {
     outputFile.bufferedWriter().use { writer ->
-        for (byte in this) {
-            val v = byte.toInt() and 0xFF
-            writer.append(HEX_CHARS[v ushr 4])
-            writer.append(HEX_CHARS[v and 0x0F])
-        }
+        HexCodec.writeHex(this, writer)
     }
 }

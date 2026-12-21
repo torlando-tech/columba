@@ -4,11 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
-import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.viewmodel.CallViewModel
@@ -46,17 +42,7 @@ class VoiceCallScreenBindingSemanticsTest {
 
     @Test
     fun activeFullDuplex_matchesSemanticsSnapshot() {
-        val viewModel = mockk<CallViewModel>().apply {
-            every { callState } returns MutableStateFlow(CallState.Active(DESTINATION_HASH))
-            every { isMuted } returns MutableStateFlow(false)
-            every { audioRoutes } returns MutableStateFlow(emptyList())
-            every { isPttActive } returns MutableStateFlow(false)
-            every { callDuration } returns MutableStateFlow(0L)
-            every { peerName } returns MutableStateFlow(PEER_NAME)
-            every { activeProfileCode } returns MutableStateFlow(null)
-            every { callMode } returns MutableStateFlow("FDX")
-            every { formatDuration(any()) } returns "0:00"
-        }
+        val viewModel = activeFullDuplexViewModel(DESTINATION_HASH, PEER_NAME)
 
         composeRule.setContent {
             VoiceCallScreenBinding(

@@ -559,46 +559,76 @@ object HexConversionAnalyzer {
             visiting: MutableSet<KtExpression>,
         ): ValueKind {
             val name = nameRef.getReferencedName()
-            // Walk enclosing lambdas so parameters captured from an outer lambda
-            // resolve to the outer receiver type instead of falling through unknown.
-            for (lambda in nameRef.parents.filterIsInstance<KtLambdaExpression>()) {
-                val params = lambda.valueParameters
-                val param = params.firstOrNull { it.name == name }
-                val isImplicitIt = params.isEmpty() && name == "it"
-                if (param == null && !isImplicitIt) continue
-                if (param != null) {
-                    val explicit = param.typeReference?.text?.let { typeRefKind(it) }
-                    if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
-                }
-                return lambdaParameterKind(lambda, name)
-            }
-
-            // For-loop parameter.
-            val loop = nameRef.parents.filterIsInstance<KtForExpression>().firstOrNull()
-            if (loop != null && loop.loopParameter?.name == name) {
-                val rangeKind = kindOfExpression(loop.loopRange, visiting)
-                return when (rangeKind) {
-                    ValueKind.BYTE_ARRAY, ValueKind.BYTE_COLLECTION -> ValueKind.BYTE
-                    ValueKind.CHUNKED2 -> ValueKind.CHUNKED_ELEMENT
-                    else -> ValueKind.UNKNOWN
-                }
-            }
-
-            // Declarations in enclosing function/block/class/file scopes.
-            val declaration = findDeclaration(name, nameRef)
-            if (declaration != null) {
-                when (declaration) {
-                    is KtParameter -> {
-                        val explicit = declaration.typeReference?.text?.let { typeRefKind(it) }
-                        if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
+            // Walk lexical scopes from innermost outward so a closer local
+            // declaration shadows an outer lambda parameter.
+            var node = nameRef.parent
+            while (node != null) {
+                when (node) {
+                    is KtBlockExpression -> {
+                        val property = node.statements.filterIsInstance<KtProperty>().firstOrNull { it.name == name }
+                        if (property != null) {
+                            val explicit = property.typeReference?.text?.let { typeRefKind(it) }
+                            if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
+                            val init = property.initializer
+                            if (init != null) return kindOfExpression(init, visiting)
+                            return ValueKind.UNKNOWN
+                        }
                     }
-                    is KtProperty -> {
-                        val explicit = declaration.typeReference?.text?.let { typeRefKind(it) }
-                        if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
-                        val init = declaration.initializer
-                        if (init != null) return kindOfExpression(init, visiting)
+                    is KtLambdaExpression -> {
+                        val params = node.valueParameters
+                        val param = params.firstOrNull { it.name == name }
+                        val isImplicitIt = params.isEmpty() && name == "it"
+                        if (param != null || isImplicitIt) {
+                            if (param != null) {
+                                val explicit = param.typeReference?.text?.let { typeRefKind(it) }
+                                if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
+                            }
+                            return lambdaParameterKind(node, name)
+                        }
+                    }
+                    is KtForExpression -> {
+                        if (node.loopParameter?.name == name) {
+                            val rangeKind = kindOfExpression(node.loopRange, visiting)
+                            return when (rangeKind) {
+                                ValueKind.BYTE_ARRAY, ValueKind.BYTE_COLLECTION -> ValueKind.BYTE
+                                ValueKind.CHUNKED2 -> ValueKind.CHUNKED_ELEMENT
+                                else -> ValueKind.UNKNOWN
+                            }
+                        }
+                    }
+                    is KtNamedFunction -> {
+                        val param = node.valueParameters.firstOrNull { it.name == name }
+                        if (param != null) {
+                            val explicit = param.typeReference?.text?.let { typeRefKind(it) }
+                            if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
+                            return ValueKind.UNKNOWN
+                        }
+                    }
+                    is KtClass -> {
+                        val param = node.primaryConstructor?.valueParameters?.firstOrNull { it.name == name }
+                        if (param != null) {
+                            val explicit = param.typeReference?.text?.let { typeRefKind(it) }
+                            if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
+                            return ValueKind.UNKNOWN
+                        }
+                        val property = node.body?.properties?.firstOrNull { it.name == name }
+                        if (property != null) {
+                            val explicit = property.typeReference?.text?.let { typeRefKind(it) }
+                            if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
+                            val init = property.initializer
+                            if (init != null) return kindOfExpression(init, visiting)
+                            return ValueKind.UNKNOWN
+                        }
                     }
                 }
+                node = node.parent
+            }
+            val fileProperty = file.declarations.filterIsInstance<KtProperty>().firstOrNull { it.name == name }
+            if (fileProperty != null) {
+                val explicit = fileProperty.typeReference?.text?.let { typeRefKind(it) }
+                if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
+                val init = fileProperty.initializer
+                if (init != null) return kindOfExpression(init, visiting)
             }
             return ValueKind.UNKNOWN
         }

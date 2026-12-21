@@ -154,6 +154,13 @@ class HexConversionAnalyzerTest {
                     capturedLoop.append(b.toInt())
                 }
                 val capturedJoin = bytes.joinToString { "%04x".format(port) }
+                val shadowedFormat = StringBuilder()
+                bytes.forEach { outer ->
+                    run {
+                        val outer = 123
+                        shadowedFormat.append("%04x".format(outer))
+                    }
+                }
                 return listOf(
                     label,
                     vendor,
@@ -165,6 +172,7 @@ class HexConversionAnalyzerTest {
                     preview,
                     capturedLoop.toString(),
                     capturedJoin,
+                    shadowedFormat.toString(),
                 )
             }
             """.trimIndent()

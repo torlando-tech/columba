@@ -3,6 +3,9 @@ package network.columba.app.rns.backend.py
 import android.content.Context
 import android.util.Log
 import network.columba.app.rns.api.annotation.ReflectivelyKept
+import network.columba.app.rns.api.RnsError
+import network.columba.app.rns.api.RnsException
+import network.columba.app.rns.api.model.hasEquivalentInterfacesTo
 import network.columba.app.rns.api.util.toHex
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
@@ -33,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The registries are [ConcurrentHashMap] because event-bridge callbacks fire
  * on RNS internal threads.
  */
+@Suppress("TooManyFunctions")
 class PythonRnsRuntime(
     private val appContext: Context,
 ) {
@@ -290,7 +294,7 @@ class PythonRnsRuntime(
     @Synchronized
     fun start(config: ReticulumConfig) {
         if (running.get()) {
-            Log.w(TAG, "start() called while already running — ignoring")
+            rejectOrIgnoreRunningStart(config)
             return
         }
         ensureStarted()
@@ -581,6 +585,35 @@ class PythonRnsRuntime(
      */
     internal fun upsertAppliedInterface(name: String, config: InterfaceConfig) {
         lastAppliedInterfaces = lastAppliedInterfaces + (name to config)
+    }
+
+    private fun rejectOrIgnoreRunningStart(config: ReticulumConfig) {
+        if (!hasAppliedEquivalentTo(config)) {
+            Log.w(TAG, "start() called while already running with different interfaces — rejecting")
+            throw RnsException(RnsError.RunningConfigConflict)
+        }
+        Log.w(TAG, "start() called while already running with matching interfaces — ignoring")
+    }
+
+    /** True when the running stack reflects the same effective interface set/order. */
+    internal fun hasAppliedEquivalentTo(config: ReticulumConfig): Boolean =
+        config.hasEquivalentInterfacesTo(lastAppliedInterfaces.values.toList())
+
+    /**
+     * Align the tracked baseline order with the new configured priority after a
+     * fully successful live reload. Unknown live entries are kept at the end so a
+     * future detach still finds them.
+     */
+    internal fun reorderAppliedInterfaces(names: List<String>) {
+        val current = lastAppliedInterfaces
+        val reordered = LinkedHashMap<String, InterfaceConfig>()
+        for (name in names) {
+            current[name]?.let { reordered[name] = it }
+        }
+        for ((name, config) in current) {
+            if (name !in reordered) reordered[name] = config
+        }
+        lastAppliedInterfaces = reordered
     }
 
     /**

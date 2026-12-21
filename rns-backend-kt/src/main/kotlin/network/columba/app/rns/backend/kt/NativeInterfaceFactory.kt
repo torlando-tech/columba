@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import network.columba.app.rns.api.model.InterfaceConfig
+import network.columba.app.rns.api.model.effectiveConfiguredInterfaces
 import network.reticulum.interfaces.auto.AutoInterface
 import network.reticulum.interfaces.tcp.TCPClientInterface
 import network.reticulum.interfaces.tcp.TCPServerInterface
@@ -41,6 +42,56 @@ internal object NativeInterfaceFactory {
      * config fields.
      */
     private val runningSignatures = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * Config actually accepted for each registered interface, keyed by name.
+     * Used to reject a second initialize() with a different effective set while
+     * an interface is running, and to keep endpoint edits visible as a mismatch
+     * until a full restart applies them (the diff sync does not restart on host/port).
+     */
+    private val runningConfigs = java.util.concurrent.ConcurrentHashMap<String, InterfaceConfig>()
+
+    /** Async RNode/BLE starts accepted but not registered yet. */
+    private val pendingAsyncConfigs = java.util.concurrent.ConcurrentHashMap<String, InterfaceConfig>()
+
+    private val appliedOrderLock = Any()
+
+    /** Actual configured-interface priority order for running/pending accepted interfaces. */
+    private var appliedOrder: List<String> = emptyList()
+
+    internal fun currentAppliedInterfaces(): List<InterfaceConfig> =
+        synchronized(appliedOrderLock) {
+            appliedOrder.mapNotNull { name ->
+                runningConfigs[name] ?: pendingAsyncConfigs[name]
+            }
+        }
+
+    private fun recordAppliedName(name: String) {
+        synchronized(appliedOrderLock) {
+            if (name !in appliedOrder) appliedOrder = appliedOrder + name
+        }
+    }
+
+    private fun removeAppliedName(name: String) {
+        synchronized(appliedOrderLock) {
+            appliedOrder = appliedOrder.filterNot { it == name }
+        }
+    }
+
+    private fun alignAppliedOrder(names: List<String>) {
+        synchronized(appliedOrderLock) {
+            appliedOrder = names.filter { it in appliedOrder }
+        }
+    }
+
+    private fun clearPendingAppliedIfCurrent(
+        name: String,
+        gen: Long,
+    ) {
+        if (currentGeneration(name) != gen) return
+        pendingAsyncConfigs.remove(name)
+        removeAppliedName(name)
+    }
 
     /**
      * Per-name start generation, used to invalidate a superseded async start
@@ -114,11 +165,14 @@ internal object NativeInterfaceFactory {
      * Only stops removed ones, only starts new ones, leaves unchanged running.
      */
     fun syncInterfaces(configs: List<InterfaceConfig>) {
-        val desiredNames = configs.filter { it.enabled }.map { it.name }.toSet()
+        val desiredEnabled = configs.filter { it.enabled }
+        val desiredNames = desiredEnabled.map { it.name }.toSet()
         val runningNames = runningInterfaces.keys.toSet()
+        val managedNames = runningNames + pendingAsyncConfigs.keys.toSet()
 
-        // Stop removed interfaces
-        for (name in runningNames - desiredNames) {
+        // Stop removed interfaces (including accepted-but-not-registered async
+        // starts so a pending RNode/BLE cannot revive a disabled/deleted row).
+        for (name in managedNames - desiredNames) {
             stopInterface(name)
         }
 
@@ -137,25 +191,47 @@ internal object NativeInterfaceFactory {
         // a running interface would otherwise be dropped (the running object
         // keeps the settings it was started with). Issue #1169, PR #1188 review
         // P1; PR #1226 review P1 (framing).
-        for (name in runningNames intersect desiredNames) {
-            val config = configs.first { it.name == name }
+        var startedCount = 0
+        for (config in desiredEnabled) {
+            val name = config.name
             val previousSignature = runningSignatures[name]
             val desiredSignature = configSignatureOf(config)
-            if (previousSignature != null && previousSignature != desiredSignature) {
+            if (name in runningNames &&
+                previousSignature != null &&
+                previousSignature != desiredSignature
+            ) {
                 Log.i(TAG, "Config changed for running interface $name: $previousSignature -> $desiredSignature; restarting")
                 restartInterface(config)
+                startedCount++
             }
         }
 
-        // Start new interfaces
-        for (name in desiredNames - runningNames) {
-            val config = configs.first { it.name == name }
-            startInterface(config)
+        // Start new interfaces in configured priority order; a pending async
+        // start with a changed effective config is restarted instead of re-launched.
+        for (config in desiredEnabled) {
+            val name = config.name
+            if (name in runningNames) continue
+            val pending = pendingAsyncConfigs[name]
+            if (pending != null) {
+                val pendingEffective = listOf(pending).effectiveConfiguredInterfaces()
+                val desiredEffective = listOf(config).effectiveConfiguredInterfaces()
+                if (pendingEffective != desiredEffective) {
+                    restartInterface(config)
+                    startedCount++
+                }
+            } else {
+                startInterface(config)
+                startedCount++
+            }
         }
+
+        // Restarts append the new interface at the end of appliedOrder; align to
+        // the desired priority order so a later warm initialize sees equivalence.
+        alignAppliedOrder(desiredEnabled.map { it.name })
 
         Log.d(
             TAG,
-            "Sync complete: ${runningInterfaces.size} running (stopped ${(runningNames - desiredNames).size}, started ${(desiredNames - runningNames).size})",
+            "Sync complete: ${runningInterfaces.size} running (stopped ${(managedNames - desiredNames).size}, started $startedCount)",
         )
     }
 
@@ -182,9 +258,13 @@ internal object NativeInterfaceFactory {
     }
 
     fun shutdownAll() {
-        for (name in runningInterfaces.keys.toList()) {
+        val names = runningInterfaces.keys.toSet() + pendingAsyncConfigs.keys.toSet()
+        for (name in names) {
             stopInterface(name)
         }
+        runningConfigs.clear()
+        pendingAsyncConfigs.clear()
+        synchronized(appliedOrderLock) { appliedOrder = emptyList() }
     }
 
     /**
@@ -247,6 +327,9 @@ internal object NativeInterfaceFactory {
         Transport.registerInterface(ref)
         runningInterfaces[name] = iface
         runningSignatures[name] = configSignatureOf(config)
+        runningConfigs[name] = config
+        pendingAsyncConfigs.remove(name)
+        recordAppliedName(name)
 
         // Acquire multicast lock when AutoInterface starts (needed for multicast receive)
         if (iface is network.reticulum.interfaces.auto.AutoInterface) {
@@ -327,6 +410,8 @@ internal object NativeInterfaceFactory {
         // would leave a window where an early stop is absorbed (the coroutine
         // would read the already-bumped value and pass the check).
         val gen = nextGeneration(config.name)
+        pendingAsyncConfigs[config.name] = config
+        recordAppliedName(config.name)
         scope.launch(Dispatchers.IO) {
             // Give the driver its own scope rather than the factory's.
             // BLEInterface.detach() calls driver.shutdown(), which internally
@@ -372,6 +457,7 @@ internal object NativeInterfaceFactory {
                 registerAndTrack(config.name, iface, config, gen)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start BLE interface ${config.name}: ${e.message}", e)
+                clearPendingAppliedIfCurrent(config.name, gen)
                 // AndroidBLEDriver launches event-aggregator coroutines from
                 // its init{} block, so the scope holds live work as soon as
                 // the driver is constructed. Cancel it on the failure path to
@@ -419,6 +505,9 @@ internal object NativeInterfaceFactory {
         // leaving an orphaned collector behind.
         val iface = runningInterfaces.remove(name)
         runningSignatures.remove(name)
+        runningConfigs.remove(name)
+        pendingAsyncConfigs.remove(name)
+        removeAppliedName(name)
         onlineObservers.remove(name)?.cancel()
         if (iface == null) return
         try {
@@ -580,10 +669,12 @@ internal object NativeInterfaceFactory {
                 // Advance + capture the start generation synchronously (on the
                 // calling thread, before startRNodeInterface returns) so a
                 // stop/restart/delete landing after this call but before the
-                // async start finishes invalidates it. startRNodeInterface
+                // async start registers invalidates it. startRNodeInterface
                 // launches its suspend work on the factory scope and returns
                 // immediately, so this does not block the sync thread.
                 val gen = nextGeneration(config.name)
+                pendingAsyncConfigs[config.name] = config
+                recordAppliedName(config.name)
                 startRNodeInterface(config, gen, scope)
                 null
             }

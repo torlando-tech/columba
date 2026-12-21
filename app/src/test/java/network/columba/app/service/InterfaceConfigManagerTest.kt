@@ -42,6 +42,7 @@ import network.columba.app.startup.IdentityRestorationPolicy
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -892,5 +893,57 @@ class InterfaceConfigManagerTest {
             // Then: Should fail and NOT persist any shared instance status
             assertTrue("applyInterfaceChanges should fail", result.isFailure)
             coVerify(exactly = 0) { settingsRepository.saveIsSharedInstance(any()) }
+        }
+
+    @Test
+    fun `confirmStartupSnapshot writes and advances revision when no newer apply completed`() =
+        runTest {
+            val config =
+                network.columba.app.rns.api.model.ReticulumConfig(
+                    storagePath = "/tmp",
+                    enabledInterfaces = emptyList(),
+                )
+            val revisionBefore = manager.currentApplyRevision()
+
+            val written =
+                manager.confirmStartupSnapshot(
+                    config = config,
+                    identityHashHex = "identity-hash",
+                    expectedRevision = revisionBefore,
+                )
+
+            assertTrue("current revision startup snapshot must be written", written)
+            assertEquals(revisionBefore + 1, manager.currentApplyRevision())
+            verify(exactly = 1) {
+                ReticulumConfigSnapshot.write(context, config, "identity-hash")
+            }
+        }
+
+    @Test
+    fun `confirmStartupSnapshot skips stale startup config after a newer apply completes`() =
+        runTest {
+            val staleStartupConfig =
+                network.columba.app.rns.api.model.ReticulumConfig(
+                    storagePath = "/tmp",
+                    enabledInterfaces = emptyList(),
+                )
+            val startupRevision = manager.currentApplyRevision()
+            val applyResult = manager.applyInterfaceChanges()
+            assertTrue("newer apply should succeed", applyResult.isSuccess)
+            val revisionAfterApply = manager.currentApplyRevision()
+            assertTrue("apply must advance the snapshot revision", revisionAfterApply > startupRevision)
+
+            val written =
+                manager.confirmStartupSnapshot(
+                    config = staleStartupConfig,
+                    identityHashHex = null,
+                    expectedRevision = startupRevision,
+                )
+
+            assertFalse("stale startup snapshot must be skipped", written)
+            assertEquals(revisionAfterApply, manager.currentApplyRevision())
+            verify(exactly = 0) {
+                ReticulumConfigSnapshot.write(context, staleStartupConfig, null)
+            }
         }
 }

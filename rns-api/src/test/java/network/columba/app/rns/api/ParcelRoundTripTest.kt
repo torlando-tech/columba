@@ -174,6 +174,13 @@ class ParcelRoundTripTest {
         assertEquals(original, restored)
     }
 
+    @Test
+    fun `RnsError RunningConfigConflict round-trips as singleton`() {
+        val restored = roundTrip(RnsError.RunningConfigConflict, RnsError.CREATOR)
+        assertEquals(RnsError.RunningConfigConflict, restored)
+        assertTrue(restored === RnsError.RunningConfigConflict)
+    }
+
     // ==================== NetworkStatus ====================
 
     @Test

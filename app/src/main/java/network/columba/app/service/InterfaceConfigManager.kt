@@ -13,6 +13,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -34,6 +36,7 @@ import network.columba.app.service.manager.InterfaceTransportObserver
 import network.columba.app.startup.IdentityRestorationPolicy
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.UiMessageException
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -84,6 +87,17 @@ class InterfaceConfigManager
             private const val KEY_PENDING_INTERFACE_IDS = "pending_interface_ids"
         }
 
+        private val applyMutex = Mutex()
+        private val snapshotMutex = Mutex()
+        private val applyRevision = AtomicLong(0)
+
+        /**
+         * Version of the last confirmed live configuration. Captured before a
+         * startup initialize so a later successful apply (configured during the
+         * race) invalidates that startup's older snapshot write.
+         */
+        fun currentApplyRevision(): Long = applyRevision.get()
+
         /**
          * Apply pending interface configuration changes.
          *
@@ -103,8 +117,16 @@ class InterfaceConfigManager
          *   setter can save a newer value between that earlier read and this one.
          * @return Result indicating success or failure with error details
          */
-        @Suppress("CyclomaticComplexMethod", "LongMethod", "ThrowsCount") // Complex but necessary service restart orchestration; each throw carries its own localized UiMessage
         suspend fun applyInterfaceChanges(
+            onServiceReady: (() -> Unit)? = null,
+            onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+        ): Result<Unit> =
+            applyMutex.withLock {
+                applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
+            }
+
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "ThrowsCount") // Complex but necessary service restart orchestration; each throw carries its own localized UiMessage
+        private suspend fun applyInterfaceChangesLocked(
             onServiceReady: (() -> Unit)? = null,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
         ): Result<Unit> {
@@ -456,11 +478,7 @@ class InterfaceConfigManager
                     // field changed via Apply & Restart (e.g. shareInstanceHosting)
                     // silently reverts the next time the OS reaps and START_STICKY-
                     // restarts the :reticulum process from the stale snapshot.
-                    ReticulumConfigSnapshot.write(
-                        context = context,
-                        config = config,
-                        identityHashHex = activeIdentity?.identityHash,
-                    )
+                    recordAppliedSnapshot(config, activeIdentity?.identityHash)
 
                     // Persist shared instance status so the Settings UI banner reflects
                     // the actual transport mode. This is the same check performed in
@@ -586,6 +604,46 @@ class InterfaceConfigManager
             }
             return outcome
         }
+
+        private suspend fun recordAppliedSnapshot(config: ReticulumConfig, identityHashHex: String?) {
+            snapshotMutex.withLock {
+                // Advance before writing so a stale startup confirmation that is
+                // waiting on this mutex sees this newer live apply and skips.
+                applyRevision.incrementAndGet()
+                ReticulumConfigSnapshot.write(
+                    context = context,
+                    config = config,
+                    identityHashHex = identityHashHex,
+                )
+            }
+        }
+
+        /**
+         * Publish the cold-start config only if no newer Apply & Restart
+         * confirmed a live configuration since [expectedRevision] was read.
+         * Returns true when the snapshot was written.
+         */
+        suspend fun confirmStartupSnapshot(
+            config: ReticulumConfig,
+            identityHashHex: String?,
+            expectedRevision: Long,
+        ): Boolean =
+            snapshotMutex.withLock {
+                if (expectedRevision != applyRevision.get()) {
+                    Log.w(
+                        TAG,
+                        "Skipping stale startup snapshot write (revision $expectedRevision -> ${applyRevision.get()})",
+                    )
+                    return@withLock false
+                }
+                ReticulumConfigSnapshot.write(
+                    context = context,
+                    config = config,
+                    identityHashHex = identityHashHex,
+                )
+                applyRevision.incrementAndGet()
+                true
+            }
 
         /**
          * Check if Reticulum is currently running and ready.

@@ -85,28 +85,50 @@ class PythonRnsCore(
     @Suppress("TooGenericExceptionCaught")
     override suspend fun initialize(config: ReticulumConfig): Result<Unit> =
         pyResult {
+            if (runtime.isRunning) {
+                if (!runtime.hasAppliedEquivalentTo(config)) {
+                    Log.w(TAG, "initialize() called while already running with different interfaces — rejecting")
+                    throw RnsException(RnsError.RunningConfigConflict)
+                }
+                Log.i(TAG, "initialize() called while already running with matching interfaces — ignoring")
+                wireRunningStack()
+                return@pyResult Unit
+            }
             _networkStatus.value = NetworkStatus.INITIALIZING
             try {
                 runtime.start(config)
-                // Attach the Kotlin event sinks now that the Reticulum
-                // instance + LXMRouter are live (event_bridge.register_callbacks
-                // needs both). This is the bridge from upstream RNS/LXMF
-                // callbacks into the same SharedFlows the kotlin backend uses.
-                runtime.wireEventBridge(
-                    onAnnounce = events.onAnnounce,
-                    onPacket = events.onPacket,
-                    onLinkEvent = events.onLinkEvent,
-                    onLxmfDelivery = events.onLxmfDelivery,
-                    onLxmfFailure = events.onLxmfFailure,
-                )
-                // LXST telephony setup is host-side: PythonCallManager
-                // observes this networkStatus flow and runs setup() on READY.
-                _networkStatus.value = NetworkStatus.READY
+                wireRunningStack()
+            } catch (e: RnsException) {
+                if (e.error is RnsError.RunningConfigConflict) {
+                    // Another initializer won the race; the winning stack is
+                    // still live, so the backend status remains READY.
+                    _networkStatus.value = NetworkStatus.READY
+                } else {
+                    _networkStatus.value = NetworkStatus.ERROR(e.message ?: "Python RNS init failed")
+                }
+                throw e
             } catch (e: Throwable) {
                 _networkStatus.value = NetworkStatus.ERROR(e.message ?: "Python RNS init failed")
                 throw e
             }
         }
+
+    private fun wireRunningStack() {
+        // Attach the Kotlin event sinks now that the Reticulum instance +
+        // LXMRouter are live (event_bridge.register_callbacks needs both). This
+        // is the bridge from upstream RNS/LXMF callbacks into the same SharedFlows
+        // the kotlin backend uses.
+        runtime.wireEventBridge(
+            onAnnounce = events.onAnnounce,
+            onPacket = events.onPacket,
+            onLinkEvent = events.onLinkEvent,
+            onLxmfDelivery = events.onLxmfDelivery,
+            onLxmfFailure = events.onLxmfFailure,
+        )
+        // LXST telephony setup is host-side: PythonCallManager observes this
+        // networkStatus flow and runs setup() on READY.
+        _networkStatus.value = NetworkStatus.READY
+    }
 
     override suspend fun shutdown(): Result<Unit> =
         pyResult {

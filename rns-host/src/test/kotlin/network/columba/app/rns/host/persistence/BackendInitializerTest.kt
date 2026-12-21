@@ -13,6 +13,8 @@ import network.columba.app.data.crypto.IdentityKeyProvider
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsError
+import network.columba.app.rns.api.RnsException
 import network.columba.app.rns.api.model.ReticulumConfig
 import network.columba.app.rns.host.persistence.BackendInitializer.InitOutcome
 import org.junit.Assert.assertEquals
@@ -128,5 +130,22 @@ class BackendInitializerTest {
             val outcome = initializer.initializeFromSnapshot(backend)
 
             assertEquals(InitOutcome.FAILED, outcome)
+        }
+
+    @Test
+    fun `running config conflict is distinguished from failure and does not overwrite snapshot`() =
+        runBlocking {
+            val key = ByteArray(64) { it.toByte() }
+            val snapshotConfig = sampleConfig()
+            ReticulumConfigSnapshot.write(context, snapshotConfig, identityHashHex = "abcd1234")
+            coEvery { keyProvider.getDecryptedKeyData("abcd1234") } returns Result.success(key)
+            coEvery { core.initialize(any()) } returns
+                Result.failure(RnsException(RnsError.RunningConfigConflict))
+
+            val outcome = initializer.initializeFromSnapshot(backend)
+
+            assertEquals(InitOutcome.CONFIG_CONFLICT, outcome)
+            val persisted = ReticulumConfigSnapshot.read(context)
+            assertEquals(snapshotConfig, persisted?.configWithoutKey)
         }
 }

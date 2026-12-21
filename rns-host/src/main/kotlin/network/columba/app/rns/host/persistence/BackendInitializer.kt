@@ -8,6 +8,8 @@ import javax.inject.Singleton
 import network.columba.app.data.crypto.IdentityKeyProvider
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.rns.api.RnsBackend
+import network.columba.app.rns.api.RnsError
+import network.columba.app.rns.api.RnsException
 import network.columba.app.rns.api.model.ReticulumConfig
 
 /**
@@ -21,10 +23,11 @@ import network.columba.app.rns.api.model.ReticulumConfig
  * `IdentityKeyProvider`/`IdentityRepository` pipeline the UI uses, both
  * reachable from `:data`), and invokes `rnsBackend.core.initialize` locally.
  *
- * Idempotent: if the UI happens to be alive and races us to initialize,
- * [PythonRnsRuntime.start] / `NativeRnsBackendImpl.initialize` already
- * early-return when `running.get()` is true. The loser logs and returns
- * Result.success(Unit).
+ * Idempotent: if the UI happens to be alive and races us to initialize with
+ * the same effective interface set, [PythonRnsRuntime.start] /
+ * `NativeRnsBackendImpl.initialize` early-return. A different effective set is
+ * rejected with [RnsError.RunningConfigConflict]: the winning stack stays up and
+ * is reported as [InitOutcome.CONFIG_CONFLICT] rather than [InitOutcome.FAILED].
  *
  * Lives in `:rns-host/persistence` because its Hilt deps (IdentityRepository,
  * IdentityKeyProvider) are in `:data` — `:rns-host` already depends on it
@@ -56,6 +59,13 @@ class BackendInitializer @Inject constructor(
          */
         KEY_UNAVAILABLE,
 
+        /**
+         * The backend is already running a different effective interface config.
+         * The winning configuration remains live and ready; this caller only lost
+         * the ordering race and must not publish its config as applied.
+         */
+        CONFIG_CONFLICT,
+
         /** `initialize()` ran but reported failure, or it crashed. */
         FAILED,
     }
@@ -68,7 +78,9 @@ class BackendInitializer @Inject constructor(
      *   already-running), [InitOutcome.NO_SNAPSHOT] on a never-configured
      *   install, [InitOutcome.KEY_UNAVAILABLE] when the snapshot's identity
      *   key cannot be decrypted/used here (see [InitOutcome.KEY_UNAVAILABLE]),
-     *   [InitOutcome.FAILED] when `initialize()` failed.
+     *   [InitOutcome.CONFIG_CONFLICT] when the backend already runs a different
+     *   effective interface set (winning stack stays live), and
+     *   [InitOutcome.FAILED] when `initialize()` failed for another reason.
      */
     suspend fun initializeFromSnapshot(backend: RnsBackend): InitOutcome {
         val snapshot =
@@ -112,8 +124,16 @@ class BackendInitializer @Inject constructor(
                     InitOutcome.INITIALIZED
                 },
                 onFailure = { error ->
-                    Log.w(TAG, "Self-init failed: ${error.message}", error)
-                    InitOutcome.FAILED
+                    if (error.isRunningConfigConflict()) {
+                        Log.w(
+                            TAG,
+                            "Self-init lost startup race — different effective interface config already running; keeping winner",
+                        )
+                        InitOutcome.CONFIG_CONFLICT
+                    } else {
+                        Log.w(TAG, "Self-init failed: ${error.message}", error)
+                        InitOutcome.FAILED
+                    }
                 },
             )
         }.getOrElse { error ->
@@ -121,6 +141,9 @@ class BackendInitializer @Inject constructor(
             InitOutcome.FAILED
         }
     }
+
+    private fun Throwable.isRunningConfigConflict(): Boolean =
+        (this as? RnsException)?.error is RnsError.RunningConfigConflict
 
     /** Outcome of the delivery-key lookup that precedes [initializeFromSnapshot]'s `initialize()`. */
     private sealed interface KeyResolution {

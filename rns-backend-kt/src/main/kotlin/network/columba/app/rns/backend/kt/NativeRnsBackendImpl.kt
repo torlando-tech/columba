@@ -47,6 +47,7 @@ import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.rns.api.model.ReceivedMessage
 import network.columba.app.rns.api.model.ReceivedPacket
 import network.columba.app.rns.api.model.ReticulumConfig
+import network.columba.app.rns.api.model.hasEquivalentInterfacesTo
 import network.columba.app.rns.api.model.VoiceCallState
 import network.columba.app.rns.api.util.AppDataParser
 import network.columba.app.rns.api.util.Aspects
@@ -638,11 +639,21 @@ class NativeRnsBackendImpl(
         withContext(Dispatchers.IO) {
             lifecycleMutex.withLock {
                 if (_networkStatus.value is NetworkStatus.READY && reticulum != null) {
-                    // Lost a race with the other initializer (UI vs. service self-init):
-                    // the stack is already up, so this is a no-op — same contract as
-                    // PythonRnsRuntime.start() and what BackendInitializer documents.
-                    Log.i(TAG, "initialize() called while already running — ignoring")
-                    Result.success(Unit)
+                    // Lost a race with the other initializer (UI vs. service
+                    // self-init). A coincident request is a no-op; a different
+                    // effective interface config must NOT report success, or
+                    // the caller publishes a snapshot the running stack did not
+                    // apply. Reconcile through the apply path (shutdown+restart).
+                    if (!config.hasEquivalentInterfacesTo(NativeInterfaceFactory.currentAppliedInterfaces())) {
+                        Log.w(
+                            TAG,
+                            "initialize() called while already running with different interfaces — rejecting",
+                        )
+                        Result.failure(RnsException(RnsError.RunningConfigConflict))
+                    } else {
+                        Log.i(TAG, "initialize() called while already running with matching interfaces — ignoring")
+                        Result.success(Unit)
+                    }
                 } else {
                     initializeLocked(config)
                 }

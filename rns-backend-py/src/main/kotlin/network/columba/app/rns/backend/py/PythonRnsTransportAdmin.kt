@@ -231,6 +231,7 @@ class PythonRnsTransportAdmin(
                         error("Hot-reload: attach_interface(\"$name\") failed; needs a restart to apply")
                     }
                 }
+                runtime.reorderAppliedInterfaces(configs.filter { it.enabled }.map { it.name })
 
                 val untouched = (desired.keys intersect running) - plan.toReload
                 Log.i(

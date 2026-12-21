@@ -446,6 +446,20 @@ class ConversationRepository
         }
 
         /**
+         * Announce-path rename scoped to the active identity by the DAO statement (see
+         * [ConversationDao.updatePeerNameForActiveIdentity]).
+         *
+         * Resolves the owner at statement-execution time instead of issuing a standalone
+         * identity lookup per announce. Does nothing when no identity is active.
+         */
+        suspend fun updatePeerNameForActiveIdentity(
+            peerHash: String,
+            peerName: String,
+        ) {
+            conversationDao.updatePeerNameForActiveIdentity(peerHash, peerName)
+        }
+
+        /**
          * Store or update a peer's public key in the peer_identities table.
          * Peer identities are global (not identity-scoped) since they represent
          * other nodes on the network.

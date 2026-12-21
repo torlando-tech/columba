@@ -319,7 +319,7 @@ class MessageCollector
                             // Update existing conversation with the new name. A failed
                             // conversation write must not terminate announce fallback.
                             try {
-                                conversationRepository.updatePeerName(peerHash, incomingPeerName)
+                                conversationRepository.updatePeerNameForActiveIdentity(peerHash, incomingPeerName)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {

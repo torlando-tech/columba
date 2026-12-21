@@ -92,6 +92,7 @@ class MessageCollectorTest {
         coEvery { conversationRepository.saveMessage(any(), any(), any(), any()) } just Runs
         coEvery { conversationRepository.getConversation(any()) } returns null
         coEvery { conversationRepository.updatePeerName(any(), any()) } just Runs
+        coEvery { conversationRepository.updatePeerNameForActiveIdentity(any(), any()) } just Runs
         coEvery { conversationRepository.getMessageById(any()) } returns null
         coEvery { announceRepository.getAnnounce(any()) } returns null
         coEvery { contactRepository.hasContact(any()) } returns false
@@ -261,7 +262,7 @@ class MessageCollectorTest {
             every { rnsCore.observeAnnounces() } returns trackedPass(announceFlow)
             coEvery { conversationRepository.isBlockedPeer(any(), any()) } returns false
             coEvery { conversationRepository.isAnnouncePacketAdmitted(any()) } returns false
-            coEvery { conversationRepository.updatePeerName(any(), any()) } throws IOException("name write failed")
+            coEvery { conversationRepository.updatePeerNameForActiveIdentity(any(), any()) } throws IOException("name write failed")
             coEvery {
                 announceRepository.saveAnnounce(
                     any(), any(), any(), any(), any(), any(), any(),

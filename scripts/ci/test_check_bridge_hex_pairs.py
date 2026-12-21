@@ -283,6 +283,26 @@ def _dispatch_announce(destination_hash):
             result.findings,
         )
 
+    def test_byte_preserving_aliases_remain_direct_bytes(self):
+        payload = {
+            "destination_hash": "destination_hash",
+            "identity_hash": "identity_hash",
+            "public_key": "public_key",
+            "app_data": "app_data",
+            "announce_packet_hash": "announce_packet_hash",
+            "aspect": "aspect",
+            "hops": "hops",
+            "is_path_response": "bool(is_path_response)",
+            "receiving_interface": "recv_iface_name",
+        }
+        source = announce_fixture(payload).replace(
+            "    payload = {",
+            "    saved_destination = destination_hash\n    destination_hash = saved_destination\n    payload = {",
+            1,
+        )
+        result = analyze_module(source, ANNOUNCE_CONSUMERS, ANNOUNCE_BINDINGS)
+        self.assertEqual([], result.findings, result.findings)
+
     def test_missing_register_callbacks_reports_missing_python_function(self):
         source = """
 def _dispatch_announce(destination_hash):

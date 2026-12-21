@@ -277,33 +277,34 @@ def _classify_expr(
     enclosing_fn: ast.FunctionDef | None,
     before_line: int,
     annotations: dict[str, str] | None = None,
-    seen_names: set[str] | None = None,
+    seen_names: set[tuple[str, int]] | None = None,
 ) -> str:
     annotations = annotations or {}
     seen_names = seen_names if seen_names is not None else set()
     if expr is None:
         return UNCLASSIFIED
     if isinstance(expr, ast.Name):
-        if expr.id in seen_names:
+        key = (expr.id, before_line)
+        if key in seen_names:
             return UNCLASSIFIED
         assignments = local_assignments.get(expr.id, [])
         prior = [pair for pair in assignments if pair[0] < before_line]
         if prior:
-            seen_names.add(expr.id)
+            seen_names.add(key)
             try:
                 kinds = [
                     _classify_expr(
                         value,
                         local_assignments,
                         enclosing_fn,
-                        before_line,
+                        assignment_line,
                         annotations,
                         seen_names,
                     )
-                    for _, value in prior
+                    for assignment_line, value in prior
                 ]
             finally:
-                seen_names.remove(expr.id)
+                seen_names.remove(key)
             # Snapshot variables initialized in a success path and reset to None
             # in an error path remain direct-byte typed (nullable bytes).
             if DIRECT_BYTES in kinds and all(

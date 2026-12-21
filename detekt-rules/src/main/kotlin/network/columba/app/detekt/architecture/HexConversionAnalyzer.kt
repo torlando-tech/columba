@@ -559,16 +559,18 @@ object HexConversionAnalyzer {
             visiting: MutableSet<KtExpression>,
         ): ValueKind {
             val name = nameRef.getReferencedName()
-            // Explicit lambda parameter annotation wins.
-            val lambda = nameRef.parents.filterIsInstance<KtLambdaExpression>().firstOrNull()
-            if (lambda != null) {
-                val param = lambda.valueParameters.firstOrNull { it.name == name }
+            // Walk enclosing lambdas so parameters captured from an outer lambda
+            // resolve to the outer receiver type instead of falling through unknown.
+            for (lambda in nameRef.parents.filterIsInstance<KtLambdaExpression>()) {
+                val params = lambda.valueParameters
+                val param = params.firstOrNull { it.name == name }
+                val isImplicitIt = params.isEmpty() && name == "it"
+                if (param == null && !isImplicitIt) continue
                 if (param != null) {
                     val explicit = param.typeReference?.text?.let { typeRefKind(it) }
                     if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit
                 }
-                val lambdaKind = lambdaParameterKind(lambda, name)
-                if (lambdaKind != ValueKind.UNKNOWN) return lambdaKind
+                return lambdaParameterKind(lambda, name)
             }
 
             // For-loop parameter.

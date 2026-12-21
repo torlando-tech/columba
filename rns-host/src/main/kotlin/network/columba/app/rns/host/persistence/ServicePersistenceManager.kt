@@ -578,18 +578,19 @@ class ServicePersistenceManager(
         recordsInterfaceSighting: Boolean,
     ) {
         val existingPeerIdentity = peerIdentityDao.getPeerIdentity(identityHash)
-        peerIdentityDao.insertPeerIdentity(
-            PeerIdentityEntity(
-                peerHash = identityHash,
-                publicKey = publicKey,
-                lastSeenTimestamp =
-                    if (recordsInterfaceSighting) {
-                        maxOf(existingPeerIdentity?.lastSeenTimestamp ?: Long.MIN_VALUE, timestamp)
-                    } else {
-                        existingPeerIdentity?.lastSeenTimestamp ?: 0L
-                    },
-            ),
-        )
+        val lastSeen =
+            if (recordsInterfaceSighting) {
+                maxOf(existingPeerIdentity?.lastSeenTimestamp ?: Long.MIN_VALUE, timestamp)
+            } else {
+                existingPeerIdentity?.lastSeenTimestamp ?: 0L
+            }
+        // This read and write share the same Room write transaction. Keep the invalidation
+        // for unchanged keys without rehashing the key and replacing both index entries.
+        if (existingPeerIdentity != null && existingPeerIdentity.publicKey.contentEquals(publicKey)) {
+            peerIdentityDao.updateSightingTimestamp(identityHash, lastSeen)
+        } else {
+            peerIdentityDao.insertPeerIdentity(PeerIdentityEntity(identityHash, publicKey, lastSeen))
+        }
     }
 
     /**

@@ -516,7 +516,11 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
             val activity = database.peerActivityDao().getActivity(destinationHash)
             assertEquals(2_000L, activity?.lastReceivedAt)
             assertEquals("ANNOUNCE", activity?.activityType)
-            assertEquals(2_000L, peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey))?.lastSeenTimestamp)
+            val key = peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey))
+            assertEquals(2_000L, key?.lastSeenTimestamp)
+            val sender = Destination.hash(Hashes.truncatedHash(testPublicKey), "lxmf", "delivery").toHex()
+            assertEquals(sender, key?.lxmfSenderHash)
+            assertArrayEquals(testPublicKey, peerIdentityDao.findSenderKeys(listOf(sender)).single().publicKey)
 
             val sightings = announceDao.getRecentInterfaceSightings(destinationHash, 0L).first()
             assertEquals(2, sightings.size)

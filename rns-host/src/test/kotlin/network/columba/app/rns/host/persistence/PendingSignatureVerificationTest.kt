@@ -127,6 +127,7 @@ class PendingSignatureVerificationTest {
                 }
                 advanceUntilIdle()
                 val delta = queries.deltaSince(baseline)
+                assertEquals(0, queries.senderLookups.get())
                 assertEquals("announce/key writes must not trigger worker peer counts: $delta", 0, delta.peerCounts)
                 assertEquals("announce/key writes must not trigger sender passes: $delta", 0, delta.pendingSenderPasses)
                 assertEquals("announce/key writes must not trigger peer-key scans: $delta", 0, delta.peerScans)
@@ -251,6 +252,137 @@ class PendingSignatureVerificationTest {
             insertMessage(PythonLxmfFixture.wire, identityHash = "inactive-identity")
             PendingSignatureVerification(database).startReconciliation(scope)
             awaitStatus(SignatureStatus.VERIFIED, "inactive-identity")
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `one persistent miss never walks peers and a lone replacement still resolves after restart`() =
+        runTest {
+            insertMessage(PythonLxmfFixture.wire)
+            database.peerIdentityDao().insertPeerIdentities(
+                List(1000) { PeerIdentityEntity("other-$it", ByteArray(64), it.toLong()) },
+            )
+            database.close()
+            val queries = WorkerQueryCounts()
+            database = openInlineDatabase(queries)
+            val job = PendingSignatureVerification(database).startReconciliation(this)
+            try {
+                advanceUntilIdle()
+                assertTrue(queries.senderLookups.get() > 0)
+                val start = queries.senderLookups.get()
+                repeat(100) { index ->
+                    if (index % 2 == 0) {
+                        database.peerIdentityDao().insertPeerIdentity(
+                            PeerIdentityEntity("other-$index", ByteArray(64) { index.toByte() }, 3L),
+                        )
+                    } else {
+                        database.announceDao().upsertAnnounce(
+                            announce().copy(destinationHash = "unrelated-$index", publicKey = ByteArray(64)),
+                        )
+                    }
+                    advanceUntilIdle()
+                }
+                assertEquals(100, queries.senderLookups.get() - start)
+                assertEquals(0, queries.snapshot().peerScans)
+                assertEquals(0, queries.snapshot().pendingSenderMatches)
+                assertEquals(0, queries.snapshot().pendingMessagePages)
+                assertEquals(SignatureStatus.SOURCE_UNKNOWN, message().signatureStatus)
+                assertTrue(database.messageDao().readSignatureEvidence(PythonLxmfFixture.messageHash, LOCAL_IDENTITY) != null)
+                database.peerIdentityDao().updatePeerIdentity(
+                    PeerIdentityEntity("other-0", PythonLxmfFixture.publicKey, 4L),
+                )
+                advanceUntilIdle()
+                assertEquals(SignatureStatus.VERIFIED, message().signatureStatus)
+                assertTrue(queries.snapshot().pendingMessagePages > 0)
+                assertEquals(0, queries.snapshot().peerScans)
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `many pending senders cost one indexed lookup per page and misses cannot block a match`() =
+        runBlocking {
+            database.close()
+            val queries = WorkerQueryCounts()
+            database = openInlineDatabase(queries)
+            val senders = (1..100).map { forgedSender(it, "pending") }
+            database.withTransaction {
+                for (sender in senders) {
+                    database.conversationDao().insertConversation(
+                        ConversationEntity(sender.sender, LOCAL_IDENTITY, "Peer", lastMessage = "preview", lastMessageTimestamp = 1L),
+                    )
+                    database.messageDao().insertMessageWithSignatureEvidence(sender.message, sender.evidence)
+                }
+                repeat(100) {
+                    database.messageDao().insertMessageWithSignatureEvidence(
+                        senders.first().message.copy(id = "extra-$it"),
+                        byteArrayOf(1),
+                    )
+                }
+            }
+            val worker = PendingSignatureVerification(database)
+            worker.reconcile()
+            assertEquals(4, queries.senderLookups.get())
+            assertEquals(0, queries.snapshot().pendingMessagePages)
+            assertEquals(0, queries.snapshot().peerScans)
+
+            // One key matches unusable evidence, another has a terminal result.
+            val stuck = senders.first()
+            val match = senders.last()
+            database.messageDao().insertMessageWithSignatureEvidence(stuck.message, byteArrayOf(1))
+            database.peerIdentityDao().insertPeerIdentities(
+                listOf(
+                    PeerIdentityEntity("alias-1", stuck.publicKey, 1L),
+                    PeerIdentityEntity("alias-2", match.publicKey, 2L),
+                ),
+            )
+            worker.reconcile()
+            assertEquals(SignatureStatus.SOURCE_UNKNOWN, stuck.status())
+            assertEquals(SignatureStatus.INVALID, match.status())
+            assertEquals(SignatureStatus.SOURCE_UNKNOWN, senders[1].status())
+            assertEquals(0, queries.snapshot().peerScans)
+        }
+
+    @Test
+    fun `failed import page rolls back the earlier sender entries`() =
+        runBlocking {
+            val db = database.openHelper.writableDatabase
+            db.execSQL(
+                """
+                CREATE TRIGGER fail_last_peer BEFORE INSERT ON peer_identities
+                WHEN NEW.peerHash = 'alias-512'
+                BEGIN SELECT RAISE(ABORT, 'fixture abort'); END
+                """.trimIndent(),
+            )
+            val peers = database.peerIdentityDao()
+            val rows = List(513) { PeerIdentityEntity("alias-$it", PythonLxmfFixture.publicKey, it.toLong()) }
+            val failure = runCatching { peers.insertPeerIdentities(rows) }.exceptionOrNull()
+            assertTrue(failure.toString(), failure?.message?.contains("fixture abort") == true)
+            assertNull(peers.getPeerIdentity("alias-0"))
+            assertTrue(peers.findSenderKeys(listOf(PythonLxmfFixture.source)).isEmpty())
+        }
+
+    @Test
+    fun `indexed keys agree with independent verifier and follow replacements through aliases`() =
+        runBlocking {
+            val peers = database.peerIdentityDao()
+            val random = java.util.Random(42L)
+            val rows = List(100) { PeerIdentityEntity("alias-$it", ByteArray(64).also(random::nextBytes), 1L) }
+            peers.insertPeerIdentities(rows)
+            for (row in rows) {
+                val sender = requireNotNull(LxmfSignatureVerifier.senderHash(row.publicKey))
+                assertTrue(row.publicKey.contentEquals(peers.findSenderKeys(listOf(sender)).single().publicKey))
+            }
+            val original = requireNotNull(peers.getPeerIdentity("alias-0"))
+            val sender = requireNotNull(original.lxmfSenderHash)
+            peers.insertPeerIdentity(original.copy(peerHash = "alias"))
+            assertEquals(1, peers.findSenderKeys(listOf(sender)).size)
+            peers.updatePeerIdentity(original.copy(publicKey = byteArrayOf(1)))
+            assertNull(peers.getPeerIdentity("alias-0")?.lxmfSenderHash)
+            peers.insertPeerIdentity(original.copy(peerHash = "alias", publicKey = PythonLxmfFixture.publicKey))
+            assertTrue(peers.findSenderKeys(listOf(sender)).isEmpty())
+            assertEquals(PythonLxmfFixture.source, peers.getPeerIdentity("alias")?.lxmfSenderHash)
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -945,6 +1077,7 @@ class PendingSignatureVerificationTest {
         private val pendingSenderPasses = AtomicInteger()
         private val pendingSenderMatches = AtomicInteger()
         private val pendingMessagePages = AtomicInteger()
+        val senderLookups = AtomicInteger()
         private val peerScans = AtomicInteger()
         private val pendingCountReads = AtomicInteger()
 
@@ -960,7 +1093,10 @@ class PendingSignatureVerificationTest {
                 if (sql.contains("conversationhash in")) pendingSenderMatches.incrementAndGet()
             }
             if (sql.contains("select id, identityhash from messages")) pendingMessagePages.incrementAndGet()
-            if (sql.contains("from peer_identities where peerhash >")) peerScans.incrementAndGet()
+            if (sql.contains("where lxmfsenderhash in")) senderLookups.incrementAndGet()
+            if (sql.contains("from peer_identities") && !sql.contains("where peerhash =") &&
+                !sql.contains("where lxmfsenderhash in")
+            ) peerScans.incrementAndGet()
         }
 
         fun snapshot(): QuerySnapshot =

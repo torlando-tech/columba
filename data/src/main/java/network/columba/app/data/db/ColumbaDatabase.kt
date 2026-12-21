@@ -75,7 +75,7 @@ import network.columba.app.data.db.entity.ThreadEntity
         PreferredPropagationNodeEntity::class,
         ThreadEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 // Room DB facade: one accessor per DAO; count grows with every new table, not complexity.
@@ -706,6 +706,8 @@ abstract class ColumbaDatabase : RoomDatabase() {
                 }
             }
 
+        val MIGRATION_14_15: Migration = PeerSenderMigration
+
         /**
          * Every supported migration route, including the two historical v11/v12 lineages.
          *
@@ -734,6 +736,7 @@ abstract class ColumbaDatabase : RoomDatabase() {
                 MIGRATION_11_13,
                 MIGRATION_12_13,
                 MIGRATION_13_14,
+                MIGRATION_14_15,
             )
 
         /**

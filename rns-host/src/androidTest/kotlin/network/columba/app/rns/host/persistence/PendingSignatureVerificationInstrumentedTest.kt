@@ -49,7 +49,12 @@ class PendingSignatureVerificationInstrumentedTest {
     }
 
     @Test
-    fun secondConnectionKeyResolvesAndPostResolutionIdleStaysSilent() =
+    fun secondConnectionKeyResolvesAndPostResolutionIdleStaysSilent() = checkLateKey(peerOnly = false)
+
+    @Test
+    fun secondConnectionAliasResolvesAndPostResolutionIdleStaysSilent() = checkLateKey(peerOnly = true)
+
+    private fun checkLateKey(peerOnly: Boolean) =
         runBlocking {
             val queries = WorkerQueryCounts()
             val first = openDatabase(context, queries)
@@ -97,7 +102,13 @@ class PendingSignatureVerificationInstrumentedTest {
                 awaitUntil("announce/key watcher registration") { activeWatchers.get() == 1 }
                 delay(SERVICE_SETTLE_MS)
 
-                second.announceDao().upsertAnnounce(announce())
+                if (peerOnly) {
+                    second.peerIdentityDao().insertPeerIdentity(
+                        PeerIdentityEntity("other-aspect", Fixture.publicKey, 1L),
+                    )
+                } else {
+                    second.announceDao().upsertAnnounce(announce())
+                }
                 awaitUntil("second connection key resolution") {
                     first.messageDao().getMessageById(Fixture.messageHash, LOCAL_IDENTITY)?.signatureStatus == SignatureStatus.VERIFIED
                 }

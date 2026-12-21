@@ -681,6 +681,67 @@ jobs:
             **/build/reports/tests/
           retention-days: 7
 
+  query-diagnostics:
+    name: Query Diagnostics (report-only)
+    # Report-only bootstrap: compare the PR merge commit with its first parent.
+    # The merge result's own tooling produces the report (no enforcement yet);
+    # diagnostics tooling changes are exercised directly by budgetTests and this
+    # job. A future blocking gate must run trusted base tooling and separately
+    # exercise tooling changes.
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # The pull_request merge commit plus its first parent (base).
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Run query diagnostics (report-only)
+        shell: bash
+        run: |
+          set -o pipefail
+          run_report() {
+            local label="$1"
+            shift
+            local report errors status
+            report=$(mktemp)
+            errors=$(mktemp)
+            if "$@" >"$report" 2>"$errors"; then
+              cat "$report" >> "$GITHUB_STEP_SUMMARY"
+              cat "$report"
+              status=0
+            else
+              status=$?
+              cat "$report" >> "$GITHUB_STEP_SUMMARY"
+              cat "$report"
+              cat "$errors" >&2
+              {
+                printf '\n**%s diagnostic failed (exit %s); report missing.**\n\n```text\n' "$label" "$status"
+                cat "$errors"
+                printf '\n```\n'
+              } | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "::warning::${label} diagnostic exited ${status}; report missing"
+            fi
+            rm -f "$report" "$errors"
+            return "$status"
+          }
+          status=0
+          run_report "Map scaling" python3 scripts/diagnostics/map_query_scaling.py || status=$?
+          base=$(git rev-parse HEAD^1)
+          run_report "Room query review" python3 scripts/diagnostics/room_query_review.py "$base" HEAD || status=$?
+          exit "$status"
+
   module-tests:
     name: Module Tests (reticulum + data + micron)
     needs: [l10n-locales, lint, validate-wrapper]

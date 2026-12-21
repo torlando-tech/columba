@@ -7,8 +7,11 @@ import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtValueArgument
+import org.jetbrains.kotlin.psi.KtValueArgumentName
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 import org.jetbrains.kotlin.psi.psiUtil.parents
 
@@ -81,27 +84,69 @@ internal object AnnounceNotificationPolicy {
                 ?: candidates.singleOrNull { it is KtNamedFunction && it.receiverTypeReference != null }
         }
 
-        // A local variable can hide two subscriptions behind one flow reference.
-        // Do not count first() on an unrelated receiver or on an already-read value.
-        fun readCount(ref: KtNameReferenceExpression): Int {
-            val property = ref.parents.filterIsInstance<KtProperty>().firstOrNull() ?: return 1
-            if (!property.isLocal) return 1
-            fun collected(receiver: KtExpression): Boolean {
-                var current = receiver
-                while (true) {
-                    val next = current.parent as? KtQualifiedExpression ?: return false
-                    if (current != next.receiverExpression) return false
-                    val call = next.selectorExpression as? KtCallExpression
-                    val callee = call?.calleeExpression as? KtNameReferenceExpression
-                    if (callee != null && name(callee) in setOf("first", "firstOrNull", "single", "collect")) return true
-                    current = next
+        // Follow only the supplied flow. Once it is collected, reusing the resulting
+        // Preferences is free. An unresolved escape must not certify a single snapshot.
+        fun readCount(ref: KtNameReferenceExpression, from: KtNamedDeclaration): Int? {
+            val source = (ref.parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression == ref } ?: ref
+            return subscriptions(source, from, emptySet())
+        }
+
+        private fun subscriptions(
+            source: KtExpression,
+            from: KtNamedDeclaration,
+            path: Set<KtNamedDeclaration>,
+        ): Int? {
+            var flow = source
+            while (true) {
+                when (val parent = flow.parent) {
+                    is KtParenthesizedExpression -> flow = parent
+                    is KtQualifiedExpression -> {
+                        if (parent.receiverExpression != flow) return null
+                        val call = parent.selectorExpression as? KtCallExpression ?: return null
+                        val callee = call.calleeExpression as? KtNameReferenceExpression ?: return null
+                        when (name(callee)) {
+                            "first", "firstOrNull", "single", "singleOrNull", "collect", "collectLatest" -> return 1
+                            "map", "mapNotNull", "filter", "filterNotNull", "distinctUntilChanged", "flowOn" -> flow = parent
+                            else -> return null
+                        }
+                    }
+                    is KtProperty -> {
+                        // A repository flow property is counted at its call sites.
+                        if (!parent.isLocal) return 1
+                        return uses(parent, parent.parent as? KtElement ?: return null, from, path)
+                    }
+                    is KtValueArgument -> {
+                        val call = parent.parent.parent as? KtCallExpression ?: return null
+                        val callee = call.calleeExpression as? KtNameReferenceExpression ?: return null
+                        val helper = target(callee, from) as? KtNamedFunction ?: return null
+                        val label = parent.getArgumentName()?.asName?.asString()
+                        val parameter = if (label != null) {
+                            helper.valueParameters.singleOrNull { it.name == label }
+                        } else {
+                            helper.valueParameters.getOrNull(call.valueArguments.indexOf(parent))
+                        } ?: return null
+                        if (parameter.isVarArg) return null
+                        return uses(parameter, helper.bodyExpression ?: return null, helper, path)
+                    }
+                    else -> return null
                 }
             }
-            val source = ref.parent as? KtQualifiedExpression ?: return 1
-            if (collected(source)) return 1
-            val uses = property.parent.collectDescendantsOfType<KtNameReferenceExpression>()
-                .count { it.getReferencedName() == property.name && collected(it) }
-            return maxOf(1, uses)
+        }
+
+        private fun uses(
+            binding: KtNamedDeclaration,
+            scope: KtElement,
+            from: KtNamedDeclaration,
+            path: Set<KtNamedDeclaration>,
+        ): Int? {
+            if (binding in path) return null
+            var count = 0
+            for (use in scope.collectDescendantsOfType<KtNameReferenceExpression>()) {
+                if (use.getReferencedName() != binding.name || use.parent is KtValueArgumentName) continue
+                if ((use.parent as? KtQualifiedExpression)?.selectorExpression == use) continue
+                count += subscriptions(use, from, path + binding) ?: return null
+            }
+            return count.takeIf { it > 0 }
         }
 
         fun isAnnounceBuilder(call: KtCallExpression): Boolean {
@@ -140,6 +185,12 @@ internal object AnnounceNotificationPolicy {
         val reachable = mutableSetOf<KtNamedDeclaration>()
         for (entry in entries) {
             val reads = mutableListOf<KtNamedDeclaration>()
+            var unresolved = false
+            fun count(ref: KtNameReferenceExpression, from: KtNamedDeclaration): Int =
+                index.readCount(ref, from) ?: run {
+                    unresolved = true
+                    0
+                }
             val seenKeys = mutableSetOf<String>()
             val stack = mutableSetOf<KtNamedDeclaration>()
             val violations = mutableSetOf<KtNameReferenceExpression>()
@@ -153,12 +204,15 @@ internal object AnnounceNotificationPolicy {
                         name in flags -> violations.add(ref)
                         name in keys -> seenKeys.add(name)
                         name == "data" && ref.isStoreData() -> {
-                            repeat(index.readCount(ref)) { reads.add(declaration) }
+                            repeat(count(ref, declaration)) { reads.add(declaration) }
                         }
                         name in index.declarations -> {
                             val target = index.target(ref, declaration) ?: continue
-                            val visits = if (target is KtProperty && target.owner() == "SettingsRepository") {
-                                index.readCount(ref)
+                            val visits = if (target is KtProperty && target.owner() == "SettingsRepository" &&
+                                target.collectDescendantsOfType<KtNameReferenceExpression>()
+                                    .any { index.name(it) == "data" && it.isStoreData() }
+                            ) {
+                                count(ref, declaration)
                             } else {
                                 1
                             }
@@ -180,6 +234,7 @@ internal object AnnounceNotificationPolicy {
             if (violations.isEmpty()) {
                 val missing = keys - seenKeys
                 val problem = when {
+                    unresolved -> "Cannot verify a single subscription. Collect the settings flow once before passing it on."
                     reads.size != 1 -> "Expected one DataStore snapshot for heard announces, found ${reads.size}. Use one policy reader."
                     reads.single().owner() != "SettingsRepository" ->
                         "Read the snapshot in SettingsRepository and pass a coherent policy to NotificationHelper."

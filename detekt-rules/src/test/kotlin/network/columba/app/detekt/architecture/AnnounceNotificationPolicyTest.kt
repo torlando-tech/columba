@@ -73,12 +73,61 @@ class AnnounceNotificationPolicyTest {
     }
 
     @Test
+    fun countSubscriptionsInsideFlowTakingOverload() {
+        val decision = "return repo.snapshot().enabled"
+        fun checkBody(body: String) = scan(
+            decision,
+            reader.replace(
+                "suspend fun snapshot() = decode(context.dataStore.data.first())",
+                """
+                    suspend fun snapshot() = snapshot(context.dataStore.data)
+                    suspend fun snapshot(data: Flow<Preferences>): Policy { $body }
+                """.trimIndent(),
+            ),
+        ).single().violation
+        assertEquals(null, checkBody("metadata.first(); return decode(data.first())"))
+        assertTrue(checkBody("data.first(); return decode(data.first())").orEmpty().contains("found 2"))
+        assertTrue(checkBody("return decode(unknown(data))") != null)
+    }
+
+    @Test
+    fun followNamedFlowArgumentAndLocalAliases() {
+        val delegated = reader.replace(
+            "suspend fun snapshot() = decode(context.dataStore.data.first())",
+            """
+                suspend fun snapshot(): Policy {
+                    val source = context.dataStore.data
+                    return load(input = source, metadata = other)
+                }
+                suspend fun load(metadata: Flow<Int>, input: Flow<Preferences>): Policy {
+                    metadata.first()
+                    val alias = input
+                    return decode(alias.first())
+                }
+            """.trimIndent(),
+        )
+        val decision = "return repo.snapshot().enabled"
+        assertEquals(null, scan(decision, delegated).single().violation)
+        val twice = delegated.replace("val alias", "input.first(); val alias")
+        assertTrue(scan(decision, twice).single().violation.orEmpty().contains("found 2"))
+    }
+
+    @Test
     fun mappedPolicyReadIsAlsoOneSnapshot() {
         val flowReader = reader.replace(
             "suspend fun snapshot() = decode(context.dataStore.data.first())",
             "val policy = context.dataStore.data.map { decode(it) }",
         )
         assertEquals(null, scan("return repo.policy.first().enabled", flowReader).single().violation)
+        val twice = scan(
+            "return enabled(repo.policy)",
+            flowReader,
+            extra = """
+                package ui
+                suspend fun enabled(input: Flow<Policy>) = input.first().enabled && input.first().heard
+            """.trimIndent(),
+        )
+        assertTrue(twice.single().violation.orEmpty().contains("found 2"))
         val aliased = scan(
             "val local = repo.policy; return local.first().enabled && local.map { it.heard }.first()",
             flowReader,

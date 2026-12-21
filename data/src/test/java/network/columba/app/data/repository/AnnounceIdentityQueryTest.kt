@@ -48,22 +48,7 @@ class AnnounceIdentityQueryTest {
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        database =
-            Room.inMemoryDatabaseBuilder(context, ColumbaDatabase::class.java)
-                .allowMainThreadQueries()
-                .setQueryCallback(
-                    { sql, _ ->
-                        val shape = sql.trim().lowercase().replace(Regex("\\s+"), " ")
-                        // Transaction bookkeeping and invalidation are not domain requests.
-                        if (shape.substringBefore(' ') in setOf("select", "insert", "update", "delete", "with", "replace") &&
-                            "room_table_modification_log" !in shape
-                        ) {
-                            recordedQueries.add(shape)
-                        }
-                    },
-                    Executor { it.run() },
-                )
-                .build()
+        database = buildQueryRecordingDatabase(context)
         conversationRepository =
             ConversationRepository(
                 conversationDao = database.conversationDao(),
@@ -85,70 +70,94 @@ class AnnounceIdentityQueryTest {
         runTest {
             database.localIdentityDao().insert(identity(IDENTITY_A, isActive = true))
             database.localIdentityDao().insert(identity(IDENTITY_B, isActive = false))
-
-            seededConversationA =
-                ConversationEntity(
-                    peerHash = PEER_HASH,
-                    identityHash = IDENTITY_A,
-                    peerName = "A-label",
-                    peerPublicKey = ByteArray(32) { 0x42 },
-                    lastMessage = "a-preview",
-                    lastMessageTimestamp = 111,
-                    unreadCount = 2,
-                    lastSeenTimestamp = 222,
-                )
-            seededConversationB =
-                ConversationEntity(
-                    peerHash = PEER_HASH,
-                    identityHash = IDENTITY_B,
-                    peerName = "B-label",
-                    peerPublicKey = null,
-                    lastMessage = "b-preview",
-                    lastMessageTimestamp = 333,
-                    unreadCount = 4,
-                    lastSeenTimestamp = 444,
-                )
-            database.conversationDao().insertConversation(seededConversationA)
-            database.conversationDao().insertConversation(seededConversationB)
-
-            seededContactA =
-                ContactEntity(
-                    destinationHash = PEER_HASH,
-                    identityHash = IDENTITY_A,
-                    publicKey = ByteArray(32) { 0x42 },
-                    customNickname = "A-nick",
-                    notes = "a-note",
-                    tags = null,
-                    addedTimestamp = 500,
-                    addedVia = "CONVERSATION",
-                    lastInteractionTimestamp = 700,
-                    isPinned = true,
-                    status = ContactStatus.ACTIVE,
-                    isMyRelay = false,
-                )
-            seededContactB =
-                ContactEntity(
-                    destinationHash = PEER_HASH,
-                    identityHash = IDENTITY_B,
-                    publicKey = null,
-                    customNickname = "B-nick",
-                    notes = null,
-                    tags = null,
-                    addedTimestamp = 600,
-                    addedVia = "MANUAL_PENDING",
-                    lastInteractionTimestamp = 0,
-                    isPinned = false,
-                    status = ContactStatus.PENDING_IDENTITY,
-                    isMyRelay = false,
-                )
-            database.contactDao().insertContact(seededContactA)
-            database.contactDao().insertContact(seededContactB)
+            seedConversations()
+            seedContacts()
         }
     }
 
     @After
     fun tearDown() {
         database.close()
+    }
+
+    private fun buildQueryRecordingDatabase(context: Context): ColumbaDatabase {
+        return Room.inMemoryDatabaseBuilder(context, ColumbaDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryCallback(
+                { sql, _ ->
+                    val shape = sql.trim().lowercase().replace(Regex("\\s+"), " ")
+                    // Transaction bookkeeping and invalidation are not domain requests.
+                    if (shape.substringBefore(' ') in setOf("select", "insert", "update", "delete", "with", "replace") &&
+                        "room_table_modification_log" !in shape
+                    ) {
+                        recordedQueries.add(shape)
+                    }
+                },
+                Executor { it.run() },
+            )
+            .build()
+    }
+
+    private suspend fun seedConversations() {
+        seededConversationA =
+            ConversationEntity(
+                peerHash = PEER_HASH,
+                identityHash = IDENTITY_A,
+                peerName = "A-label",
+                peerPublicKey = ByteArray(32) { 0x42 },
+                lastMessage = "a-preview",
+                lastMessageTimestamp = 111,
+                unreadCount = 2,
+                lastSeenTimestamp = 222,
+            )
+        seededConversationB =
+            ConversationEntity(
+                peerHash = PEER_HASH,
+                identityHash = IDENTITY_B,
+                peerName = "B-label",
+                peerPublicKey = null,
+                lastMessage = "b-preview",
+                lastMessageTimestamp = 333,
+                unreadCount = 4,
+                lastSeenTimestamp = 444,
+            )
+        database.conversationDao().insertConversation(seededConversationA)
+        database.conversationDao().insertConversation(seededConversationB)
+    }
+
+    private suspend fun seedContacts() {
+        seededContactA =
+            ContactEntity(
+                destinationHash = PEER_HASH,
+                identityHash = IDENTITY_A,
+                publicKey = ByteArray(32) { 0x42 },
+                customNickname = "A-nick",
+                notes = "a-note",
+                tags = null,
+                addedTimestamp = 500,
+                addedVia = "CONVERSATION",
+                lastInteractionTimestamp = 700,
+                isPinned = true,
+                status = ContactStatus.ACTIVE,
+                isMyRelay = false,
+            )
+        seededContactB =
+            ContactEntity(
+                destinationHash = PEER_HASH,
+                identityHash = IDENTITY_B,
+                publicKey = null,
+                customNickname = "B-nick",
+                notes = null,
+                tags = null,
+                addedTimestamp = 600,
+                addedVia = "MANUAL_PENDING",
+                lastInteractionTimestamp = 0,
+                isPinned = false,
+                status = ContactStatus.PENDING_IDENTITY,
+                isMyRelay = false,
+            )
+        database.contactDao().insertContact(seededContactA)
+        database.contactDao().insertContact(seededContactB)
     }
 
     @Test

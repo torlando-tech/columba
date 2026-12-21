@@ -200,8 +200,6 @@ class SettingsViewModel
             // Load protocol versions for About screen
             fetchProtocolVersions()
             loadTelemetryCollectorSettings()
-            // Load contacts for allowed requesters picker
-            loadContacts()
             // Load update checker settings and maybe check on startup
             loadUpdateSettings()
             // Always start sync state monitoring (no infinite loops, needed for UI)
@@ -535,9 +533,11 @@ class SettingsViewModel
                             isRequestingTelemetry = _state.value.isRequestingTelemetry,
                             // Preserve telemetry host mode state from loadTelemetryCollectorSettings()
                             telemetryHostModeEnabled = _state.value.telemetryHostModeEnabled,
-                            // Preserve allowed requesters and contacts from loadTelemetryCollectorSettings()
+                            // Preserve allowed requesters from loadTelemetryCollectorSettings()
                             telemetryAllowedRequesters = _state.value.telemetryAllowedRequesters,
-                            contacts = _state.value.contacts,
+                            // contacts is no longer retained in the globally observed state;
+                            // MainActivity overlays `requesterContacts` into the
+                            // SettingsScreen destination copy.
                             // Preserve notifications state from loadNotificationsSettings()
                             notificationsEnabled = _state.value.notificationsEnabled,
                             // Preserve privacy state from loadPrivacySettings()
@@ -2561,15 +2561,28 @@ class SettingsViewModel
         }
 
         /**
-         * Load contacts for the allowed requesters picker.
+         * Contacts for the allowed-requesters picker on the Settings screen.
+         *
+         * Sourced straight from [ContactRepository.getEnrichedContacts] with a
+         * zero-stop-timeout, zero-replay `WhileSubscribed` start: the upstream
+         * Room contact/announce/conversation join only runs while the Settings
+         * destination is actively subscribed (collected with the destination's
+         * lifecycle in MainActivity), never from the globally observed
+         * settings state. Identity switching stays with the repository's
+         * `flatMapLatest` over the active identity.
          */
-        private fun loadContacts() {
-            viewModelScope.launch {
-                contactRepository.getEnrichedContacts().collect { contacts ->
-                    _state.update { it.copy(contacts = contacts) }
-                }
-            }
-        }
+        val requesterContacts: StateFlow<List<EnrichedContact>> =
+            contactRepository
+                .getEnrichedContacts()
+                .stateIn(
+                    scope = viewModelScope,
+                    started =
+                        SharingStarted.WhileSubscribed(
+                            stopTimeoutMillis = 0,
+                            replayExpirationMillis = 0,
+                        ),
+                    initialValue = emptyList(),
+                )
 
         /**
          * Start monitoring telemetry collector state from the manager.

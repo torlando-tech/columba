@@ -1891,6 +1891,9 @@ fun ColumbaNavigation(
                                 val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
                                 val threadsEnabled by settingsViewModel.threadsEnabled.collectAsStateWithLifecycle()
                                 val appLockSettings by settingsViewModel.appLockSettings.collectAsStateWithLifecycle()
+                                // Destination-lifecycle collection: the contact join only runs
+                                // while this Settings entry is composed, never globally.
+                                val requesterContacts by settingsViewModel.requesterContacts.collectAsStateWithLifecycle()
                                 val telemetryCollectorMessages = settingsViewModel.telemetryCollectorMessage
                                 val sharedInstanceAccessEvents = settingsViewModel.sharedInstanceAccessEvents
                                 var pendingCrashReport by remember {
@@ -1919,7 +1922,7 @@ fun ColumbaNavigation(
                                         )
                                     }
                                 SettingsScreen(
-                                    state = settingsState,
+                                    state = settingsState.copy(contacts = requesterContacts),
                                     systemInfo = systemInfo,
                                     threadsEnabled = threadsEnabled,
                                     appLockEnabled = appLockSettings.enabled,

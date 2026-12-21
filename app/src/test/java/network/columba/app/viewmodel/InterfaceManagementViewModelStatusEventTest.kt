@@ -161,6 +161,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -191,6 +192,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
             assertFalse(viewModel.state.value.hasPendingChanges)
 
@@ -213,6 +215,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -233,6 +236,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -256,6 +260,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             debugInfoFlow.emit(
@@ -291,6 +296,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
             assertEquals(false, viewModel.state.value.interfaceOnlineStatus["Test RNode"])
 
@@ -325,6 +331,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             runCurrent()
             fetchStarted.await()
@@ -356,6 +363,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             assertEquals(false, viewModel.state.value.interfaceOnlineStatus["Test RNode"])
@@ -373,6 +381,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -407,6 +416,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -446,6 +456,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -490,6 +501,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -538,6 +550,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -585,6 +598,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -639,6 +653,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -700,6 +715,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -759,6 +775,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -821,6 +838,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -860,6 +878,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -889,6 +908,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -934,6 +954,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -965,6 +986,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -996,6 +1018,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1021,6 +1044,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1069,6 +1093,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1097,6 +1122,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1135,6 +1161,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1175,6 +1202,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1219,6 +1247,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1248,6 +1277,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1276,6 +1306,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1303,6 +1334,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1347,6 +1379,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1376,6 +1409,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
             assertEquals(
@@ -1413,6 +1447,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             advanceUntilIdle()
 
@@ -1463,6 +1498,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             assertEquals(
@@ -1493,6 +1529,7 @@ class InterfaceManagementViewModelStatusEventTest {
                     transportObserver,
                     rnsBackend,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             assertTrue(viewModel.state.value.rnodeBatteryByInterface.isEmpty())

@@ -120,6 +120,8 @@ class RNodeWizardViewModel
         private val rssiThrottler = RssiThrottler(intervalMs = RSSI_UPDATE_INTERVAL_MS)
 
         // RSSI polling for connected RNode (edit mode)
+        internal val presentation = PresentationLifetime()
+
         private var rssiPollingJob: Job? = null
 
         // Device type cache - persists detected BLE vs Classic types
@@ -338,19 +340,21 @@ class RNodeWizardViewModel
             }
             rssiPollingJob =
                 viewModelScope.launch {
-                    while (isActive) {
-                        delay(RSSI_UPDATE_INTERVAL_MS)
-                        val rssi =
-                            withContext(Dispatchers.IO) {
-                                configManager.getRNodeRssi()
+                    presentation.repeatWhileVisible {
+                        while (isActive) {
+                            val rssi =
+                                withContext(Dispatchers.IO) {
+                                    configManager.getRNodeRssi()
+                                }
+                            if (rssi > -100) {
+                                _state.update { state ->
+                                    state.copy(
+                                        selectedDevice = state.selectedDevice?.copy(rssi = rssi),
+                                    )
+                                }
+                                Log.v(TAG, "RNode RSSI updated: $rssi dBm")
                             }
-                        if (rssi > -100) {
-                            _state.update { state ->
-                                state.copy(
-                                    selectedDevice = state.selectedDevice?.copy(rssi = rssi),
-                                )
-                            }
-                            Log.v(TAG, "RNode RSSI updated: $rssi dBm")
+                            delay(RSSI_UPDATE_INTERVAL_MS)
                         }
                     }
                 }

@@ -19,6 +19,9 @@ import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.util.InterfaceReconnectSignal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,12 +108,11 @@ class InterfaceStatsViewModel
         private var hasEverBeenOnline: Boolean = false
         private var lastReconnectSignal: Long = 0L
 
+        internal val presentation = PresentationLifetime()
+
         init {
             if (interfaceId >= 0) {
                 loadInterface()
-                if (enableStatsPolling) {
-                    startStatsPolling()
-                }
                 if (enableReconnectSignalObserver) {
                     observeReconnectSignal()
                 }
@@ -161,6 +163,7 @@ class InterfaceStatsViewModel
                                 interfaceMode = parsedConfig.interfaceMode,
                             )
                         }
+                        if (enableStatsPolling) startStatsPolling()
                         Log.d(TAG, "Loaded interface: ${entity.name}")
                     } else {
                         _state.update {
@@ -178,9 +181,11 @@ class InterfaceStatsViewModel
 
         private fun startStatsPolling() {
             viewModelScope.launch {
-                while (isActive) {
-                    refreshStats()
-                    delay(STATS_REFRESH_INTERVAL_MS)
+                presentation.repeatWhileVisible {
+                    while (isActive) {
+                        refreshStats()
+                        delay(STATS_REFRESH_INTERVAL_MS)
+                    }
                 }
             }
         }
@@ -194,7 +199,6 @@ class InterfaceStatsViewModel
                 val isOnline = interfaceStats?.get("online") as? Boolean ?: false
                 val rxBytes = (interfaceStats?.get("rxb") as? Number)?.toLong() ?: 0L
                 val txBytes = (interfaceStats?.get("txb") as? Number)?.toLong() ?: 0L
-                val history = recordTrafficSample(interfaceStats, rxBytes, txBytes)
 
                 // Track if interface has ever been online during this session
                 if (isOnline) {
@@ -233,18 +237,9 @@ class InterfaceStatsViewModel
                 // Live fetch per poll (not a cached value); binder call off Main.
                 val rnodeBattery = readRNodeBattery(entity.type)
 
-                // Check USB permission for USB-mode RNode interfaces that are offline
-                val needsUsbPermission =
-                    if (!isOnline && _state.value.connectionMode == "usb") {
-                        val usbDeviceId = _state.value.usbDeviceId
-                        if (usbDeviceId != null) {
-                            checkNeedsUsbPermission(usbDeviceId)
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
+                currentCoroutineContext().ensureActive()
+                val history = recordTrafficSample(interfaceStats, rxBytes, txBytes)
+                val needsUsbPermission = needsUsbPermission(isOnline)
 
                 _state.update {
                     it.copy(
@@ -258,9 +253,17 @@ class InterfaceStatsViewModel
                         needsUsbPermission = needsUsbPermission,
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error refreshing stats", e)
             }
+        }
+
+        private fun needsUsbPermission(isOnline: Boolean): Boolean {
+            val state = _state.value
+            if (isOnline || state.connectionMode != "usb") return false
+            return state.usbDeviceId?.let(::checkNeedsUsbPermission) ?: false
         }
 
         private suspend fun readRNodeBattery(interfaceType: String): Int? {

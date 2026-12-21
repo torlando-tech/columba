@@ -187,6 +187,9 @@ columba:
     active: true
   ScrollableAlertDialog:
     active: true
+  PresentationWork:
+    active: true
+    excludes: ["**/src/test*/**", "**/src/androidTest*/**"]
   StateFlowPollingLoop:
     active: true
 

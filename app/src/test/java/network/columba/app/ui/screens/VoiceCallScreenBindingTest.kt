@@ -7,13 +7,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
-import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.unmockkConstructor
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.columba.app.R
 import network.columba.app.call.PttMediaSessionManager
-import network.columba.app.rns.api.model.CallState
 import network.columba.app.ui.theme.ColumbaTheme
 import network.columba.app.viewmodel.CallViewModel
 import org.junit.After
@@ -55,16 +52,7 @@ class VoiceCallScreenBindingTest {
 
     @Before
     fun setUp() {
-        viewModel = mockk()
-        every { viewModel.callState } returns MutableStateFlow(CallState.Active("ab12".repeat(16)))
-        every { viewModel.isMuted } returns MutableStateFlow(false)
-        every { viewModel.audioRoutes } returns MutableStateFlow(emptyList())
-        every { viewModel.isPttActive } returns MutableStateFlow(false)
-        every { viewModel.callDuration } returns MutableStateFlow(0L)
-        every { viewModel.peerName } returns MutableStateFlow("Test Peer")
-        every { viewModel.activeProfileCode } returns MutableStateFlow(null)
-        every { viewModel.callMode } returns MutableStateFlow("FDX")
-        every { viewModel.formatDuration(any()) } returns "0:00"
+        viewModel = activeFullDuplexViewModel("ab12".repeat(16), "Test Peer")
         every { viewModel.endCall() } answers { viewModelEndCalls++; Unit }
         mockkConstructor(PttMediaSessionManager::class)
         every { anyConstructed<PttMediaSessionManager>().activate() } returns Unit

@@ -103,6 +103,9 @@ jobs:
         # immutable release tag (branch tips move; builds must not silently drift).
         run: python3 scripts/ci/check_pins.py
 
+      - name: Check background architecture (full production tree, no suppressions)
+        run: ./gradlew :detekt-rules:checkBackgroundArchitecture
+
       - name: Run all lint checks (ktlint, detekt, CPD, Android Lint)
         # Android `lint` enforces only the checks in `checkOnly` (round 1: NewApi);
         # see the Android Lint block in the root build.gradle.kts. No baseline.
@@ -257,6 +260,7 @@ jobs:
             **/build/reports/detekt/
             **/build/reports/lint-results-*.*
             build/reports/cpd/
+            detekt-rules/build/reports/architecture/
           retention-days: 7
 
   threading-audit:

@@ -5,14 +5,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import network.columba.app.R
-import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.WithFontScale
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.viewmodel.CallViewModel
 import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -64,16 +61,7 @@ class VoiceCallScreenBindingFontScaleTest {
     }
 
     private fun strictMockViewModel(): CallViewModel =
-        mockk<CallViewModel>().apply {
-            every { callState } returns MutableStateFlow(CallState.Active(DESTINATION_HASH))
-            every { isMuted } returns MutableStateFlow(false)
-            every { audioRoutes } returns MutableStateFlow(emptyList())
-            every { isPttActive } returns MutableStateFlow(false)
-            every { callDuration } returns MutableStateFlow(0L)
-            every { peerName } returns MutableStateFlow(PEER_NAME)
-            every { activeProfileCode } returns MutableStateFlow(null)
-            every { callMode } returns MutableStateFlow("FDX")
-            every { formatDuration(any()) } returns "0:00"
+        activeFullDuplexViewModel(DESTINATION_HASH, PEER_NAME).apply {
             every { endCall() } returns Unit
         }
 

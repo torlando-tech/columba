@@ -105,6 +105,20 @@ class ContactsViewModelTest {
     // ========== StateFlow Tests ==========
 
     @Test
+    fun `contact enrichment only runs with a screen subscriber`() =
+        runTest {
+            advanceUntilIdle()
+            assertEquals(0, contactsFlow.subscriptionCount.value)
+            viewModel.contactsState.test {
+                advanceUntilIdle()
+                assertEquals(1, contactsFlow.subscriptionCount.value)
+                cancelAndIgnoreRemainingEvents()
+            }
+            advanceUntilIdle()
+            assertEquals(0, contactsFlow.subscriptionCount.value)
+        }
+
+    @Test
     fun `contacts - initial state is empty`() =
         runTest {
             viewModel.contacts.test {

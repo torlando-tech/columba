@@ -206,6 +206,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             // Status starts as SHUTDOWN - should wait
             verify(exactly = 0) { reticulumProtocol.observeAnnounces() }
@@ -231,6 +232,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             networkStatusFlow.value = NetworkStatus.ERROR("Test error")
             advanceUntilIdle()
@@ -240,9 +242,8 @@ class AnnounceStreamViewModelTest {
         }
 
     @Test
-    fun `handles timeout waiting for READY`() =
+    fun `late READY attaches only while resumed and survives a service restart`() =
         runTest {
-            // Don't change status - let it timeout
             viewModel =
                 AnnounceStreamViewModel(
                     reticulumProtocol,
@@ -253,13 +254,28 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
 
-            // Fast-forward past the 10 second timeout
+            // Advance past the former ten-second timeout
             testScheduler.advanceTimeBy(11000)
             advanceUntilIdle()
 
-            // Timeout stops the wait without ever starting collection
+            // No connection yet
             verify(exactly = 0) { reticulumProtocol.observeAnnounces() }
+            fun checkCollectors(expected: Int) {
+                testScheduler.runCurrent()
+                assertEquals(expected, announceFlow.subscriptionCount.value)
+            }
+            networkStatusFlow.value = NetworkStatus.READY
+            checkCollectors(1)
+            viewModel.presentation.setResumed(this, false)
+            checkCollectors(0)
+            viewModel.presentation.setResumed(this, true)
+            checkCollectors(1)
+            networkStatusFlow.value = NetworkStatus.SHUTDOWN
+            checkCollectors(0)
+            networkStatusFlow.value = NetworkStatus.READY
+            checkCollectors(1)
         }
 
     @Suppress("SleepInsteadOfDelay") // Room-style IO dispatcher is not controlled by the test scheduler
@@ -293,6 +309,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             fun waitUntil(
                 condition: () -> Boolean,
@@ -318,7 +335,18 @@ class AnnounceStreamViewModelTest {
                 waitUntil({ viewModel.reachableAnnounceCount.value == 2 }, "announce must dirty reachable refresh")
                 assertTrue(secondCount.await(1L, TimeUnit.SECONDS))
                 assertEquals(2, pathTableCalls.get())
-                coVerify(exactly = 2) { announceRepository.countReachableAnnounces(listOf("reachable-peer")) }
+                viewModel.presentation.setResumed(this, false)
+                runCurrent()
+                repeat(600) {
+                    announceFlow.emit(testAnnounce)
+                    advanceTimeBy(1_000)
+                }
+                assertEquals(2, pathTableCalls.get())
+                assertEquals(2, countCalls.get())
+                viewModel.presentation.setResumed(this, true)
+                waitUntil({ viewModel.reachableAnnounceCount.value == 3 }, "resume forces one refresh without another announce")
+                assertEquals(3, pathTableCalls.get())
+                coVerify(exactly = 3) { announceRepository.countReachableAnnounces(listOf("reachable-peer")) }
                 coVerify(exactly = 0) {
                     announceRepository.saveAnnounce(
                         any(), any(), any(), any(), any(), any(), any(),
@@ -346,6 +374,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             val initialPage = viewModel.announces.first()
@@ -406,6 +435,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             announceFlow.emit(testAnnounce)
@@ -465,6 +495,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
 
             verify(exactly = 0) { reticulumProtocol.observeAnnounces() }
 
@@ -495,6 +526,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             announceFlow.emit(announceWithName)
@@ -629,6 +661,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
             runCurrent()
 
             viewModel.updateSelectedInterfaceTypes(setOf(InterfaceType.RNODE))
@@ -1409,6 +1442,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
             advanceUntilIdle()
 
             // When: We wait for any periodic updates (none should happen due to updateIntervalMs = 0)
@@ -1639,6 +1673,7 @@ class AnnounceStreamViewModelTest {
                     mockk(),
                     identityResolutionManager,
                 )
+            viewModel.presentation.setResumed(this, true)
             try {
                 // The production code performs the path-table query on Dispatchers.IO.
                 // Under full-suite CPU load, virtual-time advancement can reach this

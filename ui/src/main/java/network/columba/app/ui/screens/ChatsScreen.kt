@@ -62,7 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -471,7 +471,7 @@ fun ChatsScreen(
                         // Per-card state for context menu
                         val hapticFeedback = LocalHapticFeedback.current
                         var showMenu by remember { mutableStateOf(false) }
-                        val isSaved by isContactSaved(conversation.peerHash).collectAsState()
+                        val isSaved by isContactSaved(conversation.peerHash).collectAsStateWithLifecycle()
                         var contactLocation by remember { mutableStateOf<Pair<Double, Double>?>(null) }
 
                         // Fetch contact location when menu opens; clear on close
@@ -488,7 +488,7 @@ fun ChatsScreen(
                         // Threads P2: per-card thread bundle (expanding card + sheet).
                         val threadsUi: ChatCardThreadsUi? =
                             if (threadsEnabled) {
-                                cardThreads(conversation.peerHash).collectAsState().value
+                                cardThreads(conversation.peerHash).collectAsStateWithLifecycle().value
                             } else {
                                 null
                             }
@@ -701,7 +701,7 @@ fun ChatsScreen(
         // Threads P2: thread sheet ("View all (N)" from an expanding card).
         val sheetConversation = threadSheetConversation
         if (sheetConversation != null) {
-            val sheetThreads by cardThreads(sheetConversation.peerHash).collectAsState()
+            val sheetThreads by cardThreads(sheetConversation.peerHash).collectAsStateWithLifecycle()
             ThreadSheet(
                 state = sheetThreads.sheet,
                 onDismiss = { threadSheetConversation = null },

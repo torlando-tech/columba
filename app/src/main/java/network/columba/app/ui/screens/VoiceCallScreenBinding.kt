@@ -26,6 +26,7 @@ fun VoiceCallScreenBinding(
     profileCode: Int? = null,
     viewModel: CallViewModel = hiltViewModel(),
 ) {
+    viewModel.presentation.Bind()
     val context = LocalContext.current
     val callState by viewModel.callState.collectAsStateWithLifecycle()
     val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()

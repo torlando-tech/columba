@@ -187,12 +187,13 @@ class MapViewModelTest {
             viewModel.setPollingOwnerResumed(mapOwner, true)
             viewModel.setPollingOwnerResumed(focusOwner, true)
             viewModel.setPollingOwnerResumed(mapOwner, false)
+            // Initial refresh plus one retry for an empty snapshot.
             viewModel.setPollingOwnerResumed(mapOwner, false)
 
             advanceTimeBy(25_000L)
             runCurrent()
 
-            assertEquals(1, transportPolls)
+            assertEquals(2, transportPolls)
 
             // Final disposal stops subsequent periodic polls, and cleanup remains
             // idempotent if both ON_PAUSE and onDispose release the same owner.
@@ -201,7 +202,7 @@ class MapViewModelTest {
             advanceTimeBy(30_000L)
             runCurrent()
 
-            assertEquals(1, transportPolls)
+            assertEquals(2, transportPolls)
         }
 
     @Test

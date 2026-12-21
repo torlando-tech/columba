@@ -18,7 +18,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -129,7 +129,7 @@ class IncomingCallActivity : ComponentActivity() {
             val hash = currentIdentityHash.value ?: return@setContent
             // Call controls must render immediately. DataStore updates the appearance as
             // soon as the persisted override is available.
-            val themeMode = settingsRepository.themeModeFlow.collectAsState(initial = ThemeMode.SYSTEM).value
+            val themeMode = settingsRepository.themeModeFlow.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM).value
             // Use a simple Material 3 theme (no Hilt-based theme needed)
             val darkTheme = themeMode.resolveDark(isSystemInDarkTheme())
             // Match system-bar icon brightness to the forced color scheme;

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -172,6 +174,8 @@ class SettingsViewModel
         private var sharedInstanceDisconnectedTime: Long? = null
         private var sharedInstanceMonitorJob: Job? = null
         private var sharedInstanceAvailabilityJob: Job? = null
+
+        internal val presentation = PresentationLifetime()
 
         init {
             // Anchor the pending-restart hint to the filter the running
@@ -1500,42 +1504,50 @@ class SettingsViewModel
             sharedInstanceAvailabilityJob?.cancel()
             sharedInstanceAvailabilityJob =
                 viewModelScope.launch {
-                    // Wait for initial setup
+                    // Allow initial configuration to settle before monitoring.
                     delay(INIT_DELAY_MS * 4) // Give more time for service to fully start
 
-                    while (true) {
-                        val currentState = _state.value
+                    val monitor = currentCoroutineContext()[Job]!!
+                    presentation.repeatWhileVisible(sharedInstanceState = _state) {
+                        while (true) {
+                            val currentState = _state.value
 
-                        // Only monitor when not restarting and network is ready
-                        val networkReady = rnsCore.networkStatus.value is NetworkStatus.READY
-                        if (!currentState.isRestarting && networkReady) {
-                            // Every call in this block reaches the RNS service over
-                            // AIDL (isSharedInstanceAvailable + isHostingSharedInstance
-                            // inside updateHostingShareInstanceState, plus the restart
-                            // path). The bound service binder can be dead while the
-                            // app is backgrounded, so any of them may throw
-                            // RnsException(BackendNotReady) (COLUMBA-AX). A best-effort
-                            // poll must not crash the app: skip the whole tick on any
-                            // RnsException and retry next interval, rather than letting
-                            // it escape viewModelScope.
-                            try {
-                                // Availability = "a shared instance is present on
-                                // this host", not "are we in shared mode" - the
-                                // method also TCP-probes 37428 so the banner
-                                // stays visible (and the toggle reachable) in
-                                // steady own-mode while a master is hosted.
-                                val isOnline = sharedInstanceAvailability()
-                                // Hosting/conflict polling runs on the same cadence so
-                                // the UI can't see a torn state between the two flags.
-                                updateHostingShareInstanceState(isOnline, currentState)
-                                applySharedInstanceOnlineState(isOnline, currentState)
-                            } catch (e: RnsException) {
-                                Log.d(TAG, "Shared-instance poll skipped (${e.error::class.simpleName}): ${e.message}")
+                            // Only monitor when not restarting and network is ready
+                            val networkReady = rnsCore.networkStatus.value is NetworkStatus.READY
+                            if (!currentState.isRestarting && networkReady) {
+                                // Every call in this block reaches the RNS service over
+                                // AIDL (isSharedInstanceAvailable + isHostingSharedInstance
+                                // inside updateHostingShareInstanceState, plus the restart
+                                // path). The bound service binder can be dead while the
+                                // app is backgrounded, so any of them may throw
+                                // RnsException(BackendNotReady) (COLUMBA-AX). A best-effort
+                                // poll must not crash the app: skip the whole tick on any
+                                // RnsException and retry next interval, rather than letting
+                                // it escape viewModelScope.
+                                try {
+                                    // Availability = "a shared instance is present on
+                                    // this host", not "are we in shared mode" - the
+                                    // method also TCP-probes 37428 so the banner
+                                    // stays visible (and the toggle reachable) in
+                                    // steady own-mode while a master is hosted.
+                                    val isOnline = sharedInstanceAvailability()
+                                    // Hosting/conflict polling runs on the same cadence so
+                                    // the UI can't see a torn state between the two flags.
+                                    updateHostingShareInstanceState(isOnline, currentState)
+                                    applySharedInstanceOnlineState(isOnline, currentState)
+                                } catch (e: CancellationException) {
+                                    // A cancelled probe ends the monitor. A pause only cancels this child.
+                                    currentCoroutineContext().ensureActive()
+                                    monitor.cancel(e)
+                                    throw e
+                                } catch (e: RnsException) {
+                                    Log.d(TAG, "Shared-instance poll skipped (${e.error::class.simpleName}): ${e.message}")
+                                }
                             }
-                        }
 
-                        // Wait before next poll
-                        delay(SHARED_INSTANCE_MONITOR_INTERVAL_MS)
+                            // Wait before next poll
+                            delay(SHARED_INSTANCE_MONITOR_INTERVAL_MS)
+                        }
                     }
                 }
         }

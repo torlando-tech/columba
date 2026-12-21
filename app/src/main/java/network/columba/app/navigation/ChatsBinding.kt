@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -40,17 +39,17 @@ internal fun ChatsBinding(
     val chatsViewModel: ChatsViewModel = hiltViewModel()
     val sharedTextViewModel: SharedTextViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     val sharedImageViewModel: SharedImageViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
-    val chatsState by chatsViewModel.chatsState.collectAsState()
-    val searchQuery by chatsViewModel.searchQuery.collectAsState()
-    val voiceSearchQuery by chatsViewModel.voiceSearchQuery.collectAsState()
-    val selectedSegment by chatsViewModel.selectedSegment.collectAsState()
-    val voiceHistoryState by chatsViewModel.voiceHistoryState.collectAsState()
-    val isSyncing by chatsViewModel.isSyncing.collectAsState()
-    val syncProgress by chatsViewModel.syncProgress.collectAsState()
-    val draftsMap by chatsViewModel.draftsMap.collectAsState()
-    val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsState()
-    val threadsEnabled by chatsViewModel.threadsEnabled.collectAsState()
-    val expandedCards by chatsViewModel.expandedCards.collectAsState()
+    val chatsState by chatsViewModel.chatsState.collectAsStateWithLifecycle()
+    val searchQuery by chatsViewModel.searchQuery.collectAsStateWithLifecycle()
+    val voiceSearchQuery by chatsViewModel.voiceSearchQuery.collectAsStateWithLifecycle()
+    val selectedSegment by chatsViewModel.selectedSegment.collectAsStateWithLifecycle()
+    val voiceHistoryState by chatsViewModel.voiceHistoryState.collectAsStateWithLifecycle()
+    val isSyncing by chatsViewModel.isSyncing.collectAsStateWithLifecycle()
+    val syncProgress by chatsViewModel.syncProgress.collectAsStateWithLifecycle()
+    val draftsMap by chatsViewModel.draftsMap.collectAsStateWithLifecycle()
+    val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsStateWithLifecycle()
+    val threadsEnabled by chatsViewModel.threadsEnabled.collectAsStateWithLifecycle()
+    val expandedCards by chatsViewModel.expandedCards.collectAsStateWithLifecycle()
     val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
     val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
@@ -149,9 +148,9 @@ internal fun ChatsBinding(
         onAssignSharedText = sharedTextViewModel::assignToDestination,
         onAssignSharedImages = sharedImageViewModel::assignToDestination,
         identityQrDialog = { onDismiss ->
-            val qrCodeData by debugViewModel.qrCodeData.collectAsState()
-            val identityHash by debugViewModel.identityHash.collectAsState()
-            val destinationHash by debugViewModel.destinationHash.collectAsState()
+            val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
+            val identityHash by debugViewModel.identityHash.collectAsStateWithLifecycle()
+            val destinationHash by debugViewModel.destinationHash.collectAsStateWithLifecycle()
             if (identityHash != null) {
                 IdentityQrCodeDialog(
                     displayName = displayName,

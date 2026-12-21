@@ -10,15 +10,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import network.columba.app.R
-import network.columba.app.rns.api.model.CallState
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.test.withWindowHeightDp
 import network.columba.app.ui.components.LocalWindowSize
 import network.columba.app.viewmodel.CallViewModel
 import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -74,16 +71,7 @@ class VoiceCallScreenBindingLandscapeTest {
     }
 
     private fun strictMockViewModel(): CallViewModel =
-        mockk<CallViewModel>().apply {
-            every { callState } returns MutableStateFlow(CallState.Active(DESTINATION_HASH))
-            every { isMuted } returns MutableStateFlow(false)
-            every { audioRoutes } returns MutableStateFlow(emptyList())
-            every { isPttActive } returns MutableStateFlow(false)
-            every { callDuration } returns MutableStateFlow(0L)
-            every { peerName } returns MutableStateFlow(PEER_NAME)
-            every { activeProfileCode } returns MutableStateFlow(null)
-            every { callMode } returns MutableStateFlow("FDX")
-            every { formatDuration(any()) } returns "0:00"
+        activeFullDuplexViewModel(DESTINATION_HASH, PEER_NAME).apply {
             every { endCall() } returns Unit
         }
 

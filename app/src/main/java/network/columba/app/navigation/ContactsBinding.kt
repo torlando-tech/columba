@@ -3,7 +3,7 @@ package network.columba.app.navigation
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -40,24 +40,24 @@ internal fun ContactsBinding(
         viewModel(viewModelStoreOwner = LocalContext.current as ComponentActivity)
     val sharedImageViewModel: SharedImageViewModel =
         viewModel(viewModelStoreOwner = LocalContext.current as ComponentActivity)
-    val contactsState by contactsViewModel.contactsState.collectAsState()
-    val contactCount by contactsViewModel.contactCount.collectAsState()
-    val searchQuery by contactsViewModel.searchQuery.collectAsState()
-    val selectedContactTypes by contactsViewModel.selectedContactTypes.collectAsState()
-    val currentRelayInfo by contactsViewModel.currentRelayInfo.collectAsState()
-    val pendingSharedText by sharedTextViewModel.sharedText.collectAsState()
-    val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsState()
-    val announceSearchQuery by announceViewModel.searchQuery.collectAsState()
-    val announceCount by announceViewModel.announceCount.collectAsState()
-    val isAnnouncing by announceViewModel.isAnnouncing.collectAsState()
-    val announceSuccess by announceViewModel.announceSuccess.collectAsState()
-    val announceError by announceViewModel.announceError.collectAsState()
-    val announceSelectedNodeTypes by announceViewModel.selectedNodeTypes.collectAsState()
-    val announceShowAudio by announceViewModel.showAudioAnnounces.collectAsState()
-    val announceSelectedInterfaceTypes by announceViewModel.selectedInterfaceTypes.collectAsState()
-    val announceNewCount by announceViewModel.newAnnounceCount.collectAsState()
-    val announceWindowRefreshPending by announceViewModel.windowRefreshPending.collectAsState()
-    val announceRowEdits by announceViewModel.rowEdits.collectAsState()
+    val contactsState by contactsViewModel.contactsState.collectAsStateWithLifecycle()
+    val contactCount by contactsViewModel.contactCount.collectAsStateWithLifecycle()
+    val searchQuery by contactsViewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedContactTypes by contactsViewModel.selectedContactTypes.collectAsStateWithLifecycle()
+    val currentRelayInfo by contactsViewModel.currentRelayInfo.collectAsStateWithLifecycle()
+    val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
+    val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
+    val announceSearchQuery by announceViewModel.searchQuery.collectAsStateWithLifecycle()
+    val announceCount by announceViewModel.announceCount.collectAsStateWithLifecycle()
+    val isAnnouncing by announceViewModel.isAnnouncing.collectAsStateWithLifecycle()
+    val announceSuccess by announceViewModel.announceSuccess.collectAsStateWithLifecycle()
+    val announceError by announceViewModel.announceError.collectAsStateWithLifecycle()
+    val announceSelectedNodeTypes by announceViewModel.selectedNodeTypes.collectAsStateWithLifecycle()
+    val announceShowAudio by announceViewModel.showAudioAnnounces.collectAsStateWithLifecycle()
+    val announceSelectedInterfaceTypes by announceViewModel.selectedInterfaceTypes.collectAsStateWithLifecycle()
+    val announceNewCount by announceViewModel.newAnnounceCount.collectAsStateWithLifecycle()
+    val announceWindowRefreshPending by announceViewModel.windowRefreshPending.collectAsStateWithLifecycle()
+    val announceRowEdits by announceViewModel.rowEdits.collectAsStateWithLifecycle()
 
     ContactsScreen(
         onContactClick = { destinationHash, displayName ->
@@ -128,6 +128,7 @@ internal fun ContactsBinding(
         onAssignSharedText = sharedTextViewModel::assignToDestination,
         onAssignSharedImages = sharedImageViewModel::assignToDestination,
         networkTab = { filtersExpanded, onExpandFiltersRequest, showSearchFilter, onPeerClick, onStartChatSlot, modifier ->
+            announceViewModel.presentation.Bind()
             AnnounceStreamContent(
                 announces = announceViewModel.announces,
                 searchQuery = announceSearchQuery,

@@ -368,3 +368,5 @@ tasks.register("jacocoTestReport", JacocoReport::class) {
         csv.required.set(false)
     }
 }
+
+tasks.maybeCreate("check").dependsOn(":detekt-rules:checkBackgroundArchitecture")

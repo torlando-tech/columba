@@ -96,6 +96,9 @@ class CallViewModel
         // disconnect outside the picker.
         private var audioRouteRefreshJob: kotlinx.coroutines.Job? = null
 
+        internal val presentation = PresentationLifetime()
+        internal var elapsedMillis: () -> Long = android.os.SystemClock::elapsedRealtime
+
         init {
             // Track call duration when active
             viewModelScope.launch {
@@ -103,7 +106,6 @@ class CallViewModel
                     when (state) {
                         is CallState.Active -> {
                             startDurationTimer()
-                            refreshAudioRoutes()
                             startAudioRouteRefresh()
                         }
                         is CallState.Ended, CallState.Idle -> {
@@ -132,19 +134,21 @@ class CallViewModel
             }
         }
 
+
         private fun startDurationTimer() {
             // Cancel any existing timer to prevent multiple concurrent timers
             // This handles ViewModel recreation, multiple collectors, etc.
             durationTimerJob?.cancel()
 
+            val started = elapsedMillis()
             durationTimerJob =
                 viewModelScope.launch {
-                    // Reset duration at start of call
-                    _callDuration.value = 0L
-                    // Increment every second while this job is active
-                    while (true) {
-                        delay(1000)
-                        _callDuration.value += 1
+                    presentation.repeatWhileVisible {
+                        while (isActive) {
+                            val elapsed = elapsedMillis() - started
+                            _callDuration.value = elapsed / 1000L
+                            delay(1000L - elapsed % 1000L)
+                        }
                     }
                 }
         }
@@ -340,9 +344,11 @@ class CallViewModel
             if (audioRouteRefreshJob?.isActive == true) return
             audioRouteRefreshJob =
                 viewModelScope.launch {
-                    while (isActive) {
-                        delay(AUDIO_ROUTE_REFRESH_INTERVAL_MS)
-                        loadAudioRoutes()
+                    presentation.repeatWhileVisible {
+                        while (isActive) {
+                            loadAudioRoutes()
+                            delay(AUDIO_ROUTE_REFRESH_INTERVAL_MS)
+                        }
                     }
                 }
         }

@@ -5,7 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -37,10 +37,10 @@ internal fun OnboardingBinding(
 ) {
     val onboardingViewModel: OnboardingViewModel = hiltViewModel()
     val debugViewModel: DebugViewModel = hiltViewModel()
-    val onboardingState by onboardingViewModel.state.collectAsState()
-    val identityHash by debugViewModel.identityHash.collectAsState()
-    val destinationHash by debugViewModel.destinationHash.collectAsState()
-    val qrCodeData by debugViewModel.qrCodeData.collectAsState()
+    val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
+    val identityHash by debugViewModel.identityHash.collectAsStateWithLifecycle()
+    val destinationHash by debugViewModel.destinationHash.collectAsStateWithLifecycle()
+    val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val handleOnboardingComplete = { navigateToRNodeWizard: Boolean ->
         navController.navigate(Screen.Chats.route) {

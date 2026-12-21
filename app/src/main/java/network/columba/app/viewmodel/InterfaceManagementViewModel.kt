@@ -96,6 +96,8 @@ class InterfaceManagementViewModel
         // Track previous Bluetooth state for transition detection
         private var previousBluetoothState: Int = BluetoothAdapter.STATE_ON
 
+        internal val presentation = PresentationLifetime()
+
         init {
             Log.d(TAG, "ViewModel initialized")
             loadInterfaces()
@@ -152,44 +154,49 @@ class InterfaceManagementViewModel
          * Polling remains a periodic authoritative re-sync for both backends.
          */
         private fun observeInterfaceStatusChanges() {
-            viewModelScope.launch(ioDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                transportAdmin.interfaceStatusFlow.collect { statusJson ->
-                    try {
-                        interfaceStatusMutex.withLock {
-                            parseAndUpdateInterfaceStatus(statusJson)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error parsing interface status from event", e)
-                    }
-                }
-            }
-
-            viewModelScope.launch(ioDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                transportAdmin.debugInfoFlow.collect { debugInfoJson ->
-                    try {
-                        interfaceStatusMutex.withLock {
-                            parseAndUpdateDebugInfo(debugInfoJson)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error parsing debug info event", e)
-                    }
-                }
-            }
-
-            // Subscribe to both replaying event streams before admitting the
-            // initial snapshot fetch. A cached event is therefore applied first
-            // and the authoritative snapshot wins; a newer event arriving while
-            // the fetch is in flight waits on interfaceStatusMutex and wins after
-            // the stale fetch completes.
             viewModelScope.launch(ioDispatcher) {
-                if (enableStatusPolling) {
-                    while (isActive) {
-                        fetchInterfaceStatus()
-                        kotlinx.coroutines.delay(INTERFACE_STATUS_POLL_INTERVAL_MS)
+                presentation.repeatWhileVisible {
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        transportAdmin.interfaceStatusFlow.collect { statusJson ->
+                            try {
+                                interfaceStatusMutex.withLock {
+                                    parseAndUpdateInterfaceStatus(statusJson)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Error parsing interface status from event", e)
+                            }
+                        }
                     }
-                } else {
-                    // Unit tests: a single fetch, no infinite poll loop.
-                    fetchInterfaceStatus()
+
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        transportAdmin.debugInfoFlow.collect { debugInfoJson ->
+                            try {
+                                interfaceStatusMutex.withLock {
+                                    parseAndUpdateDebugInfo(debugInfoJson)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Error parsing debug info event", e)
+                            }
+                        }
+                    }
+
+                    // Subscribe to both replaying event streams before admitting the
+                    // initial snapshot fetch. A cached event is therefore applied first
+                    // and the authoritative snapshot wins; a newer event arriving while
+                    // the fetch is in flight waits on interfaceStatusMutex and wins after
+                    // the stale fetch completes.
+                    if (enableStatusPolling) {
+                        while (isActive) {
+                            fetchInterfaceStatus()
+                            kotlinx.coroutines.delay(INTERFACE_STATUS_POLL_INTERVAL_MS)
+                        }
+                    } else {
+                        fetchInterfaceStatus()
+                    }
                 }
             }
         }
@@ -223,6 +230,8 @@ class InterfaceManagementViewModel
                     )
                 }
                 Log.d(TAG, "Interface status updated from event: $statusMap")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error parsing interface status JSON", e)
             }
@@ -293,6 +302,8 @@ class InterfaceManagementViewModel
                         TAG,
                         "Discovered interfaces: ${discovered.size} (available=$availableCount, unknown=$unknownCount, stale=$staleCount), discovery enabled=$discoveryEnabled",
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to load discovered interfaces count", e)
                 }
@@ -347,6 +358,8 @@ class InterfaceManagementViewModel
                             rnodeBatteryByInterface = batteryMap,
                             transportInterfaces = transportList,
                         )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to fetch interface status", e)
                 }

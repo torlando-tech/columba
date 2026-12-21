@@ -5,6 +5,8 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import app.cash.turbine.test
 import network.columba.app.R
 import network.columba.app.data.database.entity.InterfaceEntity
@@ -124,6 +126,39 @@ class InterfaceStatsViewModelTest {
     }
 
     // ========== Initialization Tests ==========
+
+    @Test
+    fun pollOnlyWithVisibleOwners() = runTest {
+        InterfaceStatsViewModel.enableStatsPolling = true
+        coEvery { interfaceRepository.getInterfaceByIdOnce(2L) } returns testTcpClientEntity
+        var reads = 0
+        coEvery { reticulumProtocol.getInterfaceStats(any()) } answers {
+            reads++
+            mapOf("online" to true)
+        }
+        val vm = createViewModel(2L)
+        val owner = Any()
+        try {
+            advanceTimeBy(600_000)
+            assertEquals(0, reads)
+            vm.presentation.setResumed(owner, true)
+            advanceTimeBy(1)
+            assertEquals(1, reads)
+            assertTrue(vm.state.value.isOnline)
+            vm.presentation.setResumed(this, true)
+            vm.presentation.setResumed(owner, false)
+            advanceTimeBy(1_000)
+            assertEquals(2, reads)
+            vm.presentation.setResumed(this, false)
+            advanceTimeBy(600_000)
+            assertEquals(2, reads)
+            vm.presentation.setResumed(this, true)
+            advanceTimeBy(1)
+            assertEquals(3, reads)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
 
     @Test
     fun `initial state has isLoading true`() =

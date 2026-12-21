@@ -534,6 +534,53 @@ class AnnounceRepositoryTest {
             assertEquals("Same-timestamp row with a smaller hash sorts above", 1, count)
         }
 
+    @Test
+    fun rowReinsertedBelowCursor_isNotLoadedTwiceInOneGeneration() =
+        runTest {
+            val now = System.currentTimeMillis()
+            val reappearing = "aaaa".hash32()
+            val older = "bbbb".hash32()
+            saveTestAnnounce(reappearing, "TCPClientInterface[A]", now, hops = 1)
+            saveTestAnnounce(older, "TCPClientInterface[A]", now - 1_000, hops = 1)
+
+            val source =
+                AnnouncePagingSource(
+                    announceDao = database.announceDao(),
+                    nodeTypes = emptyList(),
+                    searchQuery = "",
+                    interfaceTypes = emptyList(),
+                )
+            val first =
+                source.load(
+                    PagingSource.LoadParams.Refresh(key = null, loadSize = 1, placeholdersEnabled = false),
+                ) as PagingSource.LoadResult.Page
+            assertEquals(listOf(reappearing), first.data.map { it.destinationHash })
+
+            // Deleted, then re-added by a metadata-only observation, which stores lastSeenTimestamp = 0.
+            repository.deleteAnnounce(reappearing)
+            repository.saveAnnounceMetadata(
+                destinationHash = reappearing,
+                peerName = "Test peer",
+                publicKey = ByteArray(32) { it.toByte() },
+                appData = null,
+                hops = 1,
+                timestamp = now + 1_000,
+                nodeType = "PEER",
+                receivingInterface = "TCPClientInterface[A]",
+            )
+
+            val second =
+                source.load(
+                    PagingSource.LoadParams.Append(
+                        key = requireNotNull(first.nextKey),
+                        loadSize = 2,
+                        placeholdersEnabled = false,
+                    ),
+                ) as PagingSource.LoadResult.Page
+            assertEquals(listOf(older), second.data.map { it.destinationHash })
+            assertTrue("A full raw page still advances the cursor", second.nextKey != null)
+        }
+
     private fun String.hash32(): String = "%032x".format(java.util.zip.CRC32().apply { update(toByteArray()) }.value)
 
     private suspend fun loadAnnouncePage(

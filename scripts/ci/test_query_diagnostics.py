@@ -10,12 +10,15 @@ schema replay, parser/generated-query gaps, and visible tool failures.
 """
 
 import contextlib
+import hashlib
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 DIAGNOSTICS = Path(__file__).resolve().parent.parent / "diagnostics"
@@ -23,6 +26,9 @@ sys.path.insert(0, str(DIAGNOSTICS))
 
 import kotlin_queries as kotlin
 import map_query_scaling as map_scaling
+import query_budgets as query_budgets
+import query_fixtures as query_fixtures
+import query_profiles as query_profiles
 import room_query_review as room_review
 import sqlite_support as sqlite_support
 
@@ -57,6 +63,17 @@ RECEIVED_LOCATIONS_CREATE = (
 RECEIVED_LOCATIONS_INDEX = (
     "CREATE INDEX IF NOT EXISTS `index_received_locations_senderHash` "
     "ON `${TABLE_NAME}` (`senderHash`)"
+)
+SIGHTINGS_CREATE = (
+    "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` ("
+    "`destinationHash` TEXT NOT NULL, `interfaceType` TEXT NOT NULL, "
+    "`receivingInterface` TEXT, `lastSeenTimestamp` INTEGER NOT NULL, "
+    "`hops` INTEGER NOT NULL)"
+)
+PEER_IDENTITIES_CREATE = (
+    "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` ("
+    "`peerHash` TEXT NOT NULL, `publicKey` BLOB NOT NULL, "
+    "`lastSeenTimestamp` INTEGER NOT NULL)"
 )
 
 
@@ -95,6 +112,91 @@ def database_source(version: int) -> str:
         f"{version}, exportSchema = true)\n"
         "abstract class ColumbaDatabase : RoomDatabase()\n"
     )
+
+
+SAMPLE_DAO_PATH = "data/src/main/java/network/columba/app/data/db/dao/SampleDao.kt"
+
+
+def announce_schema_info(*, version: int = 1, last_seen_index: bool = True) -> room_review.SchemaInfo:
+    database = schema_document(version, last_seen_index=last_seen_index)["database"]
+    return room_review.SchemaInfo(
+        version=version,
+        database=database,
+        fingerprint=room_review.schema_fingerprint(database),
+        database_source_fingerprint="test",
+        source_changed_note=None,
+    )
+
+
+def parse_query(source: str, method: str, dao_path: str = SAMPLE_DAO_PATH) -> kotlin.QueryDeclaration:
+    queries, _ = kotlin.scan_declarations(source, dao_path)
+    return next(query for query in queries if query.method == method)
+
+
+def manifest_for_test(*, exceptions: list[dict] | None = None, engine: str | None = None,
+                      fixture_version: str | None = None) -> dict:
+    document = json.loads(query_budgets.DEFAULT_MANIFEST_PATH.read_text(encoding="utf-8"))
+    document["engine"] = engine or query_budgets.current_engine()
+    document["fixture_version"] = fixture_version or query_fixtures.FIXTURE_VERSION
+    document["exceptions"] = list(exceptions or [])
+    return query_budgets.validate_manifest(document)
+
+
+def fake_metric(*, callbacks: int = 0, rows: int = 0, plan: list[str] | None = None,
+                capped: bool = False, expectation_ok: bool | None = True,
+                affected_rows: int | None = None, committed_effect: bool | None = None,
+                wal_growth_bytes: int | None = None) -> dict:
+    return {
+        "executed": True,
+        "reason": None,
+        "callbacks": callbacks,
+        "rows": rows,
+        "bytes_materialized": 0,
+        "capped": capped,
+        "plan": plan if plan is not None else ["SCAN test"],
+        "sort_work": False,
+        "full_scan_steps": 1,
+        "expectation": "test",
+        "expectation_ok": expectation_ok,
+        "affected_rows": affected_rows,
+        "committed_effect": committed_effect,
+        "transactions": 1,
+        "committed": True,
+        "wal_growth_bytes": wal_growth_bytes,
+    }
+
+
+PROFILE_DAO_SOURCE = """\
+@Dao
+interface SampleDao {
+    @Query("SELECT destinationHash FROM announces WHERE destinationHash = :destinationHash LIMIT 1")
+    suspend fun pointLookup(destinationHash: String): String?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM announces WHERE destinationHash = :destinationHash)")
+    suspend fun hasAnnounce(destinationHash: String): Int
+
+    @Query("SELECT COUNT(*) FROM announces WHERE lastSeenTimestamp > :sinceTimestamp")
+    suspend fun incrementalCount(sinceTimestamp: Long): Int
+
+    @Query("SELECT destinationHash FROM announces WHERE peerName LIKE '%' || :query || '%'")
+    suspend fun exportPeers(query: String): List<String>
+
+    @Query("SELECT destinationHash FROM announces ORDER BY destinationHash")
+    suspend fun exportAllRows(): List<String>
+
+    @Query("SELECT destinationHash FROM announces WHERE lastSeenTimestamp > :cursorTimestamp ORDER BY lastSeenTimestamp LIMIT :limit")
+    suspend fun pageAnnounces(cursorTimestamp: Long, limit: Int): List<String>
+
+    @Query("SELECT destinationHash FROM announces WHERE (:isFavorite IS NULL OR isFavorite = :isFavorite) AND nodeType IN (:nodeTypes) ORDER BY destinationHash LIMIT :limit")
+    suspend fun filterPage(isFavorite: Int?, nodeTypes: List<String>, limit: Int): List<String>
+
+    @Query("SELECT destinationHash FROM announces WHERE peerName IN (SELECT peerName FROM announces WHERE peerName = :query)")
+    suspend fun slowLookup(query: String): List<String>
+
+    @Query("DELETE FROM announces WHERE destinationHash = :destinationHash")
+    suspend fun deleteAnnounce(destinationHash: String)
+}
+"""
 
 
 class KotlinQueryParserTest(unittest.TestCase):
@@ -666,6 +768,110 @@ class RoomQueryReviewTest(unittest.TestCase):
             )
         self.assertEqual(strict_code, 1)
 
+    def test_review_applies_active_exceptions_and_reports_expired_ones(self):
+        head_source = HEAD_DAO.rstrip()
+        self.assertTrue(head_source.endswith("}"))
+        head_source = (
+            head_source[:-1]
+            + "    @Query(\"SELECT destinationHash FROM announces WHERE peerName IN "
+            "(SELECT peerName FROM announces WHERE peerName = :query)\")\n"
+            + "    suspend fun slowLookup(query: String): List<String>\n"
+            + "}\n"
+        )
+        self._write_dao(head_source)
+        self._commit("slow lookup query", tag="extra")
+        slow_query = parse_query(head_source, "slowLookup")
+        base_exception = {
+            "dao": SAMPLE_DAO_PATH,
+            "method": slow_query.method,
+            "signature": slow_query.signature,
+            "owner": "query-review",
+            "reason": "reviewed fixture outlier for slow nested lookup",
+            "expires": "2999-12-31",
+            "scenarios": ["hit_common", "hit_rare"],
+        }
+        manifest_path = self.root / "budget-manifest.json"
+
+        active_document = manifest_for_test(exceptions=[base_exception])
+        manifest_path.write_text(json.dumps(active_document), encoding="utf-8")
+        active_result = room_review.review(
+            self.root,
+            "head",
+            "extra",
+            manifest_path=manifest_path,
+            today=date(2026, 12, 21),
+        )
+        active_finding = next(
+            finding
+            for finding in active_result["findings"]
+            if finding["method"] == "slowLookup"
+        )
+        self.assertIn(active_finding["profile"]["kind"], {"export", "paged_list"})
+        active_warnings = active_finding["budget"]["warnings"]
+        export_warnings = [
+            warning for warning in active_warnings if warning["kind"] == "export_per_row"
+        ]
+        self.assertTrue(export_warnings)
+        self.assertTrue(all(warning["suppressed"] for warning in export_warnings))
+        self.assertTrue(
+            all(warning["exception"]["owner"] == "query-review" for warning in export_warnings)
+        )
+        planner_warnings = [
+            warning
+            for warning in active_warnings
+            if warning["kind"] == "planner_stats_plan_changed"
+        ]
+        self.assertTrue(planner_warnings)
+        self.assertTrue(all(not warning["suppressed"] for warning in planner_warnings))
+        self.assertGreater(active_result["summary"]["budget_exceptions_applied"], 0)
+        self.assertEqual(active_result["summary"]["profile_assertion_failures"], 0)
+        applied = active_result["budget_manifest"]["exceptions_applied"]
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(applied[0]["owner"], "query-review")
+        self.assertEqual(applied[0]["reason"], base_exception["reason"])
+        self.assertEqual(applied[0]["expires"], "2999-12-31")
+        active_report = room_review.format_report(active_result)
+        self.assertIn("[EXCEPTION] export_per_row", active_report)
+        self.assertIn("owner=query-review", active_report)
+        self.assertIn("expires=2999-12-31", active_report)
+        self.assertIn("[BUDGET WARNING] planner_stats_plan_changed", active_report)
+        self.assertIn("assertion_failures=0", active_report)
+
+        expired_exception = dict(base_exception)
+        expired_exception["expires"] = "2020-01-01"
+        expired_document = manifest_for_test(exceptions=[expired_exception])
+        manifest_path.write_text(json.dumps(expired_document), encoding="utf-8")
+        expired_result = room_review.review(
+            self.root,
+            "head",
+            "extra",
+            manifest_path=manifest_path,
+            today=date(2026, 12, 21),
+        )
+        expired_finding = next(
+            finding
+            for finding in expired_result["findings"]
+            if finding["method"] == "slowLookup"
+        )
+        expired_export_warnings = [
+            warning
+            for warning in expired_finding["budget"]["warnings"]
+            if warning["kind"] == "export_per_row"
+        ]
+        self.assertTrue(expired_export_warnings)
+        self.assertTrue(all(not warning["suppressed"] for warning in expired_export_warnings))
+        self.assertTrue(all("expired_exception" in warning for warning in expired_export_warnings))
+        self.assertEqual(expired_result["summary"]["budget_exceptions_applied"], 0)
+        expired = expired_result["budget_manifest"]["exceptions_expired"]
+        self.assertEqual(len(expired), 1)
+        self.assertEqual(expired[0]["owner"], "query-review")
+        self.assertEqual(expired[0]["expires"], "2020-01-01")
+        expired_report = room_review.format_report(expired_result)
+        self.assertIn("Expired manifest exceptions (not suppressing warnings)", expired_report)
+        self.assertIn("expired exception ignored: owner=query-review", expired_report)
+        self.assertIn("expired=2020-01-01", expired_report)
+        self.assertNotIn("[EXCEPTION] export_per_row", expired_report)
+
     def test_migration_source_only_change_replays_unchanged_queries(self):
         self._write_head()
         self._write_database_source(2)
@@ -704,6 +910,925 @@ class RoomQueryReviewTest(unittest.TestCase):
         with self.assertRaises(room_review.DiagnosticError) as ctx:
             room_review.review(self.root, "base", "mismatch")
         self.assertIn("does not match @Database", str(ctx.exception))
+
+
+class SharedFixtureTest(unittest.TestCase):
+    def _mini_database(self) -> dict:
+        return {
+            "version": 1,
+            "entities": [
+                {
+                    "tableName": "announces",
+                    "createSql": ANNOUNCES_CREATE,
+                    "indices": [
+                        {
+                            "name": "index_announces_lastSeenTimestamp",
+                            "unique": False,
+                            "createSql": LAST_SEEN_INDEX,
+                        }
+                    ],
+                },
+                {"tableName": "peer_icons", "createSql": PEER_ICONS_CREATE, "indices": []},
+                {
+                    "tableName": "announce_interface_sightings",
+                    "createSql": SIGHTINGS_CREATE,
+                    "indices": [],
+                },
+                {
+                    "tableName": "peer_identities",
+                    "createSql": PEER_IDENTITIES_CREATE,
+                    "indices": [],
+                },
+            ],
+            "setupQueries": [],
+        }
+
+    def test_fixture_families_cover_high_volume_tables_and_keep_parent_child_rows(self):
+        covered = {
+            table
+            for family in query_fixtures.FIXTURE_FAMILIES
+            for table in family["tables"]
+        }
+        self.assertTrue(query_fixtures.HIGH_VOLUME_TABLES.issubset(covered))
+        self.assertGreaterEqual(len(query_fixtures.FIXTURE_FAMILIES), 5)
+        self.assertTrue(
+            any(family.get("relationships") for family in query_fixtures.FIXTURE_FAMILIES)
+        )
+
+        database = self._mini_database()
+        conn_small = sqlite_support.build_database(database)
+        conn_large = sqlite_support.build_database(database)
+        try:
+            small_counts = query_fixtures.populate_fixture(conn_small, 1000)
+            large_counts = query_fixtures.populate_fixture(conn_large, 40000)
+
+            self.assertEqual(small_counts["announces"], 1000)
+            self.assertEqual(large_counts["announces"], 40000)
+            self.assertEqual(small_counts["announce_interface_sightings"], 2000)
+            self.assertEqual(large_counts["announce_interface_sightings"], 80000)
+            self.assertEqual(small_counts["peer_identities"], 1000)
+            self.assertEqual(large_counts["peer_identities"], 40000)
+            self.assertGreater(large_counts["peer_icons"], small_counts["peer_icons"])
+
+            for conn in (conn_small, conn_large):
+                orphan_sightings = conn.execute(
+                    "SELECT COUNT(*) FROM announce_interface_sightings s "
+                    "LEFT JOIN announces a ON a.destinationHash = s.destinationHash "
+                    "WHERE a.destinationHash IS NULL"
+                ).fetchone()[0]
+                orphan_icons = conn.execute(
+                    "SELECT COUNT(*) FROM peer_icons i "
+                    "LEFT JOIN announces a ON a.destinationHash = i.destinationHash "
+                    "WHERE a.destinationHash IS NULL"
+                ).fetchone()[0]
+                self.assertEqual(orphan_sightings, 0)
+                self.assertEqual(orphan_icons, 0)
+                matching_announces = conn.execute(
+                    "SELECT COUNT(*) FROM announces WHERE lastSeenTimestamp >= ?",
+                    (query_fixtures.BASE_TIMESTAMP,),
+                ).fetchone()[0]
+                matching_sightings = conn.execute(
+                    "SELECT COUNT(*) FROM announce_interface_sightings WHERE lastSeenTimestamp >= ?",
+                    (query_fixtures.BASE_TIMESTAMP,),
+                ).fetchone()[0]
+                matching_identities = conn.execute(
+                    "SELECT COUNT(*) FROM peer_identities WHERE lastSeenTimestamp >= ?",
+                    (query_fixtures.BASE_TIMESTAMP,),
+                ).fetchone()[0]
+                common_peer = conn.execute(
+                    "SELECT COUNT(*) FROM announces WHERE peerName = ?",
+                    (query_fixtures.COMMON_PEER_NAME,),
+                ).fetchone()[0]
+                rare_peer = conn.execute(
+                    "SELECT COUNT(*) FROM announces WHERE peerName = ?",
+                    (query_fixtures.RARE_PEER_NAME,),
+                ).fetchone()[0]
+                mixed_case = conn.execute(
+                    "SELECT COUNT(*) FROM announces WHERE peerName <> UPPER(peerName)"
+                ).fetchone()[0]
+                self.assertEqual(matching_announces, query_fixtures.MATCHING_ROWS)
+                self.assertEqual(matching_sightings, query_fixtures.MATCHING_ROWS)
+                self.assertEqual(matching_identities, query_fixtures.MATCHING_ROWS)
+                self.assertEqual(common_peer, 1)
+                self.assertEqual(rare_peer, 1)
+                self.assertGreater(mixed_case, 0)
+        finally:
+            conn_small.close()
+            conn_large.close()
+
+    def test_fixture_data_is_repeatable_and_analyze_only_adds_planner_statistics(self):
+        database = self._mini_database()
+        conn_plain = sqlite_support.build_database(database)
+        conn_analyzed = sqlite_support.build_database(database)
+        try:
+            plain_counts = query_fixtures.populate_fixture(conn_plain, 1000, analyze=False)
+            analyzed_counts = query_fixtures.populate_fixture(conn_analyzed, 1000, analyze=True)
+            self.assertEqual(plain_counts, analyzed_counts)
+
+            fixed_sql = (
+                "SELECT destinationHash, peerName, isFavorite, lastSeenTimestamp "
+                "FROM announces WHERE lastSeenTimestamp >= ? ORDER BY destinationHash"
+            )
+            plain_rows = conn_plain.execute(
+                fixed_sql, (query_fixtures.BASE_TIMESTAMP,)
+            ).fetchall()
+            analyzed_rows = conn_analyzed.execute(
+                fixed_sql, (query_fixtures.BASE_TIMESTAMP,)
+            ).fetchall()
+            self.assertEqual(plain_rows, analyzed_rows)
+
+            stat_plain = conn_plain.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'"
+            ).fetchone()[0]
+            stat_analyzed_rows = conn_analyzed.execute(
+                "SELECT COUNT(*) FROM sqlite_stat1"
+            ).fetchone()[0]
+            self.assertEqual(stat_plain, 0)
+            self.assertGreater(stat_analyzed_rows, 0)
+        finally:
+            conn_plain.close()
+            conn_analyzed.close()
+
+
+class QueryProfileEvaluationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._fixtures = room_review.FixtureCache()
+        cls._schema = announce_schema_info()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._fixtures.close()
+
+    def _read_connection(self, size: int = 1000, analyze: bool = False) -> sqlite3.Connection:
+        connection = sqlite3.connect(
+            f"{self._fixtures.path(self._schema, size, analyze=analyze).as_uri()}?mode=ro",
+            uri=True,
+        )
+        connection.execute("PRAGMA query_only = ON")
+        return connection
+
+    def test_lookup_existence_incremental_and_export_scenarios_assert_results(self):
+        point = parse_query(PROFILE_DAO_SOURCE, "pointLookup")
+        point_profile = query_profiles.infer_profile(point)
+        self.assertEqual(point_profile.kind, "lookup")
+        self.assertTrue(point_profile.high_volume)
+        point_scenarios = query_profiles.plan_scenarios(point, point_profile)
+        self.assertEqual(
+            [scenario.name for scenario in point_scenarios],
+            ["hit_common", "hit_rare", "miss"],
+        )
+        connection = self._read_connection(1000)
+        try:
+            row_counts = {
+                scenario.name: query_budgets.measure_read_scenario(
+                    connection, point, scenario, interval=100, cap=50000
+                )
+                for scenario in point_scenarios
+            }
+        finally:
+            connection.close()
+        for metric in row_counts.values():
+            self.assertTrue(metric["executed"])
+            self.assertTrue(metric["expectation_ok"])
+        self.assertEqual(row_counts["hit_common"]["rows"], 1)
+        self.assertEqual(row_counts["hit_rare"]["rows"], 1)
+        self.assertEqual(row_counts["miss"]["rows"], 0)
+
+        existence = parse_query(PROFILE_DAO_SOURCE, "hasAnnounce")
+        existence_profile = query_profiles.infer_profile(existence)
+        self.assertEqual(existence_profile.kind, "existence")
+        self.assertTrue(existence_profile.scalar)
+        existence_scenarios = query_profiles.plan_scenarios(existence, existence_profile)
+        connection = self._read_connection(1000)
+        try:
+            for scenario in existence_scenarios:
+                metric = query_budgets.measure_read_scenario(
+                    connection, existence, scenario, interval=100, cap=50000
+                )
+                self.assertTrue(metric["expectation_ok"], scenario.name)
+        finally:
+            connection.close()
+
+        incremental = parse_query(PROFILE_DAO_SOURCE, "incrementalCount")
+        incremental_profile = query_profiles.infer_profile(incremental)
+        self.assertEqual(incremental_profile.kind, "incremental_count")
+        incremental_scenarios = query_profiles.plan_scenarios(incremental, incremental_profile)
+        self.assertEqual(
+            {scenario.name for scenario in incremental_scenarios},
+            {"hit_common", "early_cursor", "late_cursor", "miss"},
+        )
+        connection = self._read_connection(1000)
+        try:
+            for scenario in incremental_scenarios:
+                metric = query_budgets.measure_read_scenario(
+                    connection, incremental, scenario, interval=100, cap=50000
+                )
+                self.assertTrue(metric["expectation_ok"], scenario.name)
+        finally:
+            connection.close()
+
+        export = parse_query(PROFILE_DAO_SOURCE, "exportPeers")
+        export_profile = query_profiles.infer_profile(export)
+        self.assertEqual((export_profile.kind, export_profile.mode), ("export", "row_export"))
+        export_scenarios = query_profiles.plan_scenarios(export, export_profile)
+        self.assertEqual(
+            [scenario.name for scenario in export_scenarios],
+            ["hit_common", "hit_rare", "miss"],
+        )
+        small_conn = self._read_connection(1000)
+        large_conn = self._read_connection(40000)
+        try:
+            rare_by_size = {}
+            for size, connection in ((1000, small_conn), (40000, large_conn)):
+                metrics = {
+                    scenario.name: query_budgets.measure_read_scenario(
+                        connection, export, scenario, interval=100, cap=50000
+                    )
+                    for scenario in export_scenarios
+                }
+                for metric in metrics.values():
+                    self.assertTrue(metric["expectation_ok"])
+                self.assertEqual(metrics["hit_common"]["rows"], size)
+                self.assertEqual(metrics["hit_rare"]["rows"], 2)
+                self.assertEqual(metrics["miss"]["rows"], 0)
+                rare_by_size[size] = metrics["hit_rare"]["rows"]
+            self.assertEqual(rare_by_size[1000], rare_by_size[40000])
+        finally:
+            small_conn.close()
+            large_conn.close()
+
+    def test_paged_list_scenarios_cover_nullable_lists_and_cursors(self):
+        cursor_record = parse_query(PROFILE_DAO_SOURCE, "pageAnnounces")
+        cursor_profile = query_profiles.infer_profile(cursor_record)
+        self.assertEqual(cursor_profile.kind, "paged_list")
+        self.assertTrue(
+            any(feature.startswith("cursor_parameters=") for feature in cursor_profile.features)
+        )
+        cursor_scenarios = query_profiles.plan_scenarios(cursor_record, cursor_profile)
+        self.assertEqual(
+            {scenario.name for scenario in cursor_scenarios},
+            {"hit_common", "miss", "early_cursor", "late_cursor"},
+        )
+        connection = self._read_connection(1000)
+        try:
+            for scenario in cursor_scenarios:
+                metric = query_budgets.measure_read_scenario(
+                    connection, cursor_record, scenario, interval=100, cap=50000
+                )
+                self.assertTrue(metric["expectation_ok"], scenario.name)
+                if scenario.name == "miss":
+                    self.assertEqual(metric["rows"], 0)
+                if scenario.name == "late_cursor":
+                    self.assertGreater(metric["rows"], 0)
+        finally:
+            connection.close()
+
+        filter_record = parse_query(PROFILE_DAO_SOURCE, "filterPage")
+        filter_profile = query_profiles.infer_profile(filter_record)
+        self.assertEqual(filter_profile.kind, "paged_list")
+        self.assertIn("nullable_parameters=isFavorite", filter_profile.features)
+        self.assertIn("in_list_parameters=nodeTypes", filter_profile.features)
+        filter_scenarios = query_profiles.plan_scenarios(filter_record, filter_profile)
+        scenario_names = {scenario.name for scenario in filter_scenarios}
+        self.assertEqual(
+            scenario_names,
+            {
+                "hit_common",
+                "miss",
+                "null_value",
+                "non_null_value",
+                "small_in",
+                "large_in",
+            },
+        )
+        connection = self._read_connection(1000)
+        try:
+            for scenario in filter_scenarios:
+                metric = query_budgets.measure_read_scenario(
+                    connection, filter_record, scenario, interval=100, cap=50000
+                )
+                self.assertTrue(metric["expectation_ok"], scenario.name)
+                if scenario.name in {"hit_common", "null_value", "non_null_value", "small_in"}:
+                    self.assertGreater(metric["rows"], 0)
+        finally:
+            connection.close()
+
+    def test_profile_assertion_failure_is_reported_and_not_suppressible_by_exception(self):
+        point = parse_query(PROFILE_DAO_SOURCE, "pointLookup")
+        profile = query_profiles.infer_profile(point)
+        miss = next(
+            scenario
+            for scenario in query_profiles.plan_scenarios(point, profile)
+            if scenario.name == "miss"
+        )
+        wrong = query_profiles.Scenario(
+            name="wrong_miss",
+            params=miss.params,
+            expectation="rows_positive",
+            description="deliberate wrong expectation to prove assertion failures surface",
+        )
+        connection = self._read_connection(1000)
+        try:
+            metric = query_budgets.measure_read_scenario(
+                connection, point, wrong, interval=100, cap=50000
+            )
+        finally:
+            connection.close()
+        self.assertEqual(metric["rows"], 0)
+        self.assertFalse(metric["expectation_ok"])
+
+        metrics = {
+            "unanalyzed": {"1000": {"wrong_miss": metric}},
+            "planner_stats": {"1000": {"wrong_miss": metric}},
+        }
+        manifest = manifest_for_test(
+            exceptions=[
+                {
+                    "dao": SAMPLE_DAO_PATH,
+                    "method": point.method,
+                    "signature": point.signature,
+                    "owner": "query-review",
+                    "reason": "test exception should not suppress failed assertions",
+                    "expires": "2999-12-31",
+                    "scenarios": ["wrong_miss"],
+                }
+            ]
+        )
+        warnings = query_budgets.budget_warnings_for_profile(profile, metrics, manifest=manifest)
+        assertion_warnings = [
+            warning for warning in warnings if warning["kind"] == "profile_assertion_failed"
+        ]
+        self.assertEqual(len(assertion_warnings), 2)
+        self.assertTrue(all(not warning["suppressible"] for warning in assertion_warnings))
+        warnings, applied, _ = query_budgets.apply_exceptions(
+            manifest, point, warnings, today=date(2026, 12, 21)
+        )
+        self.assertEqual(applied, [])
+        self.assertTrue(all(not warning["suppressed"] for warning in assertion_warnings))
+
+    def test_planner_statistics_pass_reports_plan_changes(self):
+        record = parse_query(PROFILE_DAO_SOURCE, "slowLookup")
+        profile = query_profiles.infer_profile(record)
+        scenarios = query_profiles.plan_scenarios(record, profile)
+        metrics = {"unanalyzed": {"1000": {}}, "planner_stats": {"1000": {}}}
+        for analyze, pass_name in ((False, "unanalyzed"), (True, "planner_stats")):
+            connection = self._read_connection(1000, analyze=analyze)
+            try:
+                for scenario in scenarios:
+                    metrics[pass_name]["1000"][scenario.name] = (
+                        query_budgets.measure_read_scenario(
+                            connection, record, scenario, interval=100, cap=50000
+                        )
+                    )
+            finally:
+                connection.close()
+        self.assertNotEqual(
+            metrics["unanalyzed"]["1000"]["hit_common"]["plan"],
+            metrics["planner_stats"]["1000"]["hit_common"]["plan"],
+        )
+        warnings = query_budgets.budget_warnings_for_profile(
+            profile, metrics, manifest=manifest_for_test()
+        )
+        plan_warnings = [
+            warning
+            for warning in warnings
+            if warning["kind"] == "planner_stats_plan_changed"
+        ]
+        self.assertTrue(plan_warnings)
+        self.assertTrue(all(not warning["suppressible"] for warning in plan_warnings))
+        self.assertTrue(
+            any(
+                "SEARCH" in step.upper()
+                for warning in plan_warnings
+                for step in warning["actual"]
+            )
+        )
+
+    def test_write_probe_affects_rows_tracks_wal_and_leaves_snapshots_isolated(self):
+        record = parse_query(PROFILE_DAO_SOURCE, "deleteAnnounce")
+        profile = query_profiles.infer_profile(record)
+        self.assertEqual((profile.kind, profile.mode), ("write", "write"))
+        self.assertTrue(profile.high_volume)
+        scenarios = query_profiles.plan_scenarios(record, profile)
+        self.assertEqual(
+            [scenario.name for scenario in scenarios], ["hit_common", "hit_rare", "miss"]
+        )
+        for analyze in (False, True):
+            snapshot = self._fixtures.path(
+                self._schema, query_fixtures.WRITE_FIXTURE_SIZE, analyze=analyze
+            )
+            digest_before = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+            metrics = {}
+            for scenario in scenarios:
+                metric = query_budgets.measure_write_scenario(
+                    snapshot,
+                    record,
+                    scenario,
+                    interval=100,
+                    cap=self._manifest_write_cap(),
+                )
+                metrics[scenario.name] = metric
+                self.assertTrue(metric["executed"])
+                self.assertTrue(metric["expectation_ok"], scenario.name)
+                self.assertEqual(metric["transactions"], 1)
+                self.assertTrue(metric["committed"])
+                if scenario.name == "miss":
+                    self.assertEqual(metric["affected_rows"], 0)
+                    self.assertFalse(metric["committed_effect"])
+                    self.assertEqual(metric["wal_growth_bytes"], 0)
+                else:
+                    self.assertEqual(metric["affected_rows"], 1)
+                    self.assertTrue(metric["committed_effect"])
+                    self.assertGreater(metric["wal_growth_bytes"], 0)
+            digest_after = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+            self.assertEqual(digest_before, digest_after)
+            connection = sqlite3.connect(f"{snapshot.as_uri()}?mode=ro", uri=True)
+            try:
+                count = connection.execute("SELECT COUNT(*) FROM announces").fetchone()[0]
+            finally:
+                connection.close()
+            self.assertEqual(count, query_fixtures.WRITE_FIXTURE_SIZE)
+
+    @staticmethod
+    def _manifest_write_cap() -> int:
+        return query_budgets.load_manifest()["write_probe_cap_callbacks"]
+
+    def test_historical_dropped_index_regression_and_fixed_export_false_positives(self):
+        record = parse_query(PROFILE_DAO_SOURCE, "incrementalCount")
+        profile = query_profiles.infer_profile(record)
+        manifest = manifest_for_test()
+        base_schema = announce_schema_info(version=1, last_seen_index=True)
+        head_schema = announce_schema_info(version=2, last_seen_index=False)
+        head_fixtures = room_review.FixtureCache()
+        try:
+            base_metrics = room_review._measure_profile_metrics(
+                record, profile, base_schema, self._fixtures, manifest
+            )
+            head_metrics = room_review._measure_profile_metrics(
+                record, profile, head_schema, head_fixtures, manifest
+            )
+            for metrics in (base_metrics, head_metrics):
+                for by_size in metrics.values():
+                    for scenario_metrics in by_size.values():
+                        for metric in scenario_metrics.values():
+                            self.assertTrue(metric["expectation_ok"])
+
+            warnings = query_budgets.budget_warnings_for_profile(
+                profile,
+                head_metrics,
+                manifest=manifest,
+                base_profile=profile,
+                base_metrics=base_metrics,
+            )
+            kinds = {warning["kind"] for warning in warnings}
+            self.assertIn("fixed_scaling", kinds)
+            self.assertIn("fixed_base_threshold", kinds)
+            self.assertIn("plan_changed", kinds)
+            self.assertNotIn("profile_assertion_failed", kinds)
+            self.assertNotIn("budget_uncalibrated", kinds)
+            scaling = next(
+                warning
+                for warning in warnings
+                if warning["kind"] == "fixed_scaling"
+                and warning["scenario"] == "hit_common"
+                and warning["pass"] == "unanalyzed"
+            )
+            self.assertGreater(
+                scaling["actual"]["callbacks"],
+                scaling["limit"]["ratio"] * scaling["actual"]["small_callbacks"],
+            )
+            self.assertGreater(
+                scaling["actual"]["callbacks"] - scaling["actual"]["small_callbacks"],
+                scaling["limit"]["delta_callbacks"],
+            )
+            base_threshold = next(
+                warning
+                for warning in warnings
+                if warning["kind"] == "fixed_base_threshold"
+                and warning["scenario"] == "hit_common"
+                and warning["pass"] == "unanalyzed"
+            )
+            self.assertGreater(base_threshold["actual"]["delta"], 100)
+            self.assertGreater(
+                base_threshold["actual"]["head_callbacks"],
+                base_threshold["limit"]["ratio"] * base_threshold["actual"]["base_callbacks"],
+            )
+
+            lookup = parse_query(PROFILE_DAO_SOURCE, "pointLookup")
+            lookup_profile = query_profiles.infer_profile(lookup)
+            lookup_metrics = room_review._measure_profile_metrics(
+                lookup, lookup_profile, head_schema, head_fixtures, manifest
+            )
+            lookup_warnings = query_budgets.budget_warnings_for_profile(
+                lookup_profile, lookup_metrics, manifest=manifest
+            )
+            self.assertEqual(lookup_warnings, [])
+
+            export = parse_query(PROFILE_DAO_SOURCE, "exportAllRows")
+            export_profile = query_profiles.infer_profile(export)
+            self.assertEqual((export_profile.kind, export_profile.mode), ("export", "row_export"))
+            export_metrics = room_review._measure_profile_metrics(
+                export, export_profile, head_schema, head_fixtures, manifest
+            )
+            export_warnings = query_budgets.budget_warnings_for_profile(
+                export_profile, export_metrics, manifest=manifest
+            )
+            self.assertEqual(
+                [
+                    warning
+                    for warning in export_warnings
+                    if warning["kind"].startswith("export_")
+                ],
+                [],
+            )
+        finally:
+            head_fixtures.close()
+
+
+class QueryBudgetManifestTest(unittest.TestCase):
+    def _write_json(self, root: Path, document: dict) -> Path:
+        path = root / "manifest.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return path
+
+    def test_default_manifest_shape_and_malformed_manifest_failures(self):
+        manifest = query_budgets.load_manifest()
+        self.assertEqual(manifest["manifest_version"], 1)
+        self.assertEqual(manifest["fixture_version"], query_fixtures.FIXTURE_VERSION)
+        self.assertTrue(manifest["engine"].startswith("sqlite3-"))
+        expected_policies = {
+            "lookup:lookup",
+            "existence:existence",
+            "paged_list:paged_list",
+            "incremental_count:incremental_count",
+            "export:row_export",
+            "export:intentional_scan",
+            "write:write",
+        }
+        self.assertTrue(expected_policies.issubset(manifest["policies"]))
+        self.assertTrue(manifest["exceptions"])
+        for exception in manifest["exceptions"]:
+            self.assertTrue(exception["owner"].strip())
+            self.assertTrue(exception["reason"].strip())
+            date.fromisoformat(exception["expires"])
+
+        base_document = json.loads(
+            query_budgets.DEFAULT_MANIFEST_PATH.read_text(encoding="utf-8")
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            missing_owner = json.loads(json.dumps(base_document))
+            del missing_owner["exceptions"][0]["owner"]
+            with self.assertRaises(query_budgets.DiagnosticError) as ctx:
+                query_budgets.load_manifest(self._write_json(root, missing_owner))
+            self.assertIn("owner", str(ctx.exception))
+
+            invalid_expiry = json.loads(json.dumps(base_document))
+            invalid_expiry["exceptions"][0]["expires"] = "soon"
+            with self.assertRaises(query_budgets.DiagnosticError) as ctx:
+                query_budgets.load_manifest(self._write_json(root, invalid_expiry))
+            self.assertIn("invalid expiry date", str(ctx.exception))
+
+            missing_threshold = json.loads(json.dumps(base_document))
+            del missing_threshold["policies"]["lookup:lookup"]["scaling_ratio"]
+            with self.assertRaises(query_budgets.DiagnosticError) as ctx:
+                query_budgets.load_manifest(self._write_json(root, missing_threshold))
+            self.assertIn("requires 'scaling_ratio'", str(ctx.exception))
+
+            string_threshold = json.loads(json.dumps(base_document))
+            string_threshold["policies"]["lookup:lookup"]["scaling_ratio"] = "3.0"
+            with self.assertRaises(query_budgets.DiagnosticError) as ctx:
+                query_budgets.load_manifest(self._write_json(root, string_threshold))
+            self.assertIn("must be a number", str(ctx.exception))
+
+            unknown_policy = json.loads(json.dumps(base_document))
+            unknown_policy["policies"]["mystery:policy"] = {
+                "small_callbacks_ceiling": 1
+            }
+            with self.assertRaises(query_budgets.DiagnosticError) as ctx:
+                query_budgets.load_manifest(self._write_json(root, unknown_policy))
+            self.assertIn("unknown policy", str(ctx.exception))
+
+    def test_fixed_export_write_and_cap_threshold_warnings(self):
+        manifest = manifest_for_test()
+        point = parse_query(PROFILE_DAO_SOURCE, "pointLookup")
+        lookup_profile = query_profiles.infer_profile(point)
+        self.assertEqual(lookup_profile.kind, "lookup")
+
+        over = {
+            "unanalyzed": {
+                "1000": {"hit_common": fake_metric(callbacks=150, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=600, rows=1, plan=["SCAN"])},
+            },
+            "planner_stats": {
+                "1000": {"hit_common": fake_metric(callbacks=150, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=600, rows=1, plan=["SCAN"])},
+            },
+        }
+        warnings = query_budgets.budget_warnings_for_profile(
+            lookup_profile, over, manifest=manifest
+        )
+        kinds = {warning["kind"] for warning in warnings}
+        self.assertIn("fixed_small_ceiling", kinds)
+        self.assertIn("fixed_scaling", kinds)
+        self.assertEqual(
+            sum(1 for warning in warnings if warning["kind"] == "fixed_scaling"), 2
+        )
+
+        base = {
+            "unanalyzed": {
+                "1000": {"hit_common": fake_metric(callbacks=20, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=20, rows=1, plan=["SEARCH"])},
+            },
+            "planner_stats": {
+                "1000": {"hit_common": fake_metric(callbacks=20, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=20, rows=1, plan=["SEARCH"])},
+            },
+        }
+        head = {
+            "unanalyzed": {
+                "1000": {"hit_common": fake_metric(callbacks=30, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=250, rows=1, plan=["SEARCH"])},
+            },
+            "planner_stats": {
+                "1000": {"hit_common": fake_metric(callbacks=30, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=250, rows=1, plan=["SEARCH"])},
+            },
+        }
+        warnings = query_budgets.budget_warnings_for_profile(
+            lookup_profile, head, manifest=manifest, base_profile=lookup_profile, base_metrics=base
+        )
+        kinds = {warning["kind"] for warning in warnings}
+        self.assertIn("fixed_scaling", kinds)
+        self.assertIn("fixed_base_threshold", kinds)
+        base_warning = next(
+            warning for warning in warnings if warning["kind"] == "fixed_base_threshold"
+        )
+        self.assertEqual(base_warning["actual"]["delta"], 230)
+        self.assertEqual(base_warning["actual"]["head_callbacks"], 250)
+
+        quiet = {
+            "unanalyzed": {
+                "1000": {"hit_common": fake_metric(callbacks=20, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=40, rows=1, plan=["SEARCH"])},
+            },
+            "planner_stats": {
+                "1000": {"hit_common": fake_metric(callbacks=20, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=40, rows=1, plan=["SEARCH"])},
+            },
+        }
+        self.assertEqual(
+            query_budgets.budget_warnings_for_profile(
+                lookup_profile, quiet, manifest=manifest,
+                base_profile=lookup_profile, base_metrics=base,
+            ),
+            [],
+        )
+
+        export_profile = query_profiles.Profile(
+            kind="export",
+            mode="row_export",
+            tables=("announces",),
+            high_volume=True,
+            scalar=False,
+            features=(),
+            reason="test export",
+        )
+        export_scenarios = {
+            "hit_common": fake_metric(callbacks=30000, rows=1000, plan=["SCAN"]),
+            "big_rows": fake_metric(callbacks=50000, rows=1000, plan=["SCAN"]),
+            "hit_rare": fake_metric(callbacks=3000, rows=1, plan=["SCAN"]),
+            "miss": fake_metric(callbacks=50000, rows=0, plan=["SCAN"]),
+            "miss_small": fake_metric(callbacks=30000, rows=0, plan=["SCAN"]),
+        }
+        export_metrics = {
+            "unanalyzed": {"1000": dict(export_scenarios)},
+            "planner_stats": {"1000": dict(export_scenarios)},
+        }
+        warnings = query_budgets.budget_warnings_for_profile(
+            export_profile, export_metrics, manifest=manifest
+        )
+        export_kinds = {warning["kind"] for warning in warnings}
+        self.assertEqual(
+            export_kinds,
+            {"export_per_row", "export_absolute", "export_zero_row_absolute"},
+        )
+        absolute = next(warning for warning in warnings if warning["kind"] == "export_absolute")
+        self.assertEqual(absolute["actual"], 50000)
+        self.assertEqual(absolute["limit"], 40000)
+        per_row = next(warning for warning in warnings if warning["kind"] == "export_per_row")
+        self.assertEqual(per_row["actual"], 3000.0)
+        self.assertEqual(per_row["limit"], 2048.0)
+        zero = next(warning for warning in warnings if warning["kind"] == "export_zero_row_absolute")
+        self.assertEqual(zero["actual"], 50000)
+
+        scan_profile = query_profiles.Profile(
+            kind="export",
+            mode="intentional_scan",
+            tables=("announces",),
+            high_volume=True,
+            scalar=True,
+            features=(),
+            reason="test intentional scan",
+        )
+        scan_metrics = {
+            "unanalyzed": {"1000": {"hit_common": fake_metric(callbacks=1000, rows=1, plan=["SCAN"])}},
+            "planner_stats": {"1000": {"hit_common": fake_metric(callbacks=1000, rows=1, plan=["SCAN"])}},
+        }
+        scan_warnings = query_budgets.budget_warnings_for_profile(
+            scan_profile, scan_metrics, manifest=manifest
+        )
+        self.assertEqual(scan_warnings, [])
+
+        write_profile = query_profiles.Profile(
+            kind="write",
+            mode="write",
+            tables=("announces",),
+            high_volume=True,
+            scalar=False,
+            features=(),
+            reason="test write",
+        )
+        write_metric = fake_metric(
+            callbacks=600,
+            rows=0,
+            plan=["SEARCH"],
+            affected_rows=1,
+            committed_effect=True,
+            wal_growth_bytes=600000,
+        )
+        write_metrics = {
+            "unanalyzed": {"1000": {"hit_common": write_metric}},
+            "planner_stats": {"1000": {"hit_common": write_metric}},
+        }
+        warnings = query_budgets.budget_warnings_for_profile(
+            write_profile, write_metrics, manifest=manifest
+        )
+        write_kinds = {warning["kind"] for warning in warnings}
+        self.assertEqual(write_kinds, {"write_callbacks", "write_wal_growth"})
+        self.assertEqual(
+            next(warning for warning in warnings if warning["kind"] == "write_callbacks")["limit"],
+            500,
+        )
+        self.assertEqual(
+            next(warning for warning in warnings if warning["kind"] == "write_wal_growth")["limit"],
+            524288,
+        )
+
+        capped_metrics = {
+            "unanalyzed": {
+                "1000": {
+                    "hit_common": fake_metric(
+                        callbacks=50000,
+                        rows=0,
+                        capped=True,
+                        expectation_ok=None,
+                        plan=["SEARCH"],
+                    )
+                }
+            },
+            "planner_stats": {
+                "1000": {
+                    "hit_common": fake_metric(
+                        callbacks=50000,
+                        rows=0,
+                        capped=True,
+                        expectation_ok=None,
+                        plan=["SEARCH"],
+                    )
+                }
+            },
+        }
+        capped_warnings = query_budgets.budget_warnings_for_profile(
+            lookup_profile, capped_metrics, manifest=manifest
+        )
+        capped_kinds = [warning["kind"] for warning in capped_warnings]
+        self.assertIn("probe_capped", capped_kinds)
+        self.assertNotIn("profile_assertion_failed", capped_kinds)
+        capped = next(warning for warning in capped_warnings if warning["kind"] == "probe_capped")
+        self.assertEqual(capped["limit"], manifest["probe_cap_callbacks"])
+        self.assertEqual(capped["actual"], 50000)
+
+    def test_exceptions_suppress_active_outliers_and_expired_ones_stay_visible(self):
+        manifest_base = manifest_for_test()
+        point = parse_query(PROFILE_DAO_SOURCE, "pointLookup")
+        profile = query_profiles.infer_profile(point)
+        outlier_metrics = {
+            "unanalyzed": {
+                "1000": {"hit_common": fake_metric(callbacks=150, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=600, rows=1, plan=["SCAN"])},
+            },
+            "planner_stats": {
+                "1000": {"hit_common": fake_metric(callbacks=150, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=600, rows=1, plan=["SCAN"])},
+            },
+        }
+        exception = {
+            "dao": SAMPLE_DAO_PATH,
+            "method": point.method,
+            "signature": point.signature,
+            "owner": "query-review",
+            "reason": "reviewed fixture outlier debt",
+            "expires": "2999-12-31",
+            "scenarios": ["hit_common"],
+        }
+        active_manifest = manifest_for_test(exceptions=[exception])
+        warnings = query_budgets.budget_warnings_for_profile(
+            profile, outlier_metrics, manifest=active_manifest
+        )
+        self.assertTrue(warnings)
+        warnings, applied, expired = query_budgets.apply_exceptions(
+            active_manifest, point, warnings, today=date(2026, 12, 21)
+        )
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(applied[0]["owner"], "query-review")
+        self.assertEqual(applied[0]["reason"], "reviewed fixture outlier debt")
+        self.assertEqual(applied[0]["expires"], "2999-12-31")
+        self.assertEqual(expired, [])
+        self.assertTrue(all(warning["suppressed"] for warning in warnings))
+        self.assertTrue(all(warning["exception"] for warning in warnings))
+
+        expired_exception = dict(exception)
+        expired_exception["expires"] = "2020-01-01"
+        expired_manifest = manifest_for_test(exceptions=[expired_exception])
+        warnings = query_budgets.budget_warnings_for_profile(
+            profile, outlier_metrics, manifest=expired_manifest
+        )
+        warnings, applied, expired = query_budgets.apply_exceptions(
+            expired_manifest, point, warnings, today=date(2026, 12, 21)
+        )
+        self.assertEqual(applied, [])
+        self.assertEqual(len(expired), 1)
+        self.assertEqual(expired[0]["expires"], "2020-01-01")
+        self.assertTrue(all(not warning["suppressed"] for warning in warnings))
+        self.assertTrue(all("expired_exception" in warning for warning in warnings))
+        self.assertEqual(warnings[0]["expired_exception"]["owner"], "query-review")
+
+        scoped_exception = dict(exception)
+        scoped_exception["scenarios"] = ["hit_rare"]
+        scoped_manifest = manifest_for_test(exceptions=[scoped_exception])
+        warnings = query_budgets.budget_warnings_for_profile(
+            profile, outlier_metrics, manifest=scoped_manifest
+        )
+        warnings, applied, expired = query_budgets.apply_exceptions(
+            scoped_manifest, point, warnings, today=date(2026, 12, 21)
+        )
+        self.assertEqual(applied, [])
+        self.assertEqual(expired, [])
+        self.assertTrue(all(not warning["suppressed"] for warning in warnings))
+
+    def test_engine_and_fixture_mismatch_are_uncalibrated_and_non_suppressible(self):
+        point = parse_query(PROFILE_DAO_SOURCE, "pointLookup")
+        profile = query_profiles.infer_profile(point)
+        quiet_metrics = {
+            "unanalyzed": {
+                "1000": {"hit_common": fake_metric(callbacks=10, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=10, rows=1, plan=["SEARCH"])},
+            },
+            "planner_stats": {
+                "1000": {"hit_common": fake_metric(callbacks=10, rows=1, plan=["SEARCH"])},
+                "40000": {"hit_common": fake_metric(callbacks=10, rows=1, plan=["SEARCH"])},
+            },
+        }
+        exception = {
+            "dao": SAMPLE_DAO_PATH,
+            "method": point.method,
+            "signature": point.signature,
+            "owner": "query-review",
+            "reason": "cannot mask an uncalibrated engine",
+            "expires": "2999-12-31",
+        }
+        engine_manifest = manifest_for_test(exceptions=[exception], engine="sqlite3-0.0")
+        warnings = query_budgets.budget_warnings_for_profile(
+            profile, quiet_metrics, manifest=engine_manifest
+        )
+        uncalibrated = [
+            warning for warning in warnings if warning["kind"] == "budget_uncalibrated"
+        ]
+        self.assertEqual(len(uncalibrated), 1)
+        self.assertFalse(uncalibrated[0]["suppressible"])
+        self.assertEqual(uncalibrated[0]["actual"]["engine"], query_budgets.current_engine())
+        self.assertEqual(uncalibrated[0]["limit"]["engine"], "sqlite3-0.0")
+        warnings, applied, _ = query_budgets.apply_exceptions(
+            engine_manifest, point, warnings, today=date(2026, 12, 21)
+        )
+        self.assertEqual(applied, [])
+        self.assertTrue(all(not warning["suppressed"] for warning in warnings))
+
+        fixture_manifest = manifest_for_test(
+            exceptions=[exception], fixture_version="unreviewed-fixture"
+        )
+        warnings = query_budgets.budget_warnings_for_profile(
+            profile, quiet_metrics, manifest=fixture_manifest
+        )
+        mismatch = next(
+            warning for warning in warnings if warning["kind"] == "budget_uncalibrated"
+        )
+        self.assertIn("fixture", mismatch["detail"])
+        self.assertEqual(mismatch["actual"]["fixture_version"], query_fixtures.FIXTURE_VERSION)
+        self.assertEqual(mismatch["limit"]["fixture_version"], "unreviewed-fixture")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,154 @@
+{
+  "manifest_version": 1,
+  "engine": "sqlite3-3.45",
+  "fixture_version": "room-query-fixtures-v2",
+  "progress_interval": 100,
+  "probe_cap_callbacks": 50000,
+  "write_probe_cap_callbacks": 5000,
+  "policies": {
+    "lookup:lookup": {
+      "small_callbacks_ceiling": 100,
+      "scaling_ratio": 3.0,
+      "scaling_delta_callbacks": 100,
+      "base_ratio": 2.0,
+      "base_delta_callbacks": 100
+    },
+    "existence:existence": {
+      "small_callbacks_ceiling": 100,
+      "scaling_ratio": 3.0,
+      "scaling_delta_callbacks": 100,
+      "base_ratio": 2.0,
+      "base_delta_callbacks": 100
+    },
+    "paged_list:paged_list": {
+      "small_callbacks_ceiling": 100,
+      "scaling_ratio": 3.0,
+      "scaling_delta_callbacks": 100,
+      "base_ratio": 2.0,
+      "base_delta_callbacks": 100
+    },
+    "incremental_count:incremental_count": {
+      "small_callbacks_ceiling": 100,
+      "scaling_ratio": 3.0,
+      "scaling_delta_callbacks": 100,
+      "base_ratio": 2.0,
+      "base_delta_callbacks": 100
+    },
+    "export:row_export": {
+      "callbacks_per_returned_row_ceiling": 2048.0,
+      "absolute_callbacks_ceiling": 40000,
+      "zero_row_absolute_callbacks_ceiling": 40000
+    },
+    "export:intentional_scan": {
+      "callbacks_per_returned_row_ceiling": 2048.0,
+      "absolute_callbacks_ceiling": 40000,
+      "zero_row_absolute_callbacks_ceiling": 40000
+    },
+    "write:write": {
+      "callbacks_ceiling": 500,
+      "wal_growth_bytes_ceiling": 524288
+    }
+  },
+  "exceptions": [
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/AnnounceDao.kt",
+      "method": "getAnnouncesOlderPage",
+      "signature": "fun getAnnouncesOlderPage(List<String>, Int, String, List<String>, Int, Long, String, Int)",
+      "scenarios": ["hit_rare"],
+      "owner": "data-performance",
+      "reason": "Rare-key filter scans announces without a peerName index; existing debt until the filter/pagination path is indexed.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/AnnounceDao.kt",
+      "method": "getArrivalFloor",
+      "signature": "fun getArrivalFloor(List<String>, Int, String, List<String>, Int)",
+      "owner": "data-performance",
+      "reason": "Literal LIMIT 1 arrival-floor filter scans announces and sightings; existing debt until an indexed filter path lands.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/AnnounceDao.kt",
+      "method": "getEnrichedTopPropagationNodes",
+      "signature": "fun getEnrichedTopPropagationNodes(Int)",
+      "scenarios": ["hit_common"],
+      "owner": "data-performance",
+      "reason": "Top-N propagation-node ordering scans announces; existing debt until an ordering index lands.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/AnnounceDao.kt",
+      "method": "getTopPropagationNodes",
+      "signature": "fun getTopPropagationNodes(Int)",
+      "scenarios": ["hit_common"],
+      "owner": "data-performance",
+      "reason": "Top-N propagation-node ordering scans announces; existing debt until an ordering index lands.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/AnnounceDao.kt",
+      "method": "observeAnnounceCountNewerThan",
+      "signature": "fun observeAnnounceCountNewerThan(Long, String, List<String>, Int, String, List<String>, Int)",
+      "scenarios": ["null_value"],
+      "owner": "data-performance",
+      "reason": "NULL incremental boundary uses COALESCE(-1) and intentionally counts the whole directory; scale with fixture rows by contract.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/CallHistoryDao.kt",
+      "method": "observeHistory",
+      "signature": "fun observeHistory(String, String)",
+      "scenarios": ["hit_common"],
+      "owner": "data-performance",
+      "reason": "Correlated per-call contact/announce lookups exceed the safety cap at fixture sizes; existing export debt.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/CallHistoryDao.kt",
+      "method": "observeHistoryRecord",
+      "signature": "fun observeHistoryRecord(String, String)",
+      "scenarios": ["hit_common"],
+      "passes": ["unanalyzed"],
+      "owner": "data-performance",
+      "reason": "Unanalyzed fixture planner chooses correlated announce scans; the ANALYZE pass stays within budget. Re-review when stats-enabled budgets become failures.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/ContactDao.kt",
+      "method": "getEnrichedContacts",
+      "signature": "fun getEnrichedContacts(String, Long)",
+      "scenarios": ["hit_rare"],
+      "owner": "data-performance",
+      "reason": "Rare second-identity contact hit scans parent tables while returning two rows; existing join debt.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/PeerIdentityDao.kt",
+      "method": "getPeerIdentitiesBatch",
+      "signature": "fun getPeerIdentitiesBatch(Int, Int)",
+      "scenarios": ["hit_common", "early_cursor", "late_cursor"],
+      "owner": "data-performance",
+      "reason": "OFFSET batched export walks ordered peer_identities; page cost grows with unrelated rows.",
+      "expires": "2027-12-31"
+    },
+    {
+      "module": "data",
+      "dao": "data/src/main/java/network/columba/app/data/db/dao/PendingDeliveryStatusDao.kt",
+      "method": "oldest",
+      "signature": "fun oldest(Int)",
+      "scenarios": ["hit_common"],
+      "owner": "data-performance",
+      "reason": "Unindexed updatedAt ordering walks pending_delivery_status; existing debt.",
+      "expires": "2027-12-31"
+    }
+  ]
+}

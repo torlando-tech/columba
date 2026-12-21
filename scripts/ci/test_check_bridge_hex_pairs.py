@@ -256,6 +256,68 @@ def _dispatch_announce(destination_hash):
             result.findings,
         )
 
+    def test_hex_reassignment_inside_dispatch_fails_direct_byte_contract(self):
+        payload = {
+            "destination_hash": "destination_hash",
+            "identity_hash": "identity_hash",
+            "public_key": "public_key",
+            "app_data": "app_data",
+            "announce_packet_hash": "announce_packet_hash",
+            "aspect": "aspect",
+            "hops": "hops",
+            "is_path_response": "bool(is_path_response)",
+            "receiving_interface": "recv_iface_name",
+        }
+        source = announce_fixture(payload).replace(
+            "    payload = {",
+            "    destination_hash = _hex(destination_hash)\n    payload = {",
+            1,
+        )
+        result = analyze_module(source, ANNOUNCE_CONSUMERS, ANNOUNCE_BINDINGS)
+        self.assertTrue(
+            any(
+                finding.code == "HexEncodedDirectByteCallbackField"
+                and finding.field == "destination_hash"
+                for finding in result.findings
+            ),
+            result.findings,
+        )
+
+    def test_missing_register_callbacks_reports_missing_python_function(self):
+        source = """
+def _dispatch_announce(destination_hash):
+    payload = {"destination_hash": destination_hash}
+    _emit(_on_announce, payload)
+"""
+        consumers = [consumer("onAnnounce", "destination_hash", "DIRECT_BYTES", "handleAnnounce")]
+        result = analyze_module(
+            source,
+            consumers,
+            [binding("register_callbacks", 2, "onAnnounce")],
+        )
+        self.assertTrue(
+            any(
+                finding.code == "MissingPythonFunction"
+                and finding.field == "register_callbacks"
+                for finding in result.findings
+            ),
+            result.findings,
+        )
+
+    def test_to_bytes_producer_is_direct_bytes(self):
+        source = """
+def _dispatch_announce(destination_hash):
+    payload = {"destination_hash": destination_hash.to_bytes(16, "big")}
+    _emit(_on_announce, payload)
+
+def register_callbacks(rns_transport, lxmf_router, on_announce):
+    global _on_announce
+    _on_announce = on_announce
+"""
+        consumers = [consumer("onAnnounce", "destination_hash", "DIRECT_BYTES", "handleAnnounce")]
+        result = analyze_module(source, consumers, ANNOUNCE_BINDINGS)
+        self.assertEqual([], result.findings, result.findings)
+
     def test_nullable_snapshot_fallback_remains_direct_bytes(self):
         source = """
 def _snapshot_bytes(value):

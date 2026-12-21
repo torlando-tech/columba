@@ -189,9 +189,13 @@ class PythonEventBridge {
     private fun PyObject.deliveryBytes(key: String): ByteArray? =
         directByteField(key)
 
+    /**
+     * Chaquopy maps Python None to Java null, so [dictGet] already folds
+     * missing keys and explicit None into null without rendering bytes via
+     * [PyObject.toString].
+     */
     private fun PyObject.directByteField(key: String): ByteArray? =
         dictGet(key)
-            ?.takeIfNotNone()
             ?.toJava(ByteArray::class.java)
             ?.takeIf { it.isNotEmpty() }
 

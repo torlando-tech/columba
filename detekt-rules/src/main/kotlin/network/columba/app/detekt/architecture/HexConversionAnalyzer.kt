@@ -653,9 +653,10 @@ object HexConversionAnalyzer {
             val call = node as? KtCallExpression ?: return ValueKind.UNKNOWN
             val callName = calleeName(call) ?: return ValueKind.UNKNOWN
             val callReceiverKind = implicitReceiverKind(call)
-            val explicitParams = lambda.valueParameters
-            val params = explicitParams.map { it.name }
+            val params = lambda.valueParameters.map { it.name }
+            val isExplicitParam = params.contains(name)
             val isImplicitIt = params.isEmpty() && name == "it"
+            if (!isExplicitParam && !isImplicitIt) return ValueKind.UNKNOWN
 
             if (callReceiverKind == ValueKind.CHUNKED2) {
                 return ValueKind.CHUNKED_ELEMENT
@@ -667,19 +668,18 @@ object HexConversionAnalyzer {
                 if (callName in BYTE_LOOP_CALLS) {
                     return when {
                         callName in setOf("forEachIndexed", "mapIndexed", "mapIndexedNotNull", "filterIndexed") -> {
-                            val idx = params.indexOf(name).takeIf { it >= 0 }
-                                ?: if (isImplicitIt) 0 else -1
+                            val idx = if (isExplicitParam) params.indexOf(name) else 0
                             if (idx == 1) ValueKind.BYTE else ValueKind.INT
                         }
                         callName == "fold" || callName == "reduce" -> {
-                            val idx = params.indexOf(name).takeIf { it >= 0 } ?: if (isImplicitIt) 0 else -1
+                            val idx = if (isExplicitParam) params.indexOf(name) else 0
                             if (idx == 0) ValueKind.BYTE_COLLECTION else ValueKind.BYTE
                         }
                         callName == "joinToString" -> ValueKind.BYTE
                         else -> ValueKind.BYTE
                     }
                 }
-                if (isImplicitIt || params.contains(name)) {
+                if (isImplicitIt || isExplicitParam) {
                     return if (callName in BYTE_LOOP_CALLS) ValueKind.BYTE else ValueKind.UNKNOWN
                 }
             }

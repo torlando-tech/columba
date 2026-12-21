@@ -136,7 +136,24 @@ class HexConversionAnalyzerTest {
                 val plain = text.chunked(2)
                 val id = port.toString(16)
                 val preview = bytes.joinToString { "%02d".format(it.toInt()) }
-                return listOf(label, vendor, numeric, color.toString(), words.toString(), plain.toString(), id, preview)
+                val capturedLoop = StringBuilder()
+                bytes.forEach { b ->
+                    capturedLoop.append("%04x".format(port))
+                    capturedLoop.append(b.toInt())
+                }
+                val capturedJoin = bytes.joinToString { "%04x".format(port) }
+                return listOf(
+                    label,
+                    vendor,
+                    numeric,
+                    color.toString(),
+                    words.toString(),
+                    plain.toString(),
+                    id,
+                    preview,
+                    capturedLoop.toString(),
+                    capturedJoin,
+                )
             }
             """.trimIndent()
         val findings = analyze(fixture)

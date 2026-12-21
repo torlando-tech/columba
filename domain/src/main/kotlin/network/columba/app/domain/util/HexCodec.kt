@@ -16,6 +16,7 @@ package network.columba.app.domain.util
  * digits. Callers whose historical contract differed use the explicitly named
  * adapters below rather than local copies.
  */
+@Suppress("TooManyFunctions") // Single cohesive codec: canonical encoding/decoding plus typed legacy adapters.
 object HexCodec {
     private val LOWER_DIGITS = "0123456789abcdef".toCharArray()
     private val UPPER_DIGITS = "0123456789ABCDEF".toCharArray()
@@ -155,10 +156,8 @@ object HexCodec {
      */
     fun decodeStrict(hex: String): ByteArray {
         val length = hex.length
-        if ((length and 1) != 0) {
-            throw IllegalArgumentException(
-                "Hex string must have even length: \"${hex.take(32)}\" (length=$length)",
-            )
+        require((length and 1) == 0) {
+            "Hex string must have even length: \"${hex.take(32)}\" (length=$length)"
         }
         return decodeEvenPairs(hex)
     }
@@ -289,9 +288,7 @@ object HexCodec {
             if (hex[index] != ' ') nonSpaceCount++
             index++
         }
-        if ((nonSpaceCount and 1) != 0) {
-            throw IllegalArgumentException("Hex string must have even length")
-        }
+        require((nonSpaceCount and 1) == 0) { "Hex string must have even length" }
         val result = ByteArray(nonSpaceCount / 2)
         if (nonSpaceCount == 0) return result
 
@@ -514,14 +511,12 @@ object HexCodec {
     ): Int? {
         if (first == '+' || first == '-') {
             val digit = Character.digit(second, 16)
-            if (digit < 0) return null
-            return if (first == '-') -digit else digit
+            return if (digit < 0) null else if (first == '-') -digit else digit
         }
         if (first < '0') return null
         val high = Character.digit(first, 16)
         val low = Character.digit(second, 16)
-        if (high < 0 || low < 0) return null
-        return (high shl 4) or low
+        return if (high < 0 || low < 0) null else (high shl 4) or low
     }
 
     private fun parseSingleOrNull(

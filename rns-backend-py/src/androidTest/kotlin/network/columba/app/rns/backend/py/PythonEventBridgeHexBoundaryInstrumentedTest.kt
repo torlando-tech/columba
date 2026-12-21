@@ -276,6 +276,7 @@ class PythonEventBridgeHexBoundaryInstrumentedTest {
             app_data = bytes((i * 11 + 2) % 256 for i in range(16))
             packet_hash = bytes((i * 13 + 4) % 256 for i in range(32))
             identity = _AnnouncedIdentity()
+            previous_maxsize = event_bridge._announce_queue.maxsize
             event_bridge._announce_queue.maxsize = 1
             event_bridge._announce_dropped = 0
             try:
@@ -286,7 +287,7 @@ class PythonEventBridgeHexBoundaryInstrumentedTest {
                 assert event_bridge._announce_dropped >= 1, "worker saturation did not shed announces"
                 assert event_bridge._flush_announce_queue(5.0), "queue did not drain"
             finally:
-                event_bridge._announce_queue.maxsize = 1024
+                event_bridge._announce_queue.maxsize = previous_maxsize
             """
     }
 }

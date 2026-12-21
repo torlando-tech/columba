@@ -284,8 +284,6 @@ def _classify_expr(
     if expr is None:
         return UNCLASSIFIED
     if isinstance(expr, ast.Name):
-        if enclosing_fn is not None and expr.id in annotations:
-            return annotations[expr.id]
         if expr.id in seen_names:
             return UNCLASSIFIED
         assignments = local_assignments.get(expr.id, [])
@@ -321,6 +319,8 @@ def _classify_expr(
             ):
                 return JSON_TEXT
             return kinds[-1]
+        if enclosing_fn is not None and expr.id in annotations:
+            return annotations[expr.id]
         return UNCLASSIFIED
     if isinstance(expr, ast.Call):
         name = _call_name(expr)
@@ -338,8 +338,10 @@ def _classify_expr(
         if isinstance(expr.func, ast.Attribute):
             if isinstance(expr.func.value, ast.Name) and expr.func.value.id == "json" and name == "dumps":
                 return JSON_TEXT
-            if name in ("hex", "to_bytes"):
+            if name == "hex":
                 return HEX_ENCODE
+            if name == "to_bytes":
+                return DIRECT_BYTES
             if name == "decode":
                 return TEXT
         return UNCLASSIFIED
@@ -482,7 +484,7 @@ def _callback_bindings(
         if fn is None:
             if site_bindings:
                 first_line = min(
-                    binding.line for binding in bindings_list if binding.call_site == call_site
+                    binding.line for binding in bindings if binding.call_site == call_site
                 )
                 findings.append(
                     GateFinding(

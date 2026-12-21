@@ -49,7 +49,15 @@ class HexCodecBenchmarkTest {
         println(
             "operation\tlegacy_median_ns\tcodec_median_ns\tspeedup\tlegacy_alloc_B\tcodec_alloc_B\talloc_reduction\tlegacy_spread_pct\tcodec_spread_pct",
         )
+        measureByteSizes(inputs, allocatedBytes)
+        measurePathTables(random, allocatedBytes)
+        println("checksum=$sink")
+    }
 
+    private fun measureByteSizes(
+        inputs: List<Pair<Int, ByteArray>>,
+        allocatedBytes: () -> Long,
+    ) {
         inputs.forEach { (size, bytes) ->
             val hexes = legacyEncode(bytes).also { legacy ->
                 assertEquals(legacy, HexCodec.encode(bytes))
@@ -107,7 +115,12 @@ class HexCodecBenchmarkTest {
                 },
             )
         }
+    }
 
+    private fun measurePathTables(
+        random: Random,
+        allocatedBytes: () -> Long,
+    ) {
         val tableSize = 2000
         val tableBytes = List(tableSize) { ByteArray(16).also { bytes -> random.nextBytes(bytes) } }
         val tableHexes = tableBytes.map { HexCodec.encode(it) }
@@ -165,7 +178,6 @@ class HexCodecBenchmarkTest {
                 measureArm(arm, allocatedBytes)
             },
         )
-        println("checksum=$sink")
     }
 
     private fun validateBulk(

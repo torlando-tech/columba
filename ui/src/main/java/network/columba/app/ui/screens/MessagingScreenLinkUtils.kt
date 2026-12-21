@@ -83,6 +83,17 @@ internal fun toSafeBrowsableUrl(rawUrl: String): String? {
 internal fun toSafeBrowsableUri(rawUrl: String): Uri? = toSafeBrowsableUrl(rawUrl)?.let(Uri::parse)
 
 /**
+ * End index of a [Patterns.WEB_URL] match, including a trailing `/` that the matcher
+ * drops when more text follows the URL.
+ *
+ * [Patterns.WEB_URL] requires a word boundary after the match. `/` is not a word
+ * character, so `https://example.com/` stays whole at the end of the string and is
+ * cut to `https://example.com` when a space or other text follows.
+ */
+internal fun webUrlMatchEnd(text: String, matcherEnd: Int): Int =
+    if (matcherEnd < text.length && text[matcherEnd] == '/') matcherEnd + 1 else matcherEnd
+
+/**
  * Detect clickable link ranges in [text] as `(start, endExclusive)` pairs, sorted by
  * start with overlaps removed.
  *
@@ -104,7 +115,7 @@ internal fun detectLinkRanges(text: String): List<Pair<Int, Int>> {
 
     val webMatcher = Patterns.WEB_URL.matcher(text)
     while (webMatcher.find()) {
-        candidates.add(webMatcher.start() to webMatcher.end())
+        candidates.add(webMatcher.start() to webUrlMatchEnd(text, webMatcher.end()))
     }
 
     val customSchemeMatcher = CUSTOM_SCHEME_URL.matcher(text)

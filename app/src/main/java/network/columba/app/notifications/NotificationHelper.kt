@@ -363,20 +363,8 @@ class NotificationHelper
             hops: Int,
             interfaceType: InterfaceType,
         ): Boolean {
-            val notificationsEnabled = settingsRepository.notificationsEnabledFlow.first()
-            val announceEnabled = settingsRepository.notificationHeardAnnounceFlow.first()
-            val directOnly = settingsRepository.notificationAnnounceDirectOnlyFlow.first()
-            val excludeTcp = settingsRepository.notificationAnnounceExcludeTcpFlow.first()
-
-            val passesFilters =
-                notificationsEnabled &&
-                    announceEnabled &&
-                    // Direct-only: hops == 1 means direct neighbor
-                    !(directOnly && hops != 1) &&
-                    // TCP exclusion filter
-                    !(excludeTcp && interfaceType == InterfaceType.TCP_CLIENT)
-
-            return passesFilters && hasNotificationPermission()
+            val policy = settingsRepository.announcementNotificationPolicy()
+            return policy.allows(hops, interfaceType) && hasNotificationPermission()
         }
 
         /**

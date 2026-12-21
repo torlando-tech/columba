@@ -34,6 +34,7 @@ import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.data.repository.CustomThemeRepository
 import network.columba.app.nomadnet.NomadNetSavedSite
 import network.columba.app.nomadnet.NomadNetSavedSites
+import network.columba.app.notifications.AnnouncementNotificationPolicy
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.notify.MessageNotificationBridge
 import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
@@ -476,6 +477,25 @@ class SettingsRepository
             context.dataStore.edit { preferences ->
                 preferences[PreferencesKeys.NOTIFICATION_ANNOUNCE_EXCLUDE_TCP] = enabled
             }
+        }
+
+        /**
+         * Read one consistent snapshot for the announce notification decision.
+         * Permission remains a separate, fresh runtime check in NotificationHelper.
+         */
+        suspend fun announcementNotificationPolicy(): AnnouncementNotificationPolicy =
+            announcementNotificationPolicy(context.dataStore.data)
+
+        internal suspend fun announcementNotificationPolicy(
+            data: Flow<Preferences>,
+        ): AnnouncementNotificationPolicy {
+            val preferences = data.first()
+            return AnnouncementNotificationPolicy(
+                notificationsEnabled = preferences[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
+                heardAnnounceEnabled = preferences[PreferencesKeys.NOTIFICATION_HEARD_ANNOUNCE] ?: false,
+                directOnly = preferences[PreferencesKeys.NOTIFICATION_ANNOUNCE_DIRECT_ONLY] ?: true,
+                excludeTcp = preferences[PreferencesKeys.NOTIFICATION_ANNOUNCE_EXCLUDE_TCP] ?: true,
+            )
         }
 
         /**

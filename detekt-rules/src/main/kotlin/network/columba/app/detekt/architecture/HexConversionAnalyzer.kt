@@ -565,7 +565,9 @@ object HexConversionAnalyzer {
             while (node != null) {
                 when (node) {
                     is KtBlockExpression -> {
-                        val property = node.statements.filterIsInstance<KtProperty>().firstOrNull { it.name == name }
+                        val property = node.statements
+                            .filterIsInstance<KtProperty>()
+                            .firstOrNull { it.name == name && it.textRange.endOffset <= nameRef.textRange.startOffset }
                         if (property != null) {
                             val explicit = property.typeReference?.text?.let { typeRefKind(it) }
                             if (explicit != null && explicit != ValueKind.UNKNOWN) return explicit

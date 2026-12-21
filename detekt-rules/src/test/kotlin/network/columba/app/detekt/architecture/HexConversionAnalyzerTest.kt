@@ -57,6 +57,18 @@ class HexConversionAnalyzerTest {
                 }
                 """,
                 """
+                fun slowNestedBeforeShadow(bytes: ByteArray): String {
+                    val out = StringBuilder()
+                    bytes.forEach { outer ->
+                        run {
+                            out.append("%02x".format(outer))
+                            val outer = 123
+                        }
+                    }
+                    return out.toString()
+                }
+                """,
+                """
                 fun ByteArray.slowThis(): String =
                     this.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it.toInt() and 0xFF) }
                 fun ByteArray.slowBare(): String =

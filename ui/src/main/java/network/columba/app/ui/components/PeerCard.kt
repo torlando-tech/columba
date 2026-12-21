@@ -1,5 +1,8 @@
 package network.columba.app.ui.components
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -142,30 +145,33 @@ fun PeerCard(
                     // Time since last seen - update adaptively based on how recent it is
                     var timeSinceText by remember { mutableStateOf(formatTimeSince(context, announce.lastSeenTimestamp)) }
 
-                    LaunchedEffect(announce.lastSeenTimestamp) {
-                        // Update immediately when timestamp changes
-                        timeSinceText = formatTimeSince(context, announce.lastSeenTimestamp)
-
-                        // Adaptive update frequency: more frequent for recent times, less for old ones
-                        while (true) {
-                            val now = System.currentTimeMillis()
-                            val ageMinutes = (now - announce.lastSeenTimestamp) / (60 * 1000)
-
-                            // Update frequency based on age:
-                            // - < 1 minute: every second (very fresh, shows seconds)
-                            // - < 1 hour: every 30 seconds (fresh data)
-                            // - < 24 hours: every minute (still relevant)
-                            // - >= 24 hours: every 2 minutes (less critical)
-                            val delayMs =
-                                when {
-                                    ageMinutes < 1 -> 1_000L // 1 second
-                                    ageMinutes < 60 -> 30_000L // 30 seconds
-                                    ageMinutes < 1440 -> 60_000L // 1 minute
-                                    else -> 120_000L // 2 minutes
-                                }
-
-                            delay(delayMs)
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    LaunchedEffect(lifecycleOwner, announce.lastSeenTimestamp) {
+                        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                            // Update immediately when timestamp changes
                             timeSinceText = formatTimeSince(context, announce.lastSeenTimestamp)
+
+                            // Adaptive update frequency: more frequent for recent times, less for old ones
+                            while (true) {
+                                val now = System.currentTimeMillis()
+                                val ageMinutes = (now - announce.lastSeenTimestamp) / (60 * 1000)
+
+                                // Update frequency based on age:
+                                // - < 1 minute: every second (very fresh, shows seconds)
+                                // - < 1 hour: every 30 seconds (fresh data)
+                                // - < 24 hours: every minute (still relevant)
+                                // - >= 24 hours: every 2 minutes (less critical)
+                                val delayMs =
+                                    when {
+                                        ageMinutes < 1 -> 1_000L // 1 second
+                                        ageMinutes < 60 -> 30_000L // 30 seconds
+                                        ageMinutes < 1440 -> 60_000L // 1 minute
+                                        else -> 120_000L // 2 minutes
+                                    }
+
+                                delay(delayMs)
+                                timeSinceText = formatTimeSince(context, announce.lastSeenTimestamp)
+                            }
                         }
                     }
                     Row(

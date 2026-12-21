@@ -1,5 +1,8 @@
 package network.columba.app.ui.screens.settings.cards
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import android.Manifest
 import android.app.AppOpsManager
 import android.app.NotificationManager
@@ -121,14 +124,17 @@ internal fun VoiceCallPermissionsCardBinding(
     }
 
     // Poll permission status (500ms initial + 3s loop, matches BatteryOptimizationCard)
-    LaunchedEffect(Unit) {
-        delay(500)
-        refreshStatus()
-        isCheckingStatus = false
-
-        while (true) {
-            delay(3000)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, Unit) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(500)
             refreshStatus()
+            isCheckingStatus = false
+
+            while (true) {
+                delay(3000)
+                refreshStatus()
+            }
         }
     }
 

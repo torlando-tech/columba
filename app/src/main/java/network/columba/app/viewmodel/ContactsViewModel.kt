@@ -61,21 +61,9 @@ class ContactsViewModel
                 .getEnrichedContacts()
                 .stateIn(
                     scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(5000L),
+                    started = SharingStarted.WhileSubscribed(),
                     initialValue = emptyList(),
                 )
-
-        init {
-            Log.d(TAG, "ContactsViewModel created")
-            viewModelScope.launch {
-                contacts.collect { list ->
-                    Log.d(TAG, "Contacts flow emitted ${list.size} contacts")
-                    list.forEach { c ->
-                        Log.d(TAG, "  - ${c.destinationHash.take(16)}, isMyRelay=${c.isMyRelay}")
-                    }
-                }
-            }
-        }
 
         // Filtered contacts based on the search query and the contact-type chips
         val filteredContacts: StateFlow<List<EnrichedContact>> =
@@ -106,7 +94,7 @@ class ContactsViewModel
                 }
             }.stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
+                started = SharingStarted.WhileSubscribed(),
                 initialValue = emptyList(),
             )
 
@@ -131,7 +119,7 @@ class ContactsViewModel
                     emit(ContactsState(isLoading = true))
                 }.stateIn(
                     scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(5000L),
+                    started = SharingStarted.WhileSubscribed(),
                     initialValue = ContactsState(isLoading = true),
                 )
 

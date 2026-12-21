@@ -832,7 +832,7 @@ class MessagingViewModel
         val isVoiceRecordingBlockedByCall: StateFlow<Boolean> =
             rnsTelephony.callState
                 .map(::callUsesMicrophone)
-                .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), callUsesMicrophone(rnsTelephony.callState.value))
 
         // File attachment state (LXMF Field 5)
         private val _selectedFileAttachments = MutableStateFlow<List<FileAttachment>>(emptyList())
@@ -1039,7 +1039,7 @@ class MessagingViewModel
                 .getEnrichedContacts()
                 .stateIn(
                     scope = viewModelScope,
-                    started = SharingStarted.Lazily,
+                    started = SharingStarted.WhileSubscribed(),
                     initialValue = emptyList(),
                 )
 

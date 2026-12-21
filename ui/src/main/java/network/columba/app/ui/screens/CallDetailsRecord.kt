@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens
 
+import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,8 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,18 +51,7 @@ fun CallDetailsRecord(
     val connectedAt = record.connectedAt
     val endedAt = record.endedAt
     val failureReason = record.failureReason
-    val now by
-        produceState(
-            initialValue = System.currentTimeMillis(),
-            key1 = connectedAt,
-            key2 = endedAt,
-            key3 = isActiveAttempt,
-        ) {
-            while (connectedAt != null && endedAt == null && isActiveAttempt) {
-                kotlinx.coroutines.delay(1000L)
-                value = System.currentTimeMillis()
-            }
-        }
+    val now = rememberLifecycleTickerMillis(1000L, enabled = connectedAt != null && endedAt == null && isActiveAttempt)
     val displayName =
         record.displayName?.takeIf(String::isNotBlank)
             ?: stringResource(

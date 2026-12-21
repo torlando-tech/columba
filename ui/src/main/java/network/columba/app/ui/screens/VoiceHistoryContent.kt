@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens
 
+import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -205,18 +206,7 @@ private fun VoiceHistoryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val now by
-        produceState(
-            initialValue = System.currentTimeMillis(),
-            key1 = record.connectedAt,
-            key2 = record.endedAt,
-            key3 = isActiveCall,
-        ) {
-            while (record.connectedAt != null && record.endedAt == null && isActiveCall) {
-                kotlinx.coroutines.delay(1000L)
-                value = System.currentTimeMillis()
-            }
-        }
+    val now = rememberLifecycleTickerMillis(1000L, enabled = record.connectedAt != null && record.endedAt == null && isActiveCall)
     val direction = if (record.direction == "INCOMING") {
         stringResource(R.string.call_direction_incoming)
     } else {

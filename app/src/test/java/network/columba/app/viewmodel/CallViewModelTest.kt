@@ -162,6 +162,8 @@ class CallViewModelTest {
                 mockTelephony,
                 callMicrophoneCoordinator,
             )
+        viewModel.elapsedMillis = { testDispatcher.scheduler.currentTime }
+        viewModel.presentation.setResumed(this, true)
     }
 
     @After
@@ -174,6 +176,24 @@ class CallViewModelTest {
     }
 
     // ========== Call State Tests ==========
+
+    @Test
+    fun durationCatchesUpAfterPauseWithoutHiddenTicks() {
+        val clock = testDispatcher.scheduler
+        callStateFlow.value = CallState.Active("peer")
+        clock.advanceTimeBy(2001L)
+        viewModel.presentation.setResumed(this, false)
+        clock.runCurrent()
+        assertEquals(2L, viewModel.callDuration.value)
+        clock.advanceTimeBy(60_000L)
+        assertEquals(2L, viewModel.callDuration.value)
+        viewModel.presentation.setResumed(this, true)
+        clock.runCurrent()
+        assertEquals(62L, viewModel.callDuration.value)
+        callStateFlow.value = CallState.Idle
+        clock.runCurrent()
+        assertEquals(0L, viewModel.callDuration.value)
+    }
 
     @Test
     fun `callState exposes telephony callState`() {

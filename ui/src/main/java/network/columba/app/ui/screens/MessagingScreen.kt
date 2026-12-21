@@ -1,6 +1,7 @@
 @file:Suppress("TooManyFunctions") // Single cohesive messaging surface; chip bar, thread view, and hook-pill helpers live with the screen
 package network.columba.app.ui.screens
 
+import androidx.lifecycle.repeatOnLifecycle
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -1223,47 +1224,49 @@ fun MessagingScreen(
     // root is found or Main's history ends. Guarded on selectedThread: the
     // VM arms the target before the switch lands, and paging the old thread
     // list toward a Main message would find nothing.
-    LaunchedEffect(scrollTargetMessageId, selectedThread) {
-        val target = scrollTargetMessageId ?: return@LaunchedEffect
-        if (selectedThread != null) return@LaunchedEffect
-        var pages = 0
-        var seenCount = -1
-        while (pages < ROOT_JUMP_MAX_PAGES) {
-            val position = pagingItems.itemSnapshotList.indexOfFirst { it?.id == target }
-            if (position >= 0) {
-                listState.animateScrollToItem(position)
-                actions.clearScrollToMessage()
-                return@LaunchedEffect
-            }
-            val settled =
-                pagingItems.loadState.refresh is LoadState.NotLoading &&
-                    pagingItems.loadState.append is LoadState.NotLoading
-            val hasMainMessage =
-                pagingItems.itemSnapshotList.any { it != null && it.threadIdHex == null }
-            val mainPagerLoaded = settled && (hasMainMessage || pagingItems.itemCount == 0)
-            if (!mainPagerLoaded) {
-                // Still the thread's pager, or Main's first page in flight.
-                delay(50)
-            } else {
-                if (seenCount < 0) seenCount = pagingItems.itemCount
-                // In a reverseLayout list the oldest loaded row is the top of
-                // the viewport; scrolling to it pulls the next page in.
-                val oldestLoaded = pagingItems.itemCount - 1
-                if (oldestLoaded >= 0) listState.scrollToItem(oldestLoaded)
-                delay(50)
-                while (pagingItems.loadState.append is LoadState.Loading) {
-                    delay(50)
-                }
-                if (pagingItems.itemCount == seenCount) {
-                    // Main's history ends here; drop the request.
+    LaunchedEffect(lifecycleOwner, scrollTargetMessageId, selectedThread) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val target = scrollTargetMessageId ?: return@repeatOnLifecycle
+            if (selectedThread != null) return@repeatOnLifecycle
+            var pages = 0
+            var seenCount = -1
+            while (pages < ROOT_JUMP_MAX_PAGES) {
+                val position = pagingItems.itemSnapshotList.indexOfFirst { it?.id == target }
+                if (position >= 0) {
+                    listState.animateScrollToItem(position)
                     actions.clearScrollToMessage()
-                    return@LaunchedEffect
+                    return@repeatOnLifecycle
                 }
-                seenCount = pagingItems.itemCount
-                pages++
+                val settled =
+                    pagingItems.loadState.refresh is LoadState.NotLoading &&
+                        pagingItems.loadState.append is LoadState.NotLoading
+                val hasMainMessage =
+                    pagingItems.itemSnapshotList.any { it != null && it.threadIdHex == null }
+                val mainPagerLoaded = settled && (hasMainMessage || pagingItems.itemCount == 0)
+                if (!mainPagerLoaded) {
+                    // Still the thread's pager, or Main's first page in flight.
+                    delay(50)
+                } else {
+                    if (seenCount < 0) seenCount = pagingItems.itemCount
+                    // In a reverseLayout list the oldest loaded row is the top of
+                    // the viewport; scrolling to it pulls the next page in.
+                    val oldestLoaded = pagingItems.itemCount - 1
+                    if (oldestLoaded >= 0) listState.scrollToItem(oldestLoaded)
+                    delay(50)
+                    while (pagingItems.loadState.append is LoadState.Loading) {
+                        delay(50)
+                    }
+                    if (pagingItems.itemCount == seenCount) {
+                        // Main's history ends here; drop the request.
+                        actions.clearScrollToMessage()
+                        return@repeatOnLifecycle
+                    }
+                    seenCount = pagingItems.itemCount
+                    pages++
+                }
             }
+            actions.clearScrollToMessage()
         }
-        actions.clearScrollToMessage()
     }
 
     // Handle back button when reaction mode is active

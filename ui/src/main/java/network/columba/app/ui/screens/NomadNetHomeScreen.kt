@@ -37,7 +37,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -320,7 +320,7 @@ private fun ContinueRow(
     onClick: () -> Unit,
 ) {
     val summaryFlow = remember(nodeHash) { nodeSummary(nodeHash) }
-    val summary by summaryFlow.collectAsState(initial = null)
+    val summary by summaryFlow.collectAsStateWithLifecycle(initialValue = null)
     NodeRow(
         nodeHash = nodeHash,
         headline = summary?.displayName ?: shortHash(nodeHash),
@@ -349,7 +349,7 @@ private fun SavedSiteRow(
     onRemove: () -> Unit,
 ) {
     val summaryFlow = remember(site.nodeHash) { nodeSummary(site.nodeHash) }
-    val summary by summaryFlow.collectAsState(initial = null)
+    val summary by summaryFlow.collectAsStateWithLifecycle(initialValue = null)
     var menuOpen by remember { mutableStateOf(false) }
     // Identicon seeds are pure; remember per node so the row's icon is stable.
     val supporting =

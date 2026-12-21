@@ -2,7 +2,7 @@ package network.columba.app.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import network.columba.app.ui.screens.CallDetailsScreen
@@ -20,8 +20,8 @@ fun CallDetailsScreenBinding(
     onViewPeer: (destinationHash: String) -> Unit,
     viewModel: CallDetailsViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsState()
-    val callAgainFailureName by viewModel.callAgainFailure.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val callAgainFailureName by viewModel.callAgainFailure.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) {
         viewModel.deleted.collect { onBack() }
     }

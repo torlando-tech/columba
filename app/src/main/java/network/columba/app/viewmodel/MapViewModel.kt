@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -223,22 +224,16 @@ class MapViewModel
 
         // MAP and MAP_FOCUS share this ViewModel and can overlap during navigation.
         // Track exact resumed owners so disposal of one destination cannot pause another.
-        private val resumedPollingOwners = MutableStateFlow<Set<Any>>(emptySet())
+        internal val presentation = PresentationLifetime()
 
         // Marker work runs only while at least one MapScreen owner is resumed.
-        private val isMapVisible: Flow<Boolean> =
-            resumedPollingOwners
-                .map { it.isNotEmpty() }
-                .distinctUntilChanged()
+        private val isMapVisible = presentation.visible
 
-        /** Updates periodic polling ownership for one MapScreen composition. */
         fun setPollingOwnerResumed(
             ownerId: Any,
             resumed: Boolean,
         ) {
-            resumedPollingOwners.update { owners ->
-                if (resumed) owners + ownerId else owners - ownerId
-            }
+            presentation.setResumed(ownerId, resumed)
         }
 
         // Refresh trigger for periodic staleness recalculation
@@ -349,21 +344,18 @@ class MapViewModel
             // Can be disabled for tests via enablePeriodicRefresh companion property
             if (enablePeriodicRefresh) {
                 viewModelScope.launch {
-                    while (isActive) {
-                        delay(REFRESH_INTERVAL_MS)
-                        // Only poll when the map screen is visible; suspend otherwise
-                        // to avoid leaking N+1 DB spans into the foreground transaction.
-                        resumedPollingOwners.filter { it.isNotEmpty() }.first()
+                    presentation.repeatWhileVisible {
                         _refreshTrigger.value = System.currentTimeMillis()
                         loadInterfaceMarkers()
-                    }
-                }
-                // Initial load of interface markers (retry after 5s if service wasn't ready)
-                viewModelScope.launch {
-                    loadInterfaceMarkers()
-                    if (_state.value.interfaceMarkers.isEmpty()) {
-                        delay(5_000L)
-                        loadInterfaceMarkers()
+                        if (_state.value.interfaceMarkers.isEmpty()) {
+                            delay(5_000L)
+                            loadInterfaceMarkers()
+                        }
+                        while (isActive) {
+                            delay(REFRESH_INTERVAL_MS)
+                            _refreshTrigger.value = System.currentTimeMillis()
+                            loadInterfaceMarkers()
+                        }
                     }
                 }
             }
@@ -731,7 +723,7 @@ class MapViewModel
         val mapStylePreference: StateFlow<MapStylePreference> =
             settingsRepository.mapStylePreferenceFlow.stateIn(
                 viewModelScope,
-                SharingStarted.Eagerly,
+                SharingStarted.WhileSubscribed(),
                 MapStylePreference.DEFAULT,
             )
 
@@ -748,7 +740,7 @@ class MapViewModel
                     s.interfaceMarkers.filter { marker ->
                         s.interfaceFilterEnabled[marker.category] ?: true
                     }
-                }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
 
         private suspend fun loadInterfaceMarkers() {
             // Dispatch to IO because RnsTransportAdmin.getDiscoveredInterfaces() reaches
@@ -817,6 +809,8 @@ class MapViewModel
                         }
                     }
                 _state.update { it.copy(interfaceMarkers = markers) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load interface markers", e)
             }

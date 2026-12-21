@@ -1,5 +1,6 @@
 package network.columba.app.ui.screens
 
+import network.columba.app.ui.util.rememberLifecycleTickerMillis
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,11 +49,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -68,7 +65,6 @@ import network.columba.app.data.model.SignalQuality
 import network.columba.app.ui.components.PermissionDeniedCard
 import network.columba.app.viewmodel.BleConnectionsErrorReason
 import network.columba.app.viewmodel.BleConnectionsUiState
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -424,19 +420,12 @@ fun ConnectionCard(
     onDisconnect: () -> Unit,
 ) {
     // Live-updating duration: recalculate every second based on connectedSince timestamp
-    val currentTimeMs = remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000L)
-            currentTimeMs.longValue = System.currentTimeMillis()
-        }
-    }
+    val currentTimeMs = rememberLifecycleTickerMillis(1000L)
 
     // Calculate duration from connectedAt (or use fallback to connectionDurationMs)
     val liveDurationMs =
         if (connection.connectedAt > 0) {
-            currentTimeMs.longValue - connection.connectedAt
+            currentTimeMs - connection.connectedAt
         } else {
             connection.connectionDurationMs
         }

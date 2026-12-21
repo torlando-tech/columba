@@ -1,5 +1,7 @@
 package network.columba.app.viewmodel
 
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collectLatest
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +22,8 @@ import network.columba.app.service.PropagationNodeManager
 import network.columba.app.util.displayNameForAnnounce
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +32,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.filterNotNull
@@ -38,7 +41,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 internal fun matchesRecentInterfaceFilter(
@@ -333,6 +335,8 @@ class AnnounceStreamViewModel
         private val _announceError = MutableStateFlow<AnnounceError?>(null)
         val announceError: StateFlow<AnnounceError?> = _announceError.asStateFlow()
 
+        internal val presentation = PresentationLifetime()
+
         init {
             viewModelScope.launch {
                 try {
@@ -346,25 +350,29 @@ class AnnounceStreamViewModel
             // No need to initialize here
             Log.d(TAG, "AnnounceStreamViewModel initialized - using RNS from ColumbaApplication")
 
-            // Start collecting announces - but only if service is ready
-            startCollectingAnnouncesWhenReady()
-
-            // Update reachable count periodically, but only when dirty (new announces arrived).
-            // Dirty flag starts true so the first iteration loads the initial count.
-            if (updateIntervalMs > 0) {
-                viewModelScope.launch {
-                    while (true) {
-                        if (reachableCountDirty.getAndSet(false)) {
-                            updateReachableCount()
+            viewModelScope.launch {
+                presentation.repeatWhileVisible {
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        rnsCore.networkStatus.collectLatest { status ->
+                            if (status !is NetworkStatus.READY) return@collectLatest
+                            coroutineScope {
+                                reachableCountDirty.set(true)
+                                launch(start = CoroutineStart.UNDISPATCHED) { observeReachabilityChanges() }
+                                if (updateIntervalMs > 0) {
+                                    while (isActive) {
+                                        if (reachableCountDirty.getAndSet(false)) updateReachableCount()
+                                        delay(updateIntervalMs)
+                                    }
+                                }
+                            }
                         }
-                        // Wall-clock advancement does not invalidate the keyset source.
-                        // When an interface filter is active, flag the 30-day sighting window
-                        // as possibly expired; the UI applies the reload at the top of the
-                        // list only, so a scrolled viewport is never yanked (GH #1166).
-                        if (_selectedInterfaceTypes.value.isNotEmpty()) {
-                            _windowRefreshPending.value = true
+                    }
+                    // Window expiry is local. Keep it working offline without moving a scrolled viewport.
+                    if (updateIntervalMs > 0) {
+                        while (isActive) {
+                            delay(updateIntervalMs)
+                            if (_selectedInterfaceTypes.value.isNotEmpty()) _windowRefreshPending.value = true
                         }
-                        kotlinx.coroutines.delay(updateIntervalMs)
                     }
                 }
             }
@@ -395,74 +403,18 @@ class AnnounceStreamViewModel
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                reachableCountDirty.set(true)
                 Log.e(TAG, "Error updating reachable announce count", e)
             }
         }
 
-        private fun startCollectingAnnouncesWhenReady() {
-            viewModelScope.launch {
-                // Phase 2.1: Event-driven wait using StateFlow (no polling!)
-                // Wait for service to be READY before observing announces
-                // This prevents trying to observe when handlers aren't registered
-                Log.d(TAG, "Waiting for service to become READY...")
-
-                try {
-                    val timeout = 10000L // 10 seconds max
-                    val ready =
-                        withTimeoutOrNull(timeout) {
-                            rnsCore.networkStatus.first { status ->
-                                when (status) {
-                                    is network.columba.app.rns.api.model.NetworkStatus.READY -> {
-                                        Log.d(TAG, "Service is READY, starting announce collection")
-                                        true
-                                    }
-                                    is network.columba.app.rns.api.model.NetworkStatus.ERROR -> {
-                                        Log.e(TAG, "Service entered ERROR state: $status, not starting announce collection")
-                                        throw RuntimeException("Service error: ${status.message}")
-                                    }
-                                    is network.columba.app.rns.api.model.NetworkStatus.CONNECTING -> {
-                                        Log.d(TAG, "Service is CONNECTING, waiting...")
-                                        false
-                                    }
-                                    is network.columba.app.rns.api.model.NetworkStatus.SHUTDOWN -> {
-                                        Log.d(TAG, "Service is SHUTDOWN, waiting...")
-                                        false
-                                    }
-                                    is network.columba.app.rns.api.model.NetworkStatus.INITIALIZING -> {
-                                        Log.d(TAG, "Service is INITIALIZING, waiting...")
-                                        false
-                                    }
-                                }
-                            }
-                        }
-
-                    if (ready != null) {
-                        startCollectingAnnounces()
-                    } else {
-                        // Timeout reached
-                        Log.e(TAG, "Timeout waiting for service to become READY")
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error waiting for service readiness", e)
-                }
-            }
-        }
-
-        private fun startCollectingAnnounces() {
-            viewModelScope.launch {
-                try {
-                    // The service owns announce persistence. The screen only refreshes
-                    // path reachability, which is independent of whether the UI wrote a row.
-                    rnsCore.observeAnnounces().collect {
-                        reachableCountDirty.set(true)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error observing announces", e)
-                }
+        private suspend fun observeReachabilityChanges() {
+            try {
+                rnsCore.observeAnnounces().collect { reachableCountDirty.set(true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Error observing announces", e)
             }
         }
 

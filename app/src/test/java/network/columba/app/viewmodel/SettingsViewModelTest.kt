@@ -2623,6 +2623,7 @@ class SettingsViewModelTest {
             // Start ONLY the availability monitor. The production init path reaches
             // it through the capabilities collector; invoking it directly isolates
             // this one loop (executes the real production method).
+            viewModel.presentation.setResumed(this, true)
             SettingsViewModel::class.java
                 .getDeclaredMethod("startSharedInstanceAvailabilityMonitor")
                 .apply { isAccessible = true }
@@ -2673,6 +2674,7 @@ class SettingsViewModelTest {
 
             viewModel = createViewModel()
 
+            viewModel.presentation.setResumed(this, true)
             SettingsViewModel::class.java
                 .getDeclaredMethod("startSharedInstanceAvailabilityMonitor")
                 .apply { isAccessible = true }
@@ -2730,6 +2732,7 @@ class SettingsViewModelTest {
 
             viewModel = createViewModel()
 
+            viewModel.presentation.setResumed(this, true)
             SettingsViewModel::class.java
                 .getDeclaredMethod("startSharedInstanceAvailabilityMonitor")
                 .apply { isAccessible = true }
@@ -2779,6 +2782,7 @@ class SettingsViewModelTest {
 
             viewModel = createViewModel()
 
+            viewModel.presentation.setResumed(this, true)
             SettingsViewModel::class.java
                 .getDeclaredMethod("startSharedInstanceAvailabilityMonitor")
                 .apply { isAccessible = true }
@@ -2818,6 +2822,7 @@ class SettingsViewModelTest {
 
             viewModel = createViewModel()
 
+            viewModel.presentation.setResumed(this, true)
             SettingsViewModel::class.java
                 .getDeclaredMethod("startSharedInstanceAvailabilityMonitor")
                 .apply { isAccessible = true }
@@ -2865,6 +2870,7 @@ class SettingsViewModelTest {
             }
             viewModel = createViewModel()
 
+            viewModel.presentation.setResumed(this, true)
             SettingsViewModel::class.java
                 .getDeclaredMethod("startSharedInstanceAvailabilityMonitor")
                 .apply { isAccessible = true }

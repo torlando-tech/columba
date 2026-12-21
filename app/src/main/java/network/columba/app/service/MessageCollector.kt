@@ -449,7 +449,7 @@ class MessageCollector
 
                         // Check if this announce resolves a pending contact
                         try {
-                            val pendingContact = contactRepository.getContact(peerHash)
+                            val pendingContact = contactRepository.getContactForActiveIdentity(peerHash)
                             if (pendingContact?.status == ContactStatus.PENDING_IDENTITY) {
                                 contactRepository.updateContactWithIdentity(peerHash, publicKey)
                                 Log.i(TAG, "Resolved pending contact from announce: ${peerHash.take(16)}")

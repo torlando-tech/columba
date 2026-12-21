@@ -99,6 +99,24 @@ interface ContactDao {
     ): ContactEntity?
 
     /**
+     * Announce-path contact read scoped to the active identity inside the statement.
+     *
+     * The subquery mirrors [LocalIdentityDao.getActiveIdentitySync]'s predicate
+     * (`isActive = 1 LIMIT 1`), so the owner is resolved when this statement executes —
+     * the caller never carries an identity across suspensions. With no active identity
+     * the subquery matches nothing and this returns null, preserving the repository's
+     * early-return semantics while saving a standalone identity SELECT per announce.
+     */
+    @Query(
+        """
+        SELECT * FROM contacts
+        WHERE destinationHash = :destinationHash
+          AND identityHash = (SELECT identityHash FROM local_identities WHERE isActive = 1 LIMIT 1)
+        """,
+    )
+    suspend fun getContactForActiveIdentity(destinationHash: String): ContactEntity?
+
+    /**
      * Get a specific contact as Flow (for observing changes)
      */
     @Query("SELECT * FROM contacts WHERE destinationHash = :destinationHash AND identityHash = :identityHash")

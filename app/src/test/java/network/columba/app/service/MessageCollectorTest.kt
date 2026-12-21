@@ -95,6 +95,7 @@ class MessageCollectorTest {
         coEvery { conversationRepository.getMessageById(any()) } returns null
         coEvery { announceRepository.getAnnounce(any()) } returns null
         coEvery { contactRepository.hasContact(any()) } returns false
+        coEvery { contactRepository.getContactForActiveIdentity(any()) } returns null
 
         coEvery { identityRepository.getActiveIdentitySync() } returns
             mockk {

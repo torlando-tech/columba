@@ -15,11 +15,14 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
 
 /**
  * Characterization tests for the identity-scoped conversation rename and contact read
@@ -30,6 +33,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AnnounceIdentityQueryTest {
+
+    private val recordedQueries = CopyOnWriteArrayList<String>()
 
     private lateinit var database: ColumbaDatabase
     private lateinit var conversationRepository: ConversationRepository
@@ -46,6 +51,18 @@ class AnnounceIdentityQueryTest {
         database =
             Room.inMemoryDatabaseBuilder(context, ColumbaDatabase::class.java)
                 .allowMainThreadQueries()
+                .setQueryCallback(
+                    { sql, _ ->
+                        val shape = sql.trim().lowercase().replace(Regex("\\s+"), " ")
+                        // Transaction bookkeeping and invalidation are not domain requests.
+                        if (shape.substringBefore(' ') in setOf("select", "insert", "update", "delete", "with", "replace") &&
+                            "room_table_modification_log" !in shape
+                        ) {
+                            recordedQueries.add(shape)
+                        }
+                    },
+                    Executor { it.run() },
+                )
                 .build()
         conversationRepository =
             ConversationRepository(
@@ -244,6 +261,60 @@ class AnnounceIdentityQueryTest {
 
             assertEquals(seededContactA, database.contactDao().getContact(PEER_HASH, IDENTITY_A))
             assertEquals(seededContactB, database.contactDao().getContact(PEER_HASH, IDENTITY_B))
+        }
+
+    @Test
+    fun `getContactForActiveIdentity returns the active identity contact and leaves the other row untouched`() =
+        runTest {
+            val contact = contactRepository.getContactForActiveIdentity(PEER_HASH)
+
+            assertNotNull(contact)
+            assertEquals(seededContactA, contact)
+            assertEquals(seededContactB, database.contactDao().getContact(PEER_HASH, IDENTITY_B))
+        }
+
+    @Test
+    fun `getContactForActiveIdentity follows identity switches and repeats`() =
+        runTest {
+            database.localIdentityDao().setActive(IDENTITY_B)
+            assertEquals(seededContactB, contactRepository.getContactForActiveIdentity(PEER_HASH))
+
+            database.localIdentityDao().setActive(IDENTITY_A)
+            assertEquals(seededContactA, contactRepository.getContactForActiveIdentity(PEER_HASH))
+
+            // Reads never mutate: both rows keep their seeded values.
+            assertEquals(seededContactA, database.contactDao().getContact(PEER_HASH, IDENTITY_A))
+            assertEquals(seededContactB, database.contactDao().getContact(PEER_HASH, IDENTITY_B))
+        }
+
+    @Test
+    fun `getContactForActiveIdentity without an active identity returns null`() =
+        runTest {
+            database.localIdentityDao().deactivateAll()
+
+            assertNull(contactRepository.getContactForActiveIdentity(PEER_HASH))
+        }
+
+    @Test
+    fun `getContactForActiveIdentity for an unknown destination returns null`() =
+        runTest {
+            assertNull(contactRepository.getContactForActiveIdentity("missing-peer"))
+        }
+
+    @Test
+    fun `getContactForActiveIdentity issues one scoped contacts query and no standalone identity lookup`() =
+        runTest {
+            recordedQueries.clear()
+
+            val contact = contactRepository.getContactForActiveIdentity(PEER_HASH)
+
+            assertNotNull(contact) // Positive database effect.
+            val scopedReads = recordedQueries.filter { it.contains("from contacts") }
+            assertEquals(1, scopedReads.size)
+            // The scalar subquery inside the statement is the expected mechanism …
+            assertTrue(scopedReads.single().contains("local_identities"))
+            // … while a standalone active-identity SELECT is not.
+            assertTrue(recordedQueries.none { it.contains("local_identities") && !it.contains("contacts") })
         }
 
     private fun identity(identityHash: String, isActive: Boolean) =

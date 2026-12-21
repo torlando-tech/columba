@@ -2,6 +2,7 @@ package network.columba.app.nomadnet
 
 import android.content.Context
 import android.util.Log
+import network.columba.app.domain.util.HexCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.MessageDigest
@@ -123,6 +124,6 @@ class NomadNetImageCache
 
         private fun fileNameFor(resolvedKey: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(resolvedKey.toByteArray(Charsets.UTF_8))
-            return digest.joinToString("") { "%02x".format(it) } + ".webp"
+            return HexCodec.encode(digest) + ".webp"
         }
     }

@@ -65,7 +65,7 @@ class AnnounceProvenanceBridgeTests(unittest.TestCase):
 
         self.assertEqual(1, len(callback.payloads))
         self.assertEqual(
-            "7061636b65742d68617368",
+            b"packet-hash",
             callback.payloads[0]["announce_packet_hash"],
         )
         self.assertTrue(callback.payloads[0]["is_path_response"])

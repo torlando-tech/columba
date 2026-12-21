@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import network.columba.app.domain.util.HexCodec
 
 /**
  * A selectable row displaying a contact with checkbox and avatar.
@@ -53,10 +54,7 @@ fun ContactSelectionRow(
         Spacer(modifier = Modifier.width(8.dp))
 
         // Use destinationHash bytes for identicon fallback
-        val hashBytes =
-            destinationHash.chunked(2)
-                .mapNotNull { it.toIntOrNull(16)?.toByte() }
-                .toByteArray()
+        val hashBytes = HexCodec.decodeChunkedBestEffort(destinationHash)
 
         ProfileIcon(
             iconName = iconName,

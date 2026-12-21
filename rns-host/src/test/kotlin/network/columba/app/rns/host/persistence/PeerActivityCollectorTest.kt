@@ -213,7 +213,7 @@ class PeerActivityCollectorTest {
         receivingInterface = "Bluetooth_LE",
         aspect = "lxmf.delivery",
         displayName = null,
-        announcePacketHash = byteArrayOf(1, 2, 3, 4),
+        announcePacketHash = byteArrayOf(0x00, 0x80.toByte(), 0xFF.toByte(), 0x01),
         isPathResponse = false,
     )
 
@@ -301,7 +301,7 @@ class PeerActivityCollectorTest {
                 stampCostFlexibility = null,
                 peeringCost = null,
                 propagationTransferLimitKb = null,
-                announcePacketHash = "01020304",
+                announcePacketHash = "0080ff01",
                 isPathResponse = false,
             )
         }

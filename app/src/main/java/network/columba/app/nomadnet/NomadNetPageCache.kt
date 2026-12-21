@@ -5,6 +5,7 @@ import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.MessageDigest
+import network.columba.app.domain.util.HexCodec
 import javax.inject.Inject
 import javax.inject.Singleton
 import network.columba.app.micron.MicronDocument
@@ -240,6 +241,6 @@ class NomadNetPageCache
         ): String {
             val input = "$nodeHash:$path"
             val digest = MessageDigest.getInstance("SHA-256")
-            return digest.digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
+            return HexCodec.encode(digest.digest(input.toByteArray()))
         }
     }

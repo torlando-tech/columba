@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.security.MessageDigest
+import network.columba.app.domain.util.HexCodec
 
 /**
  * One bookmarked NomadNet page.
@@ -74,7 +75,7 @@ object NomadNetSavedSites {
         val base = "$nodeHash:$persistPath"
         val request = normalizeRequestData(requestData) ?: return base
         val digest = MessageDigest.getInstance("SHA-256").digest(request.toByteArray(Charsets.UTF_8))
-        val suffix = digest.take(REQUEST_DIGEST_BYTES).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
+        val suffix = HexCodec.encode(digest, 0, minOf(digest.size, REQUEST_DIGEST_BYTES))
         return "$base#$suffix"
     }
 

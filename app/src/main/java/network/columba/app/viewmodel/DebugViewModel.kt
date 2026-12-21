@@ -10,6 +10,7 @@ import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.IdentityQrCodeUtils
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.util.generateDefaultDisplayName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -384,7 +385,7 @@ class DebugViewModel
 
                     // Get or create persistent identity and destination
                     val identity = getOrCreateIdentity()
-                    Log.d(TAG, "Got identity: ${identity.hash.take(8).joinToString("") { "%02x".format(it) }}")
+                    Log.d(TAG, "Got identity: ${HexCodec.encode(identity.hash, 0, minOf(identity.hash.size, 8))}")
 
                     val destination = getOrCreateDestination(identity)
                     Log.d(TAG, "Got destination: ${destination.hexHash}")
@@ -516,7 +517,7 @@ class DebugViewModel
                         val destination = getOrCreateDestination(identity)
 
                         // Convert hashes to hex strings
-                        val identityHashHex = identity.hash.joinToString("") { "%02x".format(it) }
+                        val identityHashHex = HexCodec.encode(identity.hash)
                         val destinationHashHex = destination.hexHash
 
                         // Update state
@@ -557,9 +558,7 @@ class DebugViewModel
             val destHash = _publicKey.value ?: return null
             val pubKey = _publicKey.value ?: return null
             val destinationHashBytes =
-                _destinationHash.value?.let { hex ->
-                    hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-                } ?: return null
+                _destinationHash.value?.let { hex -> HexCodec.decodeChunkedPadded(hex) } ?: return null
 
             return IdentityQrCodeUtils.generateShareText(
                 displayName = displayName,

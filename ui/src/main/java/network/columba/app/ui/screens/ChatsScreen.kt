@@ -83,6 +83,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.repository.Conversation
 import network.columba.app.data.model.CallHistoryRecord
 import network.columba.app.service.SyncProgress
@@ -803,7 +804,7 @@ fun ConversationCard(
                         foregroundColor = conversation.iconForegroundColor,
                         backgroundColor = conversation.iconBackgroundColor,
                         size = 56.dp,
-                        fallbackHash = conversation.peerPublicKey ?: conversation.peerHash.hexStringToByteArray(),
+                        fallbackHash = conversation.peerPublicKey ?: HexCodec.decodeChunkedPadded(conversation.peerHash),
                     )
                     // Unread badge (top-right)
                     if (conversation.unreadCount > 0) {
@@ -1383,8 +1384,6 @@ fun EmptyChatsState(modifier: Modifier = Modifier) {
     }
 }
 
-// Helper function to convert hex string to byte array (for identicon)
-private fun String.hexStringToByteArray(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
 // Reuse timestamp formatting from MessagingScreen
 private fun formatTimestamp(context: Context, timestamp: Long): String {

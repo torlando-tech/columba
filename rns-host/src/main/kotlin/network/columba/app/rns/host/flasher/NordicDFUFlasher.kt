@@ -2,6 +2,7 @@ package network.columba.app.rns.host.flasher
 
 import android.util.Log
 import network.columba.app.rns.host.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.host.usb.KotlinUSBBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -450,10 +451,7 @@ class NordicDFUFlasher(
         val eraseWaitMs = getEraseWaitTime().toLong()
 
         // Log the complete packet hex for protocol debugging
-        val hex =
-            hciPacket.joinToString(" ") {
-                String.format(java.util.Locale.ROOT, "%02X", it.toInt() and 0xFF)
-            }
+        val hex = HexCodec.encodeDelimited(hciPacket, 0, hciPacket.size, " ", uppercase = true)
         Log.d(TAG, "DFU Start packet (${hciPacket.size} bytes): $hex")
 
         // Send DFU Start and read ACK. The bootloader ACKs at the HCI
@@ -675,10 +673,7 @@ class NordicDFUFlasher(
 
             if (bytesRead > 0) {
                 val data = buffer.copyOf(bytesRead)
-                val hex =
-                    data.joinToString(" ") {
-                        String.format(java.util.Locale.ROOT, "%02X", it.toInt() and 0xFF)
-                    }
+                val hex = HexCodec.encodeDelimited(data, 0, data.size, " ", uppercase = true)
                 Log.d(TAG, "readAck: got ${data.size} bytes: $hex")
 
                 val frames = parser.processBytes(data)

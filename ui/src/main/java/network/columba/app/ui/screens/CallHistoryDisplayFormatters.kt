@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import network.columba.app.ui.R
 import network.columba.app.ui.model.CodecProfile
+import network.columba.app.domain.util.HexCodec
 
 @Composable
 fun localizedCodecProfileLabel(profileCode: Int?): String {
@@ -25,7 +26,7 @@ fun localizedCodecProfileLabel(profileCode: Int?): String {
 
 fun String.callHistoryIdenticonBytes(): ByteArray =
     if (matches(Regex("^[0-9a-fA-F]{32}$"))) {
-        chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        HexCodec.decodeStrict(this)
     } else {
         encodeToByteArray()
     }

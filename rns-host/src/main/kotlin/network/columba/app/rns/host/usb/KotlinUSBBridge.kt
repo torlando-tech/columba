@@ -2,6 +2,7 @@ package network.columba.app.rns.host.usb
 
 import android.app.PendingIntent
 import network.columba.app.rns.api.annotation.ReflectivelyKept
+import network.columba.app.domain.util.HexCodec
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -1033,10 +1034,7 @@ class KotlinUSBBridge(
         return try {
             val bytesRead = port.read(buffer, timeoutMs)
             if (bytesRead > 0) {
-                val hex =
-                    buffer.take(minOf(bytesRead, 32)).joinToString(" ") {
-                        String.format(Locale.ROOT, "%02X", it.toInt() and 0xFF)
-                    }
+                val hex = HexCodec.encodeDelimited(buffer, 0, minOf(bytesRead, 32), " ", uppercase = true)
                 Log.d(TAG, "readBlocking: got $bytesRead bytes: $hex")
             }
             bytesRead
@@ -1104,10 +1102,7 @@ class KotlinUSBBridge(
         return try {
             val bytesRead = conn.bulkTransfer(ep, buffer, buffer.size, timeoutMs)
             if (bytesRead > 0) {
-                val hex =
-                    buffer.take(minOf(bytesRead, 32)).joinToString(" ") {
-                        String.format(Locale.ROOT, "%02X", it.toInt() and 0xFF)
-                    }
+                val hex = HexCodec.encodeDelimited(buffer, 0, minOf(bytesRead, 32), " ", uppercase = true)
                 Log.d(TAG, "readBlockingDirect: got $bytesRead bytes: $hex")
             }
             // bulkTransfer returns -1 on timeout/error; normalize to 0 for callers

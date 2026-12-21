@@ -1,6 +1,7 @@
 package network.columba.app.util.validation
 
 import network.columba.app.viewmodel.UiMessage
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.ui.util.validation.ValidationConstants.ALLOWED_INTERFACE_PARAMS
 import network.columba.app.ui.util.validation.ValidationConstants.DESTINATION_HASH_LENGTH
 import network.columba.app.ui.util.validation.ValidationConstants.HEX_REGEX
@@ -133,12 +134,7 @@ object InputValidator {
 
         // Safe conversion
         return try {
-            val bytes =
-                cleaned
-                    .chunked(2)
-                    .map { it.toInt(16).toByte() }
-                    .toByteArray()
-            ValidationResult.Success(bytes)
+            ValidationResult.Success(HexCodec.decodeStrict(cleaned))
         } catch (e: NumberFormatException) {
             ValidationResult.Error(InputErrorReason.HEX_FORMAT_INVALID)
         }
@@ -173,12 +169,7 @@ object InputValidator {
 
         // Safe conversion
         return try {
-            val bytes =
-                cleaned
-                    .chunked(2)
-                    .map { it.toInt(16).toByte() }
-                    .toByteArray()
-            ValidationResult.Success(bytes)
+            ValidationResult.Success(HexCodec.decodeStrict(cleaned))
         } catch (e: NumberFormatException) {
             ValidationResult.Error(InputErrorReason.HEX_FORMAT_INVALID)
         }
@@ -255,7 +246,7 @@ object InputValidator {
                 is ValidationResult.Success -> {
                     val (hashBytes, pubKeyBytes) = result.value
                     // Convert hash bytes back to hex string for storage
-                    val destHash = hashBytes.joinToString("") { "%02x".format(it) }
+                    val destHash = HexCodec.encode(hashBytes)
                     ValidationResult.Success(IdentityInput.FullIdentity(destHash, pubKeyBytes))
                 }
                 is ValidationResult.Error -> ValidationResult.Error(result.reason, result.args)
@@ -596,12 +587,7 @@ object InputValidator {
         }
 
         return try {
-            val bytes =
-                cleaned
-                    .chunked(2)
-                    .map { it.toInt(16).toByte() }
-                    .toByteArray()
-            Result.success(bytes)
+            Result.success(HexCodec.decodeStrict(cleaned))
         } catch (e: NumberFormatException) {
             Result.failure(e)
         }
@@ -612,5 +598,5 @@ object InputValidator {
      *
      * @return Lowercase hex string representation
      */
-    fun ByteArray.toHexString(): String = this.joinToString("") { "%02x".format(it) }
+    fun ByteArray.toHexString(): String = HexCodec.encode(this)
 }

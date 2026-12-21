@@ -1,6 +1,7 @@
 package network.columba.app.ui.model
 
 import android.content.Context
+import network.columba.app.domain.util.HexCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -100,17 +101,8 @@ class AudioAttachmentLoader(
         return nested?.let { readPayloadBytes(it, visitedPaths) }
     }
 
-    private fun decodeHex(hex: String): ByteArray? {
-        if (hex.length % 2 != 0 || hex.length.toLong() > MAX_AUDIO_BYTES * 2) return null
-        val out = ByteArray(hex.length / 2)
-        for (i in hex.indices step 2) {
-            val hi = Character.digit(hex[i], 16)
-            val lo = Character.digit(hex[i + 1], 16)
-            if (hi < 0 || lo < 0) return null
-            out[i / 2] = ((hi shl 4) + lo).toByte()
-        }
-        return out
-    }
+    private fun decodeHex(hex: String): ByteArray? =
+        if (hex.length.toLong() > MAX_AUDIO_BYTES * 2) null else HexCodec.decodeCharacterDigitStrictOrNull(hex)
 }
 
 private fun String.toAudioPayloadRefOrNull(): AudioAttachmentPayloadRef? {

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import network.columba.app.data.model.EnrichedContact
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.ReceivedLocationRepository
 import network.columba.app.rns.api.model.NodeType
@@ -179,7 +180,7 @@ class ContactsViewModel
                 try {
                     val decoded = IdentityQrCodeUtils.decodeFromQrString(qrData)
                     if (decoded != null) {
-                        val hashHex = decoded.destinationHash.joinToString("") { "%02x".format(it) }
+                        val hashHex = HexCodec.encode(decoded.destinationHash)
                         contactRepository.addContactFromQrCode(
                             destinationHash = hashHex,
                             publicKey = decoded.publicKey,
@@ -370,7 +371,7 @@ class ContactsViewModel
             try {
                 val decoded = IdentityQrCodeUtils.decodeFromQrString(qrData)
                 if (decoded != null) {
-                    val hashHex = decoded.destinationHash.joinToString("") { "%02x".format(it) }
+                    val hashHex = HexCodec.encode(decoded.destinationHash)
                     Pair(hashHex, decoded.publicKey)
                 } else {
                     null

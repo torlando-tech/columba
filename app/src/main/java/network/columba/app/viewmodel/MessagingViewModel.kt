@@ -14,6 +14,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.map
 import network.columba.app.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.ui.model.ImageCompressionPreset
 import network.columba.app.data.repository.ReceivedLocationRepository
@@ -1294,7 +1295,7 @@ class MessagingViewModel
                     }
 
                     // Get the current user's hash as the sender
-                    val senderHash = identity.hash.joinToString("") { "%02x".format(it) }
+                    val senderHash = HexCodec.encode(identity.hash)
 
                     // Update local database with the reaction (optimistic update)
                     val updatedReactionsJson =
@@ -1322,7 +1323,7 @@ class MessagingViewModel
                         )
 
                     result.onSuccess { receipt ->
-                        Log.d(TAG, "😀 Reaction $emoji sent successfully, hash: ${receipt.messageHash.take(8).joinToString("") { "%02x".format(it) }}")
+                        Log.d(TAG, "😀 Reaction $emoji sent successfully, hash: ${HexCodec.encode(receipt.messageHash, 0, minOf(receipt.messageHash.size, 8))}")
                     }
 
                     result.onFailure { error ->
@@ -1582,7 +1583,7 @@ class MessagingViewModel
                 val identity = rnsLxmf.getLxmfIdentity().getOrThrow()
                 sourceIdentity = identity
                 // Cache the identity hash for reaction ownership checks
-                val hashHex = identity.hash.joinToString("") { "%02x".format(it) }
+                val hashHex = HexCodec.encode(identity.hash)
                 _myIdentityHash.value = hashHex
                 Log.d(TAG, "Loaded LXMF identity for messaging: ${hashHex.take(16)}...")
                 identity
@@ -1763,15 +1764,10 @@ class MessagingViewModel
                     if (message.deliveryMethod == "propagated") {
                         runCatching { rnsLxmf.getOutboundPropagationNode().getOrNull() }
                             .getOrNull()
-                            ?.chunked(2)
-                            ?.map { it.toInt(16).toByte() }
-                            ?.toByteArray()
+                            ?.let { HexCodec.decodeChunkedPadded(it) }
                             ?: return // no propagation node configured → nothing useful to query
                     } else {
-                        message.conversationHash
-                            .chunked(2)
-                            .map { it.toInt(16).toByte() }
-                            .toByteArray()
+                        HexCodec.decodeChunkedPadded(message.conversationHash)
                     }
                 val sentInterface = rnsCore.getNextHopInterfaceName(lookupHash)
                 if (sentInterface != null) {
@@ -2257,7 +2253,7 @@ class MessagingViewModel
                     // (the row id changes), so the re-drive's own FAILED terminal re-arms the
                     // next failover and its relayed flag carries across the hop. Cycles through
                     // the relays until delivered or the list is exhausted.
-                    val propagatedHashHex = receipt.messageHash.joinToString("") { "%02x".format(it) }
+                    val propagatedHashHex = HexCodec.encode(receipt.messageHash)
                     if (willUseRelay) {
                         inFlightPropagationSends[propagatedHashHex] =
                             registerPropagationSendRecord(propagatedHashHex, deliveryMethod == DeliveryMethod.PROPAGATED)
@@ -2413,10 +2409,7 @@ class MessagingViewModel
                     val propHash = runCatching { rnsLxmf.getOutboundPropagationNode().getOrNull() }
                         .getOrNull()
                     Log.i(TAG, "sendSuccess: propagated path, outboundPropagationNode=$propHash")
-                    propHash
-                        ?.chunked(2)
-                        ?.map { it.toInt(16).toByte() }
-                        ?.toByteArray()
+                    propHash?.let { HexCodec.decodeChunkedPadded(it) }
                         ?: receipt.destinationHash
                 } else {
                     receipt.destinationHash
@@ -2426,7 +2419,7 @@ class MessagingViewModel
                     val r = rnsCore.getNextHopInterfaceName(lookupHashForInterface)
                     Log.i(
                         TAG,
-                        "sendSuccess: getNextHopInterfaceName(${lookupHashForInterface.joinToString("") { "%02x".format(it) }.take(16)}) = $r (method=$deliveryMethodString)",
+                        "sendSuccess: getNextHopInterfaceName(${HexCodec.encode(lookupHashForInterface, 0, minOf(lookupHashForInterface.size, 16))}) = $r (method=$deliveryMethodString)",
                     )
                     r
                 } catch (e: Exception) {
@@ -2436,7 +2429,7 @@ class MessagingViewModel
 
             val message =
                 DataMessage(
-                    id = receipt.messageHash.joinToString("") { "%02x".format(it) },
+                    id = HexCodec.encode(receipt.messageHash),
                     destinationHash = actualDestHash,
                     content = sanitized,
                     timestamp = receipt.timestamp,
@@ -4067,7 +4060,7 @@ class MessagingViewModel
 
             return result.fold(
                 onSuccess = { receipt ->
-                    val newMessageHash = receipt.messageHash.joinToString("") { "%02x".format(it) }
+                    val newMessageHash = HexCodec.encode(receipt.messageHash)
                     Log.d(TAG, "Re-drive successful, new hash: ${newMessageHash.take(16)}...")
                     // Register the record under the new hash BEFORE the row re-keys (fast-FAILED
                     // race): the old-hash record is still present, so a FAILED on newHash that
@@ -4442,7 +4435,7 @@ internal suspend fun buildFieldsJson(
                 imageData.streamHexToFile(hexFile)
                 json.put("6", org.json.JSONObject().put("_file_ref", hexFile.absolutePath))
             } else {
-                json.put("6", imageData.toHexString())
+                json.put("6", HexCodec.encode(imageData))
             }
         }
 
@@ -4452,7 +4445,7 @@ internal suspend fun buildFieldsJson(
         }
 
         if (hasVoice && voiceBytes != null) {
-            json.put("7", org.json.JSONArray().put(checkNotNull(voiceMode)).put(voiceBytes.toHexString()))
+            json.put("7", org.json.JSONArray().put(checkNotNull(voiceMode)).put(HexCodec.encode(voiceBytes)))
         }
 
         // Add app extensions field (Field 16) for replies, reactions, and future features
@@ -4480,7 +4473,7 @@ private fun buildFileAttachmentsArray(
             attachment.data.streamHexToFile(hexFile)
             obj.put("_data_ref", hexFile.absolutePath)
         } else {
-            obj.put("data", attachment.data.toHexString())
+            obj.put("data", HexCodec.encode(attachment.data))
         }
         array.put(obj)
     }
@@ -4512,28 +4505,13 @@ private fun buildAppExtensions(
     return appExtensions
 }
 
-/**
- * Efficient hex string conversion for ByteArray.
- * Uses a lookup table for O(n) performance instead of O(n * string allocation).
- */
-private fun ByteArray.toHexString(): String {
-    val hexChars = CharArray(size * 2)
-    for (i in indices) {
-        val v = this[i].toInt() and 0xFF
-        hexChars[i * 2] = HEX_CHARS[v ushr 4]
-        hexChars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
-    }
-    return String(hexChars)
-}
-
-private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
 private fun resolveActualDestHash(
     receipt: network.columba.app.rns.api.model.MessageReceipt,
     fallbackHash: String,
 ): String =
     if (receipt.destinationHash.isNotEmpty()) {
-        receipt.destinationHash.joinToString("") { "%02x".format(it) }
+        HexCodec.encode(receipt.destinationHash)
     } else {
         Log.w(HELPER_TAG, "Received empty destination hash from Python, falling back to original: $fallbackHash")
         fallbackHash

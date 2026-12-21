@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
 import network.columba.app.ui.model.ContactMarker
 import network.columba.app.ui.model.MarkerState
+import network.columba.app.domain.util.HexCodec
 
 /**
  * Bottom sheet displayed when tapping a contact's location marker on the map.
@@ -99,7 +100,7 @@ fun ContactLocationBottomSheet(
                         foregroundColor = marker.iconForegroundColor,
                         backgroundColor = marker.iconBackgroundColor,
                         size = 48.dp,
-                        fallbackHash = marker.publicKey ?: hexStringToByteArray(marker.destinationHash),
+                        fallbackHash = marker.publicKey ?: HexCodec.decodeIgnoringSpaceColonOrEmpty(marker.destinationHash),
                         modifier = if (isStale) Modifier.alpha(0.6f) else Modifier,
                     )
                 }
@@ -342,22 +343,4 @@ private fun StaleLocationBadge(state: MarkerState) {
     }
 }
 
-/**
- * Convert a hex string to a byte array.
- *
- * @param hex Hex string (with or without spaces/colons)
- * @return ByteArray
- */
-private fun hexStringToByteArray(hex: String): ByteArray {
-    val cleanHex = hex.replace(" ", "").replace(":", "")
-    val len = cleanHex.length
-    if (len == 0 || len % 2 != 0) return ByteArray(0)
 
-    val data = ByteArray(len / 2)
-    var i = 0
-    while (i < len) {
-        data[i / 2] = ((Character.digit(cleanHex[i], 16) shl 4) + Character.digit(cleanHex[i + 1], 16)).toByte()
-        i += 2
-    }
-    return data
-}

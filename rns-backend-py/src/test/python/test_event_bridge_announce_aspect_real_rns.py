@@ -258,7 +258,7 @@ def _run_real_aspect_tests():
             self.drain()
             hits = [p for p in self.cb.payloads if p["aspect"] == "lxmf.delivery"]
             self.assertEqual(1, len(hits), f"expected one lxmf.delivery payload, got {self.cb.payloads}")
-            self.assertEqual(dest.hash.hex(), hits[0]["destination_hash"])
+            self.assertEqual(dest.hash, hits[0]["destination_hash"])
             self.assertFalse(hits[0]["is_path_response"])
 
         def test_unrelated_aspect_never_reaches_queue(self):

@@ -34,7 +34,7 @@ import network.columba.app.startup.StartupPeerIdentityRestorer
 import network.columba.app.telemetry.CrashReporter
 import network.columba.app.telemetry.CrashReporterProvider
 import network.columba.app.util.CrashReportManager
-import network.columba.app.util.HexUtils.hexStringToByteArray
+import network.columba.app.domain.util.HexCodec
 import javax.inject.Inject
 
 /**
@@ -725,8 +725,8 @@ class ColumbaApplication : Application() {
                                     // No active identity in Room — create one from the native stack
                                     val identity = rnsLxmf.getLxmfIdentity().getOrNull()
                                     val destination = rnsLxmf.getLxmfDestination().getOrNull()
-                                    val idHash = identity?.hash?.joinToString("") { "%02x".format(it) }
-                                    val destHash = destination?.hash?.joinToString("") { "%02x".format(it) }
+                                    val idHash = identity?.hash?.let { HexCodec.encode(it) }
+                                    val destHash = destination?.hash?.let { HexCodec.encode(it) }
 
                                     if (idHash != null && destHash != null) {
                                         // Get the full 64-byte keypair directly from the protocol

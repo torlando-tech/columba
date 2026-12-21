@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.model.EnrichedContact
 import network.columba.app.service.SharingSession
 import network.columba.app.ui.components.CollapsibleSettingsCard
@@ -727,9 +728,7 @@ private fun TelemetryCollectorSection(
                 if (isSelfSelected) {
                     val hashBytes =
                         localDestinationHash
-                            ?.chunked(2)
-                            ?.mapNotNull { it.toIntOrNull(16)?.toByte() }
-                            ?.toByteArray() ?: ByteArray(0)
+                            ?.let { HexCodec.decodeChunkedBestEffort(it) } ?: ByteArray(0)
                     ProfileIcon(
                         iconName = localIconName,
                         foregroundColor = localIconForegroundColor,
@@ -738,11 +737,7 @@ private fun TelemetryCollectorSection(
                         fallbackHash = hashBytes,
                     )
                 } else if (selectedContact != null) {
-                    val hashBytes =
-                        selectedContact.destinationHash
-                            .chunked(2)
-                            .mapNotNull { it.toIntOrNull(16)?.toByte() }
-                            .toByteArray()
+                    val hashBytes = HexCodec.decodeChunkedBestEffort(selectedContact.destinationHash)
                     ProfileIcon(
                         iconName = selectedContact.iconName,
                         foregroundColor = selectedContact.iconForegroundColor,
@@ -1259,11 +1254,7 @@ private fun ContactSelectionRow(
     isSelected: Boolean,
     onSelectionChange: (Boolean) -> Unit,
 ) {
-    val hashBytes =
-        contact.destinationHash
-            .chunked(2)
-            .mapNotNull { it.toIntOrNull(16)?.toByte() }
-            .toByteArray()
+    val hashBytes = HexCodec.decodeChunkedBestEffort(contact.destinationHash)
 
     Row(
         modifier =
@@ -1416,11 +1407,7 @@ private fun GroupHostPickerDialog(
                                             .clickable(onClick = onSelfSelected)
                                             .padding(horizontal = 8.dp, vertical = 12.dp),
                                 ) {
-                                    val hashBytes =
-                                        localDestinationHash
-                                            .chunked(2)
-                                            .mapNotNull { it.toIntOrNull(16)?.toByte() }
-                                            .toByteArray()
+                                    val hashBytes = HexCodec.decodeChunkedBestEffort(localDestinationHash)
                                     ProfileIcon(
                                         iconName = localIconName,
                                         foregroundColor = localIconForegroundColor,
@@ -1508,11 +1495,7 @@ private fun GroupHostContactRow(
                 .clickable(onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
-        val hashBytes =
-            contact.destinationHash
-                .chunked(2)
-                .mapNotNull { it.toIntOrNull(16)?.toByte() }
-                .toByteArray()
+        val hashBytes = HexCodec.decodeChunkedBestEffort(contact.destinationHash)
 
         ProfileIcon(
             iconName = contact.iconName,

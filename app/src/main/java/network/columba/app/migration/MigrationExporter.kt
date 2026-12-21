@@ -6,6 +6,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.content.FileProvider
 import network.columba.app.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.crypto.IdentityKeyEncryptor
 import network.columba.app.data.crypto.IdentityKeyProvider
 import network.columba.app.data.database.InterfaceDatabase
@@ -212,7 +213,7 @@ class MigrationExporter
                     lastMessageTimestamp = conv.lastMessageTimestamp,
                     unreadCount = conv.unreadCount,
                     lastSeenTimestamp = conv.lastSeenTimestamp,
-                    lastMessageThreadId = conv.lastMessageThreadId?.toHexBackup(),
+                    lastMessageThreadId = conv.lastMessageThreadId?.let { HexCodec.encode(it) },
                 )
             }
 
@@ -229,14 +230,14 @@ class MigrationExporter
                     isRead = msg.isRead,
                     fieldsJson = msg.fieldsJson,
                     reactionsJson = msg.reactionsJson,
-                    threadId = msg.threadId?.toHexBackup(),
+                    threadId = msg.threadId?.let { HexCodec.encode(it) },
                 )
             }
 
         private suspend fun exportThreadsForIdentity(identityHash: String): List<ThreadExport> =
             database.threadDao().getAllThreadsList(identityHash).map { thread ->
                 ThreadExport(
-                    threadId = thread.threadId.toHexBackup(),
+                    threadId = HexCodec.encode(thread.threadId),
                     conversationHash = thread.conversationHash,
                     identityHash = thread.identityHash,
                     rootMessageId = thread.rootMessageId,
@@ -247,8 +248,6 @@ class MigrationExporter
                 )
             }
 
-        /** Lowercase hex for backup JSON (thread ids are opaque wire bytes). */
-        private fun ByteArray.toHexBackup(): String = joinToString("") { "%02x".format(it) }
 
         private suspend fun exportContactsForIdentity(identityHash: String): List<ContactExport> =
             database.contactDao().getAllContactsSync(identityHash).map { contact ->

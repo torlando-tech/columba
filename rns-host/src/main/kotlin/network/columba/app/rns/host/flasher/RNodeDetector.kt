@@ -1,13 +1,14 @@
 package network.columba.app.rns.host.flasher
 
 import android.util.Log
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.host.usb.KotlinUSBBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.security.MessageDigest
-import java.util.Locale
+
 
 /**
  * Detects RNode devices over USB and retrieves their capabilities.
@@ -405,24 +406,19 @@ class RNodeDetector(
                 )
 
             if (targetResponse != null && targetResponse.size >= FIRMWARE_HASH_LENGTH + 1) {
-                val targetHash = targetResponse.drop(1).take(FIRMWARE_HASH_LENGTH).toByteArray()
                 Log.d(
                     TAG,
-                    "Target firmware hash (EEPROM): ${targetHash.joinToString("") {
-                        String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF)
-                    }}",
+                    "Target firmware hash (EEPROM): ${HexCodec.encode(targetResponse, 1, FIRMWARE_HASH_LENGTH)}",
                 )
             }
 
             // Response format: [hash_type_byte] + [32 bytes of hash]
             // We need to skip the first byte (hash type) and take the next 32 bytes
             if (actualResponse != null && actualResponse.size >= FIRMWARE_HASH_LENGTH + 1) {
-                val hash = actualResponse.drop(1).take(FIRMWARE_HASH_LENGTH).toByteArray()
+                val hash = actualResponse.copyOfRange(1, 1 + FIRMWARE_HASH_LENGTH)
                 Log.d(
                     TAG,
-                    "Actual firmware hash (calculated): ${hash.joinToString("") {
-                        String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF)
-                    }}",
+                    "Actual firmware hash (calculated): ${HexCodec.encode(actualResponse, 1, FIRMWARE_HASH_LENGTH)}",
                 )
                 return@withContext hash
             }
@@ -443,9 +439,7 @@ class RNodeDetector(
 
             Log.d(
                 TAG,
-                "Setting firmware hash: ${hash.joinToString("") {
-                    String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF)
-                }}",
+                "Setting firmware hash: ${HexCodec.encode(hash)}",
             )
 
             val frame = KISSCodec.createFrame(RNodeConstants.CMD_FW_HASH, hash)
@@ -498,8 +492,8 @@ class RNodeDetector(
                 val md5 = MessageDigest.getInstance("MD5")
                 val checksum = md5.digest(infoChunk)
 
-                Log.d(TAG, "Info chunk: ${infoChunk.joinToString(" ") { String.format(Locale.ROOT, "%02X", it.toInt() and 0xFF) }}")
-                Log.d(TAG, "Checksum: ${checksum.joinToString(" ") { String.format(Locale.ROOT, "%02X", it.toInt() and 0xFF) }}")
+                Log.d(TAG, "Info chunk: ${HexCodec.encodeDelimited(infoChunk, 0, infoChunk.size, " ", uppercase = true)}")
+                Log.d(TAG, "Checksum: ${HexCodec.encodeDelimited(checksum, 0, checksum.size, " ", uppercase = true)}")
 
                 // Blank signature (128 zeros)
                 val signature = ByteArray(SIGNATURE_LENGTH) { 0x00 }
@@ -609,7 +603,7 @@ class RNodeDetector(
             if (isAllZeros) {
                 Log.w(TAG, "Firmware hash is all zeros - this is unexpected, hash should be pre-calculated from firmware binary")
             } else {
-                Log.d(TAG, "Using firmware hash: ${firmwareHash.joinToString("") { String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF) }}")
+                Log.d(TAG, "Using firmware hash: ${HexCodec.encode(firmwareHash)}")
             }
 
             if (!setFirmwareHash(firmwareHash)) {

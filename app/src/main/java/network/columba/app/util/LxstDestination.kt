@@ -1,6 +1,7 @@
 package network.columba.app.util
 
 import java.security.MessageDigest
+import network.columba.app.domain.util.HexCodec
 
 /**
  * Derivation of Reticulum destination hashes from identity hashes, for the
@@ -84,16 +85,10 @@ object LxstDestination {
         val nameHash = sha256(name.toByteArray(Charsets.UTF_8))
             .copyOf(NAME_HASH_BYTES)
         val destHash = sha256(nameHash + hexToBytes(normalizedIdentityHashHex))
-            .copyOf(DEST_HASH_BYTES)
-        return destHash.toHex()
+        return HexCodec.encode(destHash, 0, DEST_HASH_BYTES)
     }
 
-    fun hexToBytes(hex: String): ByteArray =
-        ByteArray(hex.length / 2) { i ->
-            hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-        }
-
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    fun hexToBytes(hex: String): ByteArray = HexCodec.decodeTruncatedPairs(hex)
 
     private fun sha256(data: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(data)

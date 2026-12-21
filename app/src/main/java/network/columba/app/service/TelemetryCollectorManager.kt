@@ -11,6 +11,7 @@ import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelemetry
 import network.columba.app.util.LocationCompat
+import network.columba.app.domain.util.HexCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -773,7 +774,7 @@ class TelemetryCollectorManager
                                 null
                             } ?: return TelemetrySendResult.Error("No LXMF identity")
 
-                        val collectorBytes = collectorHash.hexToByteArray()
+                        val collectorBytes = HexCodec.decodeChunkedPadded(collectorHash)
                         rnsTelemetry.sendLocationTelemetry(
                             destinationHash = collectorBytes,
                             telemetry = telemetry,
@@ -822,7 +823,7 @@ class TelemetryCollectorManager
                     } ?: return TelemetryRequestResult.Error("No LXMF identity")
 
                 // Convert collector hash to bytes
-                val collectorBytes = collectorHash.hexToByteArray()
+                val collectorBytes = HexCodec.decodeChunkedPadded(collectorHash)
 
                 // Use last request time as timebase (request telemetry since last request)
                 // Pass null for first request to get all available telemetry
@@ -853,8 +854,5 @@ class TelemetryCollectorManager
             }
         }
 
-        /**
-         * Convert hex string to ByteArray.
-         */
-        private fun String.hexToByteArray(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
     }

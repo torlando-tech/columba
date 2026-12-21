@@ -27,6 +27,7 @@ import network.columba.app.rns.api.util.toHex
 import org.json.JSONArray
 import org.json.JSONObject
 import network.columba.app.domain.model.SignatureStatus
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.api.util.lxmfSignatureStatus
 
 /**
@@ -174,9 +175,29 @@ class PythonEventBridge {
      */
     val onLinkEvent = PyEventCallback { payload -> handleLinkEvent(payload) }
 
+    /**
+     * Announce-specific direct-byte reader for the private event_bridge payload.
+     * Python snapshots the announce fields as bytes; Chaquopy converts them
+     * straight to an independent ByteArray. Folds Python None and empty bytes
+     * to null so the legacy empty-hex-to-null behavior survives without using
+     * the shared hex-oriented [dictBytes] accessor.
+     */
+    private fun PyObject.announceBytes(key: String): ByteArray? =
+        directByteField(key)
+
+    /** LXMF delivery byte-only fields use the same direct snapshot contract. */
+    private fun PyObject.deliveryBytes(key: String): ByteArray? =
+        directByteField(key)
+
+    private fun PyObject.directByteField(key: String): ByteArray? =
+        dictGet(key)
+            ?.takeIfNotNone()
+            ?.toJava(ByteArray::class.java)
+            ?.takeIf { it.isNotEmpty() }
+
     private fun handleAnnounce(payload: PyObject) {
         runCatching {
-            val destHash = payload.dictBytes("destination_hash") ?: return
+            val destHash = payload.announceBytes("destination_hash") ?: return
             // event_bridge._AnnounceHandler already drops announces whose
             // aspect doesn't resolve to one Columba tracks (matching the
             // kotlin backend's RichAnnounceHandler). Re-guard here so the
@@ -191,15 +212,15 @@ class PythonEventBridge {
             // only does Python-only enrichment (aspect resolution via
             // `RNS.Destination.hash_from_name_and_identity` and hops via
             // `RNS.Transport.hops_to`) and hands the raw app_data bytes over.
-            val appData = payload.dictBytes("app_data")
+            val appData = payload.announceBytes("app_data")
             val displayName = appData?.let { AppDataParser.parseDisplayName(it, aspect) }
             val (stampCost, stampFlex, peeringCost) =
                 AppDataParser.parseStampMeta(appData, aspect)
             val event = AnnounceEvent(
                 destinationHash = destHash,
                 identity = Identity(
-                    hash = payload.dictBytes("identity_hash") ?: ByteArray(0),
-                    publicKey = payload.dictBytes("public_key") ?: ByteArray(0),
+                    hash = payload.announceBytes("identity_hash") ?: ByteArray(0),
+                    publicKey = payload.announceBytes("public_key") ?: ByteArray(0),
                     privateKey = null,
                 ),
                 appData = appData,
@@ -212,7 +233,7 @@ class PythonEventBridge {
                 stampCostFlexibility = stampFlex,
                 peeringCost = peeringCost,
                 receivingInterface = payload.dictStr("receiving_interface"),
-                announcePacketHash = payload.dictBytes("announce_packet_hash"),
+                announcePacketHash = payload.announceBytes("announce_packet_hash"),
                 isPathResponse = payload.dictBool("is_path_response"),
             )
             _announces.tryEmit(event)
@@ -221,8 +242,8 @@ class PythonEventBridge {
 
     private fun handleLxmfDelivery(payload: PyObject) {
         runCatching {
-            val sourceHash = payload.dictBytes("source_hash") ?: ByteArray(0)
-            val destHash = payload.dictBytes("destination_hash") ?: ByteArray(0)
+            val sourceHash = payload.deliveryBytes("source_hash") ?: ByteArray(0)
+            val destHash = payload.deliveryBytes("destination_hash") ?: ByteArray(0)
             val fieldsJson = payload.dictStr("fields_json")
             val signatureStatus = lxmfSignatureStatus(
                 payload.dictBool("signature_validated"),
@@ -277,7 +298,7 @@ class PythonEventBridge {
             } else {
                 Log.d(
                     TAG,
-                    "Side-channel-only LXMessage from ${sourceHash.joinToString("") { "%02x".format(it) }.take(16)} " +
+                    "Side-channel-only LXMessage from ${HexCodec.encode(sourceHash, 0, minOf(sourceHash.size, 8))} " +
                         "— skipping chat emission (content blank, no image/file/audio)",
                 )
             }
@@ -332,11 +353,7 @@ class PythonEventBridge {
                         acc = 0f,
                         ts = meta.tsMillis ?: decoded.ts,
                         cease = true,
-                        sourceHash = sourceHash.takeIf { it.isNotEmpty() }?.let {
-                            // `toHex()` lives in api.util; inline here to avoid
-                            // an extra import — sourceHash is just bytes -> hex.
-                            it.joinToString("") { b -> "%02x".format(b) }
-                        },
+                        sourceHash = sourceHash.takeIf { it.isNotEmpty() }?.let { it.toHex() },
                     ),
                 )
                 return@runCatching
@@ -347,9 +364,7 @@ class PythonEventBridge {
                     ts = meta?.tsMillis ?: decoded.ts,
                     expires = meta?.expires,
                     approxRadius = meta?.approxRadius ?: 0,
-                    sourceHash = sourceHash.takeIf { it.isNotEmpty() }?.let {
-                        it.joinToString("") { b -> "%02x".format(b) }
-                    },
+                    sourceHash = sourceHash.takeIf { it.isNotEmpty() }?.let { it.toHex() },
                     appearance = iconAppearance,
                 ),
             )

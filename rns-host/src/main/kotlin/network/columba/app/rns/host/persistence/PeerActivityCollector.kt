@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import network.columba.app.data.db.entity.PeerActivityType
 import network.columba.app.data.model.InterfaceType
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.model.AnnounceEvent
 import network.columba.app.rns.api.model.LinkEvent
@@ -47,7 +48,7 @@ class PeerActivityCollector(
                         }
                         persistence.persistIncomingMessageActivity(
                             messageHash = message.messageHash,
-                            sourceHash = message.sourceHash.toHex(),
+                            sourceHash = HexCodec.encode(message.sourceHash),
                             deliveryMethod = message.deliveryMethod,
                             receivedAt = now(),
                         )
@@ -111,7 +112,7 @@ class PeerActivityCollector(
     }
 
     private suspend fun persistAnnounceEvent(announce: AnnounceEvent) {
-        val destinationHash = announce.destinationHash.toHex()
+        val destinationHash = HexCodec.encode(announce.destinationHash)
         val publicKey = announce.identity.publicKey
         val parsedName =
             announce.displayName
@@ -156,10 +157,9 @@ class PeerActivityCollector(
             stampCostFlexibility = announce.stampCostFlexibility,
             peeringCost = announce.peeringCost,
             propagationTransferLimitKb = propagationTransferLimitKb,
-            announcePacketHash = announce.announcePacketHash?.toHex(),
+            announcePacketHash = announce.announcePacketHash?.let { HexCodec.encode(it) },
             isPathResponse = announce.isPathResponse,
         )
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import network.columba.app.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.data.crypto.IdentityKeyEncryptor
 import network.columba.app.data.crypto.WrongPasswordException
 import network.columba.app.data.database.InterfaceDatabase
@@ -594,9 +595,7 @@ class MigrationImporter
         /** Backup hex -> raw opaque thread bytes; null on malformed input. */
         private fun String.hexToBytesOrNullBackup(): ByteArray? {
             if (isEmpty() || length % 2 != 0) return null
-            val parts = chunked(2).map { it.toIntOrNull(16) }
-            if (parts.any { it == null }) return null
-            return ByteArray(parts.size) { requireNotNull(parts[it]).toByte() }
+            return HexCodec.decodeStrictOrNull(this)
         }
 
         private suspend fun importContacts(contacts: List<ContactExport>): ContactImportResult {

@@ -1,6 +1,7 @@
 package network.columba.app.rns.host.flasher
 
 import kotlinx.serialization.json.Json
+import network.columba.app.domain.util.HexCodec
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -9,7 +10,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.zip.ZipInputStream
 
 /** A fully validated Pyxis update package, retained in its original ZIP representation. */
@@ -158,7 +158,7 @@ class PyxisFirmwarePackage private constructor(
             require(descriptor.size in 1..maxSize) { "Invalid declared size for $expectedName" }
             require(descriptor.size == image.size) { "Declared size mismatch for $expectedName" }
             require(SHA256_PATTERN.matches(descriptor.sha256)) { "Invalid SHA-256 for $expectedName" }
-            val actualHash = MessageDigest.getInstance("SHA-256").digest(image).toHex()
+            val actualHash = HexCodec.encode(MessageDigest.getInstance("SHA-256").digest(image))
             require(actualHash.equals(descriptor.sha256, ignoreCase = true)) { "SHA-256 mismatch for $expectedName" }
             if (expectedName == FIRMWARE_NAME) {
                 require(image.firstOrNull()?.toInt()?.and(0xff) == ESP_IMAGE_MAGIC) { "Invalid ESP image magic for $expectedName" }
@@ -173,7 +173,6 @@ class PyxisFirmwarePackage private constructor(
             }
         }
 
-        private fun ByteArray.toHex(): String = joinToString("") { String.format(Locale.ROOT, "%02x", it.toInt() and 0xff) }
 
         private fun InputStream.readBounded(maxBytes: Int, label: String): ByteArray {
             val output = ByteArrayOutputStream(minOf(maxBytes, 8192))

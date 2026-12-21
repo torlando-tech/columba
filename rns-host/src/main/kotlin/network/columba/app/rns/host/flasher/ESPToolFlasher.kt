@@ -2,6 +2,7 @@ package network.columba.app.rns.host.flasher
 
 import android.util.Log
 import androidx.annotation.StringRes
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.rns.host.R
 import network.columba.app.rns.host.usb.KotlinUSBBridge
 import kotlinx.coroutines.Dispatchers
@@ -642,10 +643,7 @@ class ESPToolFlasher(
         val drained = ByteArray(256)
         val drainedCount = usbBridge.readBlocking(drained, 100)
         if (drainedCount > 0) {
-            val hex =
-                drained.take(minOf(drainedCount, 64)).joinToString(" ") {
-                    String.format(Locale.ROOT, "%02X", it.toInt() and 0xFF)
-                }
+            val hex = HexCodec.encodeDelimited(drained, 0, minOf(drainedCount, 64), " ", uppercase = true)
             Log.d(TAG, "Drained $drainedCount bytes before sync: $hex")
         }
 
@@ -1019,7 +1017,7 @@ class ESPToolFlasher(
             Log.e(TAG, "Invalid flash verification response for $name")
             return false
         }
-        val expected = calculateMd5(data).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        val expected = HexCodec.encode(calculateMd5(data))
         if (actual != expected) {
             lastProtocolError = "device MD5 $actual does not match package MD5 $expected"
             Log.e(TAG, "Flash verification mismatch for $name")
@@ -1223,10 +1221,7 @@ class ESPToolFlasher(
                 totalBytesRead += bytesRead
                 if (totalBytesRead <= 64) {
                     // Log first bytes received for debugging
-                    val hex =
-                        readBuffer.take(bytesRead).joinToString(" ") {
-                            String.format(Locale.ROOT, "%02X", it.toInt() and 0xFF)
-                        }
+                    val hex = HexCodec.encodeDelimited(readBuffer, 0, bytesRead, " ", uppercase = true)
                     Log.d(TAG, "Received $bytesRead bytes: $hex")
                 }
 

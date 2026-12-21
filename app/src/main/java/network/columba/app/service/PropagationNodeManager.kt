@@ -25,6 +25,7 @@ import network.columba.app.service.manager.InterfaceTransportObserver
 import network.columba.app.telemetry.MemoryDiagnosticCounter
 import network.columba.app.telemetry.MemoryDiagnostics
 import network.columba.app.util.HexUtils.toHexString
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.toUiMessage
 import java.time.Clock
@@ -402,7 +403,7 @@ class PropagationNodeManager
             for (attempt in 1..maxRetries) {
                 val result =
                     if (destinationHash != null) {
-                        val destHashBytes = destinationHash.hexToByteArray()
+                        val destHashBytes = HexCodec.decodeChunkedPadded(destinationHash)
                         rnsLxmf.setOutboundPropagationNode(destHashBytes)
                     } else {
                         rnsLxmf.setOutboundPropagationNode(null)
@@ -931,7 +932,7 @@ class PropagationNodeManager
                             nodePublicKey != null ->
                                 contactRepository.addContactFromAnnounce(
                                     destinationHash,
-                                    nodePublicKey.hexToByteArray(),
+                                    HexCodec.decodeChunkedPadded(nodePublicKey),
                                 )
                             else -> contactRepository.addPendingContact(destinationHash, node?.displayName)
                         }
@@ -1419,10 +1420,6 @@ class PropagationNodeManager
             }
         }
 
-        /**
-         * Convert hex string to ByteArray.
-         */
-        private fun String.hexToByteArray(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
         /**
          * Map a stored `networkRestriction` string (the `NetworkRestriction` enum NAME) to the

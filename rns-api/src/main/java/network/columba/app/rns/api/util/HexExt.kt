@@ -1,4 +1,5 @@
 package network.columba.app.rns.api.util
+import network.columba.app.domain.util.HexCodec
 
 /**
  * Hex string ↔ ByteArray extensions used everywhere a destination /
@@ -14,14 +15,11 @@ package network.columba.app.rns.api.util
  */
 
 /** ByteArray -> lowercase hex string. e.g. `byteArrayOf(0x01, 0xab.toByte()).toHex() == "01ab"`. */
-fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+fun ByteArray.toHex(): String = HexCodec.encode(this)
 
 /**
  * Hex string -> ByteArray. Caller is responsible for the hex being even-length
  * and well-formed; an odd-length string throws [IllegalArgumentException] and
  * a non-hex character throws [NumberFormatException]. Mixed case is accepted.
  */
-fun String.hexToBytes(): ByteArray {
-    require(length % 2 == 0) { "Hex string must have even length: \"${take(32)}\" (length=$length)" }
-    return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-}
+fun String.hexToBytes(): ByteArray = HexCodec.decodeStrict(this)

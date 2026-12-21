@@ -74,6 +74,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
+import network.columba.app.domain.util.HexCodec
 import network.columba.app.ui.components.IconPickerDialog
 import network.columba.app.ui.components.Identicon
 import network.columba.app.ui.components.ProfileIcon
@@ -729,7 +730,7 @@ private fun AdvancedIdentityCard(
 
                     // Public Key
                     if (publicKey != null) {
-                        val publicKeyHex = publicKey.joinToString("") { "%02x".format(it) }
+                        val publicKeyHex = HexCodec.encode(publicKey)
                         IdentityHashRow(
                             label = stringResource(R.string.identity_public_key),
                             value = publicKeyHex,

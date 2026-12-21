@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.entity.AnnounceEntity
+import network.columba.app.data.db.entity.AnnounceInterfaceSightingEntity
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.db.entity.ReceivedLocationEntity
@@ -707,5 +708,148 @@ class AnnounceDaoTest {
                 assertNull(row.iconBackgroundColor)
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    // ========== Interface Sighting Upsert Tests ==========
+
+    private fun sighting(
+        destinationHash: String,
+        interfaceType: String,
+        receivingInterface: String? = null,
+        lastSeenTimestamp: Long,
+        hops: Int = 1,
+    ) = AnnounceInterfaceSightingEntity(
+        destinationHash = destinationHash,
+        interfaceType = interfaceType,
+        receivingInterface = receivingInterface,
+        lastSeenTimestamp = lastSeenTimestamp,
+        hops = hops,
+    )
+
+    private suspend fun awaitSightings(destinationHash: String): List<AnnounceInterfaceSightingEntity> {
+        var rows: List<AnnounceInterfaceSightingEntity>? = null
+        dao.getRecentInterfaceSightings(destinationHash, 0L).test {
+            rows = awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        return requireNotNull(rows)
+    }
+
+    @Test
+    fun upsertInterfaceSighting_insertsOneRowPerInterfaceTypeOnKnownParent() =
+        runTest {
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "sight-parent"))
+
+            dao.upsertInterfaceSighting(sighting("sight-parent", "TCPClientInterface", "TCP[Lab]", 100L, hops = 2))
+            // A second interface on the same parent must insert even though one row already exists.
+            dao.upsertInterfaceSighting(sighting("sight-parent", "BLE", "BLE[Radio]", 200L, hops = 1))
+
+            val rows = awaitSightings("sight-parent")
+            assertEquals(2, rows.size)
+            val tcp = rows.single { it.interfaceType == "TCPClientInterface" }
+            assertEquals("TCP[Lab]", tcp.receivingInterface)
+            assertEquals(100L, tcp.lastSeenTimestamp)
+            assertEquals(2, tcp.hops)
+            val ble = rows.single { it.interfaceType == "BLE" }
+            assertEquals(200L, ble.lastSeenTimestamp)
+            assertEquals(1, ble.hops)
+        }
+
+    @Test
+    fun upsertInterfaceSighting_advancesNewerTimestampAndReplacesLabelAndHops() =
+        runTest {
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "sight-advance"))
+            dao.upsertInterfaceSighting(sighting("sight-advance", "TCPClientInterface", "TCP[Lab]", 100L, hops = 3))
+
+            dao.upsertInterfaceSighting(sighting("sight-advance", "TCPClientInterface", "TCP[New]", 200L, hops = 1))
+
+            val row = awaitSightings("sight-advance").single()
+            assertEquals("TCP[New]", row.receivingInterface)
+            assertEquals(200L, row.lastSeenTimestamp)
+            assertEquals(1, row.hops)
+        }
+
+    @Test
+    fun upsertInterfaceSighting_equalAndOlderTimestampsPreserveIncumbentLabelAndHops() =
+        runTest {
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "sight-stale"))
+            dao.upsertInterfaceSighting(sighting("sight-stale", "TCPClientInterface", "TCP[Lab]", 200L, hops = 1))
+
+            // Same timestamp: the incumbent wins, no field may change.
+            dao.upsertInterfaceSighting(sighting("sight-stale", "TCPClientInterface", "TCP[Equal]", 200L, hops = 9))
+            // Older timestamp: also ignored.
+            dao.upsertInterfaceSighting(sighting("sight-stale", "TCPClientInterface", "TCP[Old]", 100L, hops = 9))
+
+            val row = awaitSightings("sight-stale").single()
+            assertEquals("TCP[Lab]", row.receivingInterface)
+            assertEquals(200L, row.lastSeenTimestamp)
+            assertEquals(1, row.hops)
+        }
+
+    @Test
+    fun upsertInterfaceSighting_lateSecondaryInterfaceKeepsNewerPrimary() =
+        runTest {
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "sight-late"))
+            dao.upsertInterfaceSighting(sighting("sight-late", "TCPClientInterface", "TCP[Lab]", 100L, hops = 2))
+            dao.upsertInterfaceSighting(sighting("sight-late", "TCPClientInterface", "TCP[Lab]", 300L, hops = 1))
+
+            // A late secondary observation on another interface must not move the newer primary.
+            dao.upsertInterfaceSighting(sighting("sight-late", "BLE", "BLE[Radio]", 200L, hops = 4))
+
+            val rows = awaitSightings("sight-late")
+            assertEquals(2, rows.size)
+            val tcp = rows.single { it.interfaceType == "TCPClientInterface" }
+            assertEquals(300L, tcp.lastSeenTimestamp)
+            assertEquals(1, tcp.hops)
+            val ble = rows.single { it.interfaceType == "BLE" }
+            assertEquals(200L, ble.lastSeenTimestamp)
+            assertEquals(4, ble.hops)
+        }
+
+    @Test
+    fun upsertInterfaceSightingMetadata_seedsMissingRowAndUpdatesWithoutClaimingSighting() =
+        runTest {
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "sight-meta"))
+
+            dao.upsertInterfaceSightingMetadata(
+                sighting("sight-meta", "TCPClientInterface", "TCP[Lab]", 500L, hops = 2),
+            )
+            var row = awaitSightings("sight-meta").single()
+            assertEquals(0L, row.lastSeenTimestamp)
+            assertEquals("TCP[Lab]", row.receivingInterface)
+            assertEquals(2, row.hops)
+
+            // Metadata-only updates replace label and hops but never claim a sighting.
+            dao.upsertInterfaceSightingMetadata(
+                sighting("sight-meta", "TCPClientInterface", "TCP[New]", 900L, hops = 5),
+            )
+            row = awaitSightings("sight-meta").single()
+            assertEquals(0L, row.lastSeenTimestamp)
+            assertEquals("TCP[New]", row.receivingInterface)
+            assertEquals(5, row.hops)
+
+            // A real newer sighting still advances the seeded row.
+            dao.upsertInterfaceSighting(sighting("sight-meta", "TCPClientInterface", "TCP[Lab]", 100L, hops = 1))
+            row = awaitSightings("sight-meta").single()
+            assertEquals(100L, row.lastSeenTimestamp)
+            assertEquals("TCP[Lab]", row.receivingInterface)
+            assertEquals(1, row.hops)
+        }
+
+    @Test
+    fun updateAnnounce_replacesExistingRowInPlaceAndPreservesHistoryColumns() =
+        runTest {
+            dao.upsertAnnounce(createTestAnnounce(destinationHash = "sight-update", peerName = "Old", hops = 1))
+            dao.upsertInterfaceSighting(sighting("sight-update", "TCPClientInterface", "TCP[Lab]", 100L, hops = 2))
+
+            val existing = requireNotNull(dao.getAnnounce("sight-update"))
+            dao.updateAnnounce(existing.copy(peerName = "New", lastSeenTimestamp = 200L, hops = 3))
+
+            val updated = requireNotNull(dao.getAnnounce("sight-update"))
+            assertEquals("New", updated.peerName)
+            assertEquals(200L, updated.lastSeenTimestamp)
+            assertEquals(3, updated.hops)
+            // In-place update must not cascade away the interface history.
+            assertEquals(100L, awaitSightings("sight-update").single().lastSeenTimestamp)
         }
 }

@@ -26,8 +26,10 @@ import network.columba.app.rns.api.util.toHex
 import network.columba.app.rns.host.di.ServiceDatabaseProvider
 import network.columba.app.test.DatabaseTest
 import io.mockk.clearAllMocks
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import network.columba.app.rns.host.notifications.ServiceMessageNotifier
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -55,6 +57,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /**
  * Database-backed tests for ServicePersistenceManager.
@@ -692,6 +695,327 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
                         cursor.getInt(0)
                     }
             assertEquals(0, admittedEvents)
+        }
+
+    // ========== Fault Injection / Rollback Tests ==========
+    //
+    // These tests wrap the real database in a spy and re-stub ServiceDatabaseProvider so the
+    // manager resolves the spy. Unstubbed calls delegate to the real DAOs and the real
+    // in-memory connection, so admission, activity, parent, sighting and identity writes
+    // still run inside one genuine Room transaction; only the injected call fails.
+
+    private fun countLedgerEvents(): Int =
+        database.openHelper.readableDatabase
+            .query("SELECT COUNT(*) FROM peer_activity_events")
+            .use { cursor ->
+                cursor.moveToFirst()
+                cursor.getInt(0)
+            }
+
+    @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
+    @Test
+    fun `announce rollback after admission leaves no partial rows or ledger ids`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "rollback_after_admission"
+            val spyAnnounceDao = spyk(database.announceDao())
+            val spyDatabase = spyk(database)
+            every { spyDatabase.announceDao() } returns spyAnnounceDao
+            every { ServiceDatabaseProvider.getDatabase(any()) } returns spyDatabase
+            val manager = ServicePersistenceManager(context, testScope, settingsAccessor, false)
+            // The fault lands after admission already wrote the ledger event and activity row.
+            coEvery { spyAnnounceDao.upsertAnnounce(any()) } throws IOException("fault after admission")
+
+            val persisted =
+                manager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Rollback Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = 1_000L,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "deadbeef",
+                    isPathResponse = false,
+                )
+            advanceUntilIdle()
+            Thread.sleep(200)
+
+            assertFalse(persisted)
+            assertNull(announceDao.getAnnounce(destinationHash))
+            assertNull(database.peerActivityDao().getActivity(destinationHash))
+            assertNull(peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey)))
+            assertFalse(database.peerActivityDao().hasEvent("announce:deadbeef"))
+            assertTrue(announceDao.getRecentInterfaceSightings(destinationHash, 0L).first().isEmpty())
+            assertEquals(0, countLedgerEvents())
+        }
+
+    @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
+    @Test
+    fun `announce rollback after child writes removes parent sighting ledger and activity`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "rollback_after_children"
+            val spyPeerIdentityDao = spyk(database.peerIdentityDao())
+            val spyDatabase = spyk(database)
+            every { spyDatabase.peerIdentityDao() } returns spyPeerIdentityDao
+            every { ServiceDatabaseProvider.getDatabase(any()) } returns spyDatabase
+            val manager = ServicePersistenceManager(context, testScope, settingsAccessor, false)
+            // The fault lands after parent and sighting children were already written.
+            coEvery { spyPeerIdentityDao.insertPeerIdentity(any()) } throws IOException("fault after child writes")
+
+            val persisted =
+                manager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Rollback Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = 1_000L,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "cafebabe",
+                    isPathResponse = false,
+                )
+            advanceUntilIdle()
+            Thread.sleep(200)
+
+            assertFalse(persisted)
+            assertNull(announceDao.getAnnounce(destinationHash))
+            assertNull(database.peerActivityDao().getActivity(destinationHash))
+            assertNull(peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey)))
+            assertFalse(database.peerActivityDao().hasEvent("announce:cafebabe"))
+            assertTrue(announceDao.getRecentInterfaceSightings(destinationHash, 0L).first().isEmpty())
+            assertEquals(0, countLedgerEvents())
+        }
+
+    @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
+    @Test
+    fun `bounded retry commits announce exactly once after transient sighting fault`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "retry_commits_once"
+            val spyAnnounceDao = spyk(database.announceDao())
+            val spyDatabase = spyk(database)
+            every { spyDatabase.announceDao() } returns spyAnnounceDao
+            every { ServiceDatabaseProvider.getDatabase(any()) } returns spyDatabase
+            val manager = ServicePersistenceManager(context, testScope, settingsAccessor, false)
+            var sightingAttempts = 0
+            coEvery { spyAnnounceDao.upsertInterfaceSighting(any()) } coAnswers {
+                sightingAttempts++
+                if (sightingAttempts == 1) {
+                    throw IOException("transient fault")
+                }
+                database.announceDao().upsertInterfaceSighting(firstArg())
+            }
+
+            val persisted =
+                manager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Retry Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = 1_000L,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "retry0001",
+                    isPathResponse = false,
+                )
+            advanceUntilIdle()
+            Thread.sleep(300)
+
+            assertTrue(persisted)
+            assertEquals(2, sightingAttempts)
+            assertNotNull(announceDao.getAnnounce(destinationHash))
+            assertEquals(1, announceDao.getRecentInterfaceSightings(destinationHash, 0L).first().size)
+            assertEquals(1_000L, database.peerActivityDao().getActivity(destinationHash)?.lastReceivedAt)
+            assertTrue(database.peerActivityDao().hasEvent("announce:retry0001"))
+            // The rolled-back first attempt must not leave a second ledger row behind.
+            assertEquals(1, countLedgerEvents())
+        }
+
+    @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
+    @Test
+    fun `persistent storage failure stays bounded and does not consume ledger ids`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "persistent_failure_peer"
+            val spyAnnounceDao = spyk(database.announceDao())
+            val spyDatabase = spyk(database)
+            every { spyDatabase.announceDao() } returns spyAnnounceDao
+            every { ServiceDatabaseProvider.getDatabase(any()) } returns spyDatabase
+            val manager = ServicePersistenceManager(context, testScope, settingsAccessor, false)
+            coEvery { spyAnnounceDao.upsertInterfaceSighting(any()) } throws IOException("persistent fault")
+
+            val failed =
+                manager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Persistent Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = 1_000L,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "persistent01",
+                    isPathResponse = false,
+                )
+            advanceUntilIdle()
+            Thread.sleep(300)
+
+            assertFalse(failed)
+            assertNull(announceDao.getAnnounce(destinationHash))
+            assertNull(database.peerActivityDao().getActivity(destinationHash))
+            assertFalse(database.peerActivityDao().hasEvent("announce:persistent01"))
+            assertEquals(0, countLedgerEvents())
+
+            // Rolled-back attempts must not consume the event ID: the same packet still
+            // admits cleanly afterwards, which is what keeps app-side recovery possible.
+            coEvery { spyAnnounceDao.upsertInterfaceSighting(any()) } coAnswers {
+                database.announceDao().upsertInterfaceSighting(firstArg())
+            }
+            val recovered =
+                manager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Persistent Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = 1_000L,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = "persistent01",
+                    isPathResponse = false,
+                )
+            advanceUntilIdle()
+            Thread.sleep(300)
+
+            assertTrue(recovered)
+            assertNotNull(announceDao.getAnnounce(destinationHash))
+            assertTrue(database.peerActivityDao().hasEvent("announce:persistent01"))
+            assertEquals(1, countLedgerEvents())
+        }
+
+    @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
+    @Test
+    fun `message and announce writes converge on shared peer activity`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "convergence_peer"
+
+            suspend fun persistAnnounce(
+                timestamp: Long,
+                packetHash: String,
+            ): Boolean =
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Convergence Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = timestamp,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = packetHash,
+                    isPathResponse = false,
+                )
+
+            suspend fun persistMessage(
+                messageHash: String,
+                timestamp: Long,
+            ): Boolean =
+                persistenceManager.persistMessage(
+                    messageHash = messageHash,
+                    content = "message $messageHash",
+                    sourceHash = destinationHash,
+                    timestamp = timestamp,
+                    fieldsJson = null,
+                    publicKey = testPublicKey,
+                    replyToMessageId = null,
+                    deliveryMethod = "direct",
+                )
+
+            // Announce activity uses the packet timestamp.
+            assertTrue(persistAnnounce(3_000L, "conv_announce_first"))
+            var activity = database.peerActivityDao().getActivity(destinationHash)
+            assertEquals(3_000L, activity?.lastReceivedAt)
+            assertEquals("ANNOUNCE", activity?.activityType)
+
+            // An older announce must not regress it.
+            assertTrue(persistAnnounce(2_000L, "conv_announce_old"))
+            activity = database.peerActivityDao().getActivity(destinationHash)
+            assertEquals(3_000L, activity?.lastReceivedAt)
+            assertEquals("ANNOUNCE", activity?.activityType)
+
+            // Message activity is wall-clock at ingestion and advances past the announce.
+            val beforeMessage = System.currentTimeMillis()
+            assertTrue(persistMessage("conv_msg", 1_000L))
+            activity = database.peerActivityDao().getActivity(destinationHash)
+            assertNotNull(activity)
+            assertTrue(
+                "message activity must advance to ingestion wall clock",
+                (activity?.lastReceivedAt ?: 0L) >= beforeMessage,
+            )
+            assertEquals("MESSAGE", activity?.activityType)
+
+            // A newer announce advances over message activity through the update path.
+            val newerThanMessage = System.currentTimeMillis() + 60_000
+            assertTrue(persistAnnounce(newerThanMessage, "conv_announce_new"))
+            activity = database.peerActivityDao().getActivity(destinationHash)
+            assertEquals(newerThanMessage, activity?.lastReceivedAt)
+            assertEquals("ANNOUNCE", activity?.activityType)
+
+            // An older message must not regress the newer announce activity.
+            assertTrue(persistMessage("conv_msg_old", 500L))
+            activity = database.peerActivityDao().getActivity(destinationHash)
+            assertEquals(newerThanMessage, activity?.lastReceivedAt)
+            assertEquals("ANNOUNCE", activity?.activityType)
+
+            // Every row survived; nothing was lost or duplicated.
+            assertNotNull(announceDao.getAnnounce(destinationHash))
+            assertNotNull(messageDao.getMessageById("conv_msg", TEST_IDENTITY_HASH))
+            assertNotNull(messageDao.getMessageById("conv_msg_old", TEST_IDENTITY_HASH))
+            assertTrue(database.peerActivityDao().hasEvent("announce:conv_announce_first"))
+            assertTrue(database.peerActivityDao().hasEvent("announce:conv_announce_old"))
+            assertTrue(database.peerActivityDao().hasEvent("announce:conv_announce_new"))
         }
 
     // Note: "persistAnnounce preserves favorite status on update" test was removed.

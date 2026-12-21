@@ -1,9 +1,8 @@
 package network.columba.app.startup
 
-import android.util.Log
 import kotlinx.coroutines.withTimeoutOrNull
-import network.columba.app.rns.api.model.CallState
 import network.columba.app.rns.api.model.PropagationState
+import network.columba.app.rns.api.model.VoiceCallState
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.service.InterfaceConfigManager
@@ -12,10 +11,11 @@ import javax.inject.Singleton
 
 /**
  * Handles a startup [network.columba.app.rns.api.RnsError.RunningConfigConflict]:
- * the service self-init (or another initializer) already owns a different
- * interface configuration. Reconcile through the supported apply path (full
- * shutdown + fresh initialize) unless an explicit apply is in flight or a live
- * call / propagation transfer must not be interrupted.
+ * another initializer already owns a different interface configuration.
+ * Reconciles through one supported apply (full shutdown + fresh initialize)
+ * under the shared apply lock, skipped while an explicit apply is queued or
+ * running, a newer apply revision already completed, or a call / propagation
+ * transfer is active or cannot be confirmed idle.
  */
 @Singleton
 class StartupConfigReconciler
@@ -27,8 +27,8 @@ class StartupConfigReconciler
         private val rnsLxmf: RnsLxmf,
     ) {
         companion object {
-            private const val TAG = "StartupConfigReconciler"
             private const val STATUS_TIMEOUT_MS = 5_000L
+            private val FINISHED_CALL_STATUSES = setOf("idle", "ended", "busy", "rejected")
         }
 
         enum class Outcome {
@@ -38,52 +38,75 @@ class StartupConfigReconciler
             /** Explicit Apply & Restart owns the in-flight configuration. */
             SKIPPED_APPLY_IN_PROGRESS,
 
-            /** A call or propagation transfer is live; do not restart Reticulum. */
+            /** A newer successful apply already replaced the startup snapshot. */
+            SKIPPED_NEWER_APPLY,
+
+            /** A call, transfer, or unknown session state blocks a safe restart. */
             SKIPPED_ACTIVE_SESSION,
 
-            /** Corrective apply failed; the running winner remains untouched. */
+            /**
+             * Corrective apply failed; depending on the stage, the previous stack
+             * may already have been shut down, so the backend can be offline.
+             */
             FAILED,
         }
 
-        suspend fun reconcile(): Outcome {
-            if (configApplyFlagManager.isApplyingConfig()) {
-                Log.i(TAG, "Explicit config apply in progress — not issuing corrective startup apply")
-                return Outcome.SKIPPED_APPLY_IN_PROGRESS
-            }
-            if (hasActiveSession()) {
-                Log.w(TAG, "Active call or propagation transfer — deferring config reconciliation")
-                return Outcome.SKIPPED_ACTIVE_SESSION
-            }
-            val result = interfaceConfigManager.applyInterfaceChanges()
-            return if (result.isSuccess) {
-                Log.i(TAG, "Corrective apply completed — startup config reconciled")
-                Outcome.APPLIED
-            } else {
-                Log.e(TAG, "Corrective startup apply failed: ${result.exceptionOrNull()?.message}", result.exceptionOrNull())
-                Outcome.FAILED
+        suspend fun reconcile(
+            expectedRevision: Long,
+            onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+        ): Outcome {
+            var skipOutcome: Outcome? = null
+            val guardedOutcome =
+                interfaceConfigManager.applyInterfaceChangesIfAllowed(
+                    allow = {
+                        when {
+                            interfaceConfigManager.currentApplyRevision() != expectedRevision -> {
+                                skipOutcome = Outcome.SKIPPED_NEWER_APPLY
+                                false
+                            }
+                            configApplyFlagManager.isApplyingConfig() -> {
+                                skipOutcome = Outcome.SKIPPED_APPLY_IN_PROGRESS
+                                false
+                            }
+                            hasActiveOrUnknownSession() -> {
+                                skipOutcome = Outcome.SKIPPED_ACTIVE_SESSION
+                                false
+                            }
+                            else -> true
+                        }
+                    },
+                    onAppliedConfig = onAppliedConfig,
+                )
+            return when (guardedOutcome) {
+                InterfaceConfigManager.GuardedApplyOutcome.APPLIED -> Outcome.APPLIED
+                InterfaceConfigManager.GuardedApplyOutcome.SKIPPED ->
+                    skipOutcome ?: Outcome.SKIPPED_APPLY_IN_PROGRESS
+                InterfaceConfigManager.GuardedApplyOutcome.FAILED -> Outcome.FAILED
             }
         }
 
-        private suspend fun hasActiveSession(): Boolean {
-            val call = rnsTelephony.callState.value
-            val callInProgress =
-                when (call) {
-                    CallState.Idle,
-                    CallState.Busy,
-                    CallState.Rejected,
-                    CallState.Ended -> false
-                    is CallState.Connecting,
-                    is CallState.Ringing,
-                    is CallState.Incoming,
-                    is CallState.Active -> true
-                }
-            if (callInProgress) return true
-            val propagation =
+        private suspend fun hasActiveOrUnknownSession(): Boolean =
+            hasActiveOrUnknownPropagation() || hasLiveOrUnknownCall()
+
+        private suspend fun hasActiveOrUnknownPropagation(): Boolean {
+            val result =
                 withTimeoutOrNull(STATUS_TIMEOUT_MS) {
-                    rnsLxmf.getPropagationState().getOrNull()
+                    rnsLxmf.getPropagationState()
                 }
-            return propagation != null &&
-                propagation.state != PropagationState.STATE_IDLE &&
-                propagation.state != PropagationState.STATE_COMPLETE
+            val state = result?.getOrNull() ?: return true
+            return state.state != PropagationState.STATE_IDLE &&
+                state.state != PropagationState.STATE_COMPLETE
         }
+
+        private suspend fun hasLiveOrUnknownCall(): Boolean {
+            val result =
+                withTimeoutOrNull(STATUS_TIMEOUT_MS) {
+                    rnsTelephony.getCallState()
+                }
+            val call = result?.getOrNull() ?: return true
+            return call.isLiveOrUnknown()
+        }
+
+        private fun VoiceCallState.isLiveOrUnknown(): Boolean =
+            isActive || status.trim().lowercase() !in FINISHED_CALL_STATUSES
     }

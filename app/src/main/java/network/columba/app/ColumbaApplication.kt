@@ -540,6 +540,10 @@ class ColumbaApplication : Application() {
                 // Service is SHUTDOWN or ERROR - need to initialize
                 android.util.Log.d("ColumbaApplication", "Service needs initialization (status: $currentStatus)")
 
+                // Capture before loading startup config so any apply that finishes
+                // while config is being read makes this startup write stale.
+                val startupApplyRevision = interfaceConfigManager.currentApplyRevision()
+
                 // Load all configuration from database in parallel for faster startup
                 android.util.Log.d("ColumbaApplication", "Loading configuration from database (parallel)...")
                 val startupConfig = startupConfigLoader.loadConfig()
@@ -621,7 +625,6 @@ class ColumbaApplication : Application() {
 
                 // Auto-initialize Reticulum with config from database
                 android.util.Log.d("ColumbaApplication", "Auto-initializing Reticulum...")
-                val startupApplyRevision = interfaceConfigManager.currentApplyRevision()
                 val config =
                     ReticulumConfig(
                         storagePath = filesDir.absolutePath + "/reticulum",
@@ -713,19 +716,11 @@ class ColumbaApplication : Application() {
                         // race it. The baseline is the raw DataStore values startup
                         // read BEFORE initialize (the values the config was built
                         // from). Best-effort: must not fail startup.
-                        runCatching {
-                            val stillUnchanged = settingsRepository
-                                .clearPendingDiscoveryRestartIfUnchanged(
-                                    countAtStart = autoconnectCountAtStart,
-                                    modeAtStart = autoconnectModeAtStart,
-                                )
-                            if (!stillUnchanged) {
-                                android.util.Log.d(
-                                    "ColumbaApplication",
-                                    "Cold-start init applied but a newer discovery change is pending; keeping Apply visible",
-                                )
-                            }
-                        }
+                        clearPendingDiscoveryRestartIfUnchanged(
+                            countAtStart = autoconnectCountAtStart,
+                            modeAtStart = autoconnectModeAtStart,
+                            context = "Cold-start init applied",
+                        )
 
                         // networkStatus.collect (set up earlier) already pushes
                         // ACTION_UPDATE_NOTIFICATION when status transitions to READY, so no
@@ -760,6 +755,7 @@ class ColumbaApplication : Application() {
                                 handleStartupConfigConflict(
                                     autoconnectCountAtStart = autoconnectCountAtStart,
                                     autoconnectModeAtStart = autoconnectModeAtStart,
+                                    startupApplyRevision = startupApplyRevision,
                                 )
                             }
                         } else {
@@ -799,17 +795,35 @@ class ColumbaApplication : Application() {
     private suspend fun handleStartupConfigConflict(
         autoconnectCountAtStart: Int,
         autoconnectModeAtStart: String?,
+        startupApplyRevision: Long,
     ) {
-        when (startupConfigReconciler.reconcile()) {
+        var appliedDiscoveryReported = false
+        var appliedDiscoveryCount = autoconnectCountAtStart
+        var appliedDiscoveryMode = autoconnectModeAtStart
+        val outcome =
+            startupConfigReconciler.reconcile(
+                expectedRevision = startupApplyRevision,
+                onAppliedConfig = { count, mode ->
+                    appliedDiscoveryReported = true
+                    appliedDiscoveryCount = count
+                    appliedDiscoveryMode = mode
+                },
+            )
+        when (outcome) {
             StartupConfigReconciler.Outcome.APPLIED -> {
                 android.util.Log.i("ColumbaApplication", "Startup config reconciled via corrective apply")
-                runCatching {
-                    settingsRepository.clearPendingDiscoveryRestartIfUnchanged(
-                        countAtStart = autoconnectCountAtStart,
-                        modeAtStart = autoconnectModeAtStart,
-                    )
-                }
+                clearPendingDiscoveryRestartIfUnchanged(
+                    countAtStart = appliedDiscoveryCount,
+                    modeAtStart = appliedDiscoveryMode,
+                    context = "Corrective startup apply completed",
+                )
                 ensureIdentityRegisteredInRoom(null)
+            }
+            StartupConfigReconciler.Outcome.SKIPPED_NEWER_APPLY -> {
+                android.util.Log.i(
+                    "ColumbaApplication",
+                    "A newer successful apply already owns the startup snapshot — skipping corrective apply",
+                )
             }
             StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION -> {
                 // Keep the call/transfer alive; start app collectors so the app is usable
@@ -842,9 +856,39 @@ class ColumbaApplication : Application() {
             StartupConfigReconciler.Outcome.FAILED -> {
                 android.util.Log.e(
                     "ColumbaApplication",
-                    "Corrective apply for startup config conflict failed — runner keeps winning config",
+                    "Corrective apply for startup config conflict failed — backend may already be shut down",
                 )
             }
+        }
+        if (appliedDiscoveryReported && outcome != StartupConfigReconciler.Outcome.APPLIED) {
+            android.util.Log.w(
+                "ColumbaApplication",
+                "Corrective apply reported discovery values before failing; keeping startup discovery baseline",
+            )
+        }
+    }
+
+    private suspend fun clearPendingDiscoveryRestartIfUnchanged(
+        countAtStart: Int,
+        modeAtStart: String?,
+        context: String,
+    ) {
+        try {
+            val stillUnchanged =
+                settingsRepository.clearPendingDiscoveryRestartIfUnchanged(
+                    countAtStart = countAtStart,
+                    modeAtStart = modeAtStart,
+                )
+            if (!stillUnchanged) {
+                android.util.Log.d(
+                    "ColumbaApplication",
+                    "$context but a newer discovery change is pending; keeping Apply visible",
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ColumbaApplication", "$context — failed to clear pending discovery flag", e)
         }
     }
 

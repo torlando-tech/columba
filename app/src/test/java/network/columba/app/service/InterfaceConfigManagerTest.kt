@@ -946,4 +946,37 @@ class InterfaceConfigManagerTest {
                 ReticulumConfigSnapshot.write(context, staleStartupConfig, null)
             }
         }
+
+    @Test
+    fun `conditional apply skips without touching backend when guard denies`() =
+        runTest {
+            val outcome = manager.applyInterfaceChangesIfAllowed(allow = { false })
+
+            assertEquals(InterfaceConfigManager.GuardedApplyOutcome.SKIPPED, outcome)
+            coVerify(exactly = 0) { rnsCore.shutdown() }
+            coVerify(exactly = 0) { rnsCore.initialize(any()) }
+            verify(exactly = 0) { messageCollector.stopCollecting() }
+        }
+
+    @Test
+    fun `conditional apply forwards exact discovery values read for the restart`() =
+        runTest {
+            coEvery { settingsRepository.getAutoconnectDiscoveredCount() } returns 7
+            coEvery { settingsRepository.getAutoconnectInterfaceMode() } returns "wifi"
+            var reportedCount = -1
+            var reportedMode: String? = "missing"
+
+            val outcome =
+                manager.applyInterfaceChangesIfAllowed(
+                    allow = { true },
+                    onAppliedConfig = { count, mode ->
+                        reportedCount = count
+                        reportedMode = mode
+                    },
+                )
+
+            assertEquals(InterfaceConfigManager.GuardedApplyOutcome.APPLIED, outcome)
+            assertEquals(7, reportedCount)
+            assertEquals("wifi", reportedMode)
+        }
 }

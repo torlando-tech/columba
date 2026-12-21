@@ -36,6 +36,7 @@ import network.columba.app.service.manager.InterfaceTransportObserver
 import network.columba.app.startup.IdentityRestorationPolicy
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.UiMessageException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -90,6 +91,13 @@ class InterfaceConfigManager
         private val applyMutex = Mutex()
         private val snapshotMutex = Mutex()
         private val applyRevision = AtomicLong(0)
+        private val pendingApplyRequests = AtomicInteger(0)
+
+        enum class GuardedApplyOutcome {
+            APPLIED,
+            SKIPPED,
+            FAILED,
+        }
 
         /**
          * Version of the last confirmed live configuration. Captured before a
@@ -120,9 +128,46 @@ class InterfaceConfigManager
         suspend fun applyInterfaceChanges(
             onServiceReady: (() -> Unit)? = null,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
-        ): Result<Unit> =
+        ): Result<Unit> {
+            pendingApplyRequests.incrementAndGet()
+            try {
+                return applyMutex.withLock {
+                    applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
+                }
+            } finally {
+                pendingApplyRequests.decrementAndGet()
+            }
+        }
+
+        /**
+         * Run a corrective apply only if [allow] still approves it while holding
+         * [applyMutex] and no other apply request is queued. [allow] is evaluated
+         * under the same lock immediately before the restart, so an explicit apply
+         * or active session starting during its probes cannot be missed.
+         */
+        suspend fun applyInterfaceChangesIfAllowed(
+            allow: suspend () -> Boolean,
+            onServiceReady: (() -> Unit)? = null,
+            onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+        ): GuardedApplyOutcome =
             applyMutex.withLock {
-                applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
+                if (pendingApplyRequests.get() > 0) {
+                    return@withLock GuardedApplyOutcome.SKIPPED
+                }
+                if (!allow()) {
+                    return@withLock GuardedApplyOutcome.SKIPPED
+                }
+                // An explicit apply may have requested the lock while allow() was
+                // probing; let that request win instead of restarting twice.
+                if (pendingApplyRequests.get() > 0) {
+                    return@withLock GuardedApplyOutcome.SKIPPED
+                }
+                val result = applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
+                if (result.isSuccess) {
+                    GuardedApplyOutcome.APPLIED
+                } else {
+                    GuardedApplyOutcome.FAILED
+                }
             }
 
         @Suppress("CyclomaticComplexMethod", "LongMethod", "ThrowsCount") // Complex but necessary service restart orchestration; each throw carries its own localized UiMessage

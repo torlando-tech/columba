@@ -78,7 +78,7 @@ class AnnounceQueryBudgetTest : DatabaseTest() {
                 measure("Fresh", 1000L, "aaaa", 15)
                 assertEquals("Fresh", announceDao.getAnnounce(TEST_PEER_HASH)?.peerName)
                 assertTrue(database.peerActivityDao().hasEvent("announce:aaaa"))
-                measure("Known", 2000L, "bbbb", 19)
+                measure("Known", 2000L, "bbbb", 14)
                 assertEquals("Known", announceDao.getAnnounce(TEST_PEER_HASH)?.peerName)
                 measure("Replay", 3000L, "aaaa", 5)
                 assertEquals("Known", announceDao.getAnnounce(TEST_PEER_HASH)?.peerName)

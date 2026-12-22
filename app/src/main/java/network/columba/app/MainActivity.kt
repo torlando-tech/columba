@@ -97,6 +97,7 @@ import network.columba.app.navigation.ContactsBinding
 import network.columba.app.navigation.MapBinding
 import network.columba.app.navigation.MessagingBinding
 import network.columba.app.navigation.OnboardingBinding
+import network.columba.app.navigation.SettingsContactsState
 import network.columba.app.navigation.appComposable
 import network.columba.app.navigation.completeCurrentFlow
 import network.columba.app.navigation.navigateToAnsweredCall
@@ -1919,7 +1920,7 @@ fun ColumbaNavigation(
                                         )
                                     }
                                 SettingsScreen(
-                                    state = settingsState,
+                                    state = SettingsContactsState(settingsState, settingsViewModel),
                                     systemInfo = systemInfo,
                                     threadsEnabled = threadsEnabled,
                                     appLockEnabled = appLockSettings.enabled,

@@ -235,6 +235,20 @@ def group_stats(rows: list[dict], mode: str, arm: str) -> dict:
     return stats
 
 
+def expected_window_keys(index: dict) -> set[tuple[str, str, int]] | None:
+    arms = index.get("arms") or []
+    workloads = index.get("workloads")
+    passes = index.get("passes")
+    if not workloads or not isinstance(passes, int) or passes < 1:
+        return None
+    return {
+        (arm, mode, repeat)
+        for arm in arms
+        for mode in workloads
+        for repeat in range(1, passes + 1)
+    }
+
+
 def summarize(compact_rows: list[dict], index: dict, rows: list[dict]) -> dict:
     result: dict[str, dict] = {}
     arms = index["arms"]
@@ -273,8 +287,18 @@ def summarize(compact_rows: list[dict], index: dict, rows: list[dict]) -> dict:
             mode: result["noSentry-kotlin-release"][mode].get("total_cpu_s_min")
             for mode in WORKLOADS
         }
+    observed = {(row["arm"], row["mode"], row["repeat"]) for row in compact_rows}
+    expected = expected_window_keys(index)
+    complete = expected is None or observed == expected
+    run_valid = (
+        bool(index.get("valid"))
+        and bool(rows)
+        and len(compact_rows) == len(rows)
+        and all(row.get("matched") for row in compact_rows)
+        and complete
+    )
     return {"arms": result, "comparisons": comparisons,
-            "run_valid": index["valid"]}
+            "run_valid": run_valid}
 
 
 def main() -> int:

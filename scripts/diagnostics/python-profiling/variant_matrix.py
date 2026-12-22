@@ -205,12 +205,15 @@ def restore_app_ownership(adb: dc.AdbClient, package: str) -> None:
 
 
 def guarded_uninstall(adb: dc.AdbClient, package: str, timeout: float = 90.0) -> bool:
-    """Uninstall only an installation that this harness provisioned.
+    """Uninstall only a harness-provisioned package on a disposable target.
 
-    Refuses an installed package without the lab marker before running the
-    uninstall command, so a populated emulator's existing data is never
-    deleted. Returns False when the package is already absent.
+    Enforces the disposable-target check (explicit serial, opt-in, userdebug
+    emulator) before any modification, then refuses an installed package without
+    the lab marker before running the uninstall command, so a populated
+    emulator's existing data is never deleted. Returns False when the package is
+    already absent.
     """
+    require_disposable_target(adb, ADB_SERIAL, ALLOW_DESTRUCTIVE_PROVISION)
     if not package_installed(adb, package):
         return False
     if not harness_marker_present(adb):
@@ -311,16 +314,15 @@ def provision(
     """Fresh install + seed exactly one enabled TCP client through the app's own
     config import path (InterfaceDatabase.onCreate). No debug-only receiver.
 
-    Guards run before any modification. After a successful install the package
-    carries the harness lab marker so teardown can uninstall harness-owned data
-    only. ``slot`` (when given) records each acquired resource immediately for
-    the outer cleanup scope.
+    Guards run before any modification: ``guarded_uninstall`` enforces the
+    disposable-target check and refuses any existing installation that this
+    harness did not provision. After a successful install the package carries
+    the harness lab marker so teardown can uninstall harness-owned data only.
+    ``slot`` (when given) records each acquired resource immediately for the
+    outer cleanup scope.
     """
-    # Guard BEFORE any install/uninstall: provisioning deletes arm package data,
-    # so the target must be an explicitly selected disposable emulator.
-    require_disposable_target(adb, ADB_SERIAL, ALLOW_DESTRUCTIVE_PROVISION)
-    # Guarded: refuses any existing installation that this harness did not
-    # provision, before deleting anything.
+    # Guarded: enforces disposable-target checks and refuses any existing
+    # installation this harness did not provision before deleting anything.
     guarded_uninstall(adb, package)
     adb_cmd(["install", "-g", str(apk)], timeout=300.0)
     if slot is not None:
@@ -541,8 +543,10 @@ def window_issues(
     Receipts are calibrated lines per announce (the python flavor emits two
     lines per event while kotlin emits one), so duplicate lines are normalized
     by the warmup multiplier. Event coverage is checked separately from unique
-    destination identifiers: every scheduled destination must be observed, so
-    packet loss cannot be normalized away by a permissive multiplier.
+    destination identifiers: every scheduled destination must be observed and
+    total receipts must match the calibrated expectation, rejecting wholesale
+    loss or duplication. Aggregate window counts cannot detect one lost
+    announcement offset by a compensating duplicate on another destination.
     """
     issues: list[str] = []
     if mode != "refusal":
@@ -908,8 +912,8 @@ def main() -> int:
             try:
                 if arm == "sentry-python-release":
                     # Free the shared application-ID slot through the guarded
-                    # uninstall: an installation without the harness lab marker
-                    # is refused before any modification.
+                    # uninstall: target verification and the lab marker guard
+                    # run before any modification.
                     release_package = ARMS["noSentry-python-release"]["package"]
                     guarded_uninstall(build_adb(release_package, ADB_SERIAL), release_package)
                 # A sequential arm may claim a port another still-installed arm

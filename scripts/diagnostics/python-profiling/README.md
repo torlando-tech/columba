@@ -152,10 +152,12 @@ application-ID slot through the same guarded uninstall.
 Target protection: every adb call carries an explicitly selected emulator serial
 (`--serial`), and destructive provisioning requires the explicit
 `--allow-destructive-provisioning` opt-in; `require_disposable_target` also
-checks `ro.kernel.qemu=1` and `ro.build.type=userdebug`. After install the
-harness writes `files/reticulum/.columba-18-lab-marker`; `guarded_uninstall`
-refuses any installed package without that marker before running a delete, so
-an ordinary populated emulator is rejected without modification. Cleanup owns
+checks `ro.kernel.qemu=1` and `ro.build.type=userdebug`. Every uninstall path,
+including the Sentry-arm precheck, runs that check inside `guarded_uninstall`
+before any delete. After install the harness writes
+`files/reticulum/.columba-18-lab-marker`; `guarded_uninstall` also refuses any
+installed package without that marker, so an ordinary populated emulator is
+rejected without modification. Cleanup owns
 each resource in an outer scope from acquisition: `stop_arm` runs
 `adb shell am force-stop`, verifies the app/service processes exited and the
 reverse mapping is gone (`adb reverse --list`), and tolerates a worker that
@@ -164,12 +166,14 @@ already exited or closed its input pipe.
 Receipt calibration is coverage-enforced at warmup: each admitted announce
 targets a distinct synthetic peer destination, so the unique `destHash` values
 observed must equal the admitted count and every destination must show the same
-positive line count. Windows check event coverage independently of logging
-statements (`distinct_announce_destinations == expected_distinct` from the
-worker reply), so partial packet loss cannot be normalized away by a permissive
-multiplier. Measured at this revision: 2 receipt lines per announce on the
-python arms (duplicate event processing at the bridge — see finding F1 in
-`docs/battery-plans/18-diagnostics-results.md`), 1 on the kotlin arm;
+positive line count. Windows check aggregate event coverage independently of
+logging statements (`distinct_announce_destinations == expected_distinct` and
+total receipts against the calibrated expectation), rejecting wholesale loss
+and coverage gaps. These aggregate window checks cannot detect one lost
+announcement offset by a compensating duplicate on another destination, so they
+do not prove packet-level delivery. Measured at this revision: 2 receipt lines
+per announce on the python arms (duplicate event processing at the bridge — see
+finding F1 in `docs/battery-plans/18-diagnostics-results.md`), 1 on the kotlin arm;
 `receipts_per_event` is recorded in `metadata-<arm>.json` and cost per announce
 is normalized by it.
 

@@ -303,6 +303,23 @@ class SequentialCleanupRegistrationTests(unittest.TestCase):
         self.assertFalse(index["valid"])
         self.assertEqual(index["arm_states"], {arm: {}})
 
+    def test_sentry_only_refuses_non_emulator_with_lab_marker(self):
+        arm = "sentry-python-release"
+        package = vm.ARMS[arm]["package"]
+        adb = FakeAdb(package=package,
+                      props={"ro.kernel.qemu": "0", "ro.build.type": "userdebug"},
+                      installed={package: True}, marker=True)
+        with mock.patch.object(sys, "argv", self._argv(arm)), \
+                mock.patch.object(vm, "require_profile_interpreter"), \
+                mock.patch.object(vm, "build_adb", return_value=adb), \
+                mock.patch.object(vm.subprocess, "run") as run:
+            self.assertEqual(vm.main(), 1)
+            run.assert_not_called()
+        index = json.loads((self.out / "index.json").read_text())
+        self.assertFalse(index["valid"])
+        self.assertTrue(index["arm_errors"])
+        self.assertIn("refusing to provision", index["arm_errors"][0])
+
     def test_acquired_sequential_installation_registered_for_cleanup(self):
         arm = "noSentry-kotlin-release"
         package = vm.ARMS[arm]["package"]
@@ -606,6 +623,36 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(steady["n"], 0)
             self.assertTrue(steady["insufficient"])
 
+    def test_missing_window_file_invalidates_valid_index(self):
+        index = {"arms": ["arm"], "workloads": ["steady"], "passes": 1,
+                 "valid": True,
+                 "results": [{"arm": "arm", "mode": "steady", "repeat": 1,
+                              "path": "arm-steady-1.json"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "index.json").write_text(json.dumps(index))
+            rows, loaded_index, _ = summary.load_run(out)
+            compact_rows = [summary.compact(r) for r in rows if "error" not in r]
+            result = summary.summarize(compact_rows, loaded_index, rows)
+        self.assertEqual(result["arms"]["arm"]["meta"]["errors"], 1)
+        self.assertFalse(result["run_valid"])
+
+    def test_missing_expected_window_marks_run_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            record = minimal_window_record(arm="arm", mode="steady", repeat=1)
+            (out / "arm-steady-1.json").write_text(json.dumps(record))
+            index = {"arms": ["arm"], "workloads": ["steady"], "passes": 2,
+                     "valid": True,
+                     "results": [{"arm": "arm", "mode": "steady", "repeat": 1,
+                                  "path": "arm-steady-1.json"}]}
+            (out / "index.json").write_text(json.dumps(index))
+            rows, loaded_index, _ = summary.load_run(out)
+            compact_rows = [summary.compact(r) for r in rows if "error" not in r]
+            result = summary.summarize(compact_rows, loaded_index, rows)
+        self.assertEqual(result["arms"]["arm"]["meta"]["errors"], 0)
+        self.assertFalse(result["run_valid"])
+
     def test_partial_or_invalid_quiet_pairs_are_flagged(self):
         rows = [
             {"arm": "arm", "mode": "steady", "repeat": repeat, "matched": True,
@@ -679,6 +726,10 @@ class SummaryTests(unittest.TestCase):
         stats = summary.group_stats(rows, "steady", "arm")
         self.assertAlmostEqual(stats["logical_mib_min"]["median"], 0.25)
         self.assertAlmostEqual(stats["app_logical_mib_min"]["median"], 0.25)
+        complete = summary.summarize(
+            rows, {"arms": ["arm"], "workloads": ["steady"], "passes": 3,
+                   "valid": True}, rows)
+        self.assertTrue(complete["run_valid"])
         record["interval"]["validity"]["io_logical"] = False
         row = summary.compact(record)
         self.assertIsNone(row["app_logical_mib_min"])

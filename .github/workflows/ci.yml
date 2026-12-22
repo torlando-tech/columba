@@ -215,6 +215,9 @@ jobs:
           fi
           echo "✓ NoHardcodedUiString suppression ratchet OK"
 
+      - name: Test USB profiling parsers and workload validation
+        run: python3 -m unittest discover -s scripts/diagnostics/python-profiling
+
       - name: Check Layer-B coverage ratchet
         run: |
           # Layer-B coverage ratchet for the UI extraction harness: every public composable

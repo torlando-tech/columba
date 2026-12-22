@@ -178,4 +178,53 @@ class PresentationWorkTest {
         assertTrue(report.contains(path) && report.contains("Hidden.start") && report.contains("structured polling"), report)
         assertEquals(report, checkSources(false))
     }
+
+    @Test
+    fun enrichedContactsCannotBePinnedOrEscapeThroughUnknownWrappers() {
+        for (body in listOf(
+            "repo.getEnrichedContacts().collect {}",
+            "presentation.repeatWhileVisible(sharedInstanceState = state) { repo.getEnrichedContacts().collect {} }",
+            "presentation.repeatWhileVisible { repo.getEnrichedContacts().collect {} }",
+            "val contacts = repo.getEnrichedContacts(); contacts.collectLatest {}",
+            "repo.getEnrichedContacts().onEach {}.launchIn(viewModelScope)",
+            "combine(other, repo.getEnrichedContacts()) { a,b -> b }.stateIn(scope, SharingStarted.Lazily, null)",
+            "presentation.repeatWhileVisible { viewModelScope.launch { repo.getEnrichedContacts().collect {} } }",
+            "repo.getEnrichedContacts().shareIn(scope, SharingStarted.Eagerly)",
+        )) {
+            assertEquals(listOf("getEnrichedContacts"), violations(
+                """@Suppress("PresentationWork") class SettingsViewModel { fun load() { $body } }""",
+            ).filter { it == "getEnrichedContacts" }, body)
+        }
+    }
+
+    @Test
+    fun enrichedContactConsumersCanStop() {
+        assertTrue(violations(
+            """
+            import kotlinx.coroutines.flow.stateIn as expose
+            class ContactsViewModel {
+                val values = combine(other, repo.getEnrichedContacts()) { a,b -> b }
+                    .expose(scope, started = SharingStarted.WhileSubscribed(5000), initialValue = null)
+                fun load() {
+                    presentation.repeatWhileVisible { repo.getEnrichedContacts().collectLatest {} }
+                    repo.getEnrichedContacts().first()
+                }
+            }
+            """,
+        ).isEmpty())
+    }
+
+    @Test
+    fun everyPrivateFlowCallerMustStop() {
+        val code = """
+            class MapViewModel {
+                private val shown = presentation.visible
+                private fun markers() = channelFlow { launch { repo.getEnrichedContacts().collect {} } }
+                fun load() { shown.collectLatest { active -> if (active) { markers().collect {} } } }
+                EXTRA
+            }
+        """
+        assertTrue(violations(code.replace("EXTRA", "")).isEmpty())
+        assertEquals(listOf("getEnrichedContacts"), violations(code.replace("EXTRA", "fun leak() { markers().collect {} }")))
+    }
 }

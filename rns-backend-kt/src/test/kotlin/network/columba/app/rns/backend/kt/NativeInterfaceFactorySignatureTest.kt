@@ -1,6 +1,7 @@
 package network.columba.app.rns.backend.kt
 
 import network.columba.app.rns.api.model.InterfaceConfig
+import network.columba.app.rns.api.model.NetworkRestriction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -109,5 +110,45 @@ class NativeInterfaceFactorySignatureTest {
         // not invent a framing axis for the others.
         val udp = InterfaceConfig.UDP(name = "udp", enabled = true, mode = "full")
         assertEquals(udp.mode, NativeInterfaceFactory.configSignatureOf(udp))
+    }
+
+    @Test
+    fun `connection and radio edits change the RNode signature`() {
+        val base = InterfaceConfig.RNode(name = "rnode", enabled = true, mode = "full")
+        val edits =
+            listOf(
+                base.copy(frequency = base.frequency + 1L),
+                base.copy(bandwidth = base.bandwidth + 1),
+                base.copy(txPower = base.txPower + 1),
+                base.copy(spreadingFactor = base.spreadingFactor + 1),
+                base.copy(codingRate = base.codingRate + 1),
+                base.copy(connectionMode = "tcp", tcpHost = "192.0.2.1", tcpPort = 7633),
+                base.copy(connectionMode = "usb", usbVendorId = 1234, usbProductId = 5678),
+                base.copy(targetDeviceName = "RNode BLE 2"),
+                base.copy(enableFramebuffer = !base.enableFramebuffer),
+            )
+        for (edited in edits) {
+            assertNotEquals(
+                "connection/radio edit must restart the running RNode",
+                NativeInterfaceFactory.configSignatureOf(base),
+                NativeInterfaceFactory.configSignatureOf(edited),
+            )
+        }
+    }
+
+    @Test
+    fun `transient RNode fields do not change the signature`() {
+        val base = InterfaceConfig.RNode(name = "rnode", enabled = true, mode = "full")
+        val transientEdit =
+            base.copy(
+                targetDeviceAddress = "AA:BB:CC:DD:EE:FF",
+                usbDeviceId = 42,
+                networkRestriction = NetworkRestriction.WIFI_ONLY,
+            )
+        assertEquals(
+            "transient app-owned fields must not cause reconnect churn",
+            NativeInterfaceFactory.configSignatureOf(base),
+            NativeInterfaceFactory.configSignatureOf(transientEdit),
+        )
     }
 }

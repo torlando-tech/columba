@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelephony
@@ -23,6 +24,7 @@ import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.service.InterfaceConfigManager.GuardedApplyOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartupConfigReconcilerTest {
@@ -252,7 +254,7 @@ class StartupConfigReconcilerTest {
             assertEquals("no restart while call active", 0, allowedApplies)
 
             val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
-            advanceUntilIdle()
+            runCurrent()
             activeCall = false
             callFlow.value = CallState.Ended
             advanceUntilIdle()
@@ -306,7 +308,7 @@ class StartupConfigReconcilerTest {
                 subject.reconcile(expectedRevision = 5L),
             )
             val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
-            advanceUntilIdle()
+            runCurrent()
             revision = 6L
             completionSequence = 1L
             completionFlow.tryEmit(ApplyCompletion(revision = 6L, success = true, sequence = 1L))
@@ -353,7 +355,7 @@ class StartupConfigReconcilerTest {
                 subject.reconcile(expectedRevision = 5L),
             )
             val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
-            advanceUntilIdle()
+            runCurrent()
             transferActive = false
             transferFlow.tryEmit(
                 TransferProgressUpdate(
@@ -412,7 +414,7 @@ class StartupConfigReconcilerTest {
                 subject.reconcile(expectedRevision = 5L),
             )
             val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
-            advanceUntilIdle()
+            runCurrent()
             assertEquals("explicit apply still owns the restart", 0, allowedApplies)
 
             applying = false
@@ -532,7 +534,7 @@ class StartupConfigReconcilerTest {
                 )
 
             val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
-            advanceUntilIdle()
+            runCurrent()
             assertFalse("deferred correction must keep waiting for the call to end", deferred.isCompleted)
             assertEquals("no restart while call active", 0, allowedApplies)
 
@@ -602,7 +604,7 @@ class StartupConfigReconcilerTest {
                 )
 
             val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
-            advanceUntilIdle()
+            runCurrent()
             assertFalse("deferred correction must wait while propagation is active", deferred.isCompleted)
 
             // Kotlin getPropagationState() reports active without publishing; the
@@ -613,5 +615,114 @@ class StartupConfigReconcilerTest {
 
             assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
             assertEquals("exactly one corrective apply after propagation completes", 1, allowedApplies)
+        }
+
+    @Test
+    fun `deferred correction retries when transfer completion flow is empty`() =
+        runTest {
+            val configManager = mockk<InterfaceConfigManager>()
+            val flagManager = mockk<ConfigApplyFlagManager>()
+            val telephony = mockk<RnsTelephony>()
+            val lxmf = mockk<RnsLxmf>()
+            every { flagManager.isApplyingConfig() } returns false
+            every { configManager.currentApplyRevision() } returns 5L
+            every { configManager.currentApplyCompletionSequence() } returns 0L
+            coEvery { telephony.getCallState() } returns Result.success(callState("idle"))
+            every { telephony.callState } returns MutableStateFlow(CallState.Idle)
+            coEvery { lxmf.getPropagationState() } returns Result.success(PropagationState.IDLE)
+            every { lxmf.propagationStateFlow } returns MutableSharedFlow()
+            var transferActive = true
+            coEvery { lxmf.hasActiveTransfers() } coAnswers { Result.success(transferActive) }
+            // Kotlin backend inherits the default empty progress flow; only
+            // the one-shot probe sees the active-to-idle transition.
+            every { lxmf.observeTransferProgress() } returns emptyFlow()
+            every { lxmf.observeDeliveryStatus() } returns emptyFlow()
+            every { configManager.applyCompletions } returns MutableSharedFlow<ApplyCompletion>()
+            var allowedApplies = 0
+            coEvery { configManager.applyInterfaceChangesIfAllowed(any(), any(), any()) } coAnswers {
+                val allowed = firstArg<suspend () -> Boolean>().invoke()
+                if (allowed) {
+                    allowedApplies++
+                    GuardedApplyOutcome.APPLIED
+                } else {
+                    GuardedApplyOutcome.SKIPPED
+                }
+            }
+            val subject =
+                StartupConfigReconciler(
+                    interfaceConfigManager = configManager,
+                    configApplyFlagManager = flagManager,
+                    rnsTelephony = telephony,
+                    rnsLxmf = lxmf,
+                )
+
+            val deferred =
+                async {
+                    subject.reconcileDeferred(
+                        expectedRevision = 5L,
+                        retryIntervalMs = 5_000L,
+                    )
+                }
+            runCurrent()
+            assertFalse("deferred correction must wait while transfer is active", deferred.isCompleted)
+            assertEquals("no restart while transfer active", 0, allowedApplies)
+
+            transferActive = false
+            advanceUntilIdle()
+
+            assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
+            assertEquals("exactly one corrective apply after bounded retry", 1, allowedApplies)
+        }
+
+    @Test
+    fun `deferred correction stops after bounded retries when transfer never clears`() =
+        runTest {
+            val configManager = mockk<InterfaceConfigManager>()
+            val flagManager = mockk<ConfigApplyFlagManager>()
+            val telephony = mockk<RnsTelephony>()
+            val lxmf = mockk<RnsLxmf>()
+            every { flagManager.isApplyingConfig() } returns false
+            every { configManager.currentApplyRevision() } returns 5L
+            every { configManager.currentApplyCompletionSequence() } returns 0L
+            coEvery { telephony.getCallState() } returns Result.success(callState("idle"))
+            every { telephony.callState } returns MutableStateFlow(CallState.Idle)
+            coEvery { lxmf.getPropagationState() } returns Result.success(PropagationState.IDLE)
+            every { lxmf.propagationStateFlow } returns MutableSharedFlow()
+            coEvery { lxmf.hasActiveTransfers() } returns Result.success(true)
+            every { lxmf.observeTransferProgress() } returns emptyFlow()
+            every { lxmf.observeDeliveryStatus() } returns emptyFlow()
+            every { configManager.applyCompletions } returns MutableSharedFlow<ApplyCompletion>()
+            var allowedApplies = 0
+            coEvery { configManager.applyInterfaceChangesIfAllowed(any(), any(), any()) } coAnswers {
+                val allowed = firstArg<suspend () -> Boolean>().invoke()
+                if (allowed) {
+                    allowedApplies++
+                    GuardedApplyOutcome.APPLIED
+                } else {
+                    GuardedApplyOutcome.SKIPPED
+                }
+            }
+            val subject =
+                StartupConfigReconciler(
+                    interfaceConfigManager = configManager,
+                    configApplyFlagManager = flagManager,
+                    rnsTelephony = telephony,
+                    rnsLxmf = lxmf,
+                )
+
+            val deferred =
+                async {
+                    subject.reconcileDeferred(
+                        expectedRevision = 5L,
+                        maxAttempts = 3,
+                        retryIntervalMs = 1_000L,
+                    )
+                }
+            advanceUntilIdle()
+
+            assertEquals(StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION, deferred.await())
+            assertTrue("bounded retries must not wait indefinitely", deferred.isCompleted)
+            coVerify(exactly = 4) { lxmf.hasActiveTransfers() }
+            assertEquals("no restart while transfer stays active", 0, allowedApplies)
         }
 }

@@ -200,7 +200,7 @@ internal object NativeInterfaceFactory {
                 previousSignature != null &&
                 previousSignature != desiredSignature
             ) {
-                Log.i(TAG, "Config changed for running interface $name: $previousSignature -> $desiredSignature; restarting")
+                Log.i(TAG, "Config changed for running interface $name; restarting")
                 restartInterface(config)
                 startedCount++
             }
@@ -267,8 +267,8 @@ internal object NativeInterfaceFactory {
     /**
      * The subset of an [InterfaceConfig] baked into the running object that a
      * later edit must restart the interface to apply: the mode, plus KISS
-     * framing and the pinned MTU for TCP clients (both are baked into the
-     * object at construction).
+     * framing and the pinned MTU for TCP clients, and the connection/radio
+     * fields baked into an RNode interface and its recovery monitor.
      */
     internal fun configSignatureOf(config: InterfaceConfig): String =
         when (config) {
@@ -279,9 +279,30 @@ internal object NativeInterfaceFactory {
                     "|mtu=" + (config.fixedMtu?.toString() ?: "auto")
             is InterfaceConfig.TCPServer -> config.mode
             is InterfaceConfig.UDP -> config.mode
-            is InterfaceConfig.RNode -> config.mode
+            is InterfaceConfig.RNode -> rnodeSignature(config)
             is InterfaceConfig.AndroidBLE -> config.mode
         }
+
+    private fun rnodeSignature(config: InterfaceConfig.RNode): String =
+        listOf(
+            config.mode,
+            config.connectionMode,
+            config.targetDeviceName,
+            config.tcpHost,
+            config.tcpPort,
+            config.usbVendorId,
+            config.usbProductId,
+            config.frequency,
+            config.bandwidth,
+            config.txPower,
+            config.spreadingFactor,
+            config.codingRate,
+            config.stAlock,
+            config.ltAlock,
+            config.networkName,
+            config.passphrase,
+            config.enableFramebuffer,
+        ).joinToString("|")
 
     private fun startInterface(config: InterfaceConfig) {
         // BLE requires async setup (scan + GATT + MTU negotiation)
@@ -556,11 +577,17 @@ internal object NativeInterfaceFactory {
         )
     }
 
+    private fun isConfigStillDesired(config: InterfaceConfig): Boolean {
+        val desired = configuredConfigs[config.name] ?: return false
+        return listOf(desired).effectiveConfiguredInterfaces() ==
+            listOf(config).effectiveConfiguredInterfaces()
+    }
+
     private fun ensureRNodeRecovery(
         config: InterfaceConfig.RNode,
         gen: Long,
     ) {
-        if (currentGeneration(config.name) != gen || configuredConfigs[config.name] != config) {
+        if (currentGeneration(config.name) != gen || !isConfigStillDesired(config)) {
             Log.i(
                 TAG,
                 "RNode recovery for ${config.name} superseded (gen $gen -> ${currentGeneration(config.name)}); ignoring obsolete failure",
@@ -574,7 +601,7 @@ internal object NativeInterfaceFactory {
             runningInterfaces = runningInterfaces,
             onStopInterface = ::stopInterface,
             onStartInterface = ::startInterface,
-            isStillDesired = { configuredConfigs[config.name] == config },
+            isStillDesired = { isConfigStillDesired(config) },
         )
     }
 

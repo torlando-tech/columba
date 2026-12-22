@@ -11,13 +11,13 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import network.columba.app.rns.api.RnsLxmf
+import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.rns.api.model.DeliveryStatus
 import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.rns.api.model.TransferPhase
 import network.columba.app.rns.api.model.VoiceCallState
-import network.columba.app.rns.api.RnsLxmf
-import network.columba.app.rns.api.RnsTelephony
 import network.columba.app.service.InterfaceConfigManager
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,6 +42,7 @@ class StartupConfigReconciler
         companion object {
             private const val STATUS_TIMEOUT_MS = 5_000L
             private const val DEFAULT_DEFERRED_ATTEMPTS = 8
+            private const val DEFAULT_DEFERRED_RETRY_INTERVAL_MS = 30_000L
             private val FINISHED_CALL_STATUSES = setOf("idle", "ended", "busy", "rejected")
         }
 
@@ -110,24 +111,29 @@ class StartupConfigReconciler
         }
 
         /**
-         * Reconsider a deferred correction only on event boundaries, with a
-         * bounded number of attempts. Returns the terminal outcome, or
+         * Reconsider a deferred correction on event boundaries, with a bounded
+         * number of attempts and an infrequent timeout fallback for backends that
+         * publish no transfer-progress flow. Returns the terminal outcome, or
          * [Outcome.SKIPPED_ACTIVE_SESSION] when attempts are exhausted.
          *
          * Boundary collectors subscribe before the immediate reconcile and stay
          * active through it. A call ending between the session probe and event
          * subscription is buffered instead of being lost, so the next reconcile
-         * applies the saved configuration without polling.
+         * applies the saved configuration; when no event arrives, the timeout
+         * probes again after [retryIntervalMs] and stops after the bounded
+         * attempts instead of waiting indefinitely.
          */
         suspend fun reconcileDeferred(
             expectedRevision: Long,
             maxAttempts: Int = DEFAULT_DEFERRED_ATTEMPTS,
+            retryIntervalMs: Long = DEFAULT_DEFERRED_RETRY_INTERVAL_MS,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
         ): Outcome {
             val completionBaseline = interfaceConfigManager.currentApplyCompletionSequence()
             return coroutineScope {
                 val boundaryEvents = Channel<Unit>(Channel.CONFLATED)
                 val boundaryJobs = mutableListOf<Job>()
+
                 fun subscribe(boundaryFlow: Flow<Unit>) {
                     boundaryJobs +=
                         launch(start = CoroutineStart.UNDISPATCHED) {
@@ -154,20 +160,21 @@ class StartupConfigReconciler
                         }
                     }
                 subscribe(
-                    rnsLxmf.observeTransferProgress()
+                    rnsLxmf
+                        .observeTransferProgress()
                         .afterInitialReplay()
                         .filter { it.phase == TransferPhase.COMPLETE || it.phase == TransferPhase.FAILED }
                         .map { },
                 )
                 subscribe(
-                    rnsLxmf.observeDeliveryStatus()
+                    rnsLxmf
+                        .observeDeliveryStatus()
                         .afterInitialReplay()
                         .filter {
                             it.status == DeliveryStatus.DELIVERED ||
                                 it.status == DeliveryStatus.FAILED ||
                                 it.status == DeliveryStatus.PROPAGATED
-                        }
-                        .map { },
+                        }.map { },
                 )
                 subscribe(
                     interfaceConfigManager.applyCompletions
@@ -180,7 +187,9 @@ class StartupConfigReconciler
                     if (immediateOutcome.isTerminal()) return@coroutineScope immediateOutcome
                     var outcome = immediateOutcome
                     repeat(maxAttempts.coerceAtLeast(1)) {
-                        boundaryEvents.receive()
+                        withTimeoutOrNull(retryIntervalMs.coerceAtLeast(1L)) {
+                            boundaryEvents.receive()
+                        }
                         outcome = reconcile(expectedRevision, onAppliedConfig)
                         if (outcome.isTerminal()) return@coroutineScope outcome
                     }
@@ -191,8 +200,7 @@ class StartupConfigReconciler
             }
         }
 
-        private fun PropagationState.isBoundaryState(): Boolean =
-            state == PropagationState.STATE_IDLE || state == PropagationState.STATE_COMPLETE
+        private fun PropagationState.isBoundaryState(): Boolean = state == PropagationState.STATE_IDLE || state == PropagationState.STATE_COMPLETE
 
         private fun PropagationState.isNewBoundary(previous: PropagationState?): Boolean {
             if (!isBoundaryState()) return false
@@ -205,8 +213,7 @@ class StartupConfigReconciler
                 this == Outcome.SKIPPED_NEWER_APPLY ||
                 this == Outcome.FAILED
 
-        private suspend fun hasActiveOrUnknownSession(): Boolean =
-            hasActiveOrUnknownPropagation() || hasActiveOrUnknownTransfers() || hasLiveOrUnknownCall()
+        private suspend fun hasActiveOrUnknownSession(): Boolean = hasActiveOrUnknownPropagation() || hasActiveOrUnknownTransfers() || hasLiveOrUnknownCall()
 
         private suspend fun hasActiveOrUnknownPropagation(): Boolean {
             val result =
@@ -245,6 +252,5 @@ class StartupConfigReconciler
             return call.isLiveOrUnknown()
         }
 
-        private fun VoiceCallState.isLiveOrUnknown(): Boolean =
-            isActive || status.trim().lowercase() !in FINISHED_CALL_STATUSES
+        private fun VoiceCallState.isLiveOrUnknown(): Boolean = isActive || status.trim().lowercase() !in FINISHED_CALL_STATUSES
     }

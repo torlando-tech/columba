@@ -13,10 +13,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.db.dao.MessageDao
 import network.columba.app.data.db.dao.PeerIconDao
@@ -333,7 +335,9 @@ class MessageCollectorTest {
             every { rnsCore.observeAnnounces() } returns trackedPass(announceFlow)
 
             messageCollector.startCollecting()
-            delay(50)
+            withTimeout(5_000) {
+                announceFlow.subscriptionCount.first { it > 0 }
+            }
             assertTrue(
                 announceFlow.tryEmit(
                     AnnounceEvent(
@@ -379,7 +383,9 @@ class MessageCollectorTest {
             every { rnsCore.observeAnnounces() } returns trackedPass(announceFlow)
 
             messageCollector.startCollecting()
-            delay(50)
+            withTimeout(5_000) {
+                announceFlow.subscriptionCount.first { it > 0 }
+            }
             assertTrue(
                 announceFlow.tryEmit(
                     AnnounceEvent(

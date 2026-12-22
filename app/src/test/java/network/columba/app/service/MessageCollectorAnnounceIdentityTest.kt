@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import network.columba.app.data.crypto.IdentityKeyEncryptor
@@ -112,7 +113,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             seedIdentity(IDENTITY_A)
             seedConversation(IDENTITY_A, "Old")
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name")))
             awaitCondition("conversation renamed") {
@@ -134,7 +134,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             seedIdentity(IDENTITY_A)
             seedConversation(IDENTITY_A, "Old")
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = null)))
             awaitCondition("announce stored") { announceRepository().getAnnounce(peerHash) != null }
@@ -151,7 +150,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             seedIdentity(IDENTITY_A)
             seedConversation(IDENTITY_A, "Old")
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Peer 12345678")))
             awaitCondition("announce stored") { announceRepository().getAnnounce(peerHash) != null }
@@ -175,7 +173,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
                     ),
                 )
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name")))
             delay(300)
@@ -191,7 +188,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             seedIdentity(IDENTITY_A)
             seedConversation(IDENTITY_A, "Old")
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(publicKey = ByteArray(0))))
             delay(300)
@@ -208,7 +204,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             seedConversation(IDENTITY_A, "Old")
             seedContact(IDENTITY_A, ContactStatus.PENDING_IDENTITY, nickname = "Saved Nick")
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name")))
             awaitCondition("pending contact resolved") {
@@ -243,7 +238,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             seedIdentity(IDENTITY_A)
             seedConversation(IDENTITY_A, "Old")
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Path Peer", isPathResponse = true)))
             awaitCondition("announce metadata stored") { announceRepository().getAnnounce(peerHash) != null }
@@ -264,7 +258,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             seedIdentity(IDENTITY_A)
             seedConversation(IDENTITY_A, "Old")
             startCollector()
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name", timestamp = 1_000L)))
             awaitCondition("announce stored") { announceRepository().getAnnounce(peerHash)?.lastSeenTimestamp == 1_000L }
@@ -291,7 +284,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
                     throw IOException("name write failed")
                 }
             startCollector(conversationDao = failingDao)
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name")))
             awaitCondition("announce stored despite rename failure") { announceRepository().getAnnounce(peerHash) != null }
@@ -314,7 +306,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
                     throw CancellationException("announce cancellation must propagate")
                 }
             startCollector(conversationDao = cancellingDao)
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "First Peer", timestamp = 2_000L)))
             awaitCondition("rename attempted") { renameAttempted.get() }
@@ -333,7 +324,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
         runBlocking {
             seedIdentity(IDENTITY_A)
             startCollector()
-            delay(50)
 
             messageFlow.tryEmit(
                 ReceivedMessage(
@@ -364,7 +354,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             val switchingDao =
                 BarrierConversationDao(conversationDao) { localIdentityDao.setActive(IDENTITY_B) }
             startCollector(conversationDao = switchingDao)
-            delay(50)
 
             // The block check already ran under identity A; the rename resolves B at execution time.
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name")))
@@ -389,7 +378,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             val switchingDao =
                 BarrierContactDao(contactDao) { localIdentityDao.setActive(IDENTITY_B) }
             startCollector(contactDao = switchingDao)
-            delay(50)
 
             // The rename already committed under identity A; the pending read resolves B.
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name")))
@@ -412,7 +400,6 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             val deactivatingDao =
                 BarrierConversationDao(conversationDao) { localIdentityDao.deactivateAll() }
             startCollector(conversationDao = deactivatingDao)
-            delay(50)
 
             assertTrue(announceFlow.tryEmit(announce(name = "Announce Name")))
             awaitCondition("announce stored") { announceRepository().getAnnounce(peerHash) != null }
@@ -425,7 +412,7 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             }
         }
 
-    private fun startCollector(
+    private suspend fun startCollector(
         conversationDao: ConversationDao = this.conversationDao,
         contactDao: ContactDao = this.contactDao,
     ) {
@@ -456,6 +443,12 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
                 peerIconDao = database.peerIconDao(),
                 messageDao = messageDao,
             ).also { it.startCollecting() }
+        // The collector runs on Dispatchers.IO; wait until it has actually subscribed
+        // before emitting, or a replay-0 SharedFlow silently drops the event.
+        withTimeout(5_000) {
+            announceFlow.subscriptionCount.first { it > 0 }
+            messageFlow.subscriptionCount.first { it > 0 }
+        }
     }
 
     private fun announceRepository() = AnnounceRepository(announceDao)

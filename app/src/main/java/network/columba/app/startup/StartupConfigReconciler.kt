@@ -122,6 +122,12 @@ class StartupConfigReconciler
          * applies the saved configuration; when no event arrives, the timeout
          * probes again after [retryIntervalMs] and stops after the bounded
          * attempts instead of waiting indefinitely.
+         *
+         * Known limitation: a call or transfer that remains active across every
+         * attempt (by default eight attempts over roughly four minutes) leaves
+         * this deferred correction giving up with [Outcome.SKIPPED_ACTIVE_SESSION].
+         * The saved configuration stays pending until the next startup or an
+         * explicit apply; giving up is preferable to interrupting the session.
          */
         suspend fun reconcileDeferred(
             expectedRevision: Long,

@@ -2054,6 +2054,23 @@ def register_callbacks(
     # instead of one fresh OS thread each (COLUMBA-DP / columba#1228).
     _install_pooled_pending_callbacks(getattr(RNS, "Transport", None))
 
+    # Idempotent re-wiring. A second initialize() against an already-running
+    # stack (the :reticulum service self-init racing the UI init) and a
+    # recreated backend both re-enter register_callbacks against the same
+    # live RNS.Transport. RNS dedupes announce handlers by *instance
+    # identity*, and every call builds fresh _AnnounceHandler instances, so
+    # without removing the previous batch first each announce matches one
+    # handler per registration and the bridge emits it once per registration
+    # — measured as 2x announce receipts per launch on the python flavor
+    # (docs/battery-plans/18-diagnostics-results.md finding F1: duplicate
+    # notification posts + service replay-skips). Deregister the previous
+    # batch; deliberately do NOT fence the dispatch queue — the stack did
+    # not stop, so already-queued announces still belong to this process.
+    for handler in _announce_handlers:
+        try:
+            RNS.Transport.deregister_announce_handler(handler)
+        except Exception as e:  # noqa: BLE001 — best-effort, mirrors deregister_callbacks
+            RNS.log(f"event_bridge: re-register deregister failed: {e}", RNS.LOG_ERROR)
     _announce_handlers = [_AnnounceHandler(aspect) for aspect in _KNOWN_ASPECTS]
     for handler in _announce_handlers:
         RNS.Transport.register_announce_handler(handler)

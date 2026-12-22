@@ -1,6 +1,7 @@
 package network.columba.app.rns.backend.kt
 
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import network.columba.app.rns.api.model.InterfaceConfig
@@ -433,6 +434,49 @@ class InterfaceModeWiringTest {
             InterfaceMode.INTERNAL,
             effectiveMode(iface),
         )
+    }
+
+    @Test
+    fun failedSupersededRNodeStart_doesNotScheduleRecoveryOrReviveInterface() {
+        val gate = CompletableDeferred<Unit>()
+        val bridge =
+            mockk<RNodeHostBridge> {
+                coEvery { openUsbSerial(any(), any(), any(), any()) } coAnswers {
+                    gate.await()
+                    throw java.io.IOException("simulated RNode connection failure")
+                }
+                every { rnodeFramebufferData() } returns null
+            }
+        val ctx = mockk<android.content.Context>()
+        NativeInterfaceFactory.appContext = ctx
+        NativeInterfaceFactory.rnodeHostBridge = bridge
+        try {
+            val rnode =
+                InterfaceConfig.RNode(
+                    name = "rnode-failed",
+                    enabled = true,
+                    connectionMode = "usb",
+                    enableFramebuffer = false,
+                )
+            NativeInterfaceFactory.syncInterfaces(listOf(rnode))
+            NativeInterfaceFactory.syncInterfaces(emptyList())
+            gate.complete(Unit)
+
+            val deadline = System.currentTimeMillis() + 1500
+            while (System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
+
+            coVerify(exactly = 1) { bridge.openUsbSerial(any(), any(), any(), any()) }
+            assertFalse(
+                "obsolete RNode failure must not schedule recovery or create a replacement interface",
+                NativeInterfaceFactory.currentInterfaces.any { it.name == "rnode-failed" },
+            )
+        } finally {
+            NativeInterfaceFactory.shutdownAll()
+            NativeInterfaceFactory.appContext = null
+            NativeInterfaceFactory.rnodeHostBridge = null
+        }
     }
 
     @Test

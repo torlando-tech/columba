@@ -239,6 +239,7 @@
       "iface_apply_failed": "47a7dc2a51df",
       "iface_apply_init_failed": "d93235639142",
       "iface_apply_requires_unlock": "3b5dc5cc8c44",
+      "iface_apply_snapshot_failed": "fdb3fc9d6ec1",
       "iface_apply_stack_failed": "1ef1f86b2365",
       "iface_apply_success": "c51a622f7ce7",
       "iface_apps_connected": "a27a42e7ec4f",

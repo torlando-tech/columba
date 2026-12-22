@@ -141,6 +141,18 @@ class RnsBackendIpcRoundTripTest {
     }
 
     @Test
+    fun `hasActiveTransfers round-trips booleans through the stub`() = runTest {
+        val (client, _) = buildClientAndServer()
+        advanceUntilIdle()
+
+        fake.lxmf.activeTransfersResult = Result.success(true)
+        assertEquals(true, client.lxmf.hasActiveTransfers().getOrNull())
+
+        fake.lxmf.activeTransfersResult = Result.success(false)
+        assertEquals(false, client.lxmf.hasActiveTransfers().getOrNull())
+    }
+
+    @Test
     fun `delivery attempt identity round-trips through advisory IPC`() = runTest {
         val (client, _) = buildClientAndServer()
         advanceUntilIdle()
@@ -675,6 +687,7 @@ private class FakeRnsTelephony : RnsTelephony {
 }
 
 private class FakeRnsLxmf : RnsLxmf {
+    var activeTransfersResult: Result<Boolean> = Result.success(false)
     val incomingMessages: MutableSharedFlow<ReceivedMessage> = MutableSharedFlow(extraBufferCapacity = 8)
     val deliveryStatus: MutableSharedFlow<DeliveryStatusUpdate> = MutableSharedFlow(extraBufferCapacity = 8)
     val transferProgress: MutableSharedFlow<TransferProgressUpdate> = MutableSharedFlow(extraBufferCapacity = 8)
@@ -753,6 +766,7 @@ private class FakeRnsLxmf : RnsLxmf {
     ): Result<PropagationState> = Result.failure(NotImplementedError())
 
     override suspend fun getPropagationState(): Result<PropagationState> = Result.failure(NotImplementedError())
+    override suspend fun hasActiveTransfers(): Result<Boolean> = activeTransfersResult
     override suspend fun cancelMessageSync(): Result<Unit> = Result.success(Unit)
     override val propagationStateFlow: SharedFlow<PropagationState> = propagation.asSharedFlow()
 

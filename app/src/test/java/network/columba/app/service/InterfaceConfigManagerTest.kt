@@ -13,17 +13,22 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import network.columba.app.BuildConfig
@@ -42,6 +47,7 @@ import network.columba.app.startup.IdentityRestorationPolicy
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -183,7 +189,7 @@ class InterfaceConfigManagerTest {
         // The snapshot's own serialization is covered elsewhere; here we only
         // care about the manager's orchestration.
         mockkObject(ReticulumConfigSnapshot)
-        every { ReticulumConfigSnapshot.write(any(), any(), any()) } just Runs
+        every { ReticulumConfigSnapshot.write(any(), any(), any()) } returns true
 
         // Setup manager mocks (start/stop methods)
         every { messageCollector.stopCollecting() } just Runs
@@ -892,5 +898,172 @@ class InterfaceConfigManagerTest {
             // Then: Should fail and NOT persist any shared instance status
             assertTrue("applyInterfaceChanges should fail", result.isFailure)
             coVerify(exactly = 0) { settingsRepository.saveIsSharedInstance(any()) }
+        }
+
+    @Test
+    fun `confirmStartupSnapshot writes and advances revision when no newer apply completed`() =
+        runTest {
+            val config =
+                network.columba.app.rns.api.model.ReticulumConfig(
+                    storagePath = "/tmp",
+                    enabledInterfaces = emptyList(),
+                )
+            val revisionBefore = manager.currentApplyRevision()
+
+            val written =
+                manager.confirmStartupSnapshot(
+                    config = config,
+                    identityHashHex = "identity-hash",
+                    expectedRevision = revisionBefore,
+                )
+
+            assertTrue("current revision startup snapshot must be written", written)
+            assertEquals(revisionBefore + 1, manager.currentApplyRevision())
+            verify(exactly = 1) {
+                ReticulumConfigSnapshot.write(context, config, "identity-hash")
+            }
+        }
+
+    @Test
+    fun `confirmStartupSnapshot skips stale startup config after a newer apply completes`() =
+        runTest {
+            val staleStartupConfig =
+                network.columba.app.rns.api.model.ReticulumConfig(
+                    storagePath = "/tmp",
+                    enabledInterfaces = emptyList(),
+                )
+            val startupRevision = manager.currentApplyRevision()
+            val applyResult = manager.applyInterfaceChanges()
+            assertTrue("newer apply should succeed", applyResult.isSuccess)
+            val revisionAfterApply = manager.currentApplyRevision()
+            assertTrue("apply must advance the snapshot revision", revisionAfterApply > startupRevision)
+
+            val written =
+                manager.confirmStartupSnapshot(
+                    config = staleStartupConfig,
+                    identityHashHex = null,
+                    expectedRevision = startupRevision,
+                )
+
+            assertFalse("stale startup snapshot must be skipped", written)
+            assertEquals(revisionAfterApply, manager.currentApplyRevision())
+            verify(exactly = 0) {
+                ReticulumConfigSnapshot.write(context, staleStartupConfig, null)
+            }
+        }
+
+    @Test
+    fun `conditional apply skips without touching backend when guard denies`() =
+        runTest {
+            val outcome = manager.applyInterfaceChangesIfAllowed(allow = { false })
+
+            assertEquals(InterfaceConfigManager.GuardedApplyOutcome.SKIPPED, outcome)
+            coVerify(exactly = 0) { rnsCore.shutdown() }
+            coVerify(exactly = 0) { rnsCore.initialize(any()) }
+            verify(exactly = 0) { messageCollector.stopCollecting() }
+        }
+
+    @Test
+    fun `apply reports snapshot write failure but keeps live revision and repairs on retry`() =
+        runTest {
+            val startupRevision = manager.currentApplyRevision()
+            val staleConfig =
+                network.columba.app.rns.api.model.ReticulumConfig(
+                    storagePath = "/tmp",
+                    enabledInterfaces = emptyList(),
+                )
+            val appliedConfigSlot = slot<network.columba.app.rns.api.model.ReticulumConfig>()
+            every { ReticulumConfigSnapshot.write(any(), any(), any()) } returns false
+            every {
+                ReticulumConfigSnapshot.write(any(), capture(appliedConfigSlot), any())
+            } returns false
+
+            val applyResult = manager.applyInterfaceChanges()
+
+            assertTrue("snapshot persistence failure must be reported", applyResult.isFailure)
+            val liveRevision = manager.currentApplyRevision()
+            assertTrue("live ownership must advance despite write failure", liveRevision > startupRevision)
+            val appliedConfig = appliedConfigSlot.captured
+
+            val staleWritten =
+                manager.confirmStartupSnapshot(
+                    config = staleConfig,
+                    identityHashHex = "identity-hash",
+                    expectedRevision = startupRevision,
+                )
+            assertFalse("older startup completion must not overwrite the live config", staleWritten)
+            verify(exactly = 0) {
+                ReticulumConfigSnapshot.write(context, staleConfig, "identity-hash")
+            }
+
+            every { ReticulumConfigSnapshot.write(any(), any(), any()) } returns true
+            assertTrue("subsequent successful write must repair persistence", manager.retryPersistLiveSnapshot())
+            assertEquals("retry must not disturb live ownership", liveRevision, manager.currentApplyRevision())
+            verify(exactly = 2) {
+                ReticulumConfigSnapshot.write(context, appliedConfig, null)
+            }
+        }
+
+    @Test
+    fun `conditional apply revalidates session before teardown and keeps backend running`() =
+        runTest {
+            val identity =
+                network.columba.app.data.db.entity.LocalIdentityEntity(
+                    identityHash = "aabbccdd",
+                    displayName = "Test",
+                    destinationHash = "11223344",
+                    filePath = "",
+                    createdTimestamp = 0L,
+                    lastUsedTimestamp = 0L,
+                    isActive = true,
+                )
+            val gate = CompletableDeferred<Unit>()
+            val entered = CompletableDeferred<Unit>()
+            coEvery { identityRepository.getActiveIdentitySync() } returns identity
+            coEvery { identityKeyProvider.getDecryptedKeyData("aabbccdd", any()) } coAnswers {
+                entered.complete(Unit)
+                gate.await()
+                Result.success(ByteArray(64))
+            }
+            var callActive = false
+            val job =
+                async {
+                    manager.applyInterfaceChangesIfAllowed(allow = { !callActive })
+                }
+            runCurrent()
+            entered.await()
+            callActive = true
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            val outcome = job.await()
+
+            assertEquals(InterfaceConfigManager.GuardedApplyOutcome.SKIPPED, outcome)
+            coVerify(exactly = 0) { rnsCore.shutdown() }
+            coVerify(exactly = 0) { rnsCore.initialize(any()) }
+            coVerify(exactly = 0) { settingsRepository.saveIsSharedInstance(any()) }
+            assertNextManagersStartedOnce()
+        }
+
+    @Test
+    fun `conditional apply forwards exact discovery values read for the restart`() =
+        runTest {
+            coEvery { settingsRepository.getAutoconnectDiscoveredCount() } returns 7
+            coEvery { settingsRepository.getAutoconnectInterfaceMode() } returns "wifi"
+            var reportedCount = -1
+            var reportedMode: String? = "missing"
+
+            val outcome =
+                manager.applyInterfaceChangesIfAllowed(
+                    allow = { true },
+                    onAppliedConfig = { count, mode ->
+                        reportedCount = count
+                        reportedMode = mode
+                    },
+                )
+
+            assertEquals(InterfaceConfigManager.GuardedApplyOutcome.APPLIED, outcome)
+            assertEquals(7, reportedCount)
+            assertEquals("wifi", reportedMode)
         }
 }

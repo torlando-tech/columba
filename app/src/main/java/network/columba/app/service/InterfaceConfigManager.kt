@@ -12,7 +12,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -34,12 +39,21 @@ import network.columba.app.service.manager.InterfaceTransportObserver
 import network.columba.app.startup.IdentityRestorationPolicy
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.UiMessageException
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
 data class PendingInterfaceChanges(
     val hasPendingChanges: Boolean = false,
     val interfaceIds: Set<Long> = emptySet(),
+)
+
+/** Completion event for an explicit [InterfaceConfigManager.applyInterfaceChanges]. */
+data class ApplyCompletion(
+    val revision: Long,
+    val success: Boolean,
+    val sequence: Long,
 )
 
 /**
@@ -84,6 +98,43 @@ class InterfaceConfigManager
             private const val KEY_PENDING_INTERFACE_IDS = "pending_interface_ids"
         }
 
+        private val applyMutex = Mutex()
+        private val snapshotMutex = Mutex()
+        private val applyRevision = AtomicLong(0)
+        private val pendingApplyRequests = AtomicInteger(0)
+        private val applyCompletionSequence = AtomicLong(0)
+
+        // Live configuration ownership vs. successful persistence. applyRevision
+        // advances whenever a config takes ownership of the running stack, even
+        // if the snapshot write fails; lastPersistedRevision tracks only writes
+        // that actually reached disk so a failed write can be safely retried.
+        private var lastLiveConfig: ReticulumConfig? = null
+        private var lastLiveIdentityHash: String? = null
+        private var lastPersistedRevision: Long = -1L
+
+        private val _applyCompletions = MutableSharedFlow<ApplyCompletion>(replay = 1, extraBufferCapacity = 16)
+        val applyCompletions: SharedFlow<ApplyCompletion> = _applyCompletions.asSharedFlow()
+
+        /** Monotonic sequence of completion events, used to ignore replay of already-observed events. */
+        fun currentApplyCompletionSequence(): Long = applyCompletionSequence.get()
+
+        private class TeardownGuard(val allow: suspend () -> Boolean) {
+            var denied: Boolean = false
+        }
+
+        enum class GuardedApplyOutcome {
+            APPLIED,
+            SKIPPED,
+            FAILED,
+        }
+
+        /**
+         * Version of the last confirmed live configuration. Captured before a
+         * startup initialize so a later successful apply (configured during the
+         * race) invalidates that startup's older snapshot write.
+         */
+        fun currentApplyRevision(): Long = applyRevision.get()
+
         /**
          * Apply pending interface configuration changes.
          *
@@ -103,10 +154,72 @@ class InterfaceConfigManager
          *   setter can save a newer value between that earlier read and this one.
          * @return Result indicating success or failure with error details
          */
-        @Suppress("CyclomaticComplexMethod", "LongMethod", "ThrowsCount") // Complex but necessary service restart orchestration; each throw carries its own localized UiMessage
         suspend fun applyInterfaceChanges(
             onServiceReady: (() -> Unit)? = null,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+        ): Result<Unit> {
+            pendingApplyRequests.incrementAndGet()
+            var outcome: Result<Unit> =
+                Result.failure(IllegalStateException("Interface config apply did not complete"))
+            try {
+                outcome = applyMutex.withLock {
+                    applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
+                }
+            } finally {
+                pendingApplyRequests.decrementAndGet()
+                _applyCompletions.tryEmit(
+                    ApplyCompletion(
+                        revision = applyRevision.get(),
+                        success = outcome.isSuccess,
+                        sequence = applyCompletionSequence.incrementAndGet(),
+                    ),
+                )
+            }
+            return outcome
+        }
+
+        /**
+         * Run a corrective apply only if [allow] still approves it while holding
+         * [applyMutex] and no other apply request is queued. [allow] is evaluated
+         * under the same lock immediately before the restart, so an explicit apply
+         * or active session starting during its probes cannot be missed.
+         */
+        suspend fun applyInterfaceChangesIfAllowed(
+            allow: suspend () -> Boolean,
+            onServiceReady: (() -> Unit)? = null,
+            onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+        ): GuardedApplyOutcome =
+            applyMutex.withLock {
+                if (pendingApplyRequests.get() > 0) {
+                    return@withLock GuardedApplyOutcome.SKIPPED
+                }
+                if (!allow()) {
+                    return@withLock GuardedApplyOutcome.SKIPPED
+                }
+                // An explicit apply may have requested the lock while allow() was
+                // probing; let that request win instead of restarting twice.
+                if (pendingApplyRequests.get() > 0) {
+                    return@withLock GuardedApplyOutcome.SKIPPED
+                }
+                val teardownGuard = TeardownGuard(allow)
+                val result =
+                    applyInterfaceChangesLocked(
+                        onServiceReady = onServiceReady,
+                        onAppliedConfig = onAppliedConfig,
+                        teardownGuard = teardownGuard,
+                    )
+                when {
+                    teardownGuard.denied -> GuardedApplyOutcome.SKIPPED
+                    result.isSuccess -> GuardedApplyOutcome.APPLIED
+                    else -> GuardedApplyOutcome.FAILED
+                }
+            }
+
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "ThrowsCount") // Complex but necessary service restart orchestration; each throw carries its own localized UiMessage
+        private suspend fun applyInterfaceChangesLocked(
+            onServiceReady: (() -> Unit)? = null,
+            onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+            teardownGuard: TeardownGuard? = null,
         ): Result<Unit> {
             // Apply flag lifecycle: set in Step 3, cleared HERE in finally. Keeping
             // the flag set across the whole apply (not just until initialize returns)
@@ -131,6 +244,8 @@ class InterfaceConfigManager
             }
             var outcome: Result<Unit> =
                 Result.failure(IllegalStateException("Interface config apply did not complete"))
+            var snapshotFailure: Throwable? = null
+            var guardDenied = false
             try {
                 withTimeout(APPLY_CHANGES_TIMEOUT_MS) {
                     Log.i(TAG, "==== Applying Interface Configuration Changes (Service Restart) ====")
@@ -185,6 +300,27 @@ class InterfaceConfigManager
                         "✓ Loaded ${rawEnabledInterfaces.size} enabled interface(s); " +
                             "${enabledInterfaces.size} active for transport=$transport",
                     )
+
+                    // Revalidate before setting our own apply flag: the guard checks
+                    // ConfigApplyFlagManager for a competing apply, so seeing our own
+                    // flag would falsely reject the corrective restart. Identity
+                    // resolution, manager stops, and database reads above can suspend
+                    // while a call or direct transfer starts; defer instead of
+                    // interrupting it. pendingApplyRequests catches an explicit apply
+                    // queued behind our lock during those probes.
+                    if (
+                        teardownGuard != null &&
+                        (pendingApplyRequests.get() > 0 || !teardownGuard.allow())
+                    ) {
+                        teardownGuard.denied = true
+                        Log.w(
+                            TAG,
+                            "Session activity or queued apply appeared before teardown — restoring managers and keeping backend running",
+                        )
+                        restoreAppComponentsAfterGuardDenial()
+                        guardDenied = true
+                        return@withTimeout
+                    }
 
                     // Step 3: Set flag to prevent ColumbaApplication from auto-initializing on service restart
                     // CRITICAL: Use commit() not apply() to ensure flag is written to disk BEFORE service starts
@@ -456,11 +592,20 @@ class InterfaceConfigManager
                     // field changed via Apply & Restart (e.g. shareInstanceHosting)
                     // silently reverts the next time the OS reaps and START_STICKY-
                     // restarts the :reticulum process from the stale snapshot.
-                    ReticulumConfigSnapshot.write(
-                        context = context,
-                        config = config,
-                        identityHashHex = activeIdentity?.identityHash,
-                    )
+                    val snapshotWritten = recordAppliedSnapshot(config, activeIdentity?.identityHash)
+                    if (!snapshotWritten) {
+                        // The new stack is live and owns the config revision, but
+                        // its startup snapshot did not reach disk. Keep the
+                        // best-effort post-init bookkeeping below so managers are
+                        // not left stopped; report failure at the end so callers
+                        // can retry persistence instead of believing headless
+                        // startup is safe.
+                        snapshotFailure =
+                            UiMessageException(
+                                UiMessage.Text(R.string.iface_apply_snapshot_failed),
+                            )
+                        Log.e(TAG, "Applied configuration snapshot write failed", snapshotFailure)
+                    }
 
                     // Persist shared instance status so the Settings UI banner reflects
                     // the actual transport mode. This is the same check performed in
@@ -476,6 +621,12 @@ class InterfaceConfigManager
 
                     Unit // Hint inference: function return is Result<Unit>.
                 } // withTimeout — wraps ONLY the critical-path RNS restart (Steps 1-9, onServiceReady fires inside).
+                if (guardDenied) {
+                    // Not an applied restart; applyInterfaceChangesIfAllowed reads
+                    // the guard's denied flag to return SKIPPED. Managers were
+                    // already restored above; skip post-init bookkeeping.
+                    return Result.success(Unit)
+                }
                 // Post-init bookkeeping (Steps 10-12) runs outside the timeout: by
                 // this point RNS is up and the user-facing apply has succeeded.
                 // Identity restoration on devices with thousands of stored peers
@@ -563,8 +714,12 @@ class InterfaceConfigManager
 
                 cancellation?.let { throw it }
 
-                Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
-                outcome = Result.success(Unit)
+                if (snapshotFailure != null) {
+                    outcome = Result.failure(snapshotFailure)
+                } else {
+                    Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
+                    outcome = Result.success(Unit)
+                }
             } catch (e: TimeoutCancellationException) {
                 outcome = Result.failure(e)
             } catch (e: CancellationException) {
@@ -586,6 +741,107 @@ class InterfaceConfigManager
             }
             return outcome
         }
+
+        private suspend fun recordAppliedSnapshot(config: ReticulumConfig, identityHashHex: String?): Boolean =
+            snapshotMutex.withLock {
+                // Advance live ownership before writing so a stale startup
+                // confirmation waiting on this mutex sees the newer live config
+                // and skips — even when this write fails.
+                val revision = applyRevision.incrementAndGet()
+                lastLiveConfig = config
+                lastLiveIdentityHash = identityHashHex
+                val persisted =
+                    ReticulumConfigSnapshot.write(
+                        context = context,
+                        config = config,
+                        identityHashHex = identityHashHex,
+                    )
+                if (persisted) lastPersistedRevision = revision
+                persisted
+            }
+
+        private suspend fun restoreAppComponentsAfterGuardDenial() {
+            withContext(NonCancellable) {
+                try {
+                    messageCollector.startCollecting()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error resuming message collector after guard denial", e)
+                }
+                try {
+                    autoAnnounceManager.start()
+                    identityResolutionManager.start(applicationScope)
+                    propagationNodeManager.start()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error resuming managers after guard denial", e)
+                }
+            }
+        }
+
+        /**
+         * Publish the cold-start config only if no newer Apply & Restart
+         * confirmed a live configuration since [expectedRevision] was read.
+         * Returns true when the snapshot was written.
+         */
+        suspend fun confirmStartupSnapshot(
+            config: ReticulumConfig,
+            identityHashHex: String?,
+            expectedRevision: Long,
+        ): Boolean =
+            snapshotMutex.withLock {
+                if (expectedRevision != applyRevision.get()) {
+                    Log.w(
+                        TAG,
+                        "Skipping stale startup snapshot write (revision $expectedRevision -> ${applyRevision.get()})",
+                    )
+                    return@withLock false
+                }
+                // Advance ownership before persistence so an older completion
+                // with the same captured revision cannot overwrite this live
+                // config after a failed write.
+                val revision = applyRevision.incrementAndGet()
+                lastLiveConfig = config
+                lastLiveIdentityHash = identityHashHex
+                val persisted =
+                    ReticulumConfigSnapshot.write(
+                        context = context,
+                        config = config,
+                        identityHashHex = identityHashHex,
+                    )
+                if (persisted) {
+                    lastPersistedRevision = revision
+                } else {
+                    Log.w(
+                        TAG,
+                        "Startup snapshot persistence failed; live config revision ownership retained",
+                    )
+                }
+                persisted
+            }
+
+        /**
+         * Safely retry persisting the last live config if its snapshot write
+         * failed or is still behind the current live ownership revision. Uses
+         * the latest live owner, so a stale caller cannot resurrect an older
+         * config; a successful write repairs headless startup.
+         */
+        suspend fun retryPersistLiveSnapshot(): Boolean =
+            snapshotMutex.withLock {
+                val config = lastLiveConfig ?: return@withLock false
+                val revision = applyRevision.get()
+                if (lastPersistedRevision == revision) return@withLock true
+                val persisted =
+                    ReticulumConfigSnapshot.write(
+                        context = context,
+                        config = config,
+                        identityHashHex = lastLiveIdentityHash,
+                    )
+                if (persisted) {
+                    lastPersistedRevision = revision
+                } else {
+                    Log.w(TAG, "Retry of live config snapshot persistence failed")
+                }
+                persisted
+            }
 
         /**
          * Check if Reticulum is currently running and ready.

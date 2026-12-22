@@ -47,6 +47,7 @@ import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.rns.api.model.ReceivedMessage
 import network.columba.app.rns.api.model.ReceivedPacket
 import network.columba.app.rns.api.model.ReticulumConfig
+import network.columba.app.rns.api.model.hasEquivalentInterfacesTo
 import network.columba.app.rns.api.model.VoiceCallState
 import network.columba.app.rns.api.util.AppDataParser
 import network.columba.app.rns.api.util.Aspects
@@ -638,11 +639,21 @@ class NativeRnsBackendImpl(
         withContext(Dispatchers.IO) {
             lifecycleMutex.withLock {
                 if (_networkStatus.value is NetworkStatus.READY && reticulum != null) {
-                    // Lost a race with the other initializer (UI vs. service self-init):
-                    // the stack is already up, so this is a no-op — same contract as
-                    // PythonRnsRuntime.start() and what BackendInitializer documents.
-                    Log.i(TAG, "initialize() called while already running — ignoring")
-                    Result.success(Unit)
+                    // Lost a race with the other initializer (UI vs. service
+                    // self-init). A coincident request is a no-op; a different
+                    // effective interface config must NOT report success, or
+                    // the caller publishes a snapshot the running stack did not
+                    // apply. Reconcile through the apply path (shutdown+restart).
+                    if (!config.hasEquivalentInterfacesTo(NativeInterfaceFactory.currentAppliedInterfaces())) {
+                        Log.w(
+                            TAG,
+                            "initialize() called while already running with different interfaces — rejecting",
+                        )
+                        Result.failure(RnsException(RnsError.RunningConfigConflict))
+                    } else {
+                        Log.i(TAG, "initialize() called while already running with matching interfaces — ignoring")
+                        Result.success(Unit)
+                    }
                 } else {
                     initializeLocked(config)
                 }
@@ -1440,6 +1451,24 @@ class NativeRnsBackendImpl(
             readPropagationState(r)
         }
 
+    override suspend fun hasActiveTransfers(): Result<Boolean> =
+        try {
+            val r = router ?: return Result.success(false)
+            val propagationActive =
+                r.propagationTransferState !=
+                    network.reticulum.lxmf.LXMRouter.PropagationTransferState.COMPLETE &&
+                    r.propagationTransferState !=
+                    network.reticulum.lxmf.LXMRouter.PropagationTransferState.IDLE
+            val pendingOutbound = r.pendingOutboundCount() > 0
+            val pendingWork = hasActiveLxmfResourceWork(r)
+            Result.success(propagationActive || pendingOutbound || pendingWork)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to determine active LXMF transfers", e)
+            Result.failure(e)
+        }
+
     /**
      * Cancel an in-flight propagation sync.
      *
@@ -1469,6 +1498,49 @@ class NativeRnsBackendImpl(
             progress = r.propagationTransferProgress.toFloat(),
             messagesReceived = r.propagationTransferLastResult,
         )
+
+    /**
+     * Inspect LXMF-kt's tracked resource/link work that is not exposed through
+     * its public router surface. Pinned LXMF-kt v0.0.15 keeps active direct
+     * Resources on links and pending resources inside LXMRouter; a reflection
+     * failure propagates as an unknown probe (callers defer a restart rather
+     * than assuming idle). This is service-side state on the same process as
+     * [router].
+     */
+    private fun hasActiveLxmfResourceWork(r: network.reticulum.lxmf.LXMRouter): Boolean {
+        val pendingInbound = nonEmptyValue(privateFieldValue(r, "pendingInbound"))
+        val pendingResources = nonEmptyValue(privateFieldValue(r, "pendingResources"))
+        val pendingLinkEstablishments = nonEmptyValue(privateFieldValue(r, "pendingLinkEstablishments"))
+        val directLinks = linkMapHasActiveResources(privateFieldValue(r, "directLinks"))
+        val backchannelLinks = linkMapHasActiveResources(privateFieldValue(r, "backchannelLinks"))
+        return pendingInbound ||
+            pendingResources ||
+            pendingLinkEstablishments ||
+            directLinks ||
+            backchannelLinks
+    }
+
+    private fun linkMapHasActiveResources(value: Any?): Boolean {
+        val links = value as? Map<*, *> ?: return false
+        return links.values.any { link ->
+            link != null &&
+                (nonEmptyValue(privateFieldValue(link, "incomingResources")) ||
+                    nonEmptyValue(privateFieldValue(link, "outgoingResources")))
+        }
+    }
+
+    private fun nonEmptyValue(value: Any?): Boolean =
+        when (value) {
+            is Collection<*> -> value.isNotEmpty()
+            is Map<*, *> -> value.isNotEmpty()
+            else -> false
+        }
+
+    private fun privateFieldValue(instance: Any, fieldName: String): Any? {
+        val field = instance.javaClass.getDeclaredField(fieldName)
+        field.isAccessible = true
+        return field.get(instance)
+    }
 
     /**
      * Spawn a coroutine that polls `propagationTransferState` while the sync
@@ -2350,6 +2422,7 @@ class NativeRnsBackendImpl(
                 tech.torlando.lxst.core.CallCoordinator
                     .getInstance()
             val callState = coordinator.callState.value
+            val voiceStatus = callState.toApiCallState().toVoiceStatus()
             val isMuted = coordinator.isMuted.value
             val remoteIdentity = coordinator.remoteIdentity.value
 
@@ -2360,7 +2433,7 @@ class NativeRnsBackendImpl(
                 is tech.torlando.lxst.core.CallState.Rejected,
                 ->
                     VoiceCallState(
-                        status = callState::class.simpleName?.lowercase() ?: "idle",
+                        status = voiceStatus,
                         isActive = false,
                         isMuted = isMuted,
                         remoteIdentity = remoteIdentity,
@@ -2371,7 +2444,7 @@ class NativeRnsBackendImpl(
                 is tech.torlando.lxst.core.CallState.Incoming,
                 ->
                     VoiceCallState(
-                        status = callState::class.simpleName?.lowercase() ?: "connecting",
+                        status = voiceStatus,
                         isActive = false,
                         isMuted = isMuted,
                         remoteIdentity = remoteIdentity,
@@ -2379,7 +2452,7 @@ class NativeRnsBackendImpl(
                     )
                 is tech.torlando.lxst.core.CallState.Active ->
                     VoiceCallState(
-                        status = "active",
+                        status = voiceStatus,
                         isActive = true,
                         isMuted = isMuted,
                         remoteIdentity = remoteIdentity,

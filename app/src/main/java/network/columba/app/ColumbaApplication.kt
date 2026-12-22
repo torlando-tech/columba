@@ -15,6 +15,8 @@ import network.columba.app.data.repository.ConversationRepository
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
+import network.columba.app.rns.api.RnsError
+import network.columba.app.rns.api.RnsException
 import network.columba.app.rns.api.model.LogLevel
 import network.columba.app.rns.api.model.ReticulumConfig
 import network.columba.app.rns.api.RnsCore
@@ -22,6 +24,7 @@ import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.security.AppLockController
 import network.columba.app.service.IdentityResolutionManager
+import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.service.MessageCollector
 import network.columba.app.service.PropagationNodeManager
 import network.columba.app.service.SharedInstanceStatus
@@ -30,6 +33,7 @@ import network.columba.app.startup.ConfigApplyFlagManager
 import network.columba.app.startup.IdentityRestorationPolicy
 import network.columba.app.startup.ServiceIdentityVerifier
 import network.columba.app.startup.StartupConfigLoader
+import network.columba.app.startup.StartupConfigReconciler
 import network.columba.app.startup.StartupPeerIdentityRestorer
 import network.columba.app.telemetry.CrashReporter
 import network.columba.app.telemetry.CrashReporterProvider
@@ -74,6 +78,12 @@ class ColumbaApplication : Application() {
 
     @Inject
     lateinit var configApplyFlagManager: ConfigApplyFlagManager
+
+    @Inject
+    lateinit var interfaceConfigManager: InterfaceConfigManager
+
+    @Inject
+    lateinit var startupConfigReconciler: StartupConfigReconciler
 
     @Inject
     lateinit var serviceIdentityVerifier: ServiceIdentityVerifier
@@ -141,6 +151,12 @@ class ColumbaApplication : Application() {
     // Uses Dispatchers.Default for background initialization (no main-thread work needed)
     // SupervisorJob ensures failures don't crash the entire app
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Ensures at most one corrective startup reconciliation loop starts per process startup. */
+    @Volatile private var startupConflictReconciliationStarted = false
+
+    /** True once startup reconciliation reached a terminal outcome (not merely deferred). */
+    @Volatile private var startupConflictReconciled = false
 
     // Build-time-swappable crash reporter. The `sentry` flavor binds a Sentry-backed
     // implementation; `noSentry` binds a no-op (the SDK is stripped from that APK).
@@ -527,6 +543,10 @@ class ColumbaApplication : Application() {
                 // Service is SHUTDOWN or ERROR - need to initialize
                 android.util.Log.d("ColumbaApplication", "Service needs initialization (status: $currentStatus)")
 
+                // Capture before loading startup config so any apply that finishes
+                // while config is being read makes this startup write stale.
+                val startupApplyRevision = interfaceConfigManager.currentApplyRevision()
+
                 // Load all configuration from database in parallel for faster startup
                 android.util.Log.d("ColumbaApplication", "Loading configuration from database (parallel)...")
                 val startupConfig = startupConfigLoader.loadConfig()
@@ -654,15 +674,34 @@ class ColumbaApplication : Application() {
                         // path where the backend outlived a settings change.
                         applySavedIncomingMessageSizeLimit()
 
-                        // A.10 follow-up: persist a sanitized snapshot so :reticulum can
-                        // self-init after OOM/force-stop restart when UI isn't around to
-                        // drive initialize(). Identity key is intentionally stripped — the
-                        // reader decrypts it on demand via Keystore + IdentityKeyProvider.
-                        network.columba.app.rns.host.persistence.ReticulumConfigSnapshot.write(
-                            context = this@ColumbaApplication,
-                            config = config,
-                            identityHashHex = activeIdentity?.identityHash,
-                        )
+                        // Publish a sanitized snapshot so :reticulum can self-init after
+                        // OOM/force-stop restart when UI isn't around. Versioned against
+                        // successful Apply & Restart so a newer live config wins if the
+                        // two paths overlap; identity key is stripped for on-demand decrypt.
+                        val snapshotWritten =
+                            interfaceConfigManager.confirmStartupSnapshot(
+                                config = config,
+                                identityHashHex = activeIdentity?.identityHash,
+                                expectedRevision = startupApplyRevision,
+                            )
+                        if (!snapshotWritten) {
+                            android.util.Log.w(
+                                "ColumbaApplication",
+                                "Startup snapshot skipped — a newer applied configuration owns the snapshot",
+                            )
+                            val repaired = interfaceConfigManager.retryPersistLiveSnapshot()
+                            if (repaired) {
+                                android.util.Log.i(
+                                    "ColumbaApplication",
+                                    "Live configuration snapshot repaired after startup persistence check",
+                                )
+                            } else {
+                                android.util.Log.w(
+                                    "ColumbaApplication",
+                                    "Live configuration snapshot still unpersisted after startup persistence check",
+                                )
+                            }
+                        }
 
                         // Persist shared instance status so the Settings UI banner reflects
                         // the actual transport mode. Without this write the
@@ -692,19 +731,11 @@ class ColumbaApplication : Application() {
                         // race it. The baseline is the raw DataStore values startup
                         // read BEFORE initialize (the values the config was built
                         // from). Best-effort: must not fail startup.
-                        runCatching {
-                            val stillUnchanged = settingsRepository
-                                .clearPendingDiscoveryRestartIfUnchanged(
-                                    countAtStart = autoconnectCountAtStart,
-                                    modeAtStart = autoconnectModeAtStart,
-                                )
-                            if (!stillUnchanged) {
-                                android.util.Log.d(
-                                    "ColumbaApplication",
-                                    "Cold-start init applied but a newer discovery change is pending; keeping Apply visible",
-                                )
-                            }
-                        }
+                        clearPendingDiscoveryRestartIfUnchanged(
+                            countAtStart = autoconnectCountAtStart,
+                            modeAtStart = autoconnectModeAtStart,
+                            context = "Cold-start init applied",
+                        )
 
                         // networkStatus.collect (set up earlier) already pushes
                         // ACTION_UPDATE_NOTIFICATION when status transitions to READY, so no
@@ -713,52 +744,7 @@ class ColumbaApplication : Application() {
                         // Battery optimization exemption is now handled in OnboardingPagerScreen
                         // for new users, and via Settings for existing users
 
-                        // Ensure identity is registered in Room database.
-                        // On the native path, the identity exists only in reticulum-kt's memory —
-                        // Columba's Room DB needs it for conversations, messages, and contacts.
-                        applicationScope.launch(Dispatchers.IO) {
-                            try {
-                                val existingActive = identityRepository.getActiveIdentitySync()
-                                if (existingActive != null) {
-                                    android.util.Log.d("ColumbaApplication", "Active identity already in Room: ${existingActive.identityHash.take(8)}")
-                                } else {
-                                    // No active identity in Room — create one from the native stack
-                                    val identity = rnsLxmf.getLxmfIdentity().getOrNull()
-                                    val destination = rnsLxmf.getLxmfDestination().getOrNull()
-                                    val idHash = identity?.hash?.let { HexCodec.encode(it) }
-                                    val destHash = destination?.hash?.let { HexCodec.encode(it) }
-
-                                    if (idHash != null && destHash != null) {
-                                        // Get the full 64-byte keypair directly from the protocol
-                                        // (bypasses the Columba model which only carries 32-byte sigPrv)
-                                        val keyData = rnsCore.getFullIdentityKey()
-
-                                        val result =
-                                            identityRepository.createIdentity(
-                                                identityHash = idHash,
-                                                displayName = displayName ?: "Anonymous Peer",
-                                                destinationHash = destHash,
-                                                filePath = "", // No raw file on native path
-                                                keyData = keyData,
-                                            )
-                                        if (result.isSuccess) {
-                                            identityRepository.switchActiveIdentity(idHash)
-                                            android.util.Log.i(
-                                                "ColumbaApplication",
-                                                "Created active identity in Room: ${idHash.take(8)} (key encrypted: ${keyData != null})",
-                                            )
-                                        } else {
-                                            android.util.Log.e("ColumbaApplication", "Failed to create identity in Room: ${result.exceptionOrNull()}")
-                                        }
-                                    } else {
-                                        // Fallback: try legacy file-based migration
-                                        identityRepository.migrateDefaultIdentityIfNeeded(idHash, destHash)
-                                    }
-                                }
-                            } catch (e: Exception) {
-                                android.util.Log.e("ColumbaApplication", "Error ensuring identity in Room", e)
-                            }
-                        }
+                        ensureIdentityRegisteredInRoom(displayName)
 
                         restorePeerIdentities(rnsCore)
 
@@ -773,7 +759,23 @@ class ColumbaApplication : Application() {
                             "MessageCollector, AutoAnnounceManager, IdentityResolutionManager, PropagationNodeManager, TelemetryCollectorManager started",
                         )
                     }.onFailure { error ->
-                        android.util.Log.e("ColumbaApplication", "Failed to initialize Reticulum: ${error.message}", error)
+                        if (error.isRunningConfigConflict()) {
+                            if (startupConflictReconciliationStarted) {
+                                android.util.Log.w(
+                                    "ColumbaApplication",
+                                    "Startup conflict reconciliation already started this process — not retrying",
+                                )
+                            } else {
+                                startupConflictReconciliationStarted = true
+                                handleStartupConfigConflict(
+                                    autoconnectCountAtStart = autoconnectCountAtStart,
+                                    autoconnectModeAtStart = autoconnectModeAtStart,
+                                    startupApplyRevision = startupApplyRevision,
+                                )
+                            }
+                        } else {
+                            android.util.Log.e("ColumbaApplication", "Failed to initialize Reticulum: ${error.message}", error)
+                        }
                     }
             } catch (e: Exception) {
                 android.util.Log.e("ColumbaApplication", "Failed to bind to ReticulumService", e)
@@ -799,6 +801,236 @@ class ColumbaApplication : Application() {
                 android.util.Log.e("ColumbaApplication", "Error shutting down Reticulum", e)
             }
             // unbindService() was a legacy no-op on the kotlin backend
+        }
+    }
+
+    private fun Throwable.isRunningConfigConflict(): Boolean =
+        (this as? RnsException)?.error is RnsError.RunningConfigConflict
+
+    private suspend fun handleStartupConfigConflict(
+        autoconnectCountAtStart: Int,
+        autoconnectModeAtStart: String?,
+        startupApplyRevision: Long,
+    ) {
+        var appliedDiscoveryReported = false
+        var appliedDiscoveryCount = autoconnectCountAtStart
+        var appliedDiscoveryMode = autoconnectModeAtStart
+        val onAppliedConfig: (Int, String?) -> Unit = { count, mode ->
+            appliedDiscoveryReported = true
+            appliedDiscoveryCount = count
+            appliedDiscoveryMode = mode
+        }
+        val outcome =
+            startupConfigReconciler.reconcile(
+                expectedRevision = startupApplyRevision,
+                onAppliedConfig = onAppliedConfig,
+            )
+        when (outcome) {
+            StartupConfigReconciler.Outcome.APPLIED ->
+                finishReconciliation(
+                    finalOutcome = outcome,
+                    appliedDiscoveryReported = true,
+                    appliedDiscoveryCount = appliedDiscoveryCount,
+                    appliedDiscoveryMode = appliedDiscoveryMode,
+                )
+            StartupConfigReconciler.Outcome.SKIPPED_NEWER_APPLY -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(outcome)
+            }
+            StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION -> {
+                // Keep the call/transfer alive; start app collectors so the app is usable
+                // with the running stack. Do NOT publish the conflicting startup config.
+                android.util.Log.w(
+                    "ColumbaApplication",
+                    "Startup config mismatch deferred during active session — keeping running stack",
+                )
+                startCollectorsForDeferredStartupConflict()
+                val finalOutcome =
+                    startupConfigReconciler.reconcileDeferred(
+                        expectedRevision = startupApplyRevision,
+                        onAppliedConfig = onAppliedConfig,
+                    )
+                finishReconciliation(
+                    finalOutcome = finalOutcome,
+                    appliedDiscoveryReported = appliedDiscoveryReported,
+                    appliedDiscoveryCount = appliedDiscoveryCount,
+                    appliedDiscoveryMode = appliedDiscoveryMode,
+                )
+            }
+            StartupConfigReconciler.Outcome.SKIPPED_APPLY_IN_PROGRESS -> {
+                android.util.Log.i(
+                    "ColumbaApplication",
+                    "Explicit config apply in progress — waiting for its completion before reconsidering",
+                )
+                val finalOutcome =
+                    startupConfigReconciler.reconcileDeferred(
+                        expectedRevision = startupApplyRevision,
+                        onAppliedConfig = onAppliedConfig,
+                    )
+                finishReconciliation(
+                    finalOutcome = finalOutcome,
+                    appliedDiscoveryReported = appliedDiscoveryReported,
+                    appliedDiscoveryCount = appliedDiscoveryCount,
+                    appliedDiscoveryMode = appliedDiscoveryMode,
+                )
+            }
+            StartupConfigReconciler.Outcome.FAILED -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(outcome)
+            }
+        }
+    }
+
+    private suspend fun finishReconciliation(
+        finalOutcome: StartupConfigReconciler.Outcome,
+        appliedDiscoveryReported: Boolean,
+        appliedDiscoveryCount: Int,
+        appliedDiscoveryMode: String?,
+    ) {
+        when (finalOutcome) {
+            StartupConfigReconciler.Outcome.APPLIED -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(finalOutcome)
+                clearPendingDiscoveryRestartIfUnchanged(
+                    countAtStart = appliedDiscoveryCount,
+                    modeAtStart = appliedDiscoveryMode,
+                    context = "Corrective startup apply completed",
+                )
+                ensureIdentityRegisteredInRoom(null)
+            }
+            StartupConfigReconciler.Outcome.SKIPPED_NEWER_APPLY -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(finalOutcome)
+            }
+            StartupConfigReconciler.Outcome.FAILED -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(finalOutcome)
+            }
+            StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION,
+            StartupConfigReconciler.Outcome.SKIPPED_APPLY_IN_PROGRESS,
+            -> {
+                // Bounded attempts exhausted while still deferred; leave the pending
+                // correction unresolved rather than claiming reconciliation completed.
+                android.util.Log.w(
+                    "ColumbaApplication",
+                    "Startup config reconciliation still deferred after bounded attempts — keeping running stack",
+                )
+            }
+        }
+        if (appliedDiscoveryReported && finalOutcome != StartupConfigReconciler.Outcome.APPLIED) {
+            android.util.Log.w(
+                "ColumbaApplication",
+                "Corrective apply reported discovery values before failing; keeping startup discovery baseline",
+            )
+        }
+    }
+
+    private suspend fun logTerminalOutcome(outcome: StartupConfigReconciler.Outcome) {
+        when (outcome) {
+            StartupConfigReconciler.Outcome.APPLIED ->
+                android.util.Log.i("ColumbaApplication", "Startup config reconciled via corrective apply")
+            StartupConfigReconciler.Outcome.SKIPPED_NEWER_APPLY ->
+                android.util.Log.i(
+                    "ColumbaApplication",
+                    "A newer successful apply already owns the startup snapshot — skipping corrective apply",
+                )
+            StartupConfigReconciler.Outcome.FAILED ->
+                android.util.Log.e(
+                    "ColumbaApplication",
+                    "Corrective apply for startup config conflict failed — backend may already be shut down",
+                )
+            StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION,
+            StartupConfigReconciler.Outcome.SKIPPED_APPLY_IN_PROGRESS,
+            -> android.util.Log.w("ColumbaApplication", "Startup reconciliation deferred ($outcome)")
+        }
+    }
+
+    private suspend fun startCollectorsForDeferredStartupConflict() {
+        applySavedIncomingMessageSizeLimit()
+        try {
+            SharedInstanceStatus.persist(rnsTransportAdmin, settingsRepository)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ColumbaApplication", "Failed to persist shared instance status", e)
+        }
+        restorePeerIdentities(rnsCore)
+        messageCollector.startCollecting()
+        autoAnnounceManager.start()
+        identityResolutionManager.start(applicationScope)
+        propagationNodeManager.start()
+        telemetryCollectorManager.start()
+    }
+
+    private suspend fun clearPendingDiscoveryRestartIfUnchanged(
+        countAtStart: Int,
+        modeAtStart: String?,
+        context: String,
+    ) {
+        try {
+            val stillUnchanged =
+                settingsRepository.clearPendingDiscoveryRestartIfUnchanged(
+                    countAtStart = countAtStart,
+                    modeAtStart = modeAtStart,
+                )
+            if (!stillUnchanged) {
+                android.util.Log.d(
+                    "ColumbaApplication",
+                    "$context but a newer discovery change is pending; keeping Apply visible",
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ColumbaApplication", "$context — failed to clear pending discovery flag", e)
+        }
+    }
+
+    private fun ensureIdentityRegisteredInRoom(displayName: String?) {
+        // On the native path, the identity exists only in reticulum-kt's memory —
+        // Columba's Room DB needs it for conversations, messages, and contacts.
+        applicationScope.launch(Dispatchers.IO) {
+            try {
+                val existingActive = identityRepository.getActiveIdentitySync()
+                if (existingActive != null) {
+                    android.util.Log.d("ColumbaApplication", "Active identity already in Room: ${existingActive.identityHash.take(8)}")
+                } else {
+                    // No active identity in Room — create one from the native stack
+                    val identity = rnsLxmf.getLxmfIdentity().getOrNull()
+                    val destination = rnsLxmf.getLxmfDestination().getOrNull()
+                    val idHash = identity?.hash?.let { HexCodec.encode(it) }
+                    val destHash = destination?.hash?.let { HexCodec.encode(it) }
+
+                    if (idHash != null && destHash != null) {
+                        // Get the full 64-byte keypair directly from the protocol
+                        // (bypasses the Columba model which only carries 32-byte sigPrv)
+                        val keyData = rnsCore.getFullIdentityKey()
+
+                        val result =
+                            identityRepository.createIdentity(
+                                identityHash = idHash,
+                                displayName = displayName ?: "Anonymous Peer",
+                                destinationHash = destHash,
+                                filePath = "", // No raw file on native path
+                                keyData = keyData,
+                            )
+                        if (result.isSuccess) {
+                            identityRepository.switchActiveIdentity(idHash)
+                            android.util.Log.i(
+                                "ColumbaApplication",
+                                "Created active identity in Room: ${idHash.take(8)} (key encrypted: ${keyData != null})",
+                            )
+                        } else {
+                            android.util.Log.e("ColumbaApplication", "Failed to create identity in Room: ${result.exceptionOrNull()}")
+                        }
+                    } else {
+                        // Fallback: try legacy file-based migration
+                        identityRepository.migrateDefaultIdentityIfNeeded(idHash, destHash)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ColumbaApplication", "Error ensuring identity in Room", e)
+            }
         }
     }
 

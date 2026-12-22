@@ -105,6 +105,12 @@ class RnsErrorTest {
     fun `CallManagerNotInitialized is a singleton`() {
         assertSame(RnsError.CallManagerNotInitialized, RnsError.CallManagerNotInitialized)
     }
+    @Test
+    fun `RunningConfigConflict is a singleton and describes the mismatch`() {
+        assertSame(RnsError.RunningConfigConflict, RnsError.RunningConfigConflict)
+        val ex = RnsException(RnsError.RunningConfigConflict)
+        assertTrue("different interface configuration" in ex.message!!)
+    }
 
     @Test
     fun `RnsException describes CallManagerNotInitialized`() {

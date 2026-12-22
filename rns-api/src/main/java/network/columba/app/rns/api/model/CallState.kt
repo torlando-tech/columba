@@ -91,6 +91,24 @@ sealed class CallState : Parcelable {
         }
     }
 
+    /**
+     * Stable lowercase status consumed by [VoiceCallState.status].
+     *
+     * Mapped explicitly per concrete state so R8 class-name renaming in
+     * minified builds cannot change the value.
+     */
+    fun toVoiceStatus(): String =
+        when (this) {
+            is Idle -> "idle"
+            is Connecting -> "connecting"
+            is Ringing -> "ringing"
+            is Incoming -> "incoming"
+            is Active -> "active"
+            is Busy -> "busy"
+            is Rejected -> "rejected"
+            is Ended -> "ended"
+        }
+
     companion object {
         private const val TAG_IDLE = 0
         private const val TAG_CONNECTING = 1

@@ -413,6 +413,15 @@ class PythonRnsLxmf(
     private fun PyObject.isPythonNone(): Boolean =
         runCatching { repr() == "None" }.getOrDefault(false)
 
+    private fun PyObject?.hasEntries(): Boolean {
+        val value = this?.takeUnless { it.isPythonNone() } ?: return false
+        val length =
+            Python.getInstance().builtins
+                .callAttr("len", value)
+                .toJava(Int::class.javaObjectType) ?: 0
+        return length > 0
+    }
+
     private fun incomingTransferProgress(): Flow<TransferProgressUpdate> = flow {
         val previous = LinkedHashMap<String, TransferProgressUpdate>()
         while (kotlin.coroutines.coroutineContext.isActive) {
@@ -723,6 +732,27 @@ class PythonRnsLxmf(
         pyResult {
             val router = runtime.lxmRouter ?: return@pyResult PropagationState.IDLE
             readPropagationState(router).also { _propagationStateFlow.tryEmit(it) }
+        }
+
+    override suspend fun hasActiveTransfers(): Result<Boolean> =
+        pyResult {
+            val router = runtime.lxmRouter ?: return@pyResult false
+            val propagationState = readPropagationState(router).state
+            val propagationActive =
+                propagationState != PropagationState.STATE_IDLE &&
+                    propagationState != PropagationState.STATE_COMPLETE
+            val pendingOutbound = router["pending_outbound"].hasEntries()
+            val pendingInbound = router["pending_inbound"].hasEntries()
+            val pendingDeferred = router["pending_deferred_stamps"].hasEntries()
+            val processingInbound =
+                router["processing_inbound"]?.toJava(Boolean::class.javaObjectType) == true
+            val inboundResources = router.callAttr("inbound_resources").hasEntries()
+            propagationActive ||
+                pendingOutbound ||
+                pendingInbound ||
+                pendingDeferred ||
+                processingInbound ||
+                inboundResources
         }
 
     /**

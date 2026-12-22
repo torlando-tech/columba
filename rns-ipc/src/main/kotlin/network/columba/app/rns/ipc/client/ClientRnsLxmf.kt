@@ -233,6 +233,11 @@ internal class ClientRnsLxmf(
         Unit
     }
 
+    override suspend fun hasActiveTransfers(): Result<Boolean> = runCatching {
+        awaitResult { cb -> remote.hasActiveTransfers(cb) }
+            .getBoolean(BundleKeys.ACTIVE_TRANSFERS)
+    }
+
     private val propagationShared = MutableSharedFlow<PropagationState>(extraBufferCapacity = 16)
 
     init {

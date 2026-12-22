@@ -47,6 +47,7 @@ internal object RNodeRecoveryHelper {
         runningInterfaces: java.util.concurrent.ConcurrentHashMap<String, network.reticulum.interfaces.Interface>,
         onStopInterface: (String) -> Unit,
         onStartInterface: (InterfaceConfig) -> Unit,
+        isStillDesired: () -> Boolean = { true },
     ) {
         val existing = rnodeRecoveryJobs[config.name]
         if (existing != null && existing.isActive) return
@@ -55,23 +56,27 @@ internal object RNodeRecoveryHelper {
             scope.launch(Dispatchers.IO) {
                 try {
                     while (isActive) {
+                        if (!isStillDesired()) return@launch
                         val current = runningInterfaces[config.name]
                         if (current?.online?.value == true) return@launch
 
                         if (current != null) {
                             onStopInterface(config.name)
                         }
+                        if (!isStillDesired()) return@launch
 
                         Log.i(TAG, "Recovering RNode interface: ${config.name}")
                         onStartInterface(config)
 
                         var waitedMs = 0L
                         while (waitedMs < RNODE_RECOVERY_ATTEMPT_WINDOW_MS && isActive) {
+                            if (!isStillDesired()) return@launch
                             val iface = runningInterfaces[config.name]
                             if (iface?.online?.value == true) return@launch
                             kotlinx.coroutines.delay(500)
                             waitedMs += 500
                         }
+                        if (!isStillDesired()) return@launch
 
                         Log.w(TAG, "RNode recovery attempt did not come online yet: ${config.name}; retrying")
                         kotlinx.coroutines.delay(RNODE_RECOVERY_RETRY_MS)

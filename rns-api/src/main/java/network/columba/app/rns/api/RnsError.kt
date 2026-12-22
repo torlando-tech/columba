@@ -131,6 +131,17 @@ sealed class RnsError : Parcelable {
         }
     }
     /**
+     * The backend is already running a different effective interface
+     * configuration. `initialize()` must not report success for the ignored
+     * request: callers use this error to avoid publishing a stale snapshot and
+     * to reconcile through the supported apply path.
+     */
+    data object RunningConfigConflict : RnsError() {
+        override fun writeToParcel(parcel: Parcel, flags: Int) {
+            parcel.writeInt(TAG_RUNNING_CONFIG_CONFLICT)
+        }
+    }
+    /**
      * NomadNet page request couldn't reach the destination or the
      * destination returned a 404-equivalent. [destHash] is the target
      * destination's hex hash; [path] is the requested page path
@@ -200,6 +211,7 @@ sealed class RnsError : Parcelable {
         private const val TAG_NOMADNET_REQUEST_DENIED = 7
         private const val TAG_NOMADNET_RESPONSE_TOO_LARGE = 8
         private const val TAG_CALL_MANAGER_NOT_INITIALIZED = 9
+        private const val TAG_RUNNING_CONFIG_CONFLICT = 10
 
         @JvmField
         val CREATOR: Parcelable.Creator<RnsError> = object : Parcelable.Creator<RnsError> {
@@ -220,6 +232,7 @@ sealed class RnsError : Parcelable {
                         parcel.readLong(),
                     )
                     TAG_CALL_MANAGER_NOT_INITIALIZED -> CallManagerNotInitialized
+                    TAG_RUNNING_CONFIG_CONFLICT -> RunningConfigConflict
                     else -> error("Unknown RnsError tag: $tag")
                 }
 
@@ -255,6 +268,8 @@ class RnsException(val error: RnsError) : RuntimeException(describe(error)) {
                 is RnsError.CallStateInvalid ->
                     "Invalid call state: expected ${error.expected}, was ${error.actual}"
                 is RnsError.CallManagerNotInitialized -> "Call manager not initialized"
+                is RnsError.RunningConfigConflict ->
+                    "Backend already running a different interface configuration"
                 is RnsError.NomadnetPageNotFound ->
                     "NomadNet page not found: ${error.destHash}${error.path}"
                 is RnsError.NomadnetRequestDenied ->

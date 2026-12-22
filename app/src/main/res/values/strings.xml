@@ -380,6 +380,7 @@
     <!-- InterfaceConfigManager -->
     <string name="iface_apply_requires_unlock">Active identity requires unlock before interface config can apply</string>
     <string name="iface_apply_init_failed">Failed to initialize Reticulum: %1$s</string>
+    <string name="iface_apply_snapshot_failed">The configuration is running, but the startup snapshot could not be saved</string>
     <!-- PageImageLoader -->
     <string name="page_image_malformed_url">Malformed image URL: %1$s</string>
     <string name="page_image_too_large">Image too large (%1$d bytes; cap %2$d)</string>

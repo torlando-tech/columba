@@ -53,6 +53,29 @@
 -keep class tech.torlando.lxst.codec.NativeCodec2 { *; }
 -keep class tech.torlando.lxst.codec.NativeOpus { *; }
 
+# ===== LXMF-kt resource-work probe (reflection by field name) =====
+# NativeRnsBackendImpl.hasActiveLxmfResourceWork() detects in-flight Resource
+# work before a startup-config restart by reading private LXMF-kt/reticulum-kt
+# fields through getDeclaredField — no public API exposes this state in the
+# pinned versions (LXMF-kt v0.0.15, reticulum-kt v0.0.24). A reflection
+# failure is treated as "unknown session state", so an R8-renamed field would
+# make hasActiveTransfers() report unknown forever and startup reconciliation
+# would defer on every boot. Keep these exact member names in the two owning
+# classes; everything else stays shoppable and renameable. When bumping the
+# pins, re-verify the field names (see the probe's KDoc in
+# rns-backend-kt/.../NativeRnsBackendImpl.kt).
+-keepclassmembers class network.reticulum.lxmf.LXMRouter {
+    *** pendingInbound;
+    *** pendingResources;
+    *** pendingLinkEstablishments;
+    *** directLinks;
+    *** backchannelLinks;
+}
+-keepclassmembers class network.reticulum.link.Link {
+    *** incomingResources;
+    *** outgoingResources;
+}
+
 # ===== Kotlin Coroutines =====
 # Used extensively in service for async operations
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}

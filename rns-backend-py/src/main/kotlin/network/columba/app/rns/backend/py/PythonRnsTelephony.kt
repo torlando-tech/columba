@@ -354,6 +354,7 @@ class PythonRnsTelephony(
     override suspend fun getCallState(): Result<VoiceCallState> =
         runCatching {
             val callState = callCoordinator.callState.value
+            val voiceStatus = callState.toApiCallState().toVoiceStatus()
             val isMuted = callCoordinator.isMuted.value
             val remoteIdentity = callCoordinator.remoteIdentity.value
 
@@ -364,7 +365,7 @@ class PythonRnsTelephony(
                 is tech.torlando.lxst.core.CallState.Rejected,
                 ->
                     VoiceCallState(
-                        status = callState::class.simpleName?.lowercase() ?: "idle",
+                        status = voiceStatus,
                         isActive = false,
                         isMuted = isMuted,
                         remoteIdentity = remoteIdentity,
@@ -375,7 +376,7 @@ class PythonRnsTelephony(
                 is tech.torlando.lxst.core.CallState.Incoming,
                 ->
                     VoiceCallState(
-                        status = callState::class.simpleName?.lowercase() ?: "connecting",
+                        status = voiceStatus,
                         isActive = false,
                         isMuted = isMuted,
                         remoteIdentity = remoteIdentity,
@@ -383,7 +384,7 @@ class PythonRnsTelephony(
                     )
                 is tech.torlando.lxst.core.CallState.Active ->
                     VoiceCallState(
-                        status = "active",
+                        status = voiceStatus,
                         isActive = true,
                         isMuted = isMuted,
                         remoteIdentity = remoteIdentity,

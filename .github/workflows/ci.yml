@@ -919,7 +919,8 @@ jobs:
       - name: Assert bridge classes/methods survived R8
         run: |
           python scripts/assert_bridges_kept.py \
-            app/build/outputs/mapping/noSentryPythonBackendRelease/mapping.txt
+            app/build/outputs/mapping/noSentryPythonBackendRelease/mapping.txt \
+            --profile python
 
       - name: Upload R8 mapping file
         # Only on failure — the mapping (~130 MB for the python flavor) is only
@@ -938,6 +939,64 @@ jobs:
           adb devices | grep emulator | cut -f1 | xargs -I {} adb -s {} emu kill || true
           pkill -9 qemu-system || true
           adb kill-server || true
+
+  kotlin-r8-reflection-verification:
+    name: Verify Kotlin Backend Reflection Keeps (R8)
+    # Builds the minified kotlinBackend RELEASE APK and asserts, against the
+    # release DEX (via dexdump), that the private LXMF-kt/reticulum-kt field
+    # names read by NativeRnsBackendImpl.hasActiveLxmfResourceWork() via
+    # getDeclaredField survive minification. mapping.txt cannot be used here:
+    # R8 never enumerates reflection-only fields in it (no code reference it can
+    # see), even when the -keepclassmembers rules keep them in the DEX. The
+    # pythonBackend gate above cannot cover this: :rns-backend-kt is wired only
+    # into the kotlinBackend flavor (rns-host/build.gradle.kts).
+    needs: [l10n-locales, lint, validate-wrapper]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build minified kotlinBackend release (generates R8 mapping)
+        # noSentry + no SENTRY_AUTH_TOKEN keeps the Sentry mapping-upload path out;
+        # unsigned is fine — minification (and mapping.txt) happens regardless.
+        timeout-minutes: 40
+        run: ./gradlew :app:assembleNoSentryKotlinBackendRelease --stacktrace --max-workers=2
+
+      - name: Assert reflection-read fields survived R8 on their classes (release DEX)
+        run: |
+          mapping=$(find app/build/outputs/mapping/noSentryKotlinBackendRelease -name mapping.txt -print -quit)
+          apk=$(find app/build/outputs/apk/noSentryKotlinBackend/release -name '*.apk' -print -quit)
+          python3 scripts/assert_bridges_kept.py --profile kotlin "$mapping" --apk "$apk"
+
+      - name: Upload R8 mapping file
+        # Only on failure — the mapping is only useful for debugging a gate
+        # failure, and uploading it every run would dominate the Actions
+        # storage quota.
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-mapping-kotlinBackend
+          path: app/build/outputs/mapping/noSentryKotlinBackendRelease/mapping.txt
+          retention-days: 14
 
   instrumented-tests:
     name: Instrumented Tests (Kotlin + Identity Recovery)

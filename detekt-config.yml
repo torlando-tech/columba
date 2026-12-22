@@ -179,6 +179,8 @@ columba:
       - '"A"'
       # I2P destination display: a b32 address literal, not prose.
       - '"$b32Address.b32.i2p"'
+  NoReflectionNameUnderR8:
+    active: true
   NoRelaxedMocks:
     active: true
   NoVerifyOnlyTests:

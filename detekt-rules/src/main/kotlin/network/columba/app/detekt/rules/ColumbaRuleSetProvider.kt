@@ -25,6 +25,7 @@ class ColumbaRuleSetProvider : RuleSetProvider {
                 FabClearanceRule(config),
                 NoCallCoordinatorGetInstanceOutsideHostRule(config),
                 NoHardcodedUiString(config),
+                NoReflectionNameUnderR8Rule(config),
                 NoRnsFacadeInPythonBackend(config),
                 ReflectivelyKeptRequiredRule(config),
                 NarrowStatsProviderRule(config),

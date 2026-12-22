@@ -140,15 +140,24 @@ class StartupConfigReconciler
                         .filter { !it.isLiveCallState() }
                         .map { },
                 )
-                subscribe(
-                    rnsLxmf.propagationStateFlow
-                        .afterInitialReplay()
-                        .filter {
-                            it.state == PropagationState.STATE_IDLE ||
-                                it.state == PropagationState.STATE_COMPLETE
+                val propagationFlow = rnsLxmf.propagationStateFlow
+                val initialPropagationState =
+                    (propagationFlow as? SharedFlow<PropagationState>)?.replayCache?.lastOrNull()?.state
+                boundaryJobs +=
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        var previousState = initialPropagationState
+                        propagationFlow.collect { update ->
+                            val previous = previousState
+                            previousState = update.state
+                            if (
+                                update.isBoundaryState() &&
+                                previous != null &&
+                                !previous.isBoundaryState()
+                            ) {
+                                boundaryEvents.trySend(Unit)
+                            }
                         }
-                        .map { },
-                )
+                    }
                 subscribe(
                     rnsLxmf.observeTransferProgress()
                         .afterInitialReplay()
@@ -186,6 +195,12 @@ class StartupConfigReconciler
                 }
             }
         }
+
+        private fun PropagationState.isBoundaryState(): Boolean =
+            state == PropagationState.STATE_IDLE || state == PropagationState.STATE_COMPLETE
+
+        private fun Int.isBoundaryState(): Boolean =
+            this == PropagationState.STATE_IDLE || this == PropagationState.STATE_COMPLETE
 
         private fun Outcome.isTerminal(): Boolean =
             this == Outcome.APPLIED ||

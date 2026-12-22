@@ -22,6 +22,7 @@ import network.columba.app.service.ApplyCompletion
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.service.InterfaceConfigManager.GuardedApplyOutcome
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class StartupConfigReconcilerTest {
@@ -477,5 +478,68 @@ class StartupConfigReconcilerTest {
 
             assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
             assertEquals("exactly one correction after missed call ending", 1, allowedApplies)
+        }
+
+    @Test
+    fun `repeated idle propagation status reads do not exhaust deferred retries`() =
+        runTest {
+            val configManager = mockk<InterfaceConfigManager>()
+            val flagManager = mockk<ConfigApplyFlagManager>()
+            val telephony = mockk<RnsTelephony>()
+            val lxmf = mockk<RnsLxmf>()
+            every { flagManager.isApplyingConfig() } returns false
+            every { configManager.currentApplyRevision() } returns 5L
+            every { configManager.currentApplyCompletionSequence() } returns 0L
+
+            val callFlow = MutableStateFlow<CallState>(CallState.Active("remote-identity"))
+            every { telephony.callState } returns callFlow
+            coEvery { telephony.getCallState() } coAnswers {
+                val live = callFlow.value is CallState.Active
+                Result.success(callState(if (live) "active" else "idle", isActive = live))
+            }
+
+            // Mirrors PythonRnsLxmf.getPropagationState(): every status read emits
+            // the current idle snapshot into propagationStateFlow.
+            val propagationFlow =
+                MutableSharedFlow<PropagationState>(replay = 1, extraBufferCapacity = 16)
+            propagationFlow.tryEmit(PropagationState.IDLE)
+            every { lxmf.propagationStateFlow } returns propagationFlow
+            coEvery { lxmf.getPropagationState() } coAnswers {
+                propagationFlow.tryEmit(PropagationState.IDLE)
+                Result.success(PropagationState.IDLE)
+            }
+            coEvery { lxmf.hasActiveTransfers() } returns Result.success(false)
+            every { lxmf.observeTransferProgress() } returns emptyFlow()
+            every { lxmf.observeDeliveryStatus() } returns emptyFlow()
+            every { configManager.applyCompletions } returns MutableSharedFlow<ApplyCompletion>()
+
+            var allowedApplies = 0
+            coEvery { configManager.applyInterfaceChangesIfAllowed(any(), any(), any()) } coAnswers {
+                val allowed = firstArg<suspend () -> Boolean>().invoke()
+                if (allowed) {
+                    allowedApplies++
+                    GuardedApplyOutcome.APPLIED
+                } else {
+                    GuardedApplyOutcome.SKIPPED
+                }
+            }
+            val subject =
+                StartupConfigReconciler(
+                    interfaceConfigManager = configManager,
+                    configApplyFlagManager = flagManager,
+                    rnsTelephony = telephony,
+                    rnsLxmf = lxmf,
+                )
+
+            val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
+            advanceUntilIdle()
+            assertFalse("deferred correction must keep waiting for the call to end", deferred.isCompleted)
+            assertEquals("no restart while call active", 0, allowedApplies)
+
+            callFlow.value = CallState.Ended
+            advanceUntilIdle()
+
+            assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
+            assertEquals("exactly one corrective apply after call ends", 1, allowedApplies)
         }
 }

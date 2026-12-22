@@ -6,7 +6,6 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -14,7 +13,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -93,13 +91,15 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * MainActivity collects [SettingsViewModel.requesterContacts] with
  * `collectAsStateWithLifecycle` **inside** the Settings navigation destination
- * (the `appComposable(AppDestination.SETTINGS)` block) and overlays it into the
- * screen state with `settingsState.copy(contacts = requesterContacts)`. A
- * VM-only test that manually collects the property cannot catch forgotten
- * screen wiring — the destination could stop passing the contacts and every
- * lifetime test would stay green. This test mounts the real [SettingsScreen]
- * inside the real `appComposable(AppDestination.SETTINGS)` route over the real
- * [SettingsViewModel], with a counting fake contact flow that switches
+ * and overlays it into the screen state through [SettingsContactsState], the
+ * production binding composable the `appComposable(AppDestination.SETTINGS)`
+ * block calls. A VM-only test that manually collects the property cannot catch
+ * forgotten screen wiring — the destination could stop passing the contacts
+ * and every lifetime test would stay green — so this test mounts the real
+ * [SettingsScreen] inside the real `appComposable(AppDestination.SETTINGS)`
+ * route, calls the same production [SettingsContactsState] binding, and runs
+ * it over the real [SettingsViewModel] with a counting fake contact flow that
+ * switches
  * identities (A → B with different labels, then no active identity) exactly
  * like [ContactRepository.getEnrichedContacts]'s `flatMapLatest` over the
  * active identity:
@@ -113,9 +113,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *   repository's `flowOf(emptyList())` branch replaces the Room join).
  *
  * The base settings state stands in for the collected `settingsViewModel.state`
- * (theme/labels plumbing is out of scope here); the binding under test — the
- * destination-scoped collection and the contacts overlay — is the production
- * shape.
+ * (theme/labels plumbing is out of scope here); the binding under test is the
+ * production [SettingsContactsState] itself, so removing either the
+ * destination-scoped collection or the contacts overlay fails this test.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -389,13 +389,12 @@ class RequesterContactsRouteBindingTest {
                         startDestination = "away",
                     ) {
                         appComposable(AppDestination.SETTINGS) {
-                            // The production binding shape (MainActivity.kt,
-                            // appComposable(AppDestination.SETTINGS)):
-                            // destination-lifecycle collection + contacts overlay.
-                            val requesterContacts by
-                                viewModel.requesterContacts.collectAsStateWithLifecycle()
+                            // The production binding: MainActivity calls the same
+                            // SettingsContactsState destination composable, so removing
+                            // the destination-scoped collection or the contacts overlay
+                            // cannot keep this test green.
                             SettingsScreen(
-                                state = baseState.copy(contacts = requesterContacts),
+                                state = SettingsContactsState(baseState, viewModel),
                                 systemInfo = TEST_SYSTEM_INFO,
                                 threadsEnabled = false,
                                 appLockEnabled = false,

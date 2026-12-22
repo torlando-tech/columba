@@ -97,6 +97,7 @@ import network.columba.app.navigation.ContactsBinding
 import network.columba.app.navigation.MapBinding
 import network.columba.app.navigation.MessagingBinding
 import network.columba.app.navigation.OnboardingBinding
+import network.columba.app.navigation.SettingsContactsState
 import network.columba.app.navigation.appComposable
 import network.columba.app.navigation.completeCurrentFlow
 import network.columba.app.navigation.navigateToAnsweredCall
@@ -1891,9 +1892,6 @@ fun ColumbaNavigation(
                                 val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
                                 val threadsEnabled by settingsViewModel.threadsEnabled.collectAsStateWithLifecycle()
                                 val appLockSettings by settingsViewModel.appLockSettings.collectAsStateWithLifecycle()
-                                // Destination-lifecycle collection: the contact join only runs
-                                // while this Settings entry is composed, never globally.
-                                val requesterContacts by settingsViewModel.requesterContacts.collectAsStateWithLifecycle()
                                 val telemetryCollectorMessages = settingsViewModel.telemetryCollectorMessage
                                 val sharedInstanceAccessEvents = settingsViewModel.sharedInstanceAccessEvents
                                 var pendingCrashReport by remember {
@@ -1922,7 +1920,7 @@ fun ColumbaNavigation(
                                         )
                                     }
                                 SettingsScreen(
-                                    state = settingsState.copy(contacts = requesterContacts),
+                                    state = SettingsContactsState(settingsState, settingsViewModel),
                                     systemInfo = systemInfo,
                                     threadsEnabled = threadsEnabled,
                                     appLockEnabled = appLockSettings.enabled,

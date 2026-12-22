@@ -598,6 +598,28 @@ def _plan_changed(base: dict[str, Any] | None, head: dict[str, Any]) -> bool:
     return False
 
 
+def _profile_metrics_changed(budget: dict[str, Any]) -> tuple[bool, bool]:
+    base_scenarios = budget.get("base_scenarios")
+    if not isinstance(base_scenarios, dict):
+        return False, False
+    changed = False
+    plan_changed = False
+    for pass_name, head_by_size in budget.get("scenarios", {}).items():
+        base_by_size = base_scenarios.get(pass_name, {})
+        for size_key, head_by_scenario in head_by_size.items():
+            base_by_scenario = base_by_size.get(size_key, {})
+            for scenario_name, head_metric in head_by_scenario.items():
+                base_metric = base_by_scenario.get(scenario_name)
+                if base_metric is None:
+                    changed = True
+                    continue
+                if head_metric.get("plan") != base_metric.get("plan"):
+                    plan_changed = True
+                if head_metric != base_metric:
+                    changed = True
+    return changed, plan_changed
+
+
 def _query_record(record: QueryDeclaration) -> dict[str, Any]:
     return {
         "module": MODULE,
@@ -641,11 +663,13 @@ def _measure_profile_metrics(
     fixtures: FixtureCache,
     manifest: dict[str, Any],
 ) -> dict[str, dict[str, Any]]:
-    scenarios = plan_scenarios(record, profile)
     metrics: dict[str, dict[str, Any]] = {"unanalyzed": {}, "planner_stats": {}}
     interval = int(manifest["progress_interval"])
     passes = (("unanalyzed", False), ("planner_stats", True))
     if profile.kind == "write":
+        scenarios = plan_scenarios(
+            record, profile, fixture_size=WRITE_FIXTURE_SIZE
+        )
         cap = int(manifest["write_probe_cap_callbacks"])
         for pass_name, analyze in passes:
             snapshot = fixtures.path(schema, WRITE_FIXTURE_SIZE, analyze=analyze)
@@ -657,10 +681,15 @@ def _measure_profile_metrics(
             }
             metrics[pass_name] = {str(WRITE_FIXTURE_SIZE): scenario_metrics}
         return metrics
+    scenarios_by_size = {
+        size: plan_scenarios(record, profile, fixture_size=size)
+        for size in FIXTURE_SIZES
+    }
     cap = int(manifest["probe_cap_callbacks"])
     for pass_name, analyze in passes:
         by_size: dict[str, Any] = {}
         for size in FIXTURE_SIZES:
+            scenarios = scenarios_by_size[size]
             connection = fixtures.connection(schema, size, analyze=analyze)
             try:
                 by_size[str(size)] = {
@@ -903,16 +932,17 @@ def review(
                     != bool(head_probes[str(size)].get("capped"))
                     for size in FIXTURE_SIZES
                 )
-                if plan_changed or work_changed:
-                    profile, budget = _evaluate_profiles(
-                        head_query,
-                        base_query,
-                        head_schema,
-                        base_schema,
-                        fixtures,
-                        manifest,
-                        review_today,
-                    )
+                profile, budget = _evaluate_profiles(
+                    head_query,
+                    base_query,
+                    head_schema,
+                    base_schema,
+                    fixtures,
+                    manifest,
+                    review_today,
+                )
+                profile_changed, profile_plan_changed = _profile_metrics_changed(budget)
+                if plan_changed or work_changed or profile_changed:
                     findings.append(
                         Finding(
                             kind="schema_replay",
@@ -931,7 +961,7 @@ def review(
                             callers=repository.callers(head_info.resolved, head_query.method),
                             reproduce=reproduce_command(base_revision, head_revision),
                             high_work=_is_high_work(base_probes, head_probes),
-                            plan_changed=plan_changed,
+                            plan_changed=plan_changed or profile_plan_changed,
                             notes=[note],
                             profile=profile,
                             budget=budget,

@@ -362,7 +362,12 @@ def _scalar_expectation(profile: Profile, positive: bool) -> str:
     return "rows_positive" if positive else "rows_zero"
 
 
-def plan_scenarios(record: QueryDeclaration, profile: Profile) -> list[Scenario]:
+def plan_scenarios(
+    record: QueryDeclaration,
+    profile: Profile,
+    *,
+    fixture_size: int | None = None,
+) -> list[Scenario]:
     """Generate deterministic scenarios for a profile.
 
     Parameter resolution is delegated to ``resolve_params`` in
@@ -381,7 +386,14 @@ def plan_scenarios(record: QueryDeclaration, profile: Profile) -> list[Scenario]
         scenarios.append(
             Scenario(
                 name=name,
-                params=resolve_params(record, profile, name, KEYSPACE, list_sizes or {}),
+                params=resolve_params(
+                    record,
+                    profile,
+                    name,
+                    KEYSPACE,
+                    list_sizes or {},
+                    fixture_size=fixture_size,
+                ),
                 expectation=expectation,
                 description=description,
                 list_sizes=list_sizes or {},

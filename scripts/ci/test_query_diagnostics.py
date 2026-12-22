@@ -224,6 +224,9 @@ interface SampleDao {
     @Query("SELECT destinationHash FROM announces WHERE lastSeenTimestamp > :cursorTimestamp ORDER BY lastSeenTimestamp LIMIT :limit")
     suspend fun pageAnnounces(cursorTimestamp: Long, limit: Int): List<String>
 
+    @Query("SELECT destinationHash FROM announces ORDER BY lastSeenTimestamp DESC LIMIT :limit OFFSET :offset")
+    suspend fun announceBatch(limit: Int, offset: Int): List<String>
+
     @Query("SELECT destinationHash FROM announces WHERE (:isFavorite IS NULL OR isFavorite = :isFavorite) AND nodeType IN (:nodeTypes) ORDER BY destinationHash LIMIT :limit")
     suspend fun filterPage(isFavorite: Int?, nodeTypes: List<String>, limit: Int): List<String>
 
@@ -816,6 +819,42 @@ class RoomQueryReviewTest(unittest.TestCase):
         finally:
             fixtures.close()
 
+    def test_schema_change_evaluates_unchanged_write_profile(self):
+        write_dao = """\
+package network.columba.app.data.db.dao
+
+@Dao
+interface SampleDao {
+    @Query("UPDATE announces SET peerName = :peerName WHERE lastSeenTimestamp > :cursorTimestamp")
+    suspend fun updateAnnounceName(peerName: String, cursorTimestamp: Long)
+}
+"""
+        schema_dir = self.root / room_review.SCHEMA_PREFIX
+        (schema_dir / "2.json").unlink(missing_ok=True)
+        self._write_schema(1, last_seen_index=True)
+        self._write_database_source(1)
+        self._write_dao(write_dao)
+        self._commit("write base", tag="write-base")
+        self._write_schema(2, last_seen_index=False)
+        self._write_database_source(2)
+        self._write_dao(write_dao)
+        self._commit("write head", tag="write-head")
+
+        result = room_review.review(self.root, "write-base", "write-head")
+        self.assertTrue(result["summary"]["schema_changed"])
+        finding = next(
+            finding
+            for finding in result["findings"]
+            if finding["method"] == "updateAnnounceName"
+        )
+        self.assertEqual(finding["kind"], "schema_replay")
+        self.assertEqual(finding["profile"]["kind"], "write")
+        self.assertGreaterEqual(result["summary"]["profile_evaluated_queries"], 1)
+        warning_kinds = {
+            warning["kind"] for warning in finding["budget"]["warnings"]
+        }
+        self.assertIn("plan_changed", warning_kinds)
+
     def test_engine_mismatch_is_conspicuous_in_report_without_findings(self):
         manifest_path = self.root / "budget-manifest.json"
         manifest_path.write_text(
@@ -1282,6 +1321,30 @@ class QueryProfileEvaluationTest(unittest.TestCase):
         finally:
             connection.close()
 
+        batch_record = parse_query(PROFILE_DAO_SOURCE, "announceBatch")
+        batch_profile = query_profiles.infer_profile(batch_record)
+        self.assertEqual((batch_profile.kind, batch_profile.mode), ("paged_list", "paged_list"))
+        for size in query_fixtures.FIXTURE_SIZES:
+            batch_scenarios = query_profiles.plan_scenarios(
+                batch_record, batch_profile, fixture_size=size
+            )
+            late = next(
+                scenario
+                for scenario in batch_scenarios
+                if scenario.name == "late_cursor"
+            )
+            self.assertEqual(late.params["offset"], size // 2)
+            self.assertEqual(late.params["limit"], 5)
+            connection = self._read_connection(size)
+            try:
+                metric = query_budgets.measure_read_scenario(
+                    connection, batch_record, late, interval=100, cap=50000
+                )
+            finally:
+                connection.close()
+            self.assertTrue(metric["expectation_ok"], size)
+            self.assertEqual(metric["rows"], 5)
+
         filter_record = parse_query(PROFILE_DAO_SOURCE, "filterPage")
         filter_profile = query_profiles.infer_profile(filter_record)
         self.assertEqual(filter_profile.kind, "paged_list")
@@ -1677,6 +1740,13 @@ class QueryBudgetManifestTest(unittest.TestCase):
             with self.assertRaises(query_budgets.DiagnosticError) as ctx:
                 query_budgets.load_manifest(self._write_json(root, unknown_policy))
             self.assertIn("unknown policy", str(ctx.exception))
+
+            for bad_number in (float("inf"), float("nan")):
+                non_finite = json.loads(json.dumps(base_document))
+                non_finite["policies"]["lookup:lookup"]["scaling_ratio"] = bad_number
+                with self.assertRaises(query_budgets.DiagnosticError) as ctx:
+                    query_budgets.load_manifest(self._write_json(root, non_finite))
+                self.assertIn("finite", str(ctx.exception))
 
     def test_fixed_export_write_and_cap_threshold_warnings(self):
         manifest = manifest_for_test()

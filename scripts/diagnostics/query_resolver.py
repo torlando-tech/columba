@@ -32,6 +32,7 @@ from query_fixtures import (
     COMMON_PENDING_MESSAGE,
     COMMON_THREAD,
     EMPTY_THREAD,
+    FIXTURE_SIZES,
     LOCAL_DESTINATION,
     LOCAL_IDENTITY,
     MISSING_CALL,
@@ -474,6 +475,7 @@ def _scalar_value(
     resolved_lists: dict[str, list[Any]],
     type_by_name: dict[str, str],
     nullable: set[str],
+    fixture_size: int,
 ) -> Any:
     is_write = profile.kind == "write"
     if name in ("nodeTypeCount", "interfaceTypeCount"):
@@ -486,7 +488,7 @@ def _scalar_value(
     if name == "offset":
         if variant == "miss":
             return 0
-        return 5 if scenario == "late_cursor" else 0
+        return max(1, fixture_size // 2) if scenario == "late_cursor" else 0
     if name == "keep":
         return 5
     if name == "chunkIndex":
@@ -761,6 +763,7 @@ def resolve_params(
     scenario: str,
     keyspace: Any | None = None,
     list_sizes: dict[str, int] | None = None,
+    fixture_size: int | None = None,
 ) -> dict[str, Any]:
     """Resolve every SQL named placeholder for one scenario."""
     del keyspace  # Keyspace constants are imported directly; kept for API stability.
@@ -773,6 +776,7 @@ def resolve_params(
     method = record.method.lower()
     nullable = set(record.nullable_parameters)
     type_by_name = dict(zip(record.parameters, record.parameter_types))
+    effective_fixture_size = FIXTURE_SIZES[0] if fixture_size is None else fixture_size
     variant = _variant(scenario)
     resolved_lists = {
         name: _list_value(name, scenario, list_sizes) for name in lists
@@ -798,5 +802,6 @@ def resolve_params(
             resolved_lists,
             type_by_name,
             nullable,
+            effective_fixture_size,
         )
     return resolved

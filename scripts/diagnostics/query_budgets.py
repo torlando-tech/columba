@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import shutil
 import sqlite3
@@ -122,9 +123,17 @@ def load_manifest(path: Path | None = None) -> dict[str, Any]:
 def _require_number(value: Any, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise DiagnosticError(f"manifest budget field {field!r} must be a number")
-    if value < 0:
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise DiagnosticError(
+            f"manifest budget field {field!r} must be finite"
+        ) from exc
+    if not math.isfinite(number):
+        raise DiagnosticError(f"manifest budget field {field!r} must be finite")
+    if number < 0:
         raise DiagnosticError(f"manifest budget field {field!r} must be non-negative")
-    return float(value)
+    return number
 
 
 def validate_manifest(document: Any) -> dict[str, Any]:

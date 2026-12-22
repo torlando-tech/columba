@@ -117,6 +117,22 @@ class TargetProtectionTests(unittest.TestCase):
             run.assert_not_called()
         self.assertFalse(slot.get("installed") or slot.get("mapped"))
 
+    def test_rejected_installation_not_acquired_by_run_passes(self):
+        arm = "noSentry-kotlin-release"
+        package = vm.ARMS[arm]["package"]
+        adb = FakeAdb(package=package, installed={package: True}, marker=False)
+        args = mock.Mock(seed=1, peers=1, duration=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(vm, "build_adb", return_value=adb), \
+                    mock.patch.object(vm, "stop_arm") as stop:
+                valid, state, acquired = vm.run_passes(
+                    arm, vm.ARMS[arm], Path(tmp), 47556, 1, ["quiet"],
+                    args, Path(tmp), [])
+                stop.assert_not_called()
+        self.assertFalse(valid)
+        self.assertEqual(state, {})
+        self.assertFalse(acquired)
+
     def test_foreign_install_refused_before_delete(self):
         package = "network.columba.app"
         adb = FakeAdb(installed={package: True}, marker=False)
@@ -253,6 +269,55 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(vm.teardown_slot(slot), [])
             stop.assert_not_called()
             uninstall.assert_not_called()
+
+
+class SequentialCleanupRegistrationTests(unittest.TestCase):
+    def setUp(self):
+        self._serial, self._allow = vm.ADB_SERIAL, vm.ALLOW_DESTRUCTIVE_PROVISION
+        self._tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self._tmp.name) / "out"
+        self.apk_dir = Path(self._tmp.name) / "apks"
+        self.apk_dir.mkdir()
+
+    def tearDown(self):
+        vm.ADB_SERIAL, vm.ALLOW_DESTRUCTIVE_PROVISION = self._serial, self._allow
+        self._tmp.cleanup()
+
+    def _argv(self, arm):
+        spec = vm.ARMS[arm]
+        (self.apk_dir / spec["apk"]).touch()
+        return ["variant_matrix.py", "--out", str(self.out),
+                "--apk-dir", str(self.apk_dir), "--serial", SERIAL,
+                "--allow-destructive-provisioning", "--arms", arm]
+
+    def test_rejected_sequential_installation_not_registered_for_cleanup(self):
+        arm = "noSentry-kotlin-release"
+        with mock.patch.object(sys, "argv", self._argv(arm)), \
+                mock.patch.object(vm, "require_profile_interpreter"), \
+                mock.patch.object(vm, "run_passes",
+                                   return_value=(False, {}, False)), \
+                mock.patch.object(vm, "stop_arm") as stop:
+            self.assertEqual(vm.main(), 1)
+            stop.assert_not_called()
+        index = json.loads((self.out / "index.json").read_text())
+        self.assertFalse(index["valid"])
+        self.assertEqual(index["arm_states"], {arm: {}})
+
+    def test_acquired_sequential_installation_registered_for_cleanup(self):
+        arm = "noSentry-kotlin-release"
+        package = vm.ARMS[arm]["package"]
+        adb = FakeAdb(package=package)
+        with mock.patch.object(sys, "argv", self._argv(arm)), \
+                mock.patch.object(vm, "require_profile_interpreter"), \
+                mock.patch.object(vm, "run_passes",
+                                   return_value=(True, {"ok": True}, True)), \
+                mock.patch.object(vm, "build_adb", return_value=adb), \
+                mock.patch.object(vm, "stop_arm") as stop:
+            self.assertEqual(vm.main(), 0)
+        stop.assert_called_once_with(adb, package, 47556)
+        index = json.loads((self.out / "index.json").read_text())
+        self.assertTrue(index["valid"])
+        self.assertEqual(index["arm_states"], {arm: {"ok": True}})
 
 
 class WorkerLifecycleTests(unittest.TestCase):
@@ -500,8 +565,9 @@ def minimal_window_record(arm="arm", mode="steady", repeat=1, receipts=144,
         "db_statements": {"app": 10, "service": 5, "total": 15},
         "db_execution_ms": {"app": 1.0, "service": 0.5, "total": 1.5},
         "io_s": {
-            "app": {"write_bytes": 1048576, "read_bytes": 0},
-            "service": {"write_bytes": 0, "read_bytes": 0},
+            "app": {"rchar": 0, "wchar": 524288, "read_bytes": 0,
+                    "write_bytes": 1048576},
+            "service": {"rchar": 0, "wchar": 0, "read_bytes": 0, "write_bytes": 0},
         },
         "validity": {
             "cpu": True, "sql_statements": True, "sql_execution_ms": True,
@@ -600,6 +666,58 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(stats["log_bytes_severity"]["W"]["median"], 400)
         self.assertEqual(stats["log_category"]["selinux_audit"]["median"], 30)
         self.assertEqual(stats["log_bytes_category"]["columba"]["median"], 1200)
+
+    def test_logical_write_rate_exported_and_gated_by_validity(self):
+        record = minimal_window_record()
+        row = summary.compact(record)
+        self.assertAlmostEqual(row["app_logical_mib_min"], 0.25)
+        self.assertEqual(row["service_logical_mib_min"], 0.0)
+        self.assertAlmostEqual(row["logical_mib_min"], 0.25)
+        self.assertAlmostEqual(row["app_storage_mib_min"], 0.5)
+        self.assertEqual(row["log_bytes_per_min"], 1000.0)
+        rows = [summary.compact(minimal_window_record(repeat=r)) for r in (1, 2, 3)]
+        stats = summary.group_stats(rows, "steady", "arm")
+        self.assertAlmostEqual(stats["logical_mib_min"]["median"], 0.25)
+        self.assertAlmostEqual(stats["app_logical_mib_min"]["median"], 0.25)
+        record["interval"]["validity"]["io_logical"] = False
+        row = summary.compact(record)
+        self.assertIsNone(row["app_logical_mib_min"])
+        self.assertIsNone(row["service_logical_mib_min"])
+        self.assertIsNone(row["logical_mib_min"])
+        self.assertAlmostEqual(row["storage_mib_min"], 0.5)
+
+    def test_logical_write_rates_reach_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "run"
+            out.mkdir()
+            results = []
+            for repeat in (1, 2, 3):
+                path = out / f"arm-steady-{repeat}.json"
+                path.write_text(json.dumps(
+                    minimal_window_record(arm="arm", mode="steady", repeat=repeat)))
+                results.append({"arm": "arm", "mode": "steady", "repeat": repeat,
+                                "path": path.name})
+            (out / "index.json").write_text(json.dumps(
+                {"arms": ["arm"], "valid": True, "results": results}))
+            csv_path = Path(tmp) / "summary.csv"
+            argv = ["summarize_variant_matrix.py", str(out), "--csv", str(csv_path)]
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch("builtins.print"):
+                self.assertEqual(summary.main(), 0)
+            header = csv_path.read_text().splitlines()[0].split(",")
+            self.assertIn("logical_mib_min", header)
+            self.assertIn("app_logical_mib_min", header)
+            self.assertIn("service_logical_mib_min", header)
+
+    def test_invalid_elapsed_leaves_rates_unavailable_without_dividing(self):
+        for elapsed in (None, 0.0, -5.0):
+            record = minimal_window_record()
+            record["interval"]["elapsed_s"] = elapsed
+            row = summary.compact(record)
+            self.assertIsNone(row["log_bytes_per_min"])
+            self.assertIsNone(row["total_cpu_s_min"])
+            self.assertIsNone(row["app_logical_mib_min"])
+            self.assertIsNone(row["storage_mib_min"])
 
 
 if __name__ == "__main__":

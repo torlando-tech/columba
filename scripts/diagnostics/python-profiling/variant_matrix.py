@@ -709,7 +709,13 @@ def run_passes(
     args: argparse.Namespace,
     out: Path,
     index_entries: list[dict[str, Any]] | None = None,
-) -> tuple[bool, dict[str, Any]]:
+) -> tuple[bool, dict[str, Any], bool]:
+    """Run one arm's windows and tear down its slot.
+
+    The third result reports whether this run provisioned the package; a
+    rejected foreign installation returns False so the caller never registers
+    it for force-stop or uninstall cleanup.
+    """
     adb = build_adb(spec["package"], ADB_SERIAL)
     slot: dict[str, Any] = {
         "adb": adb,
@@ -766,7 +772,7 @@ def run_passes(
         if problems:
             valid = False
             print(f"{arm} cleanup: {problems}", flush=True)
-    return valid, state
+    return valid, state, bool(slot["provisioned"])
 
 
 def main() -> int:
@@ -918,11 +924,13 @@ def main() -> int:
                 # Remaining sequential arms would reuse ports of unstopped
                 # processes; abort instead of contaminating measurements.
                 break
-            arm_valid, state = run_passes(arm, spec, apk_dir, port, args.passes,
-                                          workloads, args, args.out, index_entries)
+            arm_valid, state, acquired = run_passes(arm, spec, apk_dir, port,
+                                                   args.passes, workloads, args,
+                                                   args.out, index_entries)
             states[arm] = state
             valid &= arm_valid
-            provisioned.append((spec["package"], port))
+            if acquired:
+                provisioned.append((spec["package"], port))
     finally:
         for package, port in provisioned:
             try:

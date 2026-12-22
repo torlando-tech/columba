@@ -73,13 +73,17 @@ def compact(record: dict) -> dict:
     elapsed = interval["elapsed_s"]
     receipts = counts.get("incoming_processing") if validity["events"] else None
 
+    def elapsed_ok() -> bool:
+        return elapsed is not None and elapsed > 0
+
     def rate(role: str, field: str, key: str) -> float | None:
-        return interval[field][role] * 60 / elapsed if validity[key] else None
+        return interval[field][role] * 60 / elapsed if validity[key] and elapsed_ok() else None
 
     def writes(role: str, field: str, key: str) -> float | None:
-        if not validity[key]:
+        if not validity[key] or not elapsed_ok():
             return None
-        return interval["io_s"][role][field] * 60 / elapsed / 1048576
+        value = (interval.get("io_s") or {}).get(role, {}).get(field)
+        return None if value is None else value * 60 / elapsed / 1048576
 
     shape = record.get("log_shape") or {}
     multiplier = record.get("receipts_per_event") or 0.0
@@ -110,14 +114,21 @@ def compact(record: dict) -> dict:
     ) if validity["cpu"] and validity["events"] else None
     for role in ("app", "service"):
         row[f"{role}_storage_mib_min"] = writes(role, "write_bytes", "io_storage")
+        row[f"{role}_logical_mib_min"] = writes(role, "wchar", "io_logical")
+    storage_parts = [row[f"{role}_storage_mib_min"] for role in ("app", "service")]
+    logical_parts = [row[f"{role}_logical_mib_min"] for role in ("app", "service")]
     row["storage_mib_min"] = (
-        sum(interval["io_s"][role]["write_bytes"] for role in ("app", "service"))
-        * 60 / elapsed / 1048576 if validity["io_storage"] else None
+        sum(storage_parts) if all(part is not None for part in storage_parts) else None
+    )
+    row["logical_mib_min"] = (
+        sum(logical_parts) if all(part is not None for part in logical_parts) else None
     )
     row["log_lines"] = shape.get("lines")
     row["log_bytes"] = shape.get("bytes")
     row["log_bytes_per_min"] = (
-        shape.get("bytes", 0) * 60 / elapsed if shape.get("bytes") is not None else None
+        shape["bytes"] * 60 / elapsed
+        if shape.get("bytes") is not None and elapsed_ok()
+        else None
     )
     severity = shape.get("by_severity") or {}
     bytes_severity = shape.get("bytes_by_severity") or {}

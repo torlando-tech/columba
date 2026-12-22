@@ -76,6 +76,7 @@ class StartupSnapshotRaceIntegrationTest {
     fun setUp() {
         applicationContext = ApplicationProvider.getApplicationContext()
         ReticulumConfigSnapshot.clear(applicationContext)
+        ConfigApplyFlagManager(applicationContext).clearFlag()
         identityRepository = mockk()
         keyProvider = mockk()
         coEvery { identityRepository.getActiveIdentitySync() } returns null
@@ -83,6 +84,7 @@ class StartupSnapshotRaceIntegrationTest {
 
     @After
     fun tearDown() {
+        ConfigApplyFlagManager(applicationContext).clearFlag()
         ReticulumConfigSnapshot.clear(applicationContext)
         io.mockk.clearAllMocks()
     }
@@ -240,8 +242,10 @@ class StartupSnapshotRaceIntegrationTest {
     }
 
     private fun reconciler(manager: InterfaceConfigManager): StartupConfigReconciler {
-        val flagManager = mockk<ConfigApplyFlagManager>()
-        every { flagManager.isApplyingConfig() } returns false
+        // Use the real flag manager: InterfaceConfigManager owns the apply flag
+        // while running, so a mock that always reports false would hide the
+        // self-blocking pre-teardown guard.
+        val flagManager = ConfigApplyFlagManager(applicationContext)
         val telephony = mockk<RnsTelephony>()
         coEvery { telephony.getCallState() } returns
             Result.success(

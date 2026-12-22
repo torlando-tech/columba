@@ -301,6 +301,27 @@ class InterfaceConfigManager
                             "${enabledInterfaces.size} active for transport=$transport",
                     )
 
+                    // Revalidate before setting our own apply flag: the guard checks
+                    // ConfigApplyFlagManager for a competing apply, so seeing our own
+                    // flag would falsely reject the corrective restart. Identity
+                    // resolution, manager stops, and database reads above can suspend
+                    // while a call or direct transfer starts; defer instead of
+                    // interrupting it. pendingApplyRequests catches an explicit apply
+                    // queued behind our lock during those probes.
+                    if (
+                        teardownGuard != null &&
+                        (pendingApplyRequests.get() > 0 || !teardownGuard.allow())
+                    ) {
+                        teardownGuard.denied = true
+                        Log.w(
+                            TAG,
+                            "Session activity or queued apply appeared before teardown — restoring managers and keeping backend running",
+                        )
+                        restoreAppComponentsAfterGuardDenial()
+                        guardDenied = true
+                        return@withTimeout
+                    }
+
                     // Step 3: Set flag to prevent ColumbaApplication from auto-initializing on service restart
                     // CRITICAL: Use commit() not apply() to ensure flag is written to disk BEFORE service starts
                     // Service runs in separate process and needs to read this from disk
@@ -311,21 +332,6 @@ class InterfaceConfigManager
                         .putBoolean("is_applying_config", true)
                         .commit() // Synchronous write - blocks until written to disk
                     Log.d(TAG, "✓ Flag written to disk - service process will skip auto-init")
-
-                    // Revalidate the session boundary immediately before the
-                    // destructive teardown. Identity resolution, manager stops,
-                    // and database reads above can suspend while a call or
-                    // direct transfer starts; defer instead of interrupting it.
-                    if (teardownGuard != null && !teardownGuard.allow()) {
-                        teardownGuard.denied = true
-                        Log.w(
-                            TAG,
-                            "Session activity appeared before teardown — restoring managers and keeping backend running",
-                        )
-                        restoreAppComponentsAfterGuardDenial()
-                        guardDenied = true
-                        return@withTimeout
-                    }
 
                     // Step 4: Shutdown + unbind + send ACTION_STOP in quick succession
                     // We just need Python to start teardown (2s), then immediately unbind and

@@ -1,10 +1,15 @@
 package network.columba.app.startup
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.rns.api.model.DeliveryStatus
@@ -95,62 +100,91 @@ class StartupConfigReconciler
         }
 
         /**
-         * Wait for a non-polling boundary event that can clear a deferred
-         * correction: call ending, propagation transfer completing, direct
-         * Resource/delivery completion, or an explicit apply completing. The
-         * caller still runs [reconcile], so the allow guard revalidates every
-         * session and revision immediately before teardown.
+         * Drop a SharedFlow's current replay state so subscribing only emits
+         * future boundary transitions, never historical values already accounted
+         * for by the immediate reconcile.
          */
-        suspend fun awaitDeferredBoundary(afterCompletionSequence: Long = 0L) {
-            merge(
-                rnsTelephony.callState
-                    .drop(1)
-                    .map { it.isLiveCallState() }
-                    .filter { !it }
-                    .map { },
-                rnsLxmf.propagationStateFlow
-                    .drop(1)
-                    .filter { it.state == PropagationState.STATE_IDLE || it.state == PropagationState.STATE_COMPLETE }
-                    .map { },
-                rnsLxmf.observeTransferProgress()
-                    .filter { it.phase == TransferPhase.COMPLETE || it.phase == TransferPhase.FAILED }
-                    .map { },
-                rnsLxmf.observeDeliveryStatus()
-                    .filter {
-                        it.status == DeliveryStatus.DELIVERED ||
-                            it.status == DeliveryStatus.FAILED ||
-                            it.status == DeliveryStatus.PROPAGATED
-                    }
-                    .map { },
-                interfaceConfigManager.applyCompletions
-                    .filter { it.sequence > afterCompletionSequence }
-                    .map { },
-            ).first()
+        private fun <T> Flow<T>.afterInitialReplay(): Flow<T> {
+            val replaySize = (this as? SharedFlow<T>)?.replayCache?.size ?: 0
+            return if (replaySize > 0) drop(replaySize) else this
         }
 
         /**
          * Reconsider a deferred correction only on event boundaries, with a
          * bounded number of attempts. Returns the terminal outcome, or
          * [Outcome.SKIPPED_ACTIVE_SESSION] when attempts are exhausted.
+         *
+         * Boundary collectors subscribe before the immediate reconcile and stay
+         * active through it. A call ending between the session probe and event
+         * subscription is buffered instead of being lost, so the next reconcile
+         * applies the saved configuration without polling.
          */
         suspend fun reconcileDeferred(
             expectedRevision: Long,
             maxAttempts: Int = DEFAULT_DEFERRED_ATTEMPTS,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
         ): Outcome {
-            // Re-check immediately so an explicit apply that completed or failed
-            // between the initial reconcile and this call is not missed.
-            val immediateOutcome = reconcile(expectedRevision, onAppliedConfig)
-            if (immediateOutcome.isTerminal()) return immediateOutcome
-            var outcome = immediateOutcome
-            var completionBaseline = interfaceConfigManager.currentApplyCompletionSequence()
-            repeat(maxAttempts.coerceAtLeast(1)) {
-                awaitDeferredBoundary(completionBaseline)
-                completionBaseline = interfaceConfigManager.currentApplyCompletionSequence()
-                outcome = reconcile(expectedRevision, onAppliedConfig)
-                if (outcome.isTerminal()) return outcome
+            val completionBaseline = interfaceConfigManager.currentApplyCompletionSequence()
+            return coroutineScope {
+                val boundaryEvents = Channel<Unit>(Channel.CONFLATED)
+                val boundaryJobs = mutableListOf<Job>()
+                fun subscribe(boundaryFlow: Flow<Unit>) {
+                    boundaryJobs +=
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            boundaryFlow.collect { boundaryEvents.trySend(Unit) }
+                        }
+                }
+                subscribe(
+                    rnsTelephony.callState
+                        .afterInitialReplay()
+                        .filter { !it.isLiveCallState() }
+                        .map { },
+                )
+                subscribe(
+                    rnsLxmf.propagationStateFlow
+                        .afterInitialReplay()
+                        .filter {
+                            it.state == PropagationState.STATE_IDLE ||
+                                it.state == PropagationState.STATE_COMPLETE
+                        }
+                        .map { },
+                )
+                subscribe(
+                    rnsLxmf.observeTransferProgress()
+                        .afterInitialReplay()
+                        .filter { it.phase == TransferPhase.COMPLETE || it.phase == TransferPhase.FAILED }
+                        .map { },
+                )
+                subscribe(
+                    rnsLxmf.observeDeliveryStatus()
+                        .afterInitialReplay()
+                        .filter {
+                            it.status == DeliveryStatus.DELIVERED ||
+                                it.status == DeliveryStatus.FAILED ||
+                                it.status == DeliveryStatus.PROPAGATED
+                        }
+                        .map { },
+                )
+                subscribe(
+                    interfaceConfigManager.applyCompletions
+                        .afterInitialReplay()
+                        .filter { it.sequence > completionBaseline }
+                        .map { },
+                )
+                try {
+                    val immediateOutcome = reconcile(expectedRevision, onAppliedConfig)
+                    if (immediateOutcome.isTerminal()) return@coroutineScope immediateOutcome
+                    var outcome = immediateOutcome
+                    repeat(maxAttempts.coerceAtLeast(1)) {
+                        boundaryEvents.receive()
+                        outcome = reconcile(expectedRevision, onAppliedConfig)
+                        if (outcome.isTerminal()) return@coroutineScope outcome
+                    }
+                    outcome
+                } finally {
+                    boundaryJobs.forEach { it.cancel() }
+                }
             }
-            return outcome
         }
 
         private fun Outcome.isTerminal(): Boolean =

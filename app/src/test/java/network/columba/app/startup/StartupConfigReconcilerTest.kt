@@ -422,4 +422,60 @@ class StartupConfigReconcilerTest {
             assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
             assertEquals("exactly one corrective apply after explicit apply fails", 1, allowedApplies)
         }
+
+    @Test
+    fun `deferred correction catches call ending right after active probe`() =
+        runTest {
+            val configManager = mockk<InterfaceConfigManager>()
+            val flagManager = mockk<ConfigApplyFlagManager>()
+            val telephony = mockk<RnsTelephony>()
+            val lxmf = mockk<RnsLxmf>()
+            every { flagManager.isApplyingConfig() } returns false
+            every { configManager.currentApplyRevision() } returns 5L
+            every { configManager.currentApplyCompletionSequence() } returns 0L
+            coEvery { lxmf.getPropagationState() } returns Result.success(PropagationState.IDLE)
+            every { lxmf.propagationStateFlow } returns MutableSharedFlow()
+            coEvery { lxmf.hasActiveTransfers() } returns Result.success(false)
+            every { lxmf.observeTransferProgress() } returns emptyFlow()
+            every { lxmf.observeDeliveryStatus() } returns emptyFlow()
+            every { configManager.applyCompletions } returns MutableSharedFlow<ApplyCompletion>()
+
+            val callFlow = MutableStateFlow<CallState>(CallState.Active("remote-identity"))
+            every { telephony.callState } returns callFlow
+            var probes = 0
+            coEvery { telephony.getCallState() } coAnswers {
+                // First probe reports active, but the call ends before the
+                // next reconcile subscription would have started in the old order.
+                probes++
+                if (probes == 1) {
+                    callFlow.value = CallState.Ended
+                    Result.success(callState("active", isActive = true))
+                } else {
+                    Result.success(callState("idle", isActive = false))
+                }
+            }
+            var allowedApplies = 0
+            coEvery { configManager.applyInterfaceChangesIfAllowed(any(), any(), any()) } coAnswers {
+                val allowed = firstArg<suspend () -> Boolean>().invoke()
+                if (allowed) {
+                    allowedApplies++
+                    GuardedApplyOutcome.APPLIED
+                } else {
+                    GuardedApplyOutcome.SKIPPED
+                }
+            }
+            val subject =
+                StartupConfigReconciler(
+                    interfaceConfigManager = configManager,
+                    configApplyFlagManager = flagManager,
+                    rnsTelephony = telephony,
+                    rnsLxmf = lxmf,
+                )
+
+            val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
+            advanceUntilIdle()
+
+            assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
+            assertEquals("exactly one correction after missed call ending", 1, allowedApplies)
+        }
 }

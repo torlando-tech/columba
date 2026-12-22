@@ -157,9 +157,9 @@ internal fun Throwable.toRnsError(): RnsError =
 /**
  * Cosmetic fallback label for [RnsError.Generic]. Under R8 the class simple
  * name degrades to an obfuscated name in the error text carried to the UI —
- * display quality only, never consumed as a value, hence the suppression.
+ * display quality only, never consumed as a value, so the architecture gate
+ * recognizes this exact fallbackLabel helper shape.
  */
-@Suppress("NoReflectionNameUnderR8")
 private fun Throwable.fallbackLabel(): String = message ?: this::class.java.simpleName
 
 /**

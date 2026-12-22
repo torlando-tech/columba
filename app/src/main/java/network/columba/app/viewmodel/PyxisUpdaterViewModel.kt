@@ -276,7 +276,7 @@ class PyxisUpdaterViewModel
 /**
  * Cosmetic label for USB scan-failure messages. Under R8 the class simple
  * name degrades to an obfuscated name in the displayed text — display
- * quality only, never consumed as a value, hence the suppression.
+ * quality only, never consumed as a value, so the architecture gate
+ * recognizes this exact fallbackLabel helper shape.
  */
-@Suppress("NoReflectionNameUnderR8")
 private fun Throwable.fallbackLabel(): String = message ?: this.javaClass.simpleName

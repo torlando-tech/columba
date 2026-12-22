@@ -6,6 +6,7 @@ package network.columba.app.test
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.dao.AnnounceDao
@@ -86,6 +87,8 @@ abstract class DatabaseTest {
         const val TEST_PEER_HASH_2 = "test_peer_hash_2_1234567890123456"
     }
 
+    protected open fun configureDatabase(builder: RoomDatabase.Builder<ColumbaDatabase>) = builder
+
     @Before
     fun createDb() {
         context = ApplicationProvider.getApplicationContext<Context>()
@@ -93,6 +96,7 @@ abstract class DatabaseTest {
             Room
                 .inMemoryDatabaseBuilder(context, ColumbaDatabase::class.java)
                 .allowMainThreadQueries()
+                .let(::configureDatabase)
                 .build()
     }
 

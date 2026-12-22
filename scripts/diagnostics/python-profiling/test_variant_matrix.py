@@ -146,6 +146,15 @@ class TargetProtectionTests(unittest.TestCase):
             self.assertFalse(vm.guarded_uninstall(adb, "network.columba.app"))
             run.assert_not_called()
 
+    def test_root_seeded_app_data_ownership_restored_to_package_uid(self):
+        package = "network.columba.app"
+        adb = FakeAdb(uid="10123")
+        vm.restore_app_ownership(adb, package)
+        self.assertEqual(adb.calls, [
+            ("allow", "id -u", True),
+            ("shell", f"chown -R 10123:10123 /data/data/{package}/files/reticulum"),
+        ])
+
 
 class CleanupTests(unittest.TestCase):
     def setUp(self):
@@ -297,6 +306,45 @@ class WorkerLifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(dc.DeviceError, "worker warmup failed"):
                 vm.spawn_worker("noSentry-python-debug", 47555, 1, 48)
         self.assertEqual(process.stdin.written, ["QUIT\n"])
+
+    def test_worker_startup_failure_removes_temporary_config_dir(self):
+        arm = "test-fail-arm"
+        process = self.FakeProcess([
+            json.dumps({"ready": True, "peers": 48}),
+            json.dumps({"warmed": False, "error": "warmup send failed"}),
+        ])
+        with mock.patch.object(vm.subprocess, "Popen", return_value=process):
+            with self.assertRaisesRegex(dc.DeviceError, "worker warmup failed"):
+                vm.spawn_worker(arm, 47555, 1, 48)
+        self.assertEqual(list(Path("/tmp").glob(f"columba-18-{arm}-*")), [])
+        Path(f"/tmp/columba-18-{arm}.worker.log").unlink(missing_ok=True)
+
+    def test_repeated_spawning_gets_fresh_config_dirs_and_teardown_removes_them(self):
+        arm = "test-fresh-arm"
+        processes = [
+            self.FakeProcess([
+                json.dumps({"ready": True, "peers": 48}),
+                json.dumps({"warmed": True}),
+            ]),
+            self.FakeProcess([
+                json.dumps({"ready": True, "peers": 48}),
+                json.dumps({"warmed": True}),
+            ]),
+        ]
+        with mock.patch.object(vm.subprocess, "Popen", side_effect=processes):
+            first = vm.spawn_worker(arm, 47555, 1, 48)
+            second = vm.spawn_worker(arm, 47556, 1, 48)
+        first_dir, second_dir = first[4], second[4]
+        self.assertNotEqual(first_dir, second_dir)
+        self.assertTrue(first_dir.is_dir() and second_dir.is_dir())
+        for result in (first, second):
+            process, stdin, _, _, configdir = result
+            slot = {"process": process, "stdin": stdin, "configdir": configdir,
+                    "installed": False, "mapped": False, "provisioned": False}
+            self.assertEqual(vm.teardown_slot(slot), [])
+        self.assertFalse(first_dir.exists())
+        self.assertFalse(second_dir.exists())
+        Path(f"/tmp/columba-18-{arm}.worker.log").unlink(missing_ok=True)
 
     def test_worker_eof_during_warmup_terminates_child(self):
         process = self.FakeProcess([json.dumps({"ready": True})])
@@ -515,6 +563,27 @@ class SummaryTests(unittest.TestCase):
         ))
         self.assertIsNone(compact_row["total_cpu_s_per_event"])
         self.assertIsNotNone(compact_row["total_cpu_s_per_receipt"])
+
+    def test_log_severity_and_category_breakdowns_are_aggregated(self):
+        record = minimal_window_record()
+        record["log_shape"].update({
+            "by_severity": {"I": 80, "W": 20},
+            "bytes_by_severity": {"I": 1600, "W": 400},
+            "by_category": {"columba": 60, "selinux_audit": 30, "other": 10},
+            "bytes_by_category": {"columba": 1200, "selinux_audit": 600, "other": 200},
+        })
+        rows = [summary.compact(record) for repeat in (1, 2, 3)]
+        self.assertEqual(rows[0]["log_lines_I"], 80)
+        self.assertEqual(rows[0]["log_bytes_columba"], 1200)
+        stats = summary.group_stats(rows, "steady", "arm")
+        self.assertEqual(stats["log_lines_I"]["median"], 80)
+        self.assertEqual(stats["log_bytes_I"]["median"], 1600)
+        self.assertEqual(stats["log_lines_columba"]["median"], 60)
+        self.assertEqual(stats["log_bytes_columba"]["median"], 1200)
+        self.assertEqual(stats["log_severity"]["I"]["median"], 80)
+        self.assertEqual(stats["log_bytes_severity"]["W"]["median"], 400)
+        self.assertEqual(stats["log_category"]["selinux_audit"]["median"], 30)
+        self.assertEqual(stats["log_bytes_category"]["columba"]["median"], 1200)
 
 
 if __name__ == "__main__":

@@ -139,6 +139,17 @@ def count_log_severities(text: str) -> dict[str, Any]:
     line, which bounds the logd write cost without exporting any message
     content.
     """
+    # Actual Columba/backend logcat tags (MessageCollector, ServicePersistenceManager,
+    # PythonEventBridge, ...) plus Columba-prefixed tags; otherwise app receipts
+    # would land in "other" and understate the app category.
+    app_log_tags = frozenset({
+        "MessageCollector", "ServicePersistenceManager", "PythonEventBridge",
+        "PythonRnsCore", "ReticulumService", "ReticulumServiceConn",
+        "ReticulumServiceBinder", "ProcessAwareBackendModule",
+        "AutoAnnounceManager", "IdentityResolutionManager",
+        "ConversationLinkManager", "NotificationHelper", "ColumbaApplication",
+        "RNS", "Reticulum", "LXMF", "python",
+    })
     by_severity: dict[str, int] = {level: 0 for level in "VDIWEF"}
     bytes_by_severity: dict[str, int] = {level: 0 for level in "VDIWEF"}
     by_category: dict[str, int] = {"columba": 0, "selinux_audit": 0, "other": 0}
@@ -156,7 +167,7 @@ def count_log_severities(text: str) -> dict[str, Any]:
         by_severity[level] += 1
         bytes_by_severity[level] += line_bytes
         category = "other"
-        if tag.startswith("Columba") or tag.startswith("network.columba"):
+        if tag in app_log_tags or tag.startswith("Columba") or tag.startswith("network.columba"):
             category = "columba"
         elif "avc:" in line or "audit" in match.group(6)[:24]:
             category = "selinux_audit"

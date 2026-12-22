@@ -119,10 +119,21 @@ def compact(record: dict) -> dict:
     row["log_bytes_per_min"] = (
         shape.get("bytes", 0) * 60 / elapsed if shape.get("bytes") is not None else None
     )
+    severity = shape.get("by_severity") or {}
+    bytes_severity = shape.get("bytes_by_severity") or {}
+    category = shape.get("by_category") or {}
+    bytes_category = shape.get("bytes_by_category") or {}
     row["log_severity"] = shape.get("by_severity")
     row["log_bytes_severity"] = shape.get("bytes_by_severity")
     row["log_category"] = shape.get("by_category")
     row["log_bytes_category"] = shape.get("bytes_by_category")
+    # Flat columns exported in the CSV; dict fields stay excluded from CSV rows.
+    for level in "VDIWEF":
+        row[f"log_lines_{level}"] = severity.get(level)
+        row[f"log_bytes_{level}"] = bytes_severity.get(level)
+    for log_cat in ("columba", "selinux_audit", "other"):
+        row[f"log_lines_{log_cat}"] = category.get(log_cat)
+        row[f"log_bytes_{log_cat}"] = bytes_category.get(log_cat)
     row["gc_lines"] = shape.get("gc_lines")
     row["markers"] = counts if validity["events"] else None
     return row
@@ -148,10 +159,33 @@ def group_stats(rows: list[dict], mode: str, arm: str) -> dict:
         if k.endswith(("_min", "_per_event", "_per_receipt", "_lines", "_bytes_per_min"))
     ]
     stats.update({k: spread([r.get(k) for r in group]) for k in keys})
+    for level in "VDIWEF":
+        line_values = [r.get(f"log_lines_{level}") for r in group]
+        byte_values = [r.get(f"log_bytes_{level}") for r in group]
+        stats[f"log_lines_{level}"] = spread(line_values)
+        stats[f"log_bytes_{level}"] = spread(byte_values)
     log_severity = {}
+    bytes_severity = {}
     for level in "VDIWEF":
         log_severity[level] = spread([ (r.get("log_severity") or {}).get(level) for r in group ])
+        bytes_severity[level] = spread([
+            (r.get("log_bytes_severity") or {}).get(level) for r in group
+        ])
     stats["log_severity"] = log_severity
+    stats["log_bytes_severity"] = bytes_severity
+    log_category = {}
+    log_bytes_category = {}
+    for log_cat in ("columba", "selinux_audit", "other"):
+        log_category[log_cat] = spread([
+            (r.get("log_category") or {}).get(log_cat) for r in group
+        ])
+        log_bytes_category[log_cat] = spread([
+            (r.get("log_bytes_category") or {}).get(log_cat) for r in group
+        ])
+        stats[f"log_lines_{log_cat}"] = log_category[log_cat]
+        stats[f"log_bytes_{log_cat}"] = log_bytes_category[log_cat]
+    stats["log_category"] = log_category
+    stats["log_bytes_category"] = log_bytes_category
     stats["log_bytes"] = spread([r.get("log_bytes") for r in group])
     stats["issues_seen"] = {}
     for r in group:

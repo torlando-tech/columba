@@ -586,25 +586,29 @@ class InvalidIntervalTests(unittest.TestCase):
 class Plan18LogShapeTests(unittest.TestCase):
     def test_count_log_severities_groups_by_severity_category_and_bytes(self):
         lines = [
-            "1000.100 200 201 I ColumbaService: Processing announce: destHash=abcd",
+            "1000.100 200 201 I MessageCollector: Processing announce: destHash=abcd",
+            "1000.110 200 201 D ServicePersistenceManager: Service persisted announce: abcd",
             "1000.200 200 202 W libc    : short tag warning body",
             "1000.300 300 301 E audit   : avc: denied { read } for pid=1",
             "1000.400 300 302 V OtherTag: verbose body",
             "not an epoch line",
         ]
         shape = count_log_severities("\n".join(lines))
-        self.assertEqual(shape["lines"], 4)
+        self.assertEqual(shape["lines"], 5)
         self.assertEqual(shape["by_severity"],
-                         {"V": 1, "D": 0, "I": 1, "W": 1, "E": 1, "F": 0})
-        expected_bytes = sum(len(line.encode("utf-8")) for line in lines[:4])
+                         {"V": 1, "D": 1, "I": 1, "W": 1, "E": 1, "F": 0})
+        expected_bytes = sum(len(line.encode("utf-8")) for line in lines[:5])
         self.assertEqual(shape["bytes"], expected_bytes)
         self.assertEqual(shape["bytes_by_severity"]["I"],
                          len(lines[0].encode("utf-8")))
+        self.assertEqual(shape["bytes_by_severity"]["D"],
+                         len(lines[1].encode("utf-8")))
         # "libc    :" padded tag still parses and lands in other (not columba).
+        # Real app tags MessageCollector and ServicePersistenceManager count as columba.
         self.assertEqual(shape["by_category"],
-                         {"columba": 1, "selinux_audit": 1, "other": 2})
-        self.assertEqual(shape["bytes_by_category"]["columba"],
-                         len(lines[0].encode("utf-8")))
+                         {"columba": 2, "selinux_audit": 1, "other": 2})
+        columba_bytes = len(lines[0].encode("utf-8")) + len(lines[1].encode("utf-8"))
+        self.assertEqual(shape["bytes_by_category"]["columba"], columba_bytes)
 
     def test_epoch_window_distinct_destinations_and_reconnect_marker(self):
         text = "\n".join([

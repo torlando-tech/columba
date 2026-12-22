@@ -48,8 +48,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, IO
@@ -189,6 +191,19 @@ def harness_marker_present(adb: dc.AdbClient) -> bool:
     return "lab-owned" in text
 
 
+def restore_app_ownership(adb: dc.AdbClient, package: str) -> None:
+    """Give root-seeded app data back to the package UID before launching.
+
+    Root-mode provisioning creates ``files/reticulum`` and its seed files as
+    root; the Python backend runs as the app UID and must be able to create
+    ``reticulum/config`` and ``lxmf`` beneath that folder.
+    """
+    uid = dc.read_app_uid(adb)
+    if uid is None or not 10000 <= uid < 100000:
+        raise dc.DeviceError(f"Cannot read {package} UID to restore app data ownership")
+    adb.shell(f"chown -R {uid}:{uid} /data/data/{package}/files/reticulum", timeout=15.0)
+
+
 def guarded_uninstall(adb: dc.AdbClient, package: str, timeout: float = 90.0) -> bool:
     """Uninstall only an installation that this harness provisioned.
 
@@ -321,6 +336,7 @@ def provision(
     listing = adb.run_as("ls -l files/reticulum/config", timeout=10.0)
     if not listing.strip():
         raise dc.DeviceError("Provision config seed failed")
+    restore_app_ownership(adb, package)
     ensure_screen_awake(adb)
     adb.shell(f"am start -n {package}/{ACTIVITY}", timeout=30.0)
     wait_for_skip(adb)
@@ -467,8 +483,12 @@ def terminate_worker(process: Any, stdin: IO[str] | None) -> list[str]:
     return problems
 
 
-def spawn_worker(arm: str, port: int, seed: int, peers: int) -> tuple[Any, IO[str], IO[str], int]:
-    configdir = Path(f"/tmp/columba-18-{arm}")
+def spawn_worker(
+    arm: str, port: int, seed: int, peers: int
+) -> tuple[Any, IO[str], IO[str], int, Path]:
+    # write_rns_config requires a fresh empty directory, so every worker gets
+    # its own temporary configdir and teardown removes it after the worker stops.
+    configdir = Path(tempfile.mkdtemp(prefix=f"columba-18-{arm}-"))
     worker_log = Path(f"/tmp/columba-18-{arm}.worker.log")
     process = subprocess.Popen(
         [str(PY), str(WORKER), "--port", str(port), "--seed", str(seed),
@@ -492,8 +512,9 @@ def spawn_worker(arm: str, port: int, seed: int, peers: int) -> tuple[Any, IO[st
         # The child exists now: kill it on any startup/warmup failure so a dead
         # worker never survives while the caller's cleanup scope owns nothing.
         terminate_worker(process, process.stdin)
+        shutil.rmtree(configdir, ignore_errors=True)
         raise
-    return process, process.stdin, process.stdout, peers
+    return process, process.stdin, process.stdout, peers, configdir
 
 
 def window_issues(
@@ -649,6 +670,9 @@ def teardown_slot(slot: dict[str, Any]) -> list[str]:
     """
     problems: list[str] = []
     problems.extend(terminate_worker(slot.get("process"), slot.get("stdin")))
+    configdir = slot.get("configdir")
+    if configdir:
+        shutil.rmtree(configdir, ignore_errors=True)
     adb = slot.get("adb")
     package = slot.get("package", "")
     port = slot.get("port", 0)
@@ -687,6 +711,7 @@ def run_passes(
         "process": None,
         "stdin": None,
         "stdout": None,
+        "configdir": None,
         "installed": False,
         "mapped": False,
         "provisioned": False,
@@ -699,8 +724,9 @@ def run_passes(
         ensure_screen_sleep(adb)
         state = verify_arm_state(adb, spec)
         warmup_start_epoch = dc.read_device_epoch(adb) or time.time()
-        process, stdin, stdout, warmed = spawn_worker(arm, port, args.seed, args.peers)
-        slot.update(process=process, stdin=stdin, stdout=stdout)
+        process, stdin, stdout, warmed, configdir = spawn_worker(
+            arm, port, args.seed, args.peers)
+        slot.update(process=process, stdin=stdin, stdout=stdout, configdir=configdir)
         multiplier = measure_warmup_multiplier(adb, warmed, warmup_start_epoch)
         metadata = dc.collect_metadata(adb)
         metadata.update(arm=arm, port=port, worker_state=state, receipts_per_event=multiplier)
@@ -797,7 +823,7 @@ def main() -> int:
             adb = build_adb(spec["package"], ADB_SERIAL)
             slot: dict[str, Any] = {
                 "adb": adb, "package": spec["package"], "port": port,
-                "process": None, "stdin": None, "stdout": None,
+                "process": None, "stdin": None, "stdout": None, "configdir": None,
                 "installed": False, "mapped": False, "provisioned": False,
                 "multiplier": None,
             }
@@ -807,9 +833,10 @@ def main() -> int:
             ensure_screen_sleep(adb)
             state = verify_arm_state(adb, spec)
             warmup_start_epoch = dc.read_device_epoch(adb) or time.time()
-            process, stdin, stdout, warmed = spawn_worker(
+            process, stdin, stdout, warmed, configdir = spawn_worker(
                 arm, port, args.seed, args.peers)
-            slot.update(process=process, stdin=stdin, stdout=stdout)
+            slot.update(process=process, stdin=stdin, stdout=stdout,
+                        configdir=configdir)
             multiplier = measure_warmup_multiplier(adb, warmed, warmup_start_epoch)
             metadata = dc.collect_metadata(adb)
             metadata.update(arm=arm, port=port, worker_state=state,

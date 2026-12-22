@@ -60,6 +60,7 @@ import network.columba.app.micron.MicronLine
 import network.columba.app.micron.MicronStyle
 import network.columba.app.nomadnet.PartialManager
 import network.columba.app.ui.screens.toBrowsableUri
+import network.columba.app.ui.screens.webUrlMatchEnd
 import network.columba.app.viewmodel.RenderingMode
 
 /** JetBrains Mono NL — block elements (▄ █ etc.) have the same advance width as ASCII. */
@@ -573,7 +574,7 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendTextWithAutol
     var cursor = 0
     while (matcher.find()) {
         val start = matcher.start()
-        val end = matcher.end()
+        val end = webUrlMatchEnd(text, matcher.end())
         if (start > cursor) {
             withStyle(baseStyle) { append(text.substring(cursor, start)) }
         }

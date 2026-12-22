@@ -129,6 +129,21 @@ class MicronComposablesTest {
     }
 
     @Test
+    fun bareUrlWithTrailingSlashClick_opensViewIntentIncludingTheSlash() {
+        show(documentOfText("https://columba.network/ more"))
+
+        composeRule.onNodeWithText("https://columba.network/ more").performTouchInput {
+            down(Offset(2f, 2f))
+            up()
+        }
+        composeRule.waitForIdle()
+
+        val intent = shadowOf(application()).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent?.action)
+        assertEquals("https://columba.network/", intent?.dataString)
+    }
+
+    @Test
     fun plainTextLineClick_startsNothing() {
         show(documentOfText("nothing clickable here"))
 

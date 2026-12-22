@@ -55,6 +55,18 @@ class MessagingScreenLinkDetectionTest {
     }
 
     @Test
+    fun `trailing slash stays in a web URL when more text follows`() {
+        val text = "see https://example.com/ for details"
+        assertEquals(listOf("https://example.com/"), links(text))
+    }
+
+    @Test
+    fun `trailing slash stays in a web URL at the end of the text`() {
+        val text = "see https://example.com/"
+        assertEquals(listOf("https://example.com/"), links(text))
+    }
+
+    @Test
     fun `schemed nomadnetwork link is kept as a single range`() {
         val text = "open nomadnetwork://9ce92808be498e9e05590ff27cbfdfe4:/page/index.mu"
         assertEquals(

@@ -34,7 +34,7 @@ internal class PendingSignatureVerification(
     private val instrumentation: WorkerInstrumentation? = null,
 ) {
     private val messages = database.messageDao()
-    private val announces = database.announceDao()
+    private val peers = database.peerIdentityDao()
 
     /** Test-only hooks around a serial pass; production uses no instrumentation. */
     internal interface WorkerInstrumentation {
@@ -143,14 +143,10 @@ internal class PendingSignatureVerification(
             while (true) {
                 val senders = messages.getPendingSignatureSenders(afterSender, BATCH_SIZE)
                 if (senders.isEmpty()) break
-                for (sender in senders) {
-                    val key = findDirectKey(sender) ?: continue
-                    resolveSender(sender, key)
-                }
+                resolvePage(senders)
                 afterSender = senders.last()
             }
             instrumentation?.afterDirectSenderScan()
-            if (messages.getPendingSignatureSenders("", 1).isNotEmpty()) resolvePeerKeys()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -160,37 +156,13 @@ internal class PendingSignatureVerification(
         }
     }
 
-    /**
-     * Scan persisted keys once after direct lookups, including keys learned from
-     * other-aspect announces. Each page queries only its candidate LXMF senders.
-     * For S pending senders and P cached peers, key hashing is O(S + P), with
-     * indexed sender lookups and only one B-row peer page/candidate map in memory.
-     */
-    private suspend fun resolvePeerKeys() {
-        val peers = database.peerIdentityDao()
-        var afterPeerHash = ""
-        while (true) {
-            val page = peers.getPeerIdentitiesAfter(afterPeerHash, BATCH_SIZE)
-            if (page.isEmpty()) return
-            val keys = mutableMapOf<String, ByteArray>()
-            for (peer in page) {
-                val sender = LxmfSignatureVerifier.senderHash(peer.publicKey) ?: continue
-                keys[sender] = peer.publicKey
-            }
-            if (keys.isNotEmpty()) {
-                for (sender in messages.getPendingSignatureSendersMatching(keys.keys.toList())) {
-                    resolveSender(sender, keys.getValue(sender))
-                }
-            }
-            afterPeerHash = page.last().peerHash
+    private suspend fun resolvePage(senders: List<String>) {
+        val unresolved = senders.toMutableSet()
+        for ((sender, key) in peers.findSenderKeys(senders)) {
+            if (sender !in unresolved || LxmfSignatureVerifier.senderHash(key) != sender) continue
+            resolveSender(sender, key)
+            unresolved.remove(sender)
         }
-    }
-
-    private suspend fun findDirectKey(sender: String): ByteArray? {
-        val announced = announces.getAnnounce(sender)?.publicKey
-        if (announced != null && LxmfSignatureVerifier.senderHash(announced) == sender) return announced
-        val cached = database.peerIdentityDao().getPeerIdentity(sender)?.publicKey
-        return cached?.takeIf { LxmfSignatureVerifier.senderHash(it) == sender }
     }
 
     private suspend fun resolveSender(

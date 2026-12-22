@@ -379,10 +379,12 @@ class AnnounceStreamViewModelDatabaseTest {
     private fun installFailIdentityTrigger(
         name: String,
         identityHash: String,
+        timestampUpdate: Boolean = false,
     ) {
         dropTrigger(name)
+        val operation = if (timestampUpdate) "UPDATE OF lastSeenTimestamp" else "INSERT"
         serviceDb.openHelper.writableDatabase.execSQL(
-            "CREATE TRIGGER $name BEFORE INSERT ON peer_identities " +
+            "CREATE TRIGGER $name BEFORE $operation ON peer_identities " +
                 "WHEN NEW.peerHash = '${identityHash.replace("'", "''")}' " +
                 "BEGIN SELECT RAISE(ABORT, 'injected service failure'); END",
         )
@@ -590,22 +592,33 @@ class AnnounceStreamViewModelDatabaseTest {
     }
 
     @Test
-    fun reviewRecentFailure() = runBlocking {
+    fun `failed timestamp refresh rolls back a known peer and allows metadata fallback`() = runBlocking {
         insertActiveIdentity()
         val now = System.currentTimeMillis()
         val first = propagationAnnounceEvent(0x61, 0x11, now - 1000L)
         val next = propagationAnnounceEvent(0x61, 0x12, now, propagationAppData("Beta", 512))
         assertTrue(persistFromEvent(first))
         val key = HashUtils.computeIdentityHash(PUBLIC_KEY)
-        installFailIdentityTrigger("review_fail", key)
-        assertFalse(persistFromEvent(next))
-        dropTrigger("review_fail")
+        // Both packets carry the same key. The second write only refreshes its timestamp.
+        val destination = first.destinationHash.toHex()
+        assertEquals(first.timestamp, serviceDb.peerIdentityDao().getPeerIdentity(key)?.lastSeenTimestamp)
+        installFailIdentityTrigger("fail_refresh", key, timestampUpdate = true)
+        try {
+            assertFalse(persistFromEvent(next))
+        } finally {
+            dropTrigger("fail_refresh")
+        }
+        assertFalse(serviceDb.peerActivityDao().hasEvent(packetId(next)))
+        assertEquals(first.timestamp, serviceDb.peerIdentityDao().getPeerIdentity(key)?.lastSeenTimestamp)
+        assertEquals(256, serviceDb.announceDao().getAnnounce(destination)?.propagationTransferLimitKb)
+
         val flow = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 4)
         val harness = buildAppHarness(flow)
         awaitFlowSubscription(flow)
         flow.emit(next)
         awaitEventually("fallback finished") { harness.notificationCalls.value == 1 }
-        assertEquals(512, serviceDb.announceDao().getAnnounce(first.destinationHash.toHex())?.propagationTransferLimitKb)
+        assertEquals(512, serviceDb.announceDao().getAnnounce(destination)?.propagationTransferLimitKb)
+        assertFalse(serviceDb.peerActivityDao().hasEvent(packetId(next)))
     }
 
     @Test

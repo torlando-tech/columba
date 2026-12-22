@@ -146,6 +146,20 @@ class ReflectionNameUnderR8Test {
     }
 
     @Test
+    fun flagsThrownLookupUsingTemplateAsExceptionKey() {
+        val code =
+            """
+            fun fail(failures: Map<String, Throwable>, x: Any) {
+                throw failures.getValue("${'$'}{x::class.simpleName}")
+            }
+            """.trimIndent()
+        val result = violations(code)
+        assertEquals(1, result.size)
+        assertEquals("simpleName", result.single().operation)
+        assertEquals("semantic-value", result.single().ownership)
+    }
+
+    @Test
     fun flagsGetDeclaredMethodAndGetMethodLookups() {
         val code =
             """

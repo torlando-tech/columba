@@ -315,12 +315,19 @@ internal object ReflectionNameUnderR8 {
             parent is KtStringTemplateEntry
 
     /**
-     * True when [call] is the constructor invoked by a `throw` expression, whether
-     * the exception is imported (`throw IllegalArgumentException(...)`) or
+     * True when [call] is an exception constructor invoked by a `throw` expression,
+     * whether the exception is imported (`throw IllegalArgumentException(...)`) or
      * qualified (`throw java.io.IOException(...)`), whose call sits inside a
-     * `KtDotQualifiedExpression` chain before the throw.
+     * `KtDotQualifiedExpression` chain before the throw. The callee must be an
+     * uppercase exception-type name so `throw failures.getValue("...${x::class.simpleName}")`
+     * stays flagged: there the template selects the thrown exception and is semantic.
      */
     private fun isThrownExceptionConstructor(call: KtCallExpression): Boolean {
+        val name = call.calleeExpression?.text?.substringAfterLast('.') ?: return false
+        if (name.firstOrNull()?.isUpperCase() != true) return false
+        if (!name.endsWith("Exception") && !name.endsWith("Error") && !name.endsWith("Throwable")) {
+            return false
+        }
         var node: PsiElement = call
         while (true) {
             val parent = node.parent ?: return false

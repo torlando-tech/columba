@@ -10,11 +10,17 @@ import java.io.File
 /**
  * Full-source, pre-suppression check for reflection-derived names consumed in
  * production code. R8 renames classes and members in minified builds, so
- * `simpleName`/`canonicalName` selectors and `getSimpleName`, `getDeclaredField`,
- * `getField` calls are unstable unless they sit in a recognized context:
+ * `simpleName`/`canonicalName`/`qualifiedName` selectors, Java class-name reads
+ * through `javaClass.name`/`::class.java.name`, and `getSimpleName`,
+ * `getDeclaredField`, `getField`, `getDeclaredMethod`, `getMethod` calls are
+ * unstable unless they sit in a recognized context:
  *
- * - a diagnostic message template handed to a logging/error/println call
+ * - a diagnostic message template handed to a logging/error/println/throw call
  * - the exact cosmetic `message ?: <reflection-name>` `fallbackLabel` helper shape
+ * - Android framework `BluetoothDevice.createBond(int)` method lookups, whose
+ *   method name app R8 never renames
+ * - `CrashReportManager.persistCrashData` storing exception class display
+ *   metadata (`KEY_EXCEPTION_CLASS`)
  * - `NativeRnsBackendImpl.privateFieldValue`, whose field-name call sites must
  *   match `REFLECTION_FIELD_KEEPS` in scripts/assert_bridges_kept.py (the release
  *   DEX verification entry)
@@ -25,8 +31,10 @@ import java.io.File
  */
 internal object ReflectionNameUnderR8 {
     private const val RULE = "ReflectionNameUnderR8"
-    private val nameProperties = setOf("simpleName", "canonicalName")
+    private val nameProperties = setOf("simpleName", "canonicalName", "qualifiedName")
     private val fieldLookups = setOf("getDeclaredField", "getField")
+    private val methodLookups = setOf("getDeclaredMethod", "getMethod")
+    private val memberLookups = fieldLookups + methodLookups
     private val nameMethods = setOf("getSimpleName")
     private val consoleOrThrowCallees = setOf("println", "print", "error")
     private val loggerMethods = setOf("log", "warn", "debug", "info", "trace", "message")
@@ -91,16 +99,18 @@ internal object ReflectionNameUnderR8 {
 
         for (call in file.collectDescendantsOfType<KtCallExpression>()) {
             val callee = call.calleeExpression?.text ?: continue
-            if (callee in fieldLookups) {
-                if (isVerifiedFieldProbeContext(call)) {
-                    val problem = if (verifiedFieldNames == null) null else privateFieldCallSites()
-                    val ownership =
-                        if (problem == null) "release-verified-field-lookup" else "unverified-field-lookup"
-                    result.add(Site(call, callee, ownership, problem))
-                } else {
-                    result.add(
-                        Site(call, callee, "reflection-lookup", memberLookupViolation(callee)),
-                    )
+            if (callee in memberLookups) {
+                when {
+                    callee in fieldLookups && isVerifiedFieldProbeContext(call) -> {
+                        val problem = if (verifiedFieldNames == null) null else privateFieldCallSites()
+                        val ownership =
+                            if (problem == null) "release-verified-field-lookup" else "unverified-field-lookup"
+                        result.add(Site(call, callee, ownership, problem))
+                    }
+                    isAndroidFrameworkMethodLookup(call) ->
+                        result.add(Site(call, callee, "android-framework-method-lookup"))
+                    else ->
+                        result.add(Site(call, callee, "reflection-lookup", memberLookupViolation(callee)))
                 }
                 continue
             }
@@ -127,24 +137,81 @@ internal object ReflectionNameUnderR8 {
                 file.collectDescendantsOfType<KtSafeQualifiedExpression>()
         for (expression in qualifiedExpressions) {
             val selector = expression.selectorExpression ?: continue
-            val name = selector.text
-            if (name !in nameProperties) continue
+            val selectorName = selector.text
+            val javaClassName = selectorName == "name" && isJavaClassReceiver(expression)
+            if (selectorName !in nameProperties && !javaClassName) continue
+            val operation = if (javaClassName) "javaClass.name" else selectorName
             val ownership =
                 when {
                     isDiagnosticMessageTemplate(selector) -> "diagnostic-message"
                     isCosmeticFallbackLabel(selector) -> "cosmetic-fallback-label"
+                    javaClassName && isCrashReportMetadata(expression) -> "crash-report-metadata"
                     else -> "semantic-value"
                 }
             result.add(
                 Site(
                     expression,
-                    name,
+                    operation,
                     ownership,
-                    if (ownership == "semantic-value") semanticViolation(name) else null,
+                    if (ownership == "semantic-value") semanticViolation(operation) else null,
                 ),
             )
         }
         return result
+    }
+
+    /**
+     * True when the qualified expression reads `.name` directly from a Java class
+     * reference: `x.javaClass.name`, `x::class.java.name`, or `javaClass.name`.
+     * Other `.name` properties (enum labels, file/database names) are not flagged.
+     */
+    private fun isJavaClassReceiver(expression: KtQualifiedExpression): Boolean {
+        val receiver = expression.receiverExpression
+        if (receiver.text == "javaClass") return true
+        val qualified = receiver as? KtQualifiedExpression ?: return false
+        val receiverSelector = qualified.selectorExpression?.text
+        if (receiverSelector == "javaClass") return true
+        if (receiverSelector != "java") return false
+        return qualified.receiverExpression.text.endsWith("::class")
+    }
+
+    /**
+     * Recognized framework context: only Android's `BluetoothDevice.createBond(int)`,
+     * looked up by literal name on an Android BluetoothDevice class reference. App
+     * R8 never renames framework members; copied or dynamic lookups stay flagged.
+     */
+    private fun isAndroidFrameworkMethodLookup(call: KtCallExpression): Boolean {
+        if (call.calleeExpression?.text !in methodLookups) return false
+        val qualified = call.parent as? KtDotQualifiedExpression ?: return false
+        val receiver = qualified.receiverExpression.text
+        val importedAndroidDevice =
+            call.containingKtFile.importDirectives.any {
+                it.importedFqName?.asString() == "android.bluetooth.BluetoothDevice"
+            }
+        val androidDeviceReceiver =
+            receiver == "android.bluetooth.BluetoothDevice::class.java" ||
+                (receiver == "BluetoothDevice::class.java" && importedAndroidDevice)
+        if (!androidDeviceReceiver) return false
+        return call.valueArguments.firstOrNull()?.getArgumentExpression()?.text == "\"createBond\""
+    }
+
+    /**
+     * Recognized cosmetic context: CrashReportManager stores the exception class
+     * name under KEY_EXCEPTION_CLASS as crash-report display metadata; obfuscated
+     * names under R8 degrade the displayed class only. Copied or different uses
+     * stay flagged.
+     */
+    private fun isCrashReportMetadata(expression: KtQualifiedExpression): Boolean {
+        if (expression.text != "throwable.javaClass.name") return false
+        val klass = expression.parents.filterIsInstance<KtClassOrObject>().firstOrNull() ?: return false
+        if (klass.name != "CrashReportManager") return false
+        if (expression.containingKtFile.packageFqName.asString() != "network.columba.app.util") return false
+        val function = expression.parents.filterIsInstance<KtNamedFunction>().firstOrNull() ?: return false
+        if (function.name != "persistCrashData") return false
+        val argument = expression.parent as? KtValueArgument ?: return false
+        val call = argument.parent?.parent as? KtCallExpression ?: return false
+        if (call.calleeExpression?.text != "putString") return false
+        return call.valueArguments.getOrNull(0)?.getArgumentExpression()?.text == "KEY_EXCEPTION_CLASS"
     }
 
     private fun isVerifiedFieldProbeContext(call: KtCallExpression): Boolean {
@@ -186,15 +253,15 @@ internal object ReflectionNameUnderR8 {
 
     private fun semanticViolation(op: String): String =
         "`$op` is a reflection-derived name — R8 renames classes/members in minified builds, " +
-            "so it is not a stable value. Interpolating it into a log/error message template is fine; " +
-            "for a semantic value map it explicitly (e.g. CallState.toVoiceStatus())."
+            "so it is not a stable value. Interpolating it into a log/error/throw message template " +
+            "is fine; for a semantic value map it explicitly (e.g. CallState.toVoiceStatus())."
 
     private fun memberLookupViolation(callee: String): String =
-        "`$callee` looks members up by name — R8 renames/strips members in minified builds, " +
+        "`$callee` looks members up by name — R8 renames/strips app members in minified builds, " +
             "so the lookup breaks at runtime. Keep the member name (-keepclassmembers, " +
-            "see app/proguard-rules.pro) and list it in REFLECTION_FIELD_KEEPS " +
-            "(scripts/assert_bridges_kept.py); the architecture gate requires every " +
-            "field-name call site to match that release verification entry."
+            "see app/proguard-rules.pro) and list reflected fields in REFLECTION_FIELD_KEEPS " +
+            "(scripts/assert_bridges_kept.py); framework method probes are allowed only in " +
+            "recognized contexts."
 
     /**
      * True only for the exact cosmetic helper shape
@@ -247,7 +314,29 @@ internal object ReflectionNameUnderR8 {
         (parent is KtBinaryExpression && parent.operationReference.text == "+") ||
             parent is KtStringTemplateEntry
 
+    /**
+     * True when [call] is the constructor invoked by a `throw` expression, whether
+     * the exception is imported (`throw IllegalArgumentException(...)`) or
+     * qualified (`throw java.io.IOException(...)`), whose call sits inside a
+     * `KtDotQualifiedExpression` chain before the throw.
+     */
+    private fun isThrownExceptionConstructor(call: KtCallExpression): Boolean {
+        var node: PsiElement = call
+        while (true) {
+            val parent = node.parent ?: return false
+            when (parent) {
+                is KtThrowExpression -> return true
+                is KtDotQualifiedExpression -> {
+                    if (parent.selectorExpression != node) return false
+                    node = parent
+                }
+                else -> return false
+            }
+        }
+    }
+
     private fun isDiagnosticCall(call: KtCallExpression): Boolean {
+        if (isThrownExceptionConstructor(call)) return true
         val callee = call.calleeExpression?.text ?: return false
         if (callee in consoleOrThrowCallees) return true
         if (callee in loggerMethods) return true

@@ -98,6 +98,166 @@ class ReflectionNameUnderR8Test {
         assertEquals(1, violations(code).size)
     }
 
+    @Test
+    fun flagsJavaClassNameReadsAndQualifiedName() {
+        val code =
+            """
+            fun label(x: Any): String = x.javaClass.name
+            fun literal(x: Any): String = x::class.java.name
+            fun safe(x: Any?): String = x?.javaClass?.name.orEmpty()
+            fun qualified(x: Any): String? = x::class.qualifiedName
+            """.trimIndent()
+        val result = violations(code)
+        assertEquals(4, result.size)
+        assertEquals(3, result.count { it.operation == "javaClass.name" })
+        assertEquals(1, result.count { it.operation == "qualifiedName" })
+        assertTrue(result.all { it.violation?.contains("reflection-derived name") == true })
+    }
+
+    @Test
+    fun allowsJavaClassNameAndQualifiedNameInDiagnosticTemplates() {
+        val code =
+            """
+            import android.util.Log
+            fun describe(x: Any) {
+                Log.d("TAG", "class=${'$'}{x.javaClass.name}")
+            }
+            fun fail(x: Any) {
+                error("Unsupported type: ${'$'}{x::class.qualifiedName}")
+            }
+            """.trimIndent()
+        assertTrue(violations(code).isEmpty())
+        assertEquals(listOf("diagnostic-message", "diagnostic-message"), findings(code).map { it.ownership })
+    }
+
+    @Test
+    fun allowsThrownExceptionDiagnosticTemplatesIncludingQualifiedConstructors() {
+        val code =
+            """
+            fun fail(x: Any) {
+                throw IllegalArgumentException("Unsupported type: ${'$'}{x.javaClass.name}")
+                throw java.io.IOException("Unsupported type: ${'$'}{x.javaClass.name}")
+            }
+            """.trimIndent()
+        val result = findings(code)
+        assertTrue(result.filter { it.violation != null }.isEmpty(), result.joinToString { it.violation ?: "" })
+        assertEquals(2, result.size)
+        assertTrue(result.all { it.ownership == "diagnostic-message" && it.operation == "javaClass.name" })
+    }
+
+    @Test
+    fun flagsGetDeclaredMethodAndGetMethodLookups() {
+        val code =
+            """
+            import android.util.Log
+            fun probeDeclared(c: Class<*>, name: String): Any = c.getDeclaredMethod(name)
+            fun probeGet(c: Class<*>): Any = c.getMethod("createBond")
+            fun logProbe(instance: Any, name: String) {
+                Log.d("TAG", "method=${'$'}{instance.javaClass.getDeclaredMethod(name)}")
+            }
+            """.trimIndent()
+        val result = violations(code)
+        assertEquals(3, result.size)
+        assertEquals(2, result.count { it.operation == "getDeclaredMethod" })
+        assertEquals(1, result.count { it.operation == "getMethod" })
+        assertTrue(result.all { it.ownership == "reflection-lookup" })
+    }
+
+    @Test
+    fun allowsRecognizedAndroidFrameworkMethodLookup() {
+        val code =
+            """
+            import android.bluetooth.BluetoothDevice
+            fun bond(device: BluetoothDevice) {
+                val direct = BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType)
+                val qualified =
+                    android.bluetooth.BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType)
+                direct.invoke(device, 2)
+                qualified.invoke(device, 2)
+            }
+            """.trimIndent()
+        val result = findings(code)
+        assertTrue(result.filter { it.violation != null }.isEmpty(), result.joinToString { it.violation ?: "" })
+        assertEquals(
+            listOf("android-framework-method-lookup", "android-framework-method-lookup"),
+            result.map { it.ownership },
+        )
+    }
+
+    @Test
+    fun flagsCopiedOrDifferentFrameworkLookup() {
+        val code =
+            """
+            import android.bluetooth.BluetoothDevice
+            fun probe(device: BluetoothDevice) {
+                BluetoothDevice::class.java.getMethod("createOther", Int::class.javaPrimitiveType)
+            }
+            fun copied(c: Class<*>, name: String): Any = c.getMethod(name)
+            """.trimIndent()
+        val result = violations(code)
+        assertEquals(2, result.size)
+        assertTrue(result.all { it.ownership == "reflection-lookup" && it.operation == "getMethod" })
+    }
+
+    @Test
+    fun flagsBluetoothDeviceLookupWithoutAndroidImport() {
+        val code =
+            """
+            fun fake() {
+                BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType)
+            }
+            """.trimIndent()
+        assertEquals(listOf("getMethod"), violations(code).map { it.operation })
+    }
+
+    @Test
+    fun allowsRecognizedCrashReportMetadata() {
+        val code =
+            """
+            package network.columba.app.util
+            class CrashReportManager {
+                private fun persistCrashData(throwable: Throwable) {
+                    prefs.edit().putString(KEY_EXCEPTION_CLASS, throwable.javaClass.name)
+                }
+            }
+            """.trimIndent()
+        val result = findings(code)
+        assertTrue(result.filter { it.violation != null }.isEmpty(), result.joinToString { it.violation ?: "" })
+        assertEquals(listOf("crash-report-metadata"), result.map { it.ownership })
+    }
+
+    @Test
+    fun flagsCopiedOrDifferentCrashReportMetadata() {
+        val code =
+            """
+            package network.columba.app.util
+            class OtherManager {
+                private fun persistCrashData(throwable: Throwable) {
+                    prefs.edit().putString(KEY_EXCEPTION_CLASS, throwable.javaClass.name)
+                }
+            }
+            class CrashReportManager {
+                private fun persistCrashData(throwable: Throwable) {
+                    prefs.edit().putString("other", throwable.javaClass.name)
+                }
+            }
+            """.trimIndent()
+        val result = violations(code)
+        assertEquals(2, result.size)
+        assertTrue(result.all { it.operation == "javaClass.name" && it.ownership == "semantic-value" })
+    }
+
+    @Test
+    fun doesNotFlagUnrelatedNameProperties() {
+        val code =
+            """
+            enum class Mode { A }
+            data class Person(val name: String)
+            fun label(person: Person, mode: Mode): String = person.name + mode.name
+            """.trimIndent()
+        assertTrue(findings(code).isEmpty())
+    }
+
     private val verifiedProbe =
         """
         package network.columba.app.rns.backend.kt
@@ -234,5 +394,47 @@ class ReflectionNameUnderR8Test {
         assertTrue(report.contains("\"rule\":\"ReflectionNameUnderR8\""), report)
         assertTrue(report.contains("suppressed"), report)
         assertTrue(report.contains("reflection-derived name"), report)
+    }
+
+    @Test
+    fun architectureEntrypointRecognizesFrameworkAndCrashContexts(@TempDir root: File) {
+        fun write(path: String, code: String) {
+            root.resolve(path).apply { parentFile.mkdirs() }.writeText(code)
+        }
+        write(
+            "app/src/main/viewmodel/BondProbe.kt",
+            """
+            package network.columba.app.viewmodel
+            import android.bluetooth.BluetoothDevice
+            fun bond(device: BluetoothDevice) {
+                val method = BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType)
+                method.invoke(device, 2)
+            }
+            """.trimIndent(),
+        )
+        write(
+            "app/src/main/util/CrashReportManager.kt",
+            """
+            package network.columba.app.util
+            class CrashReportManager {
+                private fun persistCrashData(throwable: Throwable) {
+                    prefs.edit().putString(KEY_EXCEPTION_CLASS, throwable.javaClass.name)
+                }
+            }
+            """.trimIndent(),
+        )
+        val process =
+            ProcessBuilder(
+                File(System.getProperty("java.home"), "bin/java").path,
+                "-cp",
+                System.getProperty("architecture.testClasspath"),
+                "-Darchitecture.modules=app",
+                CheckArchitecture::class.java.name,
+            )
+                .directory(root)
+                .redirectErrorStream(true)
+                .start()
+        val output = process.inputStream.bufferedReader().readText()
+        assertEquals(0, process.waitFor(), output)
     }
 }

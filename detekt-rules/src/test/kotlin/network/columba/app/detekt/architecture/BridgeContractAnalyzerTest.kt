@@ -106,6 +106,28 @@ class BridgeContractAnalyzerTest {
     }
 
     @Test
+    fun `scalar reader through callback handler is inventoried`() {
+        val fixture =
+            """
+            class PythonEventBridge {
+                private val _rnodeAvailable = MutableStateFlow(false)
+                val onRNodeAvailability = PyEventCallback { payload -> handleRNodeAvailability(payload) }
+
+                private fun handleRNodeAvailability(payload: PyObject) {
+                    _rnodeAvailable.value = payload.dictBool("available")
+                }
+            }
+            """.trimIndent()
+
+        val (consumers, _, findings) = analyze(fixture)
+        assertTrue(findings.isEmpty(), findings.toString())
+        assertEquals(
+            listOf(Triple("onRNodeAvailability", "handleRNodeAvailability", "available" to "SCALAR")),
+            consumers.map { Triple(it.callbackProperty, it.handler, it.field to it.consumerKind) },
+        )
+    }
+
+    @Test
     fun `callAttr wiring binds Python callback positions structurally`() {
         val fixture =
             """
@@ -119,6 +141,7 @@ class BridgeContractAnalyzerTest {
                     onLinkEvent,
                     onLxmfDelivery,
                     onLxmfFailure,
+                    events.onRNodeAvailability,
                 )
             }
 
@@ -150,6 +173,7 @@ class BridgeContractAnalyzerTest {
                 Triple("register_callbacks", 4, "onLinkEvent"),
                 Triple("register_callbacks", 5, "onLxmfDelivery"),
                 Triple("register_callbacks", 6, "onLxmfFailure"),
+                Triple("register_callbacks", 7, "onRNodeAvailability"),
                 Triple("register_callbacks", 3, "onPacket"),
                 Triple("attach_lxmessage_callbacks", 1, "onLxmfDelivered"),
                 Triple("attach_lxmessage_callbacks", 2, "onLxmfFailure"),

@@ -326,7 +326,9 @@ class InterfaceManagementViewModelStatusEventTest {
 
             runCurrent()
             fetchStarted.await()
-            interfaceStatusFlow.emit("""{"updates":{"Test RNode":true}}""")
+            interfaceStatusFlow.emit(
+                """{"updates":{"Test RNode":true},"published_at_ms":${System.currentTimeMillis()}}""",
+            )
             releaseFetch.complete(Unit)
             advanceUntilIdle()
 
@@ -357,7 +359,7 @@ class InterfaceManagementViewModelStatusEventTest {
             runCurrent()
             fetchStarted.await()
             interfaceStatusSnapshotFlow.emit(
-                """{"interfaces":[{"name":"Test RNode","online":true}]}""",
+                """{"interfaces":[{"name":"Test RNode","online":true}],"published_at_ms":${System.currentTimeMillis()}}""",
             )
             releaseFetch.complete(Unit)
             advanceUntilIdle()
@@ -1547,6 +1549,74 @@ class InterfaceManagementViewModelStatusEventTest {
             advanceUntilIdle()
 
             assertTrue(viewModel.state.value.rnodeBatteryByInterface.isEmpty())
+        }
+
+    // region timestamped provider replay ordering
+
+    @Test
+    fun `timestamped replays older than fetch start are ignored`() =
+        runTest {
+            coEvery { serviceProtocol.getInterfaceStats("Test RNode") } returns
+                mapOf("online" to true)
+            val fetchStarted = CompletableDeferred<Unit>()
+            val releaseFetch = CompletableDeferred<Unit>()
+            coEvery { serviceProtocol.getInterfaceStatusSnapshot() } coAnswers {
+                fetchStarted.complete(Unit)
+                releaseFetch.await()
+                listOf(mapOf("name" to "Test RNode", "online" to false))
+            }
+            viewModel =
+                InterfaceManagementViewModel(
+                    interfaceRepository,
+                    configManager,
+                    bleStatusRepository,
+                    serviceProtocol,
+                    transportObserver,
+                    rnsBackend,
+                )
+            viewModel.presentation.setResumed(this, true)
+
+            runCurrent()
+            fetchStarted.await()
+            val staleAtMs = System.currentTimeMillis() - 60_000
+            interfaceStatusFlow.emit(
+                """{"updates":{"Test RNode":true},"published_at_ms":$staleAtMs}""",
+            )
+            interfaceStatusSnapshotFlow.emit(
+                """{"interfaces":[{"name":"Test RNode","online":true}],"published_at_ms":$staleAtMs}""",
+            )
+            releaseFetch.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(false, viewModel.state.value.interfaceOnlineStatus["Test RNode"])
+            coVerify(exactly = 0) { serviceProtocol.getInterfaceStats("Test RNode") }
+        }
+
+    @Test
+    fun `legacy status without timestamp stays live but metadata key is not a status`() =
+        runTest {
+            viewModel =
+                InterfaceManagementViewModel(
+                    interfaceRepository,
+                    configManager,
+                    bleStatusRepository,
+                    serviceProtocol,
+                    transportObserver,
+                    rnsBackend,
+                )
+            viewModel.presentation.setResumed(this, true)
+            advanceUntilIdle()
+
+            interfaceStatusFlow.emit("""{"ble0":false}""")
+            advanceUntilIdle()
+            assertEquals(false, viewModel.state.value.interfaceOnlineStatus["ble0"])
+
+            interfaceStatusFlow.emit(
+                """{"ble0":true,"published_at_ms":${System.currentTimeMillis()}}""",
+            )
+            advanceUntilIdle()
+            assertEquals(true, viewModel.state.value.interfaceOnlineStatus["ble0"])
+            assertFalse(viewModel.state.value.interfaceOnlineStatus.containsKey("published_at_ms"))
         }
 
     // endregion

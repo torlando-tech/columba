@@ -341,8 +341,8 @@ object BridgeContractAnalyzer {
         val callSite = literalString(args.firstOrNull()) ?: return
         val callbackPositions =
             when (callSite) {
-                "register_callbacks" -> 2..minOf(6, args.size - 2)
-                "attach_lxmessage_callbacks" -> 1..minOf(3, args.size - 2)
+                "register_callbacks" -> 2..(args.size - 2)
+                "attach_lxmessage_callbacks" -> 1..(args.size - 2)
                 else -> return
             }
         if (callbackPositions.isEmpty()) return

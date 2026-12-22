@@ -119,6 +119,7 @@ class PythonRnsTransportAdmin(
         val payload =
             JSONObject()
                 .put("updates", JSONObject().put(interfaceName, isOnline))
+                .put("published_at_ms", System.currentTimeMillis())
                 .toString()
         check(_interfaceStatusFlow.tryEmit(payload)) {
             "Unable to publish replayable RNode status update"
@@ -263,7 +264,9 @@ class PythonRnsTransportAdmin(
     private suspend fun publishInterfaceStatusSnapshot() {
         val snapshot = getInterfaceStatusSnapshot()
         _interfaceStatusSnapshotFlow.emit(
-            JSONObject(mapOf("interfaces" to snapshot)).toString(),
+            JSONObject(mapOf("interfaces" to snapshot))
+                .put("published_at_ms", System.currentTimeMillis())
+                .toString(),
         )
     }
 

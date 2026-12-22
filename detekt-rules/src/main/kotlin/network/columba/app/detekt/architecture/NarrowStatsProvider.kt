@@ -63,12 +63,29 @@ internal object NarrowStatsProvider {
         return aliases[raw] ?: raw
     }
 
+    private enum class BindingKind {
+        PROVIDER,
+        BACKEND,
+    }
+
+    private fun normalizedSegments(expression: KtElement?): List<String> {
+        val text = expression?.text?.trim() ?: return emptyList()
+        return text
+            .replace("?.", ".")
+            .replace("!!", "")
+            .trim()
+            .split('.')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+    }
+
     private fun providerBindings(
         container: KtElement,
         aliases: Map<String, String>,
     ): Pair<Set<String>, Set<String>> {
         val providers = mutableSetOf<String>()
         val backends = mutableSetOf<String>()
+        val inferredProperties = mutableListOf<KtProperty>()
         container.collectDescendantsOfType<KtParameter>().forEach { parameter ->
             val name = parameter.name ?: return@forEach
             when (typeName(parameter.typeReference, aliases)) {
@@ -81,9 +98,41 @@ internal object NarrowStatsProvider {
             when (typeName(property.typeReference, aliases)) {
                 in providerTypes -> providers.add(name)
                 in backendTypes -> backends.add(name)
+                null -> if (property.typeReference == null && property.initializer != null) {
+                    inferredProperties.add(property)
+                }
+            }
+        }
+        var changed = true
+        while (changed) {
+            changed = false
+            for (property in inferredProperties) {
+                val name = property.name ?: continue
+                if (name in providers || name in backends) continue
+                val kind = inferredBindingKind(property.initializer, providers, backends) ?: continue
+                when (kind) {
+                    BindingKind.PROVIDER -> providers.add(name)
+                    BindingKind.BACKEND -> backends.add(name)
+                }
+                changed = true
             }
         }
         return providers to backends
+    }
+
+    private fun inferredBindingKind(
+        expression: KtElement?,
+        providers: Set<String>,
+        backends: Set<String>,
+    ): BindingKind? {
+        val segments = normalizedSegments(expression)
+        val tail = segments.lastOrNull() ?: return null
+        return when {
+            tail in providers -> BindingKind.PROVIDER
+            tail in backends -> BindingKind.BACKEND
+            receiverIsProvider(expression, providers, backends) -> BindingKind.PROVIDER
+            else -> null
+        }
     }
 
     private fun receiverIsProvider(
@@ -91,13 +140,12 @@ internal object NarrowStatsProvider {
         providers: Set<String>,
         backends: Set<String>,
     ): Boolean {
-        val text = expression?.text?.trim() ?: return false
-        val normalized = text.replace("?.", ".").replace("!!", "").trim()
-        val segments = normalized.split('.').filter { it.isNotBlank() }
+        val segments = normalizedSegments(expression)
         val tail = segments.lastOrNull() ?: return false
         if (tail in providers) return true
         if (tail == "transportAdmin" && segments.any { it in backends || it in providers }) return true
-        return tail == "transportAdmin" && segments.size == 1
+        return tail == "transportAdmin" &&
+            (segments.size == 1 || segments.dropLast(1).all { it == "this" })
     }
 
     private fun diagnosticUses(

@@ -12,6 +12,7 @@ These pin the provider-side counting contracts:
 import importlib.util
 import json
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -202,6 +203,59 @@ class EventBridgeRNodeAvailabilityTests(unittest.TestCase):
         self.assertEqual(None, self.module.get_rnode_battery())
         self.assertEqual(1, node.battery_reads)
         self.assertEqual(0, self.rns.Transport.interface_reads)
+
+    def test_concurrent_availability_updates_serialize(self):
+        false_node = self._make_rnode("RNode False", online=False)
+        true_node = self._make_rnode("RNode True", online=True, battery=64)
+        self.module.register_rnode_interface(false_node)
+        self.emitted.clear()
+
+        entered = threading.Event()
+        release = threading.Event()
+        first_call = True
+
+        def controlled_availability():
+            nonlocal first_call
+            if first_call:
+                first_call = False
+                entered.set()
+                release.wait(2)
+                return False
+            return True
+
+        original = self.module._rnode_registry_available
+        self.module._rnode_registry_available = controlled_availability
+        t1 = threading.Thread(target=self.module.rnode_interface_online_changed)
+        t2 = None
+        t1.start()
+        try:
+            self.assertTrue(entered.wait(2), "first publisher must reach the blocked availability probe")
+            t2_started = threading.Event()
+
+            def register_true():
+                t2_started.set()
+                self.module.register_rnode_interface(true_node)
+
+            t2 = threading.Thread(target=register_true)
+            t2.start()
+            self.assertTrue(t2_started.wait(2))
+            t2.join(0.5)
+            self.assertTrue(
+                t2.is_alive(),
+                "register must wait for the availability update lock",
+            )
+        finally:
+            release.set()
+            t1.join(2)
+            if t2 is not None:
+                t2.join(2)
+            self.module._rnode_registry_available = original
+
+        self.assertFalse(t1.is_alive())
+        if t2 is not None:
+            self.assertFalse(t2.is_alive())
+        self.assertTrue(self.module._rnode_available)
+        self.assertEqual({"available": True}, self.emitted[-1])
 
 
 class SerializeInterfaceStatsTests(unittest.TestCase):

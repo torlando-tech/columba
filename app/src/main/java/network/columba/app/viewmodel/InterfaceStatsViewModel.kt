@@ -296,17 +296,19 @@ class InterfaceStatsViewModel
         }
 
         private suspend fun readRNodeBattery(interfaceType: String): Int? {
-            if (interfaceType != "RNode") return null
-            val supported =
-                rnsBackend.capabilities.value.interfaces.rnodeBatteryReporting !=
-                    BackendCapabilities.Support.UNSUPPORTED
-            if (!supported || !transportAdmin.rnodeAvailableFlow.value) return null
+            if (interfaceType != "RNode" || !rnodeBatteryGateOpen()) return null
             val battery =
                 withContext(ioDispatcher) {
                     transportAdmin.getRNodeBattery()
                 }
+            if (!rnodeBatteryGateOpen()) return null
             return battery.takeIf { it > -1 }
         }
+
+        private fun rnodeBatteryGateOpen(): Boolean =
+            rnsBackend.capabilities.value.interfaces.rnodeBatteryReporting !=
+                BackendCapabilities.Support.UNSUPPORTED &&
+                transportAdmin.rnodeAvailableFlow.value
 
         private fun recordTrafficSample(
             interfaceStats: Map<String, Any>?,

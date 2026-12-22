@@ -69,6 +69,11 @@ class InterfaceManagementViewModel
             // Made internal var to allow injecting test dispatcher
             internal var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
 
+            // Provider-emitted status/snapshot metadata. Replay payloads whose
+            // published_at_ms predates an authoritative snapshot fetch are stale;
+            // payloads without it are treated as live for older providers.
+            private const val EVENT_PUBLISHED_AT_MS = "published_at_ms"
+
             // Interface online-status poll cadence while this screen is open.
             // The kotlin backend also pushes status via interfaceStatusFlow /
             // interfaceStatusSnapshotFlow; the Python backend's RNS has no
@@ -89,6 +94,10 @@ class InterfaceManagementViewModel
         private val _state = MutableStateFlow(InterfaceManagementState())
         val state: StateFlow<InterfaceManagementState> = _state.asStateFlow()
         private val interfaceStatusMutex = Mutex()
+        // Wall-clock start of the latest authoritative snapshot fetch, guarded by
+        // interfaceStatusMutex. Event payloads timestamped before this are stale
+        // replays; legacy payloads without a timestamp are applied as live.
+        private var lastSnapshotFetchStartedMs: Long = 0L
 
         private val _configState = MutableStateFlow(InterfaceConfigState())
         val configState: StateFlow<InterfaceConfigState> = _configState.asStateFlow()
@@ -188,9 +197,10 @@ class InterfaceManagementViewModel
 
                     // Subscribe to both replaying event streams before admitting the
                     // initial snapshot fetch. A cached event is therefore applied first
-                    // and the authoritative snapshot wins; a newer event arriving while
-                    // the fetch is in flight waits on interfaceStatusMutex and wins after
-                    // the stale fetch completes.
+                    // and the authoritative snapshot wins; any event arriving while the
+                    // fetch is in flight waits on interfaceStatusMutex, then applies only
+                    // if its provider timestamp is newer than the fetch start (legacy
+                    // payloads without a timestamp stay live for compatibility).
                     if (enableStatusPolling) {
                         while (isActive) {
                             fetchInterfaceStatus()
@@ -209,6 +219,11 @@ class InterfaceManagementViewModel
         private suspend fun parseAndUpdateInterfaceStatus(statusJson: String) {
             try {
                 val json = JSONObject(statusJson)
+                val publishedAtMs = json.optLong(EVENT_PUBLISHED_AT_MS, 0L)
+                if (publishedAtMs > 0L && publishedAtMs < lastSnapshotFetchStartedMs) {
+                    Log.d(TAG, "Ignoring stale interface status event published at $publishedAtMs")
+                    return
+                }
                 val updates = json.optJSONObject("updates")
                 val statusMap = mutableMapOf<String, Boolean>()
                 if (updates != null) {
@@ -218,6 +233,7 @@ class InterfaceManagementViewModel
                     }
                 } else {
                     json.keys().forEach { name ->
+                        if (name == EVENT_PUBLISHED_AT_MS) return@forEach
                         statusMap[name] = json.optBoolean(name, false)
                     }
                 }
@@ -241,6 +257,11 @@ class InterfaceManagementViewModel
 
         private fun parseAndUpdateInterfaceSnapshot(snapshotJson: String) {
             val json = JSONObject(snapshotJson)
+            val publishedAtMs = json.optLong(EVENT_PUBLISHED_AT_MS, 0L)
+            if (publishedAtMs > 0L && publishedAtMs < lastSnapshotFetchStartedMs) {
+                Log.d(TAG, "Ignoring stale interface snapshot event published at $publishedAtMs")
+                return
+            }
             val interfacesArray = json.optJSONArray("interfaces") ?: return
 
             val statusMap = mutableMapOf<String, Boolean>()
@@ -325,6 +346,7 @@ class InterfaceManagementViewModel
          */
         private suspend fun fetchInterfaceStatus() {
             interfaceStatusMutex.withLock {
+                lastSnapshotFetchStartedMs = System.currentTimeMillis()
                 try {
                     val interfacesData = transportAdmin.getInterfaceStatusSnapshot()
 

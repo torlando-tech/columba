@@ -1,8 +1,10 @@
 package network.columba.app.rns.api.util
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Shares one in-flight read among simultaneous callers for the same key.
@@ -14,8 +16,9 @@ import kotlinx.coroutines.sync.withLock
  * suspended. Backend generations own their own instance, so a rebind never
  * reuses an older generation's sample.
  */
-class SingleFlight<K, V> {
-    private val lock = Mutex()
+class SingleFlight<K, V>(
+    private val lock: Mutex = Mutex(),
+) {
     private val inFlight = mutableMapOf<K, CompletableDeferred<V>>()
 
     suspend fun run(
@@ -40,8 +43,10 @@ class SingleFlight<K, V> {
             deferred.completeExceptionally(e)
             throw e
         } finally {
-            lock.withLock {
-                if (inFlight[key] === deferred) inFlight.remove(key)
+            withContext(NonCancellable) {
+                lock.withLock {
+                    if (inFlight[key] === deferred) inFlight.remove(key)
+                }
             }
         }
     }

@@ -6,6 +6,7 @@ import android.hardware.usb.UsbManager
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import app.cash.turbine.test
 import network.columba.app.R
@@ -513,6 +514,39 @@ class InterfaceStatsViewModelTest {
                 assertNull(viewModel.state.value.rnodeBattery)
                 coVerify(exactly = 1) { reticulumProtocol.getRNodeBattery() }
             } finally {
+                viewModel.viewModelScope.cancel()
+            }
+        }
+
+    @Test
+    fun `rnode availability drop during delayed battery response does not restore stale battery`() =
+        runTest {
+            InterfaceStatsViewModel.enableStatsPolling = true
+            val batteryStarted = CompletableDeferred<Unit>()
+            val releaseBattery = CompletableDeferred<Unit>()
+            coEvery { interfaceRepository.getInterfaceByIdOnce(1L) } returns testRNodeEntity
+            coEvery { reticulumProtocol.getInterfaceStats("Test RNode") } returns
+                mapOf("online" to true, "rxb" to 0L, "txb" to 0L)
+            coEvery { reticulumProtocol.getRNodeBattery() } coAnswers {
+                batteryStarted.complete(Unit)
+                releaseBattery.await()
+                82
+            }
+
+            val viewModel = createViewModel(1L)
+            try {
+                viewModel.presentation.setResumed(this, true)
+                advanceTimeBy(1)
+                batteryStarted.await()
+                rnodeAvailableFlow.value = false
+                advanceTimeBy(1)
+                assertNull(viewModel.state.value.rnodeBattery)
+                releaseBattery.complete(Unit)
+                advanceTimeBy(1)
+                assertNull(viewModel.state.value.rnodeBattery)
+                coVerify(exactly = 1) { reticulumProtocol.getRNodeBattery() }
+            } finally {
+                releaseBattery.complete(Unit)
                 viewModel.viewModelScope.cancel()
             }
         }

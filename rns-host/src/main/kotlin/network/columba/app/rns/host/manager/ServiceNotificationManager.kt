@@ -88,7 +88,9 @@ class ServiceNotificationManager(
     // foregroundNotificationId. Compare before reposting so identical status,
     // battery, sync or call-state refreshes do not churn startForeground; first
     // startForeground and explicit transitions (call, disconnect, permission)
-    // still post unconditionally.
+    // still post unconditionally. Reposting additionally requires the
+    // notification to still be active: Android 13+ user dismissal removes it
+    // while this cached key remains.
     @Volatile
     private var lastForegroundContentKey: String? = null
 
@@ -663,8 +665,14 @@ class ServiceNotificationManager(
             val notification = syncNotification ?: createNotification(lastNetworkStatus)
             val types = foregroundTypes()
             val key = foregroundContentKey(targetId, notification, types, activeCall)
-            if (foregroundActive && foregroundNotificationId == targetId && lastForegroundContentKey == key) {
-                return
+            if (
+                foregroundActive &&
+                foregroundNotificationId == targetId &&
+                lastForegroundContentKey == key
+            ) {
+                if (notificationManager.getActiveNotifications().any { it.id == targetId }) {
+                    return
+                }
             }
             val svc = service
             if (svc != null) {
@@ -725,7 +733,9 @@ class ServiceNotificationManager(
         if (previousId == targetId) {
             runCatching { notificationManager.notify(targetId, notification) }
                 .onFailure { Log.w(TAG, "notify() fallback after startForeground failure also failed", it) }
-                .onSuccess { lastForegroundContentKey = contentKey }
+                // notify() applies content but not foreground service types; clear
+                // the key so later updates retry startForeground() until applied.
+                .onSuccess { lastForegroundContentKey = null }
             return
         }
         if (previousId == NOTIFICATION_ID_CALL && targetId == NOTIFICATION_ID) {

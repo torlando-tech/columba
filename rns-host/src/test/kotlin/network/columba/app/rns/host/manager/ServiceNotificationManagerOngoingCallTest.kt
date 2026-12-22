@@ -400,4 +400,69 @@ class ServiceNotificationManagerOngoingCallTest {
             postedNotification(ServiceNotificationManager.NOTIFICATION_ID),
         )
     }
+
+    @Test
+    @Config(sdk = [30])
+    fun `failed same-id call foreground post retries on identical update`() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        var attempt = 0
+        every { service.startForeground(any(), any<Notification>(), any()) } answers {
+            startForegroundCalls++
+            lastStartForegroundTypes = thirdArg<Int>()
+            if (attempt++ == 1) error("startForeground failed on call start")
+            val id = firstArg<Int>()
+            val notification = secondArg<Notification>()
+            notificationManager.notify(id, notification)
+            foregroundId = id
+        }
+        every { service.stopForeground(any<Int>()) } answers {
+            foregroundId?.let { notificationManager.cancel(it) }
+            foregroundId = null
+        }
+
+        manager.startForeground(service)
+        assertEquals(1, startForegroundCalls)
+        manager.setCallState(service, activeCall())
+        assertEquals(2, startForegroundCalls)
+        assertEquals(ServiceNotificationManager.NOTIFICATION_ID, foregroundId)
+        assertNotNull(postedNotification())
+
+        manager.updateNotification("READY")
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            "Identical update must retry startForeground after the fallback invalidates the key",
+            3,
+            startForegroundCalls,
+        )
+        assertEquals(
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            lastStartForegroundTypes,
+        )
+    }
+
+    @Test
+    fun `dismissed foreground notification is restored on identical update`() {
+        stubStartForegroundToPost()
+        manager.startForeground(service)
+        assertEquals(1, startForegroundCalls)
+
+        notificationManager.cancel(ServiceNotificationManager.NOTIFICATION_ID)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(
+            "Precondition: the foreground notification was dismissed",
+            postedNotification(),
+        )
+
+        manager.updateNotification("READY")
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            "A dismissed notification must be reposted even when content is unchanged",
+            2,
+            startForegroundCalls,
+        )
+        assertNotNull(postedNotification())
+    }
 }

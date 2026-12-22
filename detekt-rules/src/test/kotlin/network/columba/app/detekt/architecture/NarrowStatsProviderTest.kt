@@ -60,6 +60,27 @@ class NarrowStatsProviderTest {
     }
 
     @Test
+    fun `inferred provider and backend aliases follow assignments`() {
+        val findings = scan(
+            """
+            import network.columba.app.rns.api.RnsBackend
+            class StatsPresenter(private val backend: RnsBackend) : ViewModel() {
+                private val backendAlias = backend
+                private val admin = backendAlias.transportAdmin
+                private val alias = admin
+                fun debug() = alias.getDebugInfo()
+                fun failed() = backendAlias.transportAdmin.getFailedInterfaces()
+            }
+            """,
+        )
+        assertEquals(
+            setOf("getDebugInfo", "getFailedInterfaces"),
+            findings.filter { it.violation != null }.map { it.operation }.toSet(),
+            findings.toString(),
+        )
+    }
+
+    @Test
     fun `diagnostics owner and non-presenter service are exempt`() {
         val debug = scan(
             """

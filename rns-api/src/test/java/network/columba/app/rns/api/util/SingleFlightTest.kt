@@ -5,6 +5,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -180,5 +182,51 @@ class SingleFlightTest {
                 },
             )
             assertEquals(2, executions)
+        }
+
+    @Test
+    fun `cancelled leader cleanup removes entry even when lock is contended`() =
+        runTest {
+            val lock = Mutex()
+            val flight = SingleFlight<String, Int>(lock)
+            val started = CompletableDeferred<Unit>()
+            val never = CompletableDeferred<Unit>()
+            val lockHeld = CompletableDeferred<Unit>()
+            val releaseLock = CompletableDeferred<Unit>()
+
+            val leader =
+                async {
+                    flight.run("mac") {
+                        started.complete(Unit)
+                        never.await()
+                        1
+                    }
+                }
+            runCurrent()
+            assertTrue(started.isCompleted)
+
+            val holder =
+                async {
+                    lock.withLock {
+                        lockHeld.complete(Unit)
+                        releaseLock.await()
+                    }
+                }
+            runCurrent()
+            assertTrue(lockHeld.isCompleted)
+
+            leader.cancel()
+            runCurrent()
+            releaseLock.complete(Unit)
+            runCurrent()
+            holder.await()
+            runCurrent()
+
+            assertEquals(
+                9,
+                flight.run("mac") {
+                    9
+                },
+            )
         }
 }

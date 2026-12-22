@@ -174,9 +174,7 @@ class PythonEventBridge {
     val onPacket = PyEventCallback { payload -> handlePacket(payload) }
 
     /** Provider-owned RNode availability transitions (live interface online/detach). */
-    val onRNodeAvailability = PyEventCallback { payload ->
-        _rnodeAvailable.value = payload.dictBool("available")
-    }
+    val onRNodeAvailability = PyEventCallback { payload -> handleRNodeAvailability(payload) }
 
     /**
      * Link events are per-`RNS.Link` upstream (no global stream). Wiring this
@@ -534,6 +532,10 @@ class PythonEventBridge {
                 ),
             )
         }.onFailure { Log.e(TAG, "lxmf retrying-propagated translation failed", it) }
+    }
+
+    private fun handleRNodeAvailability(payload: PyObject) {
+        _rnodeAvailable.value = payload.dictBool("available")
     }
 
     private fun handlePacket(payload: PyObject) {

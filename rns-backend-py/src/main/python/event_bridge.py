@@ -169,6 +169,7 @@ _rnode_bridge = None
 # to run for TCP/BLE-only setups with no RNode configured.
 _rnode_interfaces = {}
 _rnode_available = False
+_rnode_registry_lock = threading.RLock()
 
 def register_rnode_interface(interface):
     try:
@@ -177,8 +178,9 @@ def register_rnode_interface(interface):
         name = None
     if name is None:
         return
-    _rnode_interfaces[str(name)] = interface
-    _publish_rnode_availability()
+    with _rnode_registry_lock:
+        _rnode_interfaces[str(name)] = interface
+        _publish_rnode_availability_locked()
 
 def unregister_rnode_interface(interface):
     try:
@@ -187,9 +189,10 @@ def unregister_rnode_interface(interface):
         name = None
     if name is None:
         return
-    if _rnode_interfaces.get(str(name)) is interface:
-        del _rnode_interfaces[str(name)]
-    _publish_rnode_availability()
+    with _rnode_registry_lock:
+        if _rnode_interfaces.get(str(name)) is interface:
+            del _rnode_interfaces[str(name)]
+        _publish_rnode_availability_locked()
 
 def rnode_interface_online_changed():
     _publish_rnode_availability()
@@ -208,7 +211,7 @@ def _rnode_registry_available():
             return True
     return False
 
-def _publish_rnode_availability():
+def _publish_rnode_availability_locked():
     global _rnode_available
     available = _rnode_registry_available()
     if available == _rnode_available:
@@ -216,12 +219,15 @@ def _publish_rnode_availability():
     _rnode_available = available
     _emit(_on_rnode_availability, {"available": available})
 
+
+def _publish_rnode_availability():
+    with _rnode_registry_lock:
+        _publish_rnode_availability_locked()
+
 def _reset_rnode_registry():
-    global _rnode_available
-    _rnode_interfaces.clear()
-    if _rnode_available:
-        _rnode_available = False
-        _emit(_on_rnode_availability, {"available": False})
+    with _rnode_registry_lock:
+        _rnode_interfaces.clear()
+        _publish_rnode_availability_locked()
 
 def get_rnode_battery():
     """Return an online registered RNode's battery percent, or None.
@@ -233,7 +239,9 @@ def get_rnode_battery():
     frame yet returns None -> the Kotlin absent sentinel (-1) while availability
     remains true, preserving "unknown firmware value" polling.
     """
-    for interface in list(_rnode_interfaces.values()):
+    with _rnode_registry_lock:
+        interfaces = list(_rnode_interfaces.values())
+    for interface in interfaces:
         if not _rnode_is_live(interface):
             continue
         try:
@@ -2031,9 +2039,10 @@ def register_callbacks(
     _on_link_event = on_link_event
     _on_lxmf_delivery = on_lxmf_delivery
     _on_lxmf_failure = on_lxmf_failure
-    _on_rnode_availability = on_rnode_availability
-    _rnode_available = False
-    _publish_rnode_availability()
+    with _rnode_registry_lock:
+        _on_rnode_availability = on_rnode_availability
+        _rnode_available = False
+        _publish_rnode_availability_locked()
     _rns_transport = rns_transport
     _lxmf_router = lxmf_router
 

@@ -196,7 +196,15 @@ interface RnsTransportAdmin {
     /** Stream of free-form debug log lines for the developer screen. */
     val debugInfoFlow: SharedFlow<String>
 
-    /** Stream of human-readable interface status descriptions. */
+    /**
+     * Stream of lightweight interface status JSON payloads. Python providers
+     * emit `{"updates":{name:bool},"published_at_ms":ms}`; the Kotlin native
+     * provider emits `{name:bool,"published_at_ms":ms}`. Consumers reject
+     * replay payloads whose `published_at_ms` predates an authoritative
+     * snapshot fetch; payloads without the optional timestamp are treated as
+     * live for older-provider compatibility. Kotlin providers replay the
+     * latest status.
+     */
     val interfaceStatusFlow: SharedFlow<String>
 
     /**
@@ -221,11 +229,13 @@ interface RnsTransportAdmin {
 
     /**
      * Stream of narrow interface snapshot JSON payloads (the same shape as
-     * [getInterfaceStatusSnapshot] wrapped as `{"interfaces":[...]}`).
-     * Replays the latest payload to a late subscriber; events delivered before
-     * the initial snapshot fetch must be applied under the screen's mutex so
-     * newer event/snapshot data wins. Python providers emit this shape after
-     * live reloads instead of the full debug snapshot.
+     * [getInterfaceStatusSnapshot] wrapped as
+     * `{"interfaces":[...],"published_at_ms":ms}`). Replays the latest payload
+     * to a late subscriber; consumers apply events under the screen's mutex and
+     * reject replay payloads whose `published_at_ms` predates an authoritative
+     * snapshot fetch. Payloads without the optional timestamp are treated as
+     * live for older-provider compatibility. Python providers emit this shape
+     * after live reloads instead of the full debug snapshot.
      */
     val interfaceStatusSnapshotFlow: SharedFlow<String>
 

@@ -1958,7 +1958,9 @@ class NativeRnsBackendImpl(
             runCatching {
                 val snapshot = collectInterfaceRows()
                 _interfaceStatusSnapshotFlow.emit(
-                    JSONObject(mapOf("interfaces" to snapshot)).toString(),
+                    JSONObject(mapOf("interfaces" to snapshot))
+                        .put("published_at_ms", System.currentTimeMillis())
+                        .toString(),
                 )
 
                 val statusJson = JSONObject()
@@ -1967,6 +1969,7 @@ class NativeRnsBackendImpl(
                     val online = iface["online"] as? Boolean ?: false
                     statusJson.put(name, online)
                 }
+                statusJson.put("published_at_ms", System.currentTimeMillis())
                 _interfaceStatusFlow.emit(statusJson.toString())
                 _interfaceStatusChanged.emit(Unit)
 

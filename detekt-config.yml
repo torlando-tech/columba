@@ -132,6 +132,8 @@ columba:
     active: true
   FabClearance:
     active: true
+  NarrowStatsProvider:
+    active: true
   NoHardcodedUiString:
     active: true
     excludes: ['**/test/**', '**/androidTest/**']

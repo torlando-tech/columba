@@ -1,12 +1,10 @@
 package network.columba.app.rns.host.ipc
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsNomadnet
@@ -65,17 +63,13 @@ internal class BoundRnsNomadnet(
         awaitBound().nomadnet.setIdentifyOnConnectNodes(nodes)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val nomadnetRequestStatusFlow: StateFlow<String> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.nomadnet.nomadnetRequestStatusFlow }
+            .backendStateFlow("idle") { it.nomadnet.nomadnetRequestStatusFlow }
             .stateIn(scope, SharingStarted.Eagerly, "idle")
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val nomadnetDownloadProgressFlow: StateFlow<Float> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.nomadnet.nomadnetDownloadProgressFlow }
+            .backendStateFlow(0f) { it.nomadnet.nomadnetDownloadProgressFlow }
             .stateIn(scope, SharingStarted.Eagerly, 0f)
 }

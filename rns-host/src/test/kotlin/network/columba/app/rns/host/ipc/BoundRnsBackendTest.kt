@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import network.columba.app.rns.api.BackendCapabilities
 import network.columba.app.rns.api.RnsBackend
@@ -345,22 +346,174 @@ class BoundRnsBackendTest {
             val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
             val first = FakeRnsBackend().apply { transportAdminFake.rnodeAvailableState.value = true }
             flow.value = first
-            advanceUntilIdle()
+            runCurrent()
             assertEquals(0, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
 
             val second = FakeRnsBackend()
             admin.rnodeAvailableFlow.test {
                 assertEquals(false, awaitItem())
-                advanceUntilIdle()
+                runCurrent()
                 assertEquals(true, awaitItem())
 
                 flow.value = second
-                advanceUntilIdle()
+                runCurrent()
                 assertEquals(false, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
             advanceTimeBy(6_000)
             assertEquals(0, second.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+        }
+
+    @Test
+    fun `BoundRnsTransportAdmin rnode availability clears on null and ignores disconnected A updates`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend().apply { transportAdminFake.rnodeAvailableState.value = true }
+            val second = FakeRnsBackend().apply { transportAdminFake.rnodeAvailableState.value = true }
+            flow.value = first
+            runCurrent()
+
+            admin.rnodeAvailableFlow.test {
+                assertEquals(false, awaitItem())
+                runCurrent()
+                assertEquals(true, awaitItem())
+                assertEquals(1, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+
+                flow.value = null
+                runCurrent()
+                assertEquals(false, awaitItem())
+                assertEquals(0, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+
+                // A is detached; updates it emits while disconnected must not reach us.
+                first.transportAdminFake.rnodeAvailableState.value = false
+                first.transportAdminFake.rnodeAvailableState.value = true
+                runCurrent()
+                expectNoEvents()
+
+                flow.value = second
+                runCurrent()
+                assertEquals(true, awaitItem())
+                assertEquals(1, second.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+                assertEquals(0, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+
+                first.transportAdminFake.rnodeAvailableState.value = false
+                runCurrent()
+                expectNoEvents()
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `BoundRnsTransportAdmin rnode availability resubscribes after A to null to A`() = runTest {
+        val flow = MutableStateFlow<RnsBackend?>(null)
+        val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+        val first = FakeRnsBackend().apply { transportAdminFake.rnodeAvailableState.value = true }
+        flow.value = first
+        runCurrent()
+
+        admin.rnodeAvailableFlow.test {
+            assertEquals(false, awaitItem())
+            runCurrent()
+            assertEquals(true, awaitItem())
+            assertEquals(1, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+
+            flow.value = null
+            runCurrent()
+            assertEquals(false, awaitItem())
+            assertEquals(0, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+
+            flow.value = first
+            runCurrent()
+            assertEquals(1, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+            assertEquals(true, awaitItem())
+
+            first.transportAdminFake.rnodeAvailableState.value = false
+            runCurrent()
+            assertEquals(false, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `BoundRnsTransportAdmin snapshot clears on null and does not replay A as B current`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend()
+            val payloadA = """{"interfaces":[{"name":"a","online":true}],"published_at_ms":1}"""
+            val staleA = """{"interfaces":[{"name":"a","online":false}],"published_at_ms":2}"""
+            val payloadB = """{"interfaces":[{"name":"b","online":true}],"published_at_ms":3}"""
+            first.transportAdminFake.emitInterfaceStatusSnapshot(payloadA)
+            flow.value = first
+            runCurrent()
+
+            admin.interfaceStatusSnapshotFlow.test {
+                assertEquals(payloadA, awaitItem())
+                assertEquals(1, first.transportAdminFake.snapshotSubscriptions())
+
+                flow.value = null
+                runCurrent()
+                assertEquals(0, first.transportAdminFake.snapshotSubscriptions())
+                expectNoEvents()
+
+                first.transportAdminFake.emitInterfaceStatusSnapshot(staleA)
+                runCurrent()
+                expectNoEvents()
+
+                val second = FakeRnsBackend()
+                flow.value = second
+                runCurrent()
+                assertEquals(1, second.transportAdminFake.snapshotSubscriptions())
+                assertEquals(0, first.transportAdminFake.snapshotSubscriptions())
+                expectNoEvents()
+
+                second.transportAdminFake.emitInterfaceStatusSnapshot(payloadB)
+                assertEquals(payloadB, awaitItem())
+                first.transportAdminFake.emitInterfaceStatusSnapshot(staleA)
+                runCurrent()
+                expectNoEvents()
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `BoundRnsTransportAdmin snapshot resubscribes A to null to A without stale replay`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend()
+            val payloadA = """{"interfaces":[{"name":"a","online":true}],"published_at_ms":1}"""
+            val disconnectedA = """{"interfaces":[{"name":"a","online":false}],"published_at_ms":2}"""
+            val freshA = """{"interfaces":[{"name":"a","online":true}],"published_at_ms":3}"""
+            first.transportAdminFake.emitInterfaceStatusSnapshot(payloadA)
+            flow.value = first
+            runCurrent()
+
+            admin.interfaceStatusSnapshotFlow.test {
+                assertEquals(payloadA, awaitItem())
+                assertEquals(1, first.transportAdminFake.snapshotSubscriptions())
+
+                flow.value = null
+                runCurrent()
+                assertEquals(0, first.transportAdminFake.snapshotSubscriptions())
+                expectNoEvents()
+
+                first.transportAdminFake.emitInterfaceStatusSnapshot(disconnectedA)
+                runCurrent()
+                expectNoEvents()
+
+                flow.value = first
+                runCurrent()
+                assertEquals(1, first.transportAdminFake.snapshotSubscriptions())
+                expectNoEvents()
+
+                first.transportAdminFake.emitInterfaceStatusSnapshot(freshA)
+                assertEquals(freshA, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 
     @Test

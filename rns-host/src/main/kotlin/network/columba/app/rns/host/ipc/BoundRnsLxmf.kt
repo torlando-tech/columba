@@ -1,14 +1,12 @@
 package network.columba.app.rns.host.ipc
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import network.columba.app.rns.api.RnsBackend
@@ -92,17 +90,14 @@ internal class BoundRnsLxmf(
     ): Result<MessageReceipt> =
         awaitBound().lxmf.sendReaction(destinationHash, targetMessageId, emoji, sourceIdentity)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeMessages(): Flow<ReceivedMessage> =
-        backendFlow.filterNotNull().flatMapLatest { it.lxmf.observeMessages() }
+        backendFlow.backendEventFlow { it.lxmf.observeMessages() }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeDeliveryStatus(): Flow<DeliveryStatusUpdate> =
-        backendFlow.filterNotNull().flatMapLatest { it.lxmf.observeDeliveryStatus() }
+        backendFlow.backendEventFlow { it.lxmf.observeDeliveryStatus() }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeTransferProgress(): Flow<TransferProgressUpdate> =
-        backendFlow.filterNotNull().flatMapLatest { it.lxmf.observeTransferProgress() }
+        backendFlow.backendEventFlow { it.lxmf.observeTransferProgress() }
 
     override suspend fun getLxmfIdentity(): Result<Identity> = awaitBound().lxmf.getLxmfIdentity()
 
@@ -129,14 +124,13 @@ internal class BoundRnsLxmf(
     override suspend fun hasActiveTransfers(): Result<Boolean> =
         awaitBound().lxmf.hasActiveTransfers()
 
-    // SharedFlow republishing: flatMapLatest subscribes to the active backend's
-    // propagationStateFlow on each rebind, then shareIn caches replay=1 so late
-    // subscribers see the most recent upstream emission across the rebind seam.
-    @OptIn(ExperimentalCoroutinesApi::class)
+    // backendEventFlow cancels the previous provider subscription on null and
+    // resubscribes to the active backend's propagationStateFlow on each rebind;
+    // shareIn caches replay=1 so late subscribers see the most recent upstream
+    // emission across the rebind seam.
     override val propagationStateFlow: SharedFlow<PropagationState> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.lxmf.propagationStateFlow }
+            .backendEventFlow { it.lxmf.propagationStateFlow }
             .shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
     override fun setConversationActive(active: Boolean) {

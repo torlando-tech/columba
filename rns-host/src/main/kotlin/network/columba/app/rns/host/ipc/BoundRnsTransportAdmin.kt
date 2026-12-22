@@ -1,13 +1,11 @@
 package network.columba.app.rns.host.ipc
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -95,55 +93,56 @@ internal class BoundRnsTransportAdmin(
     override suspend fun getRNodeBattery(): Int =
         awaitBound().transportAdmin.getRNodeBattery()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val rnodeAvailableFlow: StateFlow<Boolean> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.transportAdmin.rnodeAvailableFlow }
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
+            .backendStateFlow(false) { it.transportAdmin.rnodeAvailableFlow }
+            .stateIn(
+                scope,
+                SharingStarted.WhileSubscribed(
+                    stopTimeoutMillis = 5_000,
+                    replayExpirationMillis = 0,
+                ),
+                false,
+            )
 
     override fun getBleConnectionDetails(): String =
         backendFlow.value?.transportAdmin?.getBleConnectionDetails() ?: "[]"
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val interfaceStatusChanged: SharedFlow<Unit> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.transportAdmin.interfaceStatusChanged }
+            .backendEventFlow { it.transportAdmin.interfaceStatusChanged }
             .shareIn(scope, SharingStarted.Eagerly, replay = 0)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val bleConnectionsFlow: SharedFlow<String> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.transportAdmin.bleConnectionsFlow }
+            .backendEventFlow { it.transportAdmin.bleConnectionsFlow }
             .shareIn(scope, SharingStarted.Eagerly, replay = 0)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val debugInfoFlow: SharedFlow<String> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.transportAdmin.debugInfoFlow }
+            .backendEventFlow { it.transportAdmin.debugInfoFlow }
             .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 0)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    // Providers replay their active backend's latest status/snapshot. The proxy
+    // replay cache is generation-scoped: a null disconnect cancels A's provider
+    // subscription and clears the cache so B cannot replay A's payload as its
+    // current state, while a fresh provider still replays its own snapshot.
     override val interfaceStatusFlow: SharedFlow<String> =
-        backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.transportAdmin.interfaceStatusFlow }
-            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+        backendFlow.backendReplaySharedFlow(
+            scope = scope,
+            replay = 1,
+            stopTimeoutMillis = 5_000,
+        ) { backend -> backend.transportAdmin.interfaceStatusFlow }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val interfaceStatusSnapshotFlow: SharedFlow<String> =
-        backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.transportAdmin.interfaceStatusSnapshotFlow }
-            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+        backendFlow.backendReplaySharedFlow(
+            scope = scope,
+            replay = 1,
+            stopTimeoutMillis = 5_000,
+        ) { backend -> backend.transportAdmin.interfaceStatusSnapshotFlow }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val reactionReceivedFlow: SharedFlow<String> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.transportAdmin.reactionReceivedFlow }
+            .backendEventFlow { it.transportAdmin.reactionReceivedFlow }
             .shareIn(scope, SharingStarted.Eagerly, replay = 0)
 }

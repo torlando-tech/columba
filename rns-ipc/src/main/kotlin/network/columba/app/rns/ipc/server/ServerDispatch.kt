@@ -151,8 +151,16 @@ internal fun IRnsResultCallback.safeError(error: RnsError) {
 internal fun Throwable.toRnsError(): RnsError =
     when (this) {
         is RnsException -> error
-        else -> RnsError.Generic(message ?: this::class.java.simpleName, stackTraceToString())
+        else -> RnsError.Generic(fallbackLabel(), stackTraceToString())
     }
+
+/**
+ * Cosmetic fallback label for [RnsError.Generic]. Under R8 the class simple
+ * name degrades to an obfuscated name in the error text carried to the UI —
+ * display quality only, never consumed as a value, hence the suppression.
+ */
+@Suppress("NoReflectionNameUnderR8")
+private fun Throwable.fallbackLabel(): String = message ?: this::class.java.simpleName
 
 /**
  * Unwrap a [Result.success]'s value or throw the failure as an [RnsException]

@@ -1543,6 +1543,11 @@ class NativeRnsBackendImpl(
             else -> false
         }
 
+    // Reflection by name is the point here: app/proguard-rules.pro keeps these
+    // member names (-keepclassmembers LXMRouter/Link) and the CI gate
+    // scripts/assert_bridges_kept.py --profile kotlin proves R8 honored them on
+    // every kotlinBackend release build.
+    @Suppress("NoReflectionNameUnderR8")
     private fun privateFieldValue(instance: Any, fieldName: String): Any? {
         val field = instance.javaClass.getDeclaredField(fieldName)
         field.isAccessible = true

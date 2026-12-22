@@ -104,7 +104,7 @@ class PyxisUpdaterViewModel
                             permissionError =
                                 context.getString(
                                     R.string.pyxis_update_usb_scan_failed,
-                                    error.message ?: error.javaClass.simpleName,
+                                    error.fallbackLabel(),
                                 ),
                         )
                     }
@@ -272,3 +272,11 @@ class PyxisUpdaterViewModel
             super.onCleared()
         }
     }
+
+/**
+ * Cosmetic label for USB scan-failure messages. Under R8 the class simple
+ * name degrades to an obfuscated name in the displayed text — display
+ * quality only, never consumed as a value, hence the suppression.
+ */
+@Suppress("NoReflectionNameUnderR8")
+private fun Throwable.fallbackLabel(): String = message ?: this.javaClass.simpleName

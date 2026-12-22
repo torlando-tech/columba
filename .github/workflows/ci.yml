@@ -981,10 +981,11 @@ jobs:
         timeout-minutes: 40
         run: ./gradlew :app:assembleNoSentryKotlinBackendRelease --stacktrace --max-workers=2
 
-      - name: Assert reflection-read field names survived R8 (release DEX)
+      - name: Assert reflection-read fields survived R8 on their classes (release DEX)
         run: |
+          mapping=$(find app/build/outputs/mapping/noSentryKotlinBackendRelease -name mapping.txt -print -quit)
           apk=$(find app/build/outputs/apk/noSentryKotlinBackend/release -name '*.apk' -print -quit)
-          python3 scripts/assert_bridges_kept.py --profile kotlin --apk "$apk"
+          python3 scripts/assert_bridges_kept.py --profile kotlin "$mapping" --apk "$apk"
 
       - name: Upload R8 mapping file
         # Only on failure — the mapping is only useful for debugging a gate

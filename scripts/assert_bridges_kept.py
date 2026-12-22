@@ -19,15 +19,16 @@ kotlin — the private LXMF-kt / reticulum-kt field names that
     checked against the release DEX with dexdump (NOT mapping.txt). These fields
     are reflection-only: R8 never lists them in mapping.txt (there is no code
     reference it can see), even when the -keepclassmembers rules keep them in the
-    DEX. The DEX is the only ground truth, so this profile unzips classes*.dex
-    and asserts each field name is a real field entry. Only field *names* are
-    asserted, not class names: the probe reflects on `instance.javaClass`, so R8
-    may rename the classes harmlessly.
-    APK source: :app:assembleNoSentryKotlinBackendRelease.
+    DEX. The DEX is the only ground truth for field presence, so this profile
+    unzips classes*.dex and asserts each field is declared on its actual class.
+    The release mapping resolves the expected original classes (LXMRouter, Link)
+    to the descriptors R8 emitted, so a same-named field on an unrelated class
+    cannot mask a stripped one.
+    APK + mapping source: :app:assembleNoSentryKotlinBackendRelease.
 
 Usage:
     assert_bridges_kept.py <mapping.txt> --profile python
-    assert_bridges_kept.py --profile kotlin --apk <release.apk>
+    assert_bridges_kept.py <mapping.txt> --profile kotlin --apk <release.apk>
 Exit: 0 = all kept, 1 = something obfuscated, 2 = usage/IO error.
 """
 import argparse
@@ -95,10 +96,11 @@ SAM_PATTERNS = {
 # pythonBackend classpath, so the python profile cannot cover this code). Kept by
 # the -keepclassmembers rules in app/proguard-rules.pro; this is the regression
 # gate that proves R8 honored them (a probe miss degrades to "unknown work" and
-# silently defers restarts). Verified against the release DEX, not mapping.txt:
-# R8 never enumerates reflection-only fields there. Class names are deliberately
-# NOT asserted: the probe reflects on `instance.javaClass`, so R8 renaming
-# LXMRouter/Link itself is harmless.
+# silently defers restarts). Field presence is verified against the release DEX,
+# not mapping.txt (R8 never enumerates reflection-only fields there). The
+# release mapping resolves these original class names to the descriptors R8
+# emitted, and each field is checked on its actual declaring class so a
+# same-named field on another class cannot mask a stripped one.
 REFLECTION_FIELD_KEEPS = {
     "network.reticulum.lxmf.LXMRouter": [
         "pendingInbound",
@@ -177,8 +179,10 @@ def check_python_profile(blocks, lines):
 # R8's mapping.txt never lists reflection-only fields, even when the
 # -keepclassmembers rules keep them in the DEX — there is no code reference R8
 # can see to associate the field with a rename. The DEX is the only ground
-# truth for the kotlin profile, so we dexdump the release APK's classes*.dex
-# and assert each probe field name is a real field entry.
+# truth for field presence, so we dexdump the release APK's classes*.dex and
+# collect (declaring class descriptor, field name) pairs. Each field entry
+# begins with a `(in Lpkg/Class;)` marker, and pairs are merged across every
+# classes*.dex entry (multidex).
 #
 # dexdump -n (no debug info) output, per class:
 #
@@ -202,24 +206,33 @@ def check_python_profile(blocks, lines):
 _FIELD_SECTION_RE = re.compile(r"^\s*(?:Static|Instance) fields\b")
 _METHOD_SECTION_RE = re.compile(r"^\s*(?:Direct|Virtual) methods\b")
 _DEX_FIELD_NAME_RE = re.compile(r"name\s*:\s*'([^']+)'")
+_DEX_DECLARING_CLASS_RE = re.compile(r"\(in (L[^;]+;)\)")
 
 
-def parse_dex_field_names(lines):
-    """Field names from a dexdump listing, collected only inside field sections."""
-    names = set()
+def parse_dex_fields(lines):
+    """Return {declaring class descriptor: set(field names)} from a dexdump listing."""
+    fields = {}
     in_fields = False
+    declaring = None
     for line in lines:
         if _FIELD_SECTION_RE.match(line):
             in_fields = True
+            declaring = None
             continue
         if _METHOD_SECTION_RE.match(line):
             in_fields = False
+            declaring = None
             continue
-        if in_fields:
-            m = _DEX_FIELD_NAME_RE.search(line)
-            if m:
-                names.add(m.group(1))
-    return names
+        if not in_fields:
+            continue
+        declaring_match = _DEX_DECLARING_CLASS_RE.search(line)
+        if declaring_match:
+            declaring = declaring_match.group(1)
+            continue
+        name_match = _DEX_FIELD_NAME_RE.search(line)
+        if name_match and declaring:
+            fields.setdefault(declaring, set()).add(name_match.group(1))
+    return fields
 
 
 def find_dexdump():
@@ -234,19 +247,19 @@ def find_dexdump():
     return shutil.which("dexdump")
 
 
-def collect_dex_field_names(apk_path, dexdump):
-    """Union of field names across every classes*.dex in the APK.
+def collect_dex_fields(apk_path, dexdump):
+    """Merged {class descriptor: field names} across every classes*.dex in the APK.
 
-    Returns (names, error_or_None). dexdump stdout is streamed line-by-line:
-    real release APKs are multi-dex and the dump is large, so it is never
-    buffered whole in memory.
+    Returns (fields_by_class, error_or_None). dexdump stdout is streamed
+    line-by-line: real release APKs are multi-dex and the dump is large, so it
+    is never buffered whole in memory.
     """
-    names = set()
+    fields = {}
     try:
         with zipfile.ZipFile(apk_path) as zf:
             dex_entries = [n for n in zf.namelist() if re.fullmatch(r"classes\d*\.dex", n)]
             if not dex_entries:
-                return set(), f"no classes*.dex entries in {apk_path}"
+                return {}, f"no classes*.dex entries in {apk_path}"
             with tempfile.TemporaryDirectory() as tmp:
                 for entry in dex_entries:
                     zf.extract(entry, tmp)
@@ -257,40 +270,85 @@ def collect_dex_field_names(apk_path, dexdump):
                         stderr=subprocess.DEVNULL,
                         text=True,
                     )
-                    names |= parse_dex_field_names(proc.stdout)
+                    for declaring, names in parse_dex_fields(proc.stdout).items():
+                        fields.setdefault(declaring, set()).update(names)
                     returncode = proc.wait()
                     if proc.stdout:
                         proc.stdout.close()
                     if returncode != 0:
-                        return set(), f"dexdump exited {returncode} on {entry}"
+                        return {}, f"dexdump exited {returncode} on {entry}"
     except zipfile.BadZipFile:
-        return set(), f"{apk_path} is not a valid APK (bad zip)"
+        return {}, f"{apk_path} is not a valid APK (bad zip)"
     except OSError as exc:
-        return set(), f"cannot run dexdump at {dexdump}: {exc}"
-    return names, None
+        return {}, f"cannot run dexdump at {dexdump}: {exc}"
+    return fields, None
 
 
-def check_kotlin_profile(dex_field_names):
-    """kotlinBackend probe fields: each name must be a real field in the release DEX.
+def load_class_mapping(mapping_path, wanted_classes):
+    """Stream mapping.txt class lines, returning wanted_classes -> mapped dotted name.
 
-    mapping.txt cannot be used here — R8 never lists reflection-only fields in
-    it, even when the -keepclassmembers rules keep them in the DEX. Class names
-    are deliberately not asserted: the probe reflects on `instance.javaClass`, so
-    R8 renaming LXMRouter/Link itself is harmless, and the probe field names are
-    unique across the DEX.
+    Only class identity is needed here; field presence comes from the DEX. The
+    release mapping is hundreds of megabytes, so it is streamed line-by-line,
+    never buffered whole in memory.
+    """
+    mapped = {}
+    with open(mapping_path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            if not line or line[0].isspace() or " -> " not in line or not line.rstrip().endswith(":"):
+                continue
+            original, target = line.rstrip().split(" -> ", 1)
+            original = original.strip()
+            if original in wanted_classes and original not in mapped:
+                mapped[original] = target[:-1]
+    return mapped
+
+
+def class_descriptor(mapped_name):
+    """Convert R8's dotted mapped class name to the dexdump descriptor `Lpkg/Class;`."""
+    return f"L{mapped_name.replace('.', '/')};"
+
+
+def check_kotlin_profile(dex_fields, class_map):
+    """kotlinBackend probe fields: each must be declared on its expected release class.
+
+    [dex_fields] maps DEX class descriptors to declared field names; [class_map]
+    maps each original class in REFLECTION_FIELD_KEEPS to the name R8 emitted
+    for it. Field presence is read only from the DEX — mapping.txt never lists
+    reflection-only fields — but the mapping resolves class identity so a field
+    that survived on an unrelated class cannot mask a stripped one.
     """
     failures = []
     for cls, fields in REFLECTION_FIELD_KEEPS.items():
+        mapped = class_map.get(cls)
+        if mapped is None:
+            failures.append(
+                f"expected class {cls} is absent from the release mapping; cannot "
+                "resolve the class descriptor R8 emitted"
+            )
+            continue
+        descriptor = class_descriptor(mapped)
+        declared = dex_fields.get(descriptor, set())
         for field in fields:
-            if field not in dex_field_names:
+            if field not in declared:
+                elsewhere = sorted(
+                    cls_name
+                    for cls_name, names in dex_fields.items()
+                    if field in names and cls_name != descriptor
+                )
+                where = (
+                    f"; it survives only on other class(es) {', '.join(elsewhere)}"
+                    if elsewhere
+                    else ""
+                )
                 failures.append(
-                    f"reflection-read field '{field}' of {cls} is missing from the "
-                    "release DEX (R8 stripped or renamed it)"
+                    f"reflection-read field '{field}' of {cls} is not declared on its "
+                    f"release class {descriptor} in the release DEX{where}"
                 )
     if failures:
         failures.append(
             "getDeclaredField would throw NoSuchFieldException at runtime; the "
-            "-keepclassmembers rules in app/proguard-rules.pro must hold these names."
+            "-keepclassmembers rules in app/proguard-rules.pro must hold these "
+            "names on the mapped classes."
         )
     return failures
 
@@ -303,7 +361,7 @@ def main():
     parser.add_argument(
         "mapping",
         nargs="?",
-        help="path to R8 mapping.txt (required for --profile python, ignored for kotlin)",
+        help="path to R8 mapping.txt (required for both profiles)",
     )
     parser.add_argument(
         "--profile",
@@ -311,7 +369,8 @@ def main():
         default="python",
         help=(
             "python: Chaquopy bridge classes/methods via mapping.txt (pythonBackend); "
-            "kotlin: reflection-read LXMF-kt/Link field names via the release DEX (kotlinBackend)"
+            "kotlin: reflection-read LXMF-kt/Link fields on their mapped classes in the "
+            "release DEX (kotlinBackend)"
         ),
     )
     parser.add_argument(
@@ -321,8 +380,14 @@ def main():
     args = parser.parse_args()
 
     if args.profile == "kotlin":
+        if not args.mapping:
+            parser.error("--profile kotlin requires the mapping.txt path and --apk <release.apk>")
         if not args.apk:
             parser.error("--profile kotlin requires --apk <release.apk>")
+        mapping_path = Path(args.mapping)
+        if not mapping_path.is_file():
+            print(f"ERROR: mapping not found: {mapping_path}", file=sys.stderr)
+            sys.exit(2)
         apk_path = Path(args.apk)
         if not apk_path.is_file():
             print(f"ERROR: APK not found: {apk_path}", file=sys.stderr)
@@ -334,12 +399,13 @@ def main():
                 file=sys.stderr,
             )
             sys.exit(2)
-        dex_field_names, err = collect_dex_field_names(apk_path, dexdump)
+        dex_fields, err = collect_dex_fields(apk_path, dexdump)
         if err is not None:
             print(f"ERROR: {err}", file=sys.stderr)
             sys.exit(2)
-        failures = check_kotlin_profile(dex_field_names)
-        ok = "✓ R8 kept all kotlinBackend reflection-read field names in the release DEX."
+        class_map = load_class_mapping(mapping_path, set(REFLECTION_FIELD_KEEPS))
+        failures = check_kotlin_profile(dex_fields, class_map)
+        ok = "✓ R8 kept all kotlinBackend reflection-read fields on their release classes in the DEX."
         hint = (
             "NativeRnsBackendImpl.hasActiveLxmfResourceWork resolves these field names "
             "via getDeclaredField; a missing field breaks the kotlinBackend release at runtime."

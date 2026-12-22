@@ -37,6 +37,9 @@ class QueryDeclaration:
     line: int
     sql: str
     fingerprint: str
+    parameters: tuple[str, ...] = ()
+    parameter_types: tuple[str, ...] = ()
+    nullable_parameters: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -249,8 +252,11 @@ def _split_top_level(text: str, separator: str) -> list[str]:
     return parts
 
 
-def _parameter_types(params: str) -> list[str]:
+def _parameter_metadata(params: str) -> tuple[list[str], list[str], list[str]]:
+    """Return parameter names, normalized types and nullable parameter names."""
+    names: list[str] = []
     types: list[str] = []
+    nullable_names: list[str] = []
     for part in _split_top_level(params, ","):
         part = part.strip()
         if not part:
@@ -259,17 +265,33 @@ def _parameter_types(params: str) -> list[str]:
         if default >= 0:
             part = part[:default]
         colon = _find_top_level(part, ":")
+        name = ""
         if colon >= 0:
+            before = part[:colon].strip()
+            name_match = re.match(r"([A-Za-z_]\w*)", before)
+            if name_match:
+                name = name_match.group(1)
             part = part[colon + 1 :]
+        nullable = "?" in part
+        if name and nullable:
+            nullable_names.append(name)
+        if name:
+            names.append(name)
         # Kotlin nullability is not an overload identity; Room cannot overload
         # DAO methods by nullable vs non-nullable parameter alone.
-        normalized = normalize_whitespace(part.replace("?", ""))
-        types.append(normalized)
+        types.append(normalize_whitespace(part.replace("?", "")))
+    return names, types, nullable_names
+
+
+def _parameter_types(params: str) -> list[str]:
+    _, types, _ = _parameter_metadata(params)
     return types
 
 
-def _parse_method_after(source: str, pos: int) -> tuple[str, str, int] | None:
-    """Find the next fun declaration at/after pos; return (name, signature, line)."""
+def _parse_method_after(
+    source: str, pos: int
+) -> tuple[str, str, int, tuple[str, ...], tuple[str, ...], tuple[str, ...]] | None:
+    """Find the next fun declaration; return name, signature, line and parameters."""
     i = pos
     n = len(source)
     while i < n:
@@ -313,8 +335,16 @@ def _parse_method_after(source: str, pos: int) -> tuple[str, str, int] | None:
                         depth -= 1
                         if depth == 0:
                             params = source[open_paren + 1 : i]
-                            signature = f"fun {name}(" + ", ".join(_parameter_types(params)) + ")"
-                            return name, signature, line
+                            names, types, nullable_names = _parameter_metadata(params)
+                            signature = f"fun {name}(" + ", ".join(types) + ")"
+                            return (
+                                name,
+                                signature,
+                                line,
+                                tuple(names),
+                                tuple(types),
+                                tuple(nullable_names),
+                            )
                     i += 1
                 return None
             # Some other declaration/property appeared before fun: stop rather than
@@ -381,7 +411,14 @@ def scan_declarations(source: str, dao: str) -> tuple[list[QueryDeclaration], li
                 )
                 i = after
                 continue
-            method, signature, declaration_line = declaration
+            (
+                method,
+                signature,
+                declaration_line,
+                parameter_names,
+                parameter_types,
+                nullable_parameters,
+            ) = declaration
             queries.append(
                 QueryDeclaration(
                     dao=dao,
@@ -390,6 +427,9 @@ def scan_declarations(source: str, dao: str) -> tuple[list[QueryDeclaration], li
                     line=declaration_line,
                     sql=sql,
                     fingerprint=query_fingerprint(sql),
+                    parameters=parameter_names,
+                    parameter_types=parameter_types,
+                    nullable_parameters=nullable_parameters,
                 )
             )
             i = after

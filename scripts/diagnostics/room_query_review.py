@@ -6,12 +6,13 @@ Usage from the repository root:
     python3 scripts/diagnostics/room_query_review.py HEAD HEAD
     python3 scripts/diagnostics/room_query_review.py <base> <head> --json
 
-The prototype reads literal @Query SQL from data-module DAO sources at each
-revision and the latest exported ColumbaDatabase Room schema. It runs EXPLAIN
-QUERY PLAN and SELECT-only probes against temporary in-memory host SQLite with
-synthetic fixtures. Only announces is populated. One list parameter item and
-synthetic zero values for unfamiliar parameters are used. This is a smoke test:
-a query returning no rows can look artificially cheap, and the parser does not
+The review reads literal @Query SQL from data-module DAO sources at each
+revision and the latest exported ColumbaDatabase Room schema. It runs legacy
+SELECT-only smoke probes and profile-aware scenarios against temporary
+host-SQLite databases populated by deterministic synthetic fixture families.
+The profile pass also measures planner-statistics plans and disposable write
+snapshots, evaluates reviewed budget policies with exceptions, and reports
+plan changes and budget outliers as report-only warnings. The parser does not
 cover the app interface database, Python, @RawQuery, generated operations, or
 dynamic SQL. Those gaps are reported explicitly.
 
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +41,23 @@ from kotlin_queries import (
     normalize_sql_whitespace,
     scan_declarations,
 )
+from query_budgets import (
+    apply_exceptions,
+    budget_warnings_for_profile,
+    classify_exceptions,
+    current_engine,
+    load_manifest,
+    measure_read_scenario,
+    measure_write_scenario,
+)
+from query_fixtures import (
+    FIXTURE_FAMILIES,
+    FIXTURE_SIZES as SHARED_FIXTURE_SIZES,
+    FIXTURE_VERSION as SHARED_FIXTURE_VERSION,
+    WRITE_FIXTURE_SIZE,
+    populate_fixture,
+)
+from query_profiles import Profile, infer_profile, plan_scenarios
 from sqlite_support import (
     DiagnosticError,
     WorkProbe,
@@ -51,18 +70,11 @@ MODULE = "data"
 DAO_PREFIX = "data/src/main/java/"
 SCHEMA_PREFIX = "data/schemas/network.columba.app.data.db.ColumbaDatabase/"
 DATABASE_SOURCE = "data/src/main/java/network/columba/app/data/db/ColumbaDatabase.kt"
-FIXTURE_SIZES = (1000, 40000)
+FIXTURE_SIZES = SHARED_FIXTURE_SIZES
 MATCHING_ROWS = 10
-MATCHING_TIMESTAMP = 2
-OTHER_TIMESTAMP = 0
-ANNOUNCE_COLUMNS = (
-    "destinationHash, peerName, publicKey, appData, hops, lastSeenTimestamp, nodeType, "
-    "receivingInterface, receivingInterfaceType, aspect, isFavorite, favoritedTimestamp, "
-    "stampCost, stampCostFlexibility, peeringCost, propagationTransferLimitKb, computedIdentityHash"
-)
 PROGRESS_INTERVAL = 100
 PROBE_CAP = 20_000
-FIXTURE_VERSION = "room-query-review-v1"
+FIXTURE_VERSION = SHARED_FIXTURE_VERSION
 
 # Initial hypothesis thresholds from the guardrails plan, expressed as progress
 # callbacks: 10,000 extra VM instructions = 100 callbacks at interval 100.
@@ -114,6 +126,8 @@ class Finding:
     high_work: bool
     plan_changed: bool
     notes: list[str]
+    profile: dict[str, Any] | None = None
+    budget: dict[str, Any] | None = None
 
 
 class Repository:
@@ -438,60 +452,36 @@ def is_select(sql: str) -> bool:
     return normalized.startswith("SELECT") or normalized.startswith("WITH")
 
 
-def populate_announces(connection: sqlite3.Connection, total_rows: int) -> None:
-    rows: list[tuple[Any, ...]] = []
-    for index in range(total_rows):
-        timestamp = MATCHING_TIMESTAMP if index < MATCHING_ROWS else OTHER_TIMESTAMP
-        rows.append(
-            (
-                f"{index:08x}" + ("cd" * 12),
-                f"Peer {index}",
-                bytes([0x42]) * 64,
-                None,
-                1,
-                timestamp,
-                "PEER",
-                "tcp",
-                "tcp",
-                "lxmf.delivery",
-                0,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
-        )
-    connection.executemany(
-        f"INSERT INTO announces ({ANNOUNCE_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        rows,
-    )
-
-
 class FixtureCache:
-    """Populated synthetic databases keyed by schema fingerprint and size.
+    """Populated synthetic databases keyed by schema, size and planner pass.
 
     Each probe opens a fresh read-only connection to avoid warm-state work
-    variance between base and head comparisons.
+    variance between base and head comparisons. Write probes copy analyzed or
+    unanalyzed snapshots into disposable directories before mutating them.
     """
 
     def __init__(self) -> None:
         self._directory = tempfile.TemporaryDirectory()
-        self._paths: dict[tuple[str, int], Path] = {}
+        self._paths: dict[tuple[str, int, bool], Path] = {}
 
-    def connection(self, schema: SchemaInfo, size: int) -> sqlite3.Connection:
-        key = (schema.fingerprint, size)
+    def path(self, schema: SchemaInfo, size: int, analyze: bool = False) -> Path:
+        key = (schema.fingerprint, size, analyze)
         path = self._paths.get(key)
         if path is None:
             path = Path(self._directory.name) / f"fixture-{len(self._paths)}.sqlite"
             writer = build_database(schema.database, path=path)
             try:
-                populate_announces(writer, size)
+                populate_fixture(writer, size, analyze=analyze)
                 writer.commit()
             finally:
                 writer.close()
             self._paths[key] = path
+        return path
+
+    def connection(
+        self, schema: SchemaInfo, size: int, analyze: bool = False
+    ) -> sqlite3.Connection:
+        path = self.path(schema, size, analyze=analyze)
         connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
         connection.execute("PRAGMA query_only = ON")
         return connection
@@ -608,6 +598,28 @@ def _plan_changed(base: dict[str, Any] | None, head: dict[str, Any]) -> bool:
     return False
 
 
+def _profile_metrics_changed(budget: dict[str, Any]) -> tuple[bool, bool]:
+    base_scenarios = budget.get("base_scenarios")
+    if not isinstance(base_scenarios, dict):
+        return False, False
+    changed = False
+    plan_changed = False
+    for pass_name, head_by_size in budget.get("scenarios", {}).items():
+        base_by_size = base_scenarios.get(pass_name, {})
+        for size_key, head_by_scenario in head_by_size.items():
+            base_by_scenario = base_by_size.get(size_key, {})
+            for scenario_name, head_metric in head_by_scenario.items():
+                base_metric = base_by_scenario.get(scenario_name)
+                if base_metric is None:
+                    changed = True
+                    continue
+                if head_metric.get("plan") != base_metric.get("plan"):
+                    plan_changed = True
+                if head_metric != base_metric:
+                    changed = True
+    return changed, plan_changed
+
+
 def _query_record(record: QueryDeclaration) -> dict[str, Any]:
     return {
         "module": MODULE,
@@ -632,10 +644,125 @@ def _gap_record(gap: GapDeclaration) -> dict[str, Any]:
     }
 
 
+def _profile_record(profile: Profile) -> dict[str, Any]:
+    return {
+        "kind": profile.kind,
+        "mode": profile.mode,
+        "tables": list(profile.tables),
+        "high_volume": profile.high_volume,
+        "scalar": profile.scalar,
+        "features": list(profile.features),
+        "reason": profile.reason,
+    }
+
+
+def _measure_profile_metrics(
+    record: QueryDeclaration,
+    profile: Profile,
+    schema: SchemaInfo,
+    fixtures: FixtureCache,
+    manifest: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    metrics: dict[str, dict[str, Any]] = {"unanalyzed": {}, "planner_stats": {}}
+    interval = int(manifest["progress_interval"])
+    passes = (("unanalyzed", False), ("planner_stats", True))
+    if profile.kind == "write":
+        scenarios = plan_scenarios(
+            record, profile, fixture_size=WRITE_FIXTURE_SIZE
+        )
+        cap = int(manifest["write_probe_cap_callbacks"])
+        for pass_name, analyze in passes:
+            snapshot = fixtures.path(schema, WRITE_FIXTURE_SIZE, analyze=analyze)
+            scenario_metrics = {
+                scenario.name: measure_write_scenario(
+                    snapshot, record, scenario, interval=interval, cap=cap
+                )
+                for scenario in scenarios
+            }
+            metrics[pass_name] = {str(WRITE_FIXTURE_SIZE): scenario_metrics}
+        return metrics
+    scenarios_by_size = {
+        size: plan_scenarios(record, profile, fixture_size=size)
+        for size in FIXTURE_SIZES
+    }
+    cap = int(manifest["probe_cap_callbacks"])
+    for pass_name, analyze in passes:
+        by_size: dict[str, Any] = {}
+        for size in FIXTURE_SIZES:
+            scenarios = scenarios_by_size[size]
+            connection = fixtures.connection(schema, size, analyze=analyze)
+            try:
+                by_size[str(size)] = {
+                    scenario.name: measure_read_scenario(
+                        connection, record, scenario, interval=interval, cap=cap
+                    )
+                    for scenario in scenarios
+                }
+            finally:
+                connection.close()
+        metrics[pass_name] = by_size
+    return metrics
+
+
+def _evaluate_profiles(
+    head_record: QueryDeclaration,
+    base_record: QueryDeclaration | None,
+    head_schema: SchemaInfo,
+    base_schema: SchemaInfo | None,
+    fixtures: FixtureCache,
+    manifest: dict[str, Any],
+    today: date,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    head_profile = infer_profile(head_record)
+    head_metrics = _measure_profile_metrics(
+        head_record, head_profile, head_schema, fixtures, manifest
+    )
+    base_profile: Profile | None = None
+    base_metrics: dict[str, dict[str, Any]] | None = None
+    if base_record is not None and base_schema is not None:
+        base_profile = infer_profile(base_record)
+        base_metrics = _measure_profile_metrics(
+            base_record, base_profile, base_schema, fixtures, manifest
+        )
+    warnings = budget_warnings_for_profile(
+        head_profile,
+        head_metrics,
+        manifest=manifest,
+        base_profile=base_profile,
+        base_metrics=base_metrics,
+    )
+    warnings, applied, _ = apply_exceptions(
+        manifest, head_record, warnings, today=today
+    )
+    budget = {
+        "budget_key": (
+            f"{head_profile.kind}:{head_profile.mode}|"
+            f"{manifest['engine']}|{manifest['fixture_version']}"
+        ),
+        "manifest": {
+            "engine": manifest["engine"],
+            "fixture_version": manifest["fixture_version"],
+        },
+        "actual": {
+            "engine": current_engine(),
+            "fixture_version": FIXTURE_VERSION,
+        },
+        "base_profile": _profile_record(base_profile) if base_profile else None,
+        "scenarios": head_metrics,
+        "base_scenarios": base_metrics,
+        "warnings": warnings,
+        "exceptions_applied": applied,
+    }
+    return _profile_record(head_profile), budget
+
+
 def review(
     root: Path,
     base_revision: str,
     head_revision: str,
+    *,
+    manifest_path: Path | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
     repository = Repository(root)
     base_info = repository.resolve(base_revision)
@@ -683,6 +810,9 @@ def review(
         else:
             added_keys.append(key)
     removed_keys = [key for key in raw_removed_keys if key not in used_removed]
+    manifest = load_manifest(manifest_path)
+    review_today = today or date.today()
+    _, expired_exceptions = classify_exceptions(manifest, review_today)
 
     fixtures = FixtureCache()
     findings: list[Finding] = []
@@ -698,6 +828,15 @@ def review(
                 head_schema,
                 fixtures,
             )
+            profile, budget = _evaluate_profiles(
+                head_query,
+                base_query,
+                head_schema,
+                base_schema,
+                fixtures,
+                manifest,
+                review_today,
+            )
             findings.append(
                 Finding(
                     kind="changed",
@@ -712,6 +851,8 @@ def review(
                     high_work=_is_high_work(base_probes, head_probes),
                     plan_changed=_plan_changed(base_probes, head_probes),
                     notes=[],
+                    profile=profile,
+                    budget=budget,
                 )
             )
 
@@ -724,6 +865,15 @@ def review(
                 base_schema,
                 head_schema,
                 fixtures,
+            )
+            profile, budget = _evaluate_profiles(
+                head_query,
+                None,
+                head_schema,
+                None,
+                fixtures,
+                manifest,
+                review_today,
             )
             findings.append(
                 Finding(
@@ -739,6 +889,8 @@ def review(
                     high_work=_is_high_work(None, head_probes),
                     plan_changed=False,
                     notes=["no baseline query exists at the base revision"],
+                    profile=profile,
+                    budget=budget,
                 )
             )
 
@@ -780,7 +932,17 @@ def review(
                     != bool(head_probes[str(size)].get("capped"))
                     for size in FIXTURE_SIZES
                 )
-                if plan_changed or work_changed:
+                profile, budget = _evaluate_profiles(
+                    head_query,
+                    base_query,
+                    head_schema,
+                    base_schema,
+                    fixtures,
+                    manifest,
+                    review_today,
+                )
+                profile_changed, profile_plan_changed = _profile_metrics_changed(budget)
+                if plan_changed or work_changed or profile_changed:
                     findings.append(
                         Finding(
                             kind="schema_replay",
@@ -799,8 +961,10 @@ def review(
                             callers=repository.callers(head_info.resolved, head_query.method),
                             reproduce=reproduce_command(base_revision, head_revision),
                             high_work=_is_high_work(base_probes, head_probes),
-                            plan_changed=plan_changed,
+                            plan_changed=plan_changed or profile_plan_changed,
                             notes=[note],
+                            profile=profile,
+                            budget=budget,
                         )
                     )
     finally:
@@ -832,6 +996,48 @@ def review(
         )
     )
 
+    all_budget_warnings = [
+        warning
+        for finding in findings
+        for warning in (finding.budget or {}).get("warnings", [])
+    ]
+    suppressed_warnings = sum(
+        1 for warning in all_budget_warnings if warning.get("suppressed")
+    )
+    unreviewed_warnings = len(all_budget_warnings) - suppressed_warnings
+    profile_assertion_failures = sum(
+        1
+        for warning in all_budget_warnings
+        if warning.get("kind") == "profile_assertion_failed"
+    )
+    plan_warnings = sum(
+        1
+        for warning in all_budget_warnings
+        if warning.get("kind") in ("plan_changed", "planner_stats_plan_changed")
+    )
+    applied_exceptions: list[dict[str, Any]] = []
+    seen_applied: set[tuple[str, str, str]] = set()
+    for finding in findings:
+        for exception in (finding.budget or {}).get("exceptions_applied", []):
+            marker = (exception["dao"], exception["signature"], exception["expires"])
+            if marker in seen_applied:
+                continue
+            seen_applied.add(marker)
+            applied_exceptions.append(exception)
+
+    fixture_tables = sorted(
+        {
+            table
+            for family in FIXTURE_FAMILIES
+            for table in family.get("tables", [])
+        }
+    )
+    fixture_families = [str(family["name"]) for family in FIXTURE_FAMILIES]
+    actual_engine = current_engine()
+    engine_matches = manifest["engine"] == actual_engine
+    fixture_matches = manifest["fixture_version"] == FIXTURE_VERSION
+    calibrated = engine_matches and fixture_matches
+
     return {
         "base": base_info.resolved,
         "head": head_info.resolved,
@@ -840,14 +1046,34 @@ def review(
         "sqlite_version": sqlite3.sqlite_version,
         "fixture_version": FIXTURE_VERSION,
         "fixture": {
-            "populated_tables": ["announces"],
+            "families": fixture_families,
+            "populated_tables": fixture_tables,
             "matching_rows": MATCHING_ROWS,
-            "matching_timestamp": MATCHING_TIMESTAMP,
-            "other_timestamp": OTHER_TIMESTAMP,
+            "matching_timestamps": "fixed rows use base/base+3/base+6; unrelated bulk rows use 0",
             "sizes": list(FIXTURE_SIZES),
-            "parameters": "one list item; known boundary 1; unfamiliar zero/empty",
+            "write_fixture_size": WRITE_FIXTURE_SIZE,
+            "planner_statistics_pass": True,
+            "parameters": (
+                "profile scenarios resolve key hits/misses, rare/common rows, "
+                "nullable boundaries, cursors and list sizes"
+            ),
+            "legacy_probe_parameters": "one list item; known boundary 1; unfamiliar zero/empty",
             "progress_interval": PROGRESS_INTERVAL,
-            "probe_cap_callbacks": PROBE_CAP,
+            "legacy_probe_cap_callbacks": PROBE_CAP,
+            "profile_probe_cap_callbacks": manifest["probe_cap_callbacks"],
+            "write_probe_cap_callbacks": manifest["write_probe_cap_callbacks"],
+        },
+        "budget_manifest": {
+            "engine": manifest["engine"],
+            "fixture_version": manifest["fixture_version"],
+            "actual_engine": actual_engine,
+            "actual_fixture_version": FIXTURE_VERSION,
+            "engine_matches": engine_matches,
+            "fixture_matches": fixture_matches,
+            "calibrated": calibrated,
+            "exceptions_total": len(manifest["exceptions"]),
+            "exceptions_applied": applied_exceptions,
+            "exceptions_expired": expired_exceptions,
         },
         "schemas": {
             "base": {"version": base_schema.version, "fingerprint": base_schema.fingerprint},
@@ -870,6 +1096,17 @@ def review(
             "findings": len(findings),
             "high_work_findings": sum(1 for finding in findings if finding.high_work),
             "plan_changed_findings": sum(1 for finding in findings if finding.plan_changed),
+            "profile_evaluated_queries": sum(1 for finding in findings if finding.budget),
+            "budget_warnings": len(all_budget_warnings),
+            "unreviewed_budget_warnings": unreviewed_warnings,
+            "budget_exceptions_applied": suppressed_warnings,
+            "profile_assertion_failures": profile_assertion_failures,
+            "budget_manifest_calibrated": calibrated,
+            "budget_uncalibrated_warnings": sum(
+                1 for warning in all_budget_warnings if warning["kind"] == "budget_uncalibrated"
+            ),
+            "plan_warnings": plan_warnings,
+            "manifest_exceptions_expired": len(expired_exceptions),
         },
         "findings": [_finding_record(finding) for finding in findings],
         "removed": removed_records,
@@ -883,8 +1120,9 @@ def review(
         "coverage_limits": [
             "only literal @Query declarations in data-module DAO files are analyzed",
             "app interface database, Python SQLite connections and generated Room operations are not covered",
-            "only announces is populated; other tables are empty",
-            "a query returning no rows can look artificially cheap",
+            "fixture families populate deterministic synthetic rows for supported data-module tables; missing tables are skipped",
+            "legacy smoke probes still use synthetic zero/empty parameters and can miss row-dependent cost",
+            "budget warnings are report-only initial hypotheses; reviewed exceptions require owner, reason and expiry",
         ],
     }
 
@@ -908,6 +1146,8 @@ def _finding_record(finding: Finding) -> dict[str, Any]:
         "high_work": finding.high_work,
         "plan_changed": finding.plan_changed,
         "notes": finding.notes,
+        "profile": finding.profile,
+        "budget": finding.budget,
     }
 
 
@@ -925,9 +1165,59 @@ def _probe_text(probes: dict[str, Any] | None, size: int) -> str:
     return f"{callbacks} callbacks, rows={rows}{capped}"
 
 
+def _compact_value(value: Any) -> str:
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return str(value)
+
+
+def _budget_warning_text(warning: dict[str, Any]) -> str:
+    parts = [str(warning.get("kind", "warning"))]
+    scenario = warning.get("scenario")
+    if scenario is not None:
+        parts.append(f"scenario={scenario}")
+    pass_name = warning.get("pass")
+    if pass_name is not None:
+        parts.append(f"pass={pass_name}")
+    size = warning.get("size")
+    if size is not None:
+        parts.append(f"size={size}")
+    if warning.get("actual") is not None:
+        parts.append(f"actual={_compact_value(warning.get('actual'))}")
+    if warning.get("limit") is not None:
+        parts.append(f"limit={_compact_value(warning.get('limit'))}")
+    detail = warning.get("detail")
+    if detail:
+        parts.append(f"- {detail}")
+    return " ".join(parts)
+
+
 def format_report(result: dict[str, Any]) -> str:
     summary = result["summary"]
     schemas = result["schemas"]
+    fixture = result.get("fixture", {})
+    budget_manifest = result.get("budget_manifest", {})
+    sizes = fixture.get("sizes", list(FIXTURE_SIZES))
+    manifest_line = (
+        f"Budget manifest: engine={budget_manifest.get('engine')} "
+        f"fixture={budget_manifest.get('fixture_version')} "
+        f"exceptions={budget_manifest.get('exceptions_total')} "
+        f"(actual engine={budget_manifest.get('actual_engine')} "
+        f"fixture={budget_manifest.get('actual_fixture_version')})"
+    )
+    manifest_mismatches: list[str] = []
+    if budget_manifest.get("engine_matches") is False:
+        manifest_line += " [ENGINE MISMATCH]"
+        manifest_mismatches.append(
+            f"engine manifest={budget_manifest.get('engine')} "
+            f"actual={budget_manifest.get('actual_engine')}"
+        )
+    if budget_manifest.get("fixture_matches") is False:
+        manifest_line += " [FIXTURE MISMATCH]"
+        manifest_mismatches.append(
+            f"fixture manifest={budget_manifest.get('fixture_version')} "
+            f"actual={budget_manifest.get('actual_fixture_version')}"
+        )
     lines = [
         "## Room query regression review (report-only)",
         "",
@@ -936,9 +1226,16 @@ def format_report(result: dict[str, Any]) -> str:
         f"Host SQLite {result['sqlite_version']} · schema data.ColumbaDatabase "
         f"v{schemas['base']['version']} -> v{schemas['head']['version']} · "
         f"fixture {result['fixture_version']}",
-        f"Fixture sizes: {', '.join(str(size) for size in FIXTURE_SIZES)} announces; "
-        f"{MATCHING_ROWS} matching rows; only announces populated; "
+        f"Fixture sizes: {', '.join(str(size) for size in sizes)} rows; "
+        f"~{MATCHING_ROWS} matching rows per family; "
+        f"{len(fixture.get('families', []))} families / {len(fixture.get('populated_tables', []))} tables; "
+        f"write fixture {fixture.get('write_fixture_size', WRITE_FIXTURE_SIZE)} rows; "
+        f"planner-statistics second pass; "
         f"progress interval {PROGRESS_INTERVAL} (~100 SQLite instructions/callback)",
+        f"Probe caps: profile {fixture.get('profile_probe_cap_callbacks', '?')} callbacks; "
+        f"disposable write {fixture.get('write_probe_cap_callbacks', '?')}; "
+        f"legacy smoke {fixture.get('legacy_probe_cap_callbacks', PROBE_CAP)}",
+        manifest_line,
         "",
         "Summary: "
         f"unchanged={summary['unchanged_queries']} changed={summary['changed_queries']} "
@@ -946,8 +1243,32 @@ def format_report(result: dict[str, Any]) -> str:
         f"renamed={summary['renamed_queries']} gaps={summary['base_gaps']}->{summary['head_gaps']} "
         f"new_gaps={summary['new_gaps']} schema_changed={summary['schema_changed']} "
         f"replayed={summary['schema_replayed_queries']} findings={summary['findings']} "
-        f"high_work={summary['high_work_findings']} plan_changes={summary['plan_changed_findings']}",
+        f"high_work={summary['high_work_findings']} plan_changes={summary['plan_changed_findings']} "
+        f"profile_evaluated={summary.get('profile_evaluated_queries', 0)} "
+        f"budget_warnings={summary.get('budget_warnings', 0)} "
+        f"unreviewed_budget={summary.get('unreviewed_budget_warnings', 0)} "
+        f"budget_exceptions={summary.get('budget_exceptions_applied', 0)} "
+        f"budget_uncalibrated={summary.get('budget_uncalibrated_warnings', 0)} "
+        f"budget_manifest_calibrated={summary.get('budget_manifest_calibrated')} "
+        f"plan_warnings={summary.get('plan_warnings', 0)} "
+        f"assertion_failures={summary.get('profile_assertion_failures', 0)}",
     ]
+    if manifest_mismatches:
+        lines.append(
+            "BUDGET CALIBRATION MISMATCH: "
+            + "; ".join(manifest_mismatches)
+            + ". Calibrated budget policies are disabled; profile budget warnings are uncalibrated."
+        )
+    if budget_manifest.get("exceptions_expired"):
+        lines.append("Expired manifest exceptions (not suppressing warnings):")
+        for exception in budget_manifest["exceptions_expired"]:
+            lines.append(
+                f"  - {exception['dao']} `{exception['signature']}` "
+                f"owner={exception['owner']} expired={exception['expires']}: "
+                f"{exception['reason']}"
+            )
+    if budget_manifest.get("exceptions_total") and summary.get("findings") == 0:
+        lines.append("Manifest exceptions: none applied because no findings were evaluated.")
     if schemas["changes"]:
         lines.append("Schema changes:")
         for change in schemas["changes"]:
@@ -1012,6 +1333,44 @@ def format_report(result: dict[str, Any]) -> str:
                 lines.append("  callers: " + ", ".join(callers))
             else:
                 lines.append("  callers: none found in literal Kotlin calls")
+            profile = finding.get("profile")
+            if profile:
+                features = ", ".join(profile.get("features") or []) or "-"
+                tables = ", ".join(profile.get("tables") or []) or "-"
+                lines.append(
+                    f"  profile: {profile['kind']}:{profile['mode']} "
+                    f"high_volume={profile['high_volume']} tables={tables} "
+                    f"features={features}"
+                )
+            budget = finding.get("budget")
+            if budget:
+                warnings = budget.get("warnings", [])
+                lines.append(
+                    f"  budget: {budget['budget_key']} warnings={len(warnings)} "
+                    f"exceptions={len(budget.get('exceptions_applied', []))}"
+                )
+                if warnings:
+                    for warning in warnings:
+                        marker = "[EXCEPTION]" if warning.get("suppressed") else "[BUDGET WARNING]"
+                        lines.append(
+                            f"  {marker} {_budget_warning_text(warning)}"
+                        )
+                        if warning.get("suppressed") and warning.get("exception"):
+                            exception = warning["exception"]
+                            lines.append(
+                                f"    exception: owner={exception['owner']} "
+                                f"expires={exception['expires']} "
+                                f"reason={exception['reason']}"
+                            )
+                        if warning.get("expired_exception"):
+                            exception = warning["expired_exception"]
+                            lines.append(
+                                f"    expired exception ignored: owner={exception['owner']} "
+                                f"expires={exception['expires']} "
+                                f"reason={exception['reason']}"
+                            )
+                else:
+                    lines.append("  budget warnings: none")
             for note in finding.get("notes") or []:
                 lines.append(f"  note: {note}")
             lines.append(f"  reproduce: {finding['reproduce']}")
@@ -1060,6 +1419,7 @@ def format_report(result: dict[str, Any]) -> str:
             "",
             "Coverage limits: " + "; ".join(result["coverage_limits"]) + ".",
             "Report-only: findings and gaps are printed without failing the run.",
+            "Budget warnings are report-only hypotheses; exceptions require reviewed owner, reason and expiry.",
         ]
     )
     return "\n".join(lines)
@@ -1070,6 +1430,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("base", help="base revision to compare against")
     parser.add_argument("head", help="head revision to review")
     parser.add_argument("--root", default=".", help="repository root (default: current directory)")
+    parser.add_argument(
+        "--manifest",
+        default=None,
+        help="reviewed budget/exception manifest JSON (default: scripts/diagnostics/query_budget_manifest.json)",
+    )
     parser.add_argument("--json", action="store_true", help="print underlying JSON records")
     parser.add_argument(
         "--strict",
@@ -1078,7 +1443,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        result = review(Path(args.root), args.base, args.head)
+        result = review(
+            Path(args.root),
+            args.base,
+            args.head,
+            manifest_path=Path(args.manifest) if args.manifest else None,
+        )
     except DiagnosticError as exc:
         print(f"room_query_review: {exc}", file=sys.stderr)
         return 2

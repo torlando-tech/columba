@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cpu_metrics import (
     compute_interval,
+    count_log_severities,
     parse_dbinfo,
     parse_epoch_log_window,
     parse_epoch_oldest_retained,
@@ -580,6 +581,49 @@ class InvalidIntervalTests(unittest.TestCase):
         self.assertEqual(summary["p95_ms"], 100.0)
         self.assertEqual(summary["p99_ms"], 100.0)
         self.assertEqual(summarize_ns([])["p99_ms"], None)
+
+
+class Plan18LogShapeTests(unittest.TestCase):
+    def test_count_log_severities_groups_by_severity_category_and_bytes(self):
+        lines = [
+            "1000.100 200 201 I MessageCollector: Processing announce: destHash=abcd",
+            "1000.110 200 201 D ServicePersistenceManager: Service persisted announce: abcd",
+            "1000.200 200 202 W libc    : short tag warning body",
+            "1000.300 300 301 E audit   : avc: denied { read } for pid=1",
+            "1000.400 300 302 V OtherTag: verbose body",
+            "not an epoch line",
+        ]
+        shape = count_log_severities("\n".join(lines))
+        self.assertEqual(shape["lines"], 5)
+        self.assertEqual(shape["by_severity"],
+                         {"V": 1, "D": 1, "I": 1, "W": 1, "E": 1, "F": 0})
+        expected_bytes = sum(len(line.encode("utf-8")) for line in lines[:5])
+        self.assertEqual(shape["bytes"], expected_bytes)
+        self.assertEqual(shape["bytes_by_severity"]["I"],
+                         len(lines[0].encode("utf-8")))
+        self.assertEqual(shape["bytes_by_severity"]["D"],
+                         len(lines[1].encode("utf-8")))
+        # "libc    :" padded tag still parses and lands in other (not columba).
+        # Real app tags MessageCollector and ServicePersistenceManager count as columba.
+        self.assertEqual(shape["by_category"],
+                         {"columba": 2, "selinux_audit": 1, "other": 2})
+        columba_bytes = len(lines[0].encode("utf-8")) + len(lines[1].encode("utf-8"))
+        self.assertEqual(shape["bytes_by_category"]["columba"], columba_bytes)
+
+    def test_epoch_window_distinct_destinations_and_reconnect_marker(self):
+        text = "\n".join([
+            "1000.0 1 1 I MessageCollector: Processing announce: destHash=aa",
+            "1001.0 1 1 I MessageCollector: Processing announce: destHash=bb",
+            "1002.0 1 1 W MessageCollector: Processing announce: destHash=aa",
+            "1003.0 1 1 I MessageCollector: attempting to reconnect",
+            "1200.0 1 1 I MessageCollector: Processing announce: destHash=cc",
+        ])
+        parsed = parse_epoch_log_window(text, 1000.0, 1100.0)
+        self.assertEqual(parsed["counts"]["incoming_processing"], 3)
+        self.assertEqual(parsed["counts"]["distinct_announce_destinations"], 2)
+        self.assertEqual(parsed["counts"]["reconnect_attempts"], 1)
+        self.assertEqual(parsed["in_window_lines"], 4)
+        self.assertEqual(len(parsed["window_lines"]), 4)
 
 
 if __name__ == "__main__":

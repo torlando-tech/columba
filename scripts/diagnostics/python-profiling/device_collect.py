@@ -36,6 +36,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from cpu_metrics import (  # noqa: E402
     compute_interval,
+    count_log_severities,
     parse_dbinfo,
     parse_epoch_log_window,
     parse_epoch_oldest_retained,
@@ -65,6 +66,11 @@ class AdbClient:
         self.adb = adb
         self.serial = serial
         self.package = package
+        # Plan 18 release-like arms: not debuggable, so run-as cannot work. On a
+        # disposable root-mode device (userdebug emulator) the plain root shell
+        # reaches the same files; run-as commands then degrade to root shells.
+        # Default False keeps the phase-10 debug-package behavior byte-identical.
+        self.root_mode = False
 
     def shell(self, command: str, timeout: float = 60.0) -> str:
         argv = [self.adb]
@@ -82,6 +88,11 @@ class AdbClient:
         return result.stdout
 
     def run_as(self, command: str, timeout: float = 60.0) -> str:
+        if self.root_mode:
+            # run-as starts in the app's data directory; the root shell must
+            # cd there to keep relative app-file paths meaningful.
+            prefix = f"cd /data/data/{shlex.quote(self.package)} && "
+            return self.shell(f"{prefix}sh -c {shlex.quote(command)}", timeout=timeout)
         full = (
             f"run-as {shlex.quote(self.package)} "
             f"sh -c {shlex.quote(command)}"
@@ -226,12 +237,19 @@ def read_app_uid(adb: AdbClient) -> int | None:
     """Return the installed package UID used to filter logcat."""
     text = adb.allow("id -u", run_as=True, timeout=10.0)
     value = _first_int(text or "")
-    if value is not None:
+    if value is not None and 10000 <= value < 100000:
+        # Root-mode clients answer `id -u` with 0; fall through to dumpsys.
         return value
     package_text = adb.allow(
         f"dumpsys package {shlex.quote(adb.package)}", timeout=15.0
     )
-    return _first_int(_shell_match(package_text, r"userId=(\d+)") or "") if package_text else None
+    if not package_text:
+        return None
+    # Emulator dumpsys exposes `    uid=10224`; some builds use `userId=`.
+    matched = _shell_match(package_text, r"userId=(\d+)") or _shell_match(
+        package_text, r"\buid=(\d+)"
+    )
+    return _first_int(matched or "")
 
 
 def check_target(adb: AdbClient) -> None:
@@ -336,6 +354,7 @@ def collect_log_window(
         f"logcat -v epoch --uid={uid} -t {float(start_epoch):.6f}", timeout=30.0
     )
     window["bounded_read_succeeded"] = bounded_text is not None
+    parsed: dict[str, Any] | None = None
     if bounded_text is None:
         coverage_issues.append("bounded_logcat_read_failed")
     else:
@@ -367,11 +386,20 @@ def collect_log_window(
     )
     coverage["covered"] = covered
     coverage["issues"] = coverage_issues
+    # Per-line shapes (severity, byte and GC counts) are computed inside the
+    # collector from exactly the bounded stream the marker counts came from.
+    # The raw text never leaves this function: records persist counts only.
+    in_window_text = "\n".join(parsed["window_lines"]) if parsed is not None else ""
+    shape = count_log_severities(in_window_text)
+    shape["gc_lines"] = len(
+        re.findall(r"GC freed|Mark sweep|Pause [A-Za-z]+", in_window_text)
+    )
     return {
         "window": window,
         "counts": counts,
         "coverage": coverage,
         "issues": issues + coverage_issues,
+        "log_shape": shape,
     }
 
 

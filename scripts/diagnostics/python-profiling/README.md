@@ -126,3 +126,74 @@ rounds. A missing metric is unavailable. Repeat incomplete rounds. A quiet
 window with unexpected receipts cannot provide a control. A fresh packet for
 a known peer is different from an exact replay. The automated USB matrix
 measures warm traffic, while the Room test controls exact replay.
+
+## Plan 18 variant arms (debug vs release vs sentry vs kotlin)
+
+`build_arms.sh` builds and dev-signs the four packaged arms (A1 noSentry Python
+debug, A2 noSentry Python release-like, A3 sentry Python release-like with
+consent off and uploads disabled, A4 noSentry Kotlin release-like), asserts the
+egress guards (credentials unset, no mapping/symbol upload task runs, empty
+DSN), and records `/tmp/columba-18-arms/manifest.json` (sha256, package,
+versionName per arm).
+
+`variant_matrix.py` requires the profiling venv interpreter — workers inherit
+`sys.executable`, so the launcher refuses a system interpreter lacking the
+pinned `rns`/`lxmf` distributions before provisioning. It provisions each arm
+through the app's own config-import path (seeded one-TCP-client
+`files/reticulum/config`, onboarding Skip tap, root-sqlite AutoInterface
+disable), spawns one host-side worker per arm (`workload_worker.py`, 48-peer
+fixture, seed 20261221), and runs the phase-10 quiet/steady/bursty windows plus
+a refusal window — the runner removes the adb reverse mapping and sends `DROP`
+so the app reconnects against a refused port inside the window. A1/A2 run
+interleaved side-by-side (distinct application IDs, alternating pass order,
+rotating workload order); A3 and A4 run sequentially after freeing the shared
+application-ID slot through the same guarded uninstall.
+
+Target protection: every adb call carries an explicitly selected emulator serial
+(`--serial`), and destructive provisioning requires the explicit
+`--allow-destructive-provisioning` opt-in; `require_disposable_target` also
+checks `ro.kernel.qemu=1` and `ro.build.type=userdebug`. Every uninstall path,
+including the Sentry-arm precheck, runs that check inside `guarded_uninstall`
+before any delete. After install the harness writes
+`files/reticulum/.columba-18-lab-marker`; `guarded_uninstall` also refuses any
+installed package without that marker, so an ordinary populated emulator is
+rejected without modification. Cleanup owns
+each resource in an outer scope from acquisition: `stop_arm` runs
+`adb shell am force-stop`, verifies the app/service processes exited and the
+reverse mapping is gone (`adb reverse --list`), and tolerates a worker that
+already exited or closed its input pipe.
+
+Receipt calibration is coverage-enforced at warmup: each admitted announce
+targets a distinct synthetic peer destination, so the unique `destHash` values
+observed must equal the admitted count and every destination must show the same
+positive line count. Windows check aggregate event coverage independently of
+logging statements (`distinct_announce_destinations == expected_distinct` and
+total receipts against the calibrated expectation), rejecting wholesale loss
+and coverage gaps. These aggregate window checks cannot detect one lost
+announcement offset by a compensating duplicate on another destination, so they
+do not prove packet-level delivery. Measured at this revision: 2 receipt lines
+per announce on the python arms (duplicate event processing at the bridge — see
+finding F1 in `docs/battery-plans/18-diagnostics-results.md`), 1 on the kotlin arm;
+`receipts_per_event` is recorded in `metadata-<arm>.json` and cost per announce
+is normalized by it.
+
+```sh
+tools=scripts/diagnostics/python-profiling
+py="$HOME/.cache/columba-profiling-venv/bin/python"
+"$py" "$tools/variant_matrix.py" \
+  --serial emulator-5554 --allow-destructive-provisioning \
+  --out /tmp/columba-18-run --apk-dir /tmp/columba-18-arms \
+  --arms noSentry-python-debug,noSentry-python-release,sentry-python-release,noSentry-kotlin-release \
+  --passes 3 --duration 120
+"$py" "$tools/summarize_variant_matrix.py" \
+  /tmp/columba-18-run --csv /tmp/columba-18-run/summary.csv
+"$py" -m unittest discover -s "$tools"
+```
+
+The measured results are recorded in `docs/battery-plans/18-diagnostics-results.md`
+(committed alongside the harness). Limitations: emulator (userdebug, root shell)
+rather than the lab phone, so absolute levels are not phone-representative
+(arm-to-arm deltas are); no per-thread or allocation sampling inside the
+windows; raw log text is never persisted — severity/byte counts only.
+`device_collect.py` root-mode support is off by default so phase-10 behavior
+and tests are unchanged.

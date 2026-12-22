@@ -121,6 +121,68 @@ def parse_uptime(text: str) -> float:
     return value
 
 
+# Plan 18: per-line severity/byte accounting for the same bounded window. The
+# raw text is never exported; only counts and byte totals survive.
+# Android logcat pads short tags before the colon ("libc    :"), so the tag
+# and the colon may be separated by whitespace.
+_LOGCAT_EPOCH_LINE = re.compile(
+    r"^\s*(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+([A-Za-z0-9_.$-]+)\s*:(.*)$"
+)
+
+
+def count_log_severities(text: str) -> dict[str, Any]:
+    """Count bounded logcat ``-v epoch`` lines by severity, tag category and bytes.
+
+    ``epoch`` lines carry ``epoch pid tid LEVEL tag: message``. Categories are
+    coarse: columba (Columba's own tags), selinux_audit (kernel avc audit
+    spam), and other. Byte totals count the encoded UTF-8 length of the raw
+    line, which bounds the logd write cost without exporting any message
+    content.
+    """
+    # Actual Columba/backend logcat tags (MessageCollector, ServicePersistenceManager,
+    # PythonEventBridge, ...) plus Columba-prefixed tags; otherwise app receipts
+    # would land in "other" and understate the app category.
+    app_log_tags = frozenset({
+        "MessageCollector", "ServicePersistenceManager", "PythonEventBridge",
+        "PythonRnsCore", "ReticulumService", "ReticulumServiceConn",
+        "ReticulumServiceBinder", "ProcessAwareBackendModule",
+        "AutoAnnounceManager", "IdentityResolutionManager",
+        "ConversationLinkManager", "NotificationHelper", "ColumbaApplication",
+        "RNS", "Reticulum", "LXMF", "python",
+    })
+    by_severity: dict[str, int] = {level: 0 for level in "VDIWEF"}
+    bytes_by_severity: dict[str, int] = {level: 0 for level in "VDIWEF"}
+    by_category: dict[str, int] = {"columba": 0, "selinux_audit": 0, "other": 0}
+    bytes_by_category: dict[str, int] = dict(by_category)
+    total_lines = 0
+    total_bytes = 0
+    for line in text.splitlines():
+        match = _LOGCAT_EPOCH_LINE.match(line)
+        if not match:
+            continue
+        level, tag = match.group(4), match.group(5)
+        line_bytes = len(line.encode("utf-8"))
+        total_lines += 1
+        total_bytes += line_bytes
+        by_severity[level] += 1
+        bytes_by_severity[level] += line_bytes
+        category = "other"
+        if tag in app_log_tags or tag.startswith("Columba") or tag.startswith("network.columba"):
+            category = "columba"
+        elif "avc:" in line or "audit" in match.group(6)[:24]:
+            category = "selinux_audit"
+        by_category[category] += 1
+        bytes_by_category[category] += line_bytes
+    return {
+        "lines": total_lines,
+        "bytes": total_bytes,
+        "by_severity": by_severity,
+        "bytes_by_severity": bytes_by_severity,
+        "by_category": by_category,
+        "bytes_by_category": bytes_by_category,
+    }
+
+
 # Log markers observed on the tested Python backend revision. Counts are added
 # without extracting hashes, keys, peer names, or message content.
 _LOG_MARKERS: tuple[tuple[str, str], ...] = (
@@ -137,12 +199,18 @@ _LOG_MARKERS: tuple[tuple[str, str], ...] = (
         r"|Failed to persist announce (?:metadata|to database) \(fallback\)",
     ),
     ("tcp_refusals", r"could not be established"),
+    # Plan 18 refusal window: a reconnect attempt proves the refused port was
+    # observed inside the window.
+    ("reconnect_attempts", r"attempting to reconnect"),
 )
 _LOG_PATTERNS = [(key, re.compile(pattern)) for key, pattern in _LOG_MARKERS]
 _STORAGE_FAILURES_RE = re.compile(r"Announce persistence failures=(\d+)")
 _PYTHON_DROPS_RE = re.compile(
     r"announce dispatch backlog full \(\d+\), (\d+) announces dropped"
 )
+# Synthetic peer destination identifiers carried by the receipt log line. Only
+# the distinct count is persisted; matched hash values stay in memory.
+ANNOUNCE_DEST_RE = re.compile(r"Processing announce: destHash=([0-9a-fA-F]+)")
 
 
 def parse_logcat_events(text: str) -> dict[str, Any]:
@@ -210,7 +278,8 @@ def parse_epoch_log_window(
             continue
         window_lines.append(raw)
 
-    counts = parse_logcat_events("\n".join(window_lines)) if window_lines else parse_logcat_events("")
+    window_text = "\n".join(window_lines)
+    counts = parse_logcat_events(window_text) if window_lines else parse_logcat_events("")
     # Cumulative marker values observed inside the window are maxima, not deltas.
     counts["storage_failures_cumulative_max_in_window"] = counts.pop(
         "storage_failures_cumulative"
@@ -218,8 +287,17 @@ def parse_epoch_log_window(
     counts["python_dropped_cumulative_max_in_window"] = counts.pop(
         "python_dropped_cumulative"
     )
+    # Event coverage independent of the number of logging statements: unique
+    # destination hashes observed in the window (count only; hash values stay
+    # in memory and are never recorded or exported).
+    counts["distinct_announce_destinations"] = len(set(
+        ANNOUNCE_DEST_RE.findall(window_text)
+    ))
     return {
         "counts": counts,
+        # Callers compute per-line shapes from this strict in-window list
+        # inside the collector; the list itself is never persisted or exported.
+        "window_lines": window_lines,
         "parsed_lines": len(timestamps),
         "in_window_lines": len(window_lines),
         "before_window_lines": before_window_lines,

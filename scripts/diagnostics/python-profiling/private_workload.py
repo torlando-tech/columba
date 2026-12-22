@@ -747,6 +747,9 @@ def run_generator(args: argparse.Namespace) -> int:
         delay = window_end_target - time.monotonic()
         if delay > 0:
             time.sleep(delay)
+        # Plan 18: the boundary snapshot epoch is taken before the post-window
+        # control announce, so the control cannot be attributed to the window.
+        window_end_epoch = time.time()
         post_peer = peers[min(3, len(peers) - 1)]
         post_timebase = int(time.time())
         post_sent_mono = time.monotonic()
@@ -771,7 +774,6 @@ def run_generator(args: argparse.Namespace) -> int:
                 "issue": post_issue,
             }
         )
-        window_end_epoch = time.time()
         time.sleep(0.05)
 
     clients_after = server.clients

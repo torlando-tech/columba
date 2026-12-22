@@ -101,6 +101,52 @@ class NoReflectionNameUnderR8RuleTest {
     }
 
     @Test
+    fun `flags simpleName interpolated into an assigned semantic value`() {
+        // The P1 escape: a template result assigned to a value is semantic, not a
+        // diagnostic message — the exception must not swallow it.
+        val source =
+            """
+            fun legacyStatus(callState: Any): String = "${'$'}{callState::class.simpleName}".lowercase() ?: "idle"
+            """.trimIndent()
+        assertEquals(1, findingsFor(source).size)
+    }
+
+    @Test
+    fun `flags getDeclaredField inside a log message template`() {
+        // Member lookups are never excused as cosmetic text: a stripped field
+        // makes the lookup throw regardless of the surrounding message.
+        val source =
+            """
+            import android.util.Log
+            fun probe(instance: Any, name: String) {
+                Log.d("TAG", "field=${'$'}{instance.javaClass.getDeclaredField(name)}")
+            }
+            """.trimIndent()
+        assertEquals(1, findingsFor(source).size)
+    }
+
+    @Test
+    fun `flags getSimpleName assigned inside a string template`() {
+        val source =
+            """
+            fun legacyStatus(c: Any): String = "${'$'}{c.javaClass.getSimpleName()}.lowercase()"
+            """.trimIndent()
+        assertEquals(1, findingsFor(source).size)
+    }
+
+    @Test
+    fun `allows getSimpleName inside a log message template`() {
+        val source =
+            """
+            import android.util.Log
+            fun describe(c: Any) {
+                Log.d("TAG", "class=${'$'}{c.javaClass.getSimpleName()}")
+            }
+            """.trimIndent()
+        assertEquals(0, findingsFor(source).size)
+    }
+
+    @Test
     fun `skips test sources`() {
         val source = "fun label(x: Any?): String = x?.simpleName.orEmpty()"
         val findings = findingsFor(source, "/repo/app/src/test/java/network/columba/app/LabelTest.kt")

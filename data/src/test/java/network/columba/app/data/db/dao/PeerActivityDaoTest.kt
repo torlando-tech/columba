@@ -116,6 +116,53 @@ class PeerActivityDaoTest {
     }
 
     @Test
+    fun `equal and older observations leave the incumbent row untouched`() = runTest {
+        dao.recordActivity("MiXeDcAsE", 500L, PeerActivityType.MESSAGE)
+
+        // Equal timestamp in a different case: the incumbent timestamp and type must survive.
+        dao.recordActivity("mixedcase", 500L, PeerActivityType.PROOF)
+        var activity = requireNotNull(dao.getActivity("MIXEDCASE"))
+        assertEquals(500L, activity.lastReceivedAt)
+        assertEquals(PeerActivityType.MESSAGE, activity.activityType)
+
+        // Older timestamp: likewise ignored.
+        dao.recordActivity("mixedcase", 400L, PeerActivityType.ANNOUNCE)
+        activity = requireNotNull(dao.getActivity("mixedcase"))
+        assertEquals(500L, activity.lastReceivedAt)
+        assertEquals(PeerActivityType.MESSAGE, activity.activityType)
+
+        // Only a strictly newer observation advances the row.
+        dao.recordActivity("mixedcase", 501L, PeerActivityType.ANNOUNCE)
+        activity = requireNotNull(dao.getActivity("MIXEDCASE"))
+        assertEquals(501L, activity.lastReceivedAt)
+        assertEquals(PeerActivityType.ANNOUNCE, activity.activityType)
+    }
+
+    @Test
+    fun `recordActivityOnce admits distinct message and announce event ids for one peer`() = runTest {
+        assertEquals(
+            true,
+            dao.recordActivityOnce("message:AAAA", "peer", 100L, PeerActivityType.MESSAGE),
+        )
+        assertEquals(
+            true,
+            dao.recordActivityOnce("announce:bbbb", "peer", 200L, PeerActivityType.ANNOUNCE),
+        )
+        // Replays of either event id are rejected without moving activity.
+        assertEquals(
+            false,
+            dao.recordActivityOnce("message:aaaa", "peer", 300L, PeerActivityType.MESSAGE),
+        )
+        assertEquals(
+            false,
+            dao.recordActivityOnce("announce:BBBB", "peer", 400L, PeerActivityType.ANNOUNCE),
+        )
+        val activity = requireNotNull(dao.getActivity("peer"))
+        assertEquals(200L, activity.lastReceivedAt)
+        assertEquals(PeerActivityType.ANNOUNCE, activity.activityType)
+    }
+
+    @Test
     fun `enriched contact uses peer activity rather than outgoing conversation time`() = runTest {
         val identityHash = "owner"
         val peerHash = "peer"

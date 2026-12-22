@@ -12,9 +12,12 @@ import network.columba.app.data.db.entity.PeerActivityEventEntity
 @Dao
 interface PeerActivityDao {
     /**
-     * Atomically inserts or advances a peer's activity timestamp. Older and
+     * Atomically advances or inserts a peer's activity timestamp. Older and
      * duplicate callbacks are ignored, so out-of-order service events cannot
      * move last-seen backwards or change the winning event type.
+     *
+     * The guarded advance runs first so the common existing-row case is a
+     * single UPDATE; the insert fallback only fires when no row was advanced.
      *
      * This deliberately avoids SQLite's newer `ON CONFLICT DO UPDATE` syntax:
      * Columba supports API 24, whose bundled SQLite predates that syntax.
@@ -26,7 +29,8 @@ interface PeerActivityDao {
         activityType: String,
     ) {
         val normalizedHash = destinationHash.lowercase()
-        val inserted =
+        val updated = advanceActivity(normalizedHash, receivedAt, activityType)
+        if (updated == 0) {
             insertIfMissing(
                 PeerActivityEntity(
                     destinationHash = normalizedHash,
@@ -34,13 +38,11 @@ interface PeerActivityDao {
                     activityType = activityType,
                 ),
             )
-        if (inserted == -1L) {
-            advanceActivity(normalizedHash, receivedAt, activityType)
         }
     }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfMissing(activity: PeerActivityEntity): Long
+    suspend fun insertIfMissing(activity: PeerActivityEntity)
 
     /** Admit a protocol event once, then advance activity in the same writer transaction. */
     @Transaction

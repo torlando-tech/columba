@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import network.columba.app.data.db.entity.AnnounceEntity
@@ -60,8 +61,17 @@ interface AnnounceDao {
     @Upsert
     suspend fun upsertAnnounceRow(announce: AnnounceEntity)
 
+    /**
+     * In-place update for an announce row already loaded by the writer
+     * transaction. Unlike [upsertAnnounce] it never inserts, so callers must
+     * have confirmed the row exists; the insert/upsert path still handles
+     * missing parents.
+     */
+    @Update
+    suspend fun updateAnnounce(announce: AnnounceEntity)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertInterfaceSighting(sighting: AnnounceInterfaceSightingEntity): Long
+    suspend fun insertInterfaceSighting(sighting: AnnounceInterfaceSightingEntity)
 
     @Query(
         """
@@ -101,8 +111,7 @@ interface AnnounceDao {
     /** Equal or older observations retain the existing newest metadata. */
     @Transaction
     suspend fun upsertInterfaceSighting(sighting: AnnounceInterfaceSightingEntity) {
-        val inserted = insertInterfaceSighting(sighting)
-        if (inserted == -1L) {
+        val updated =
             updateInterfaceSightingIfNewer(
                 destinationHash = sighting.destinationHash,
                 interfaceType = sighting.interfaceType,
@@ -110,20 +119,23 @@ interface AnnounceDao {
                 lastSeenTimestamp = sighting.lastSeenTimestamp,
                 hops = sighting.hops,
             )
+        if (updated == 0) {
+            insertInterfaceSighting(sighting)
         }
     }
 
     /** Update path metadata without claiming a newer peer sighting. */
     @Transaction
     suspend fun upsertInterfaceSightingMetadata(sighting: AnnounceInterfaceSightingEntity) {
-        val inserted = insertInterfaceSighting(sighting.copy(lastSeenTimestamp = 0L))
-        if (inserted == -1L) {
+        val updated =
             updateInterfaceSightingMetadata(
                 destinationHash = sighting.destinationHash,
                 interfaceType = sighting.interfaceType,
                 receivingInterface = sighting.receivingInterface,
                 hops = sighting.hops,
             )
+        if (updated == 0) {
+            insertInterfaceSighting(sighting.copy(lastSeenTimestamp = 0L))
         }
     }
 

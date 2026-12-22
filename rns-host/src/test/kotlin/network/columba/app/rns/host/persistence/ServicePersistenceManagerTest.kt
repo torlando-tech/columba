@@ -135,6 +135,7 @@ class ServicePersistenceManagerTest {
         coEvery { peerActivityDao.recordActivity(any(), any(), any()) } just Runs
         coEvery { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) } returns false
         coEvery { announceDao.upsertAnnounce(any()) } just Runs
+        coEvery { announceDao.updateAnnounce(any()) } just Runs
         coEvery { announceDao.upsertInterfaceSighting(any()) } just Runs
         coEvery { announceDao.upsertInterfaceSightingMetadata(any()) } just Runs
         coEvery { peerIdentityDao.getPeerIdentity(any()) } returns null
@@ -282,7 +283,7 @@ class ServicePersistenceManagerTest {
                 )
 
             coEvery { announceDao.getAnnounce(testDestinationHash) } returns existingAnnounce
-            coEvery { announceDao.upsertAnnounce(any()) } just Runs
+            coEvery { announceDao.updateAnnounce(any()) } just Runs
 
             val result =
                 runCatching {
@@ -308,7 +309,7 @@ class ServicePersistenceManagerTest {
 
             assertTrue("persistAnnounce should complete without throwing", result.isSuccess)
             coVerify {
-                announceDao.upsertAnnounce(
+                announceDao.updateAnnounce(
                     match { entity ->
                         entity.isFavorite &&
                             entity.favoritedTimestamp == existingAnnounce.favoritedTimestamp &&
@@ -414,7 +415,7 @@ class ServicePersistenceManagerTest {
                     propagationTransferLimitKb = 512,
                 )
             coEvery { announceDao.getAnnounce(testDestinationHash) } returns existing
-            coEvery { announceDao.upsertAnnounce(any()) } just Runs
+            coEvery { announceDao.updateAnnounce(any()) } just Runs
 
             val persisted =
                 persistenceManager.persistAnnounce(
@@ -436,7 +437,7 @@ class ServicePersistenceManagerTest {
 
             assertTrue(persisted)
             coVerify {
-                announceDao.upsertAnnounce(
+                announceDao.updateAnnounce(
                     match { it.peerName == "Known Peer" && it.propagationTransferLimitKb == 512 },
                 )
             }
@@ -480,6 +481,7 @@ class ServicePersistenceManagerTest {
             coVerify(exactly = 1) { database.withTransaction<Unit>(any()) }
             coVerify(exactly = 1) { localIdentityDao.getActiveIdentitySync() }
             coVerify(exactly = 0) { announceDao.upsertAnnounce(any()) }
+            coVerify(exactly = 0) { announceDao.updateAnnounce(any()) }
             coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
         }
 
@@ -686,6 +688,7 @@ class ServicePersistenceManagerTest {
             coVerify(exactly = 0) { announceDao.getAnnounce(any()) }
             coVerify(exactly = 0) { peerActivityDao.recordActivityOnce(any(), any(), any(), any()) }
             coVerify(exactly = 0) { announceDao.upsertAnnounce(any()) }
+            coVerify(exactly = 0) { announceDao.updateAnnounce(any()) }
             coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
             assertEquals(1, announces.subscriptionCount.value)
 
@@ -929,6 +932,7 @@ class ServicePersistenceManagerTest {
             coVerify(exactly = 0) { database.withTransaction<Unit>(any()) }
             coVerify(exactly = 0) { announceDao.getAnnounce(any()) }
             coVerify(exactly = 0) { announceDao.upsertAnnounce(any()) }
+            coVerify(exactly = 0) { announceDao.updateAnnounce(any()) }
             coVerify(exactly = 0) { peerIdentityDao.insertPeerIdentity(any()) }
         }
 

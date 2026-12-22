@@ -373,7 +373,14 @@ class ServicePersistenceManager(
                 (existing != null && input.timestamp == existing.lastSeenTimestamp && entity != existing)
         if (parentNeedsWrite) {
             state.writesStarted = true
-            announceDao.upsertAnnounce(entity)
+            // The parent was loaded above in this same writer transaction: update
+            // the existing row in place instead of paying an upsert's failed
+            // insert. Missing parents keep the insert-capable upsert path.
+            if (existing != null) {
+                announceDao.updateAnnounce(entity)
+            } else {
+                announceDao.upsertAnnounce(entity)
+            }
             state.wroteAnyRow = true
             state.wroteAnnounceRow = true
         }

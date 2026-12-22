@@ -9,9 +9,9 @@ import io.mockk.mockkConstructor
 import io.mockk.unmockkConstructor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -260,22 +260,15 @@ class TileDownloadManagerRobolectricTest {
 
                 val manager = TileDownloadManager(context, source)
                 val observedStatuses = mutableListOf<TileDownloadManager.DownloadProgress.Status>()
-                val collectorReady = kotlinx.coroutines.CompletableDeferred<Unit>()
-
-                // Collect progress updates
-                val collectJob =
-                    launch {
-                        manager.progress
-                            .onStart { collectorReady.complete(Unit) }
-                            .collect { progress ->
-                                if (progress.status !in observedStatuses) {
-                                    observedStatuses.add(progress.status)
-                                }
-                            }
+                // StateFlow conflates back-to-back updates on the IO worker. Subscribe
+                // eagerly and resume inline so the test sees even short-lived states.
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    manager.progress.collect { progress ->
+                        if (progress.status !in observedStatuses) {
+                            observedStatuses.add(progress.status)
+                        }
                     }
-
-                // Wait for collector to actually be subscribed before starting download
-                collectorReady.await()
+                }
 
                 val result =
                     manager.downloadRegion(
@@ -287,9 +280,6 @@ class TileDownloadManagerRobolectricTest {
                         name = "Test Region",
                         outputFile = outputFile,
                     )
-
-                advanceUntilIdle()
-                collectJob.cancel()
 
                 // Verify the status progression, and that it actually terminates: COMPLETE must be
                 // reached and reported both by the collector and by the StateFlow, and the final

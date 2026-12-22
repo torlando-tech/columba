@@ -13,10 +13,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.db.dao.MessageDao
 import network.columba.app.data.db.dao.PeerIconDao
@@ -92,9 +94,11 @@ class MessageCollectorTest {
         coEvery { conversationRepository.saveMessage(any(), any(), any(), any()) } just Runs
         coEvery { conversationRepository.getConversation(any()) } returns null
         coEvery { conversationRepository.updatePeerName(any(), any()) } just Runs
+        coEvery { conversationRepository.updatePeerNameForActiveIdentity(any(), any()) } just Runs
         coEvery { conversationRepository.getMessageById(any()) } returns null
         coEvery { announceRepository.getAnnounce(any()) } returns null
         coEvery { contactRepository.hasContact(any()) } returns false
+        coEvery { contactRepository.getContactForActiveIdentity(any()) } returns null
 
         coEvery { identityRepository.getActiveIdentitySync() } returns
             mockk {
@@ -260,7 +264,7 @@ class MessageCollectorTest {
             every { rnsCore.observeAnnounces() } returns trackedPass(announceFlow)
             coEvery { conversationRepository.isBlockedPeer(any(), any()) } returns false
             coEvery { conversationRepository.isAnnouncePacketAdmitted(any()) } returns false
-            coEvery { conversationRepository.updatePeerName(any(), any()) } throws IOException("name write failed")
+            coEvery { conversationRepository.updatePeerNameForActiveIdentity(any(), any()) } throws IOException("name write failed")
             coEvery {
                 announceRepository.saveAnnounce(
                     any(), any(), any(), any(), any(), any(), any(),
@@ -312,6 +316,98 @@ class MessageCollectorTest {
             coVerify(timeout = 2_000, exactly = 2) {
                 notificationHelper.notifyAnnounceHeard(any(), any(), any(), any(), any())
             }
+        }
+
+    @Test
+    fun `named announce routes rename and pending read through scoped queries`() =
+        runBlocking {
+            coEvery { conversationRepository.isBlockedPeer(any(), any()) } returns false
+            coEvery { conversationRepository.isAnnouncePacketAdmitted(any()) } returns false
+            coEvery { conversationRepository.updatePeerPublicKey(any(), any(), any()) } just Runs
+            coEvery {
+                announceRepository.saveAnnounce(
+                    any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(), any(),
+                )
+            } just Runs
+            coEvery { notificationHelper.notifyAnnounceHeard(any(), any(), any(), any(), any()) } just Runs
+            val announceFlow = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 10)
+            every { rnsCore.observeAnnounces() } returns trackedPass(announceFlow)
+
+            messageCollector.startCollecting()
+            withTimeout(5_000) {
+                announceFlow.subscriptionCount.first { it > 0 }
+            }
+            assertTrue(
+                announceFlow.tryEmit(
+                    AnnounceEvent(
+                        destinationHash = testDestHash,
+                        identity = Identity(
+                            hash = ByteArray(16) { 0x51.toByte() },
+                            publicKey = ByteArray(32) { (it + 1).toByte() },
+                            privateKey = null,
+                        ),
+                        appData = null,
+                        hops = 1,
+                        timestamp = 2_000L,
+                        displayName = "Scoped Peer",
+                        announcePacketHash = ByteArray(16) { 0x61.toByte() },
+                    ),
+                ),
+            )
+            coVerify(timeout = 2_000) {
+                notificationHelper.notifyAnnounceHeard(any(), any(), any(), any(), any())
+            }
+
+            val peerHash = testDestHash.joinToString("") { "%02x".format(it) }
+            coVerify(exactly = 1) { conversationRepository.updatePeerNameForActiveIdentity(peerHash, "Scoped Peer") }
+            coVerify(exactly = 0) { conversationRepository.updatePeerName(any(), any()) }
+            coVerify(exactly = 1) { contactRepository.getContactForActiveIdentity(peerHash) }
+            coVerify(exactly = 0) { contactRepository.getContact(any()) }
+        }
+
+    @Test
+    fun `unnamed announce does not attempt a rename`() =
+        runBlocking {
+            coEvery { conversationRepository.isBlockedPeer(any(), any()) } returns false
+            coEvery { conversationRepository.isAnnouncePacketAdmitted(any()) } returns false
+            coEvery { conversationRepository.updatePeerPublicKey(any(), any(), any()) } just Runs
+            coEvery {
+                announceRepository.saveAnnounce(
+                    any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(), any(),
+                )
+            } just Runs
+            coEvery { notificationHelper.notifyAnnounceHeard(any(), any(), any(), any(), any()) } just Runs
+            val announceFlow = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 10)
+            every { rnsCore.observeAnnounces() } returns trackedPass(announceFlow)
+
+            messageCollector.startCollecting()
+            withTimeout(5_000) {
+                announceFlow.subscriptionCount.first { it > 0 }
+            }
+            assertTrue(
+                announceFlow.tryEmit(
+                    AnnounceEvent(
+                        destinationHash = testDestHash,
+                        identity = Identity(
+                            hash = ByteArray(16) { 0x51.toByte() },
+                            publicKey = ByteArray(32) { (it + 1).toByte() },
+                            privateKey = null,
+                        ),
+                        appData = null,
+                        hops = 1,
+                        timestamp = 2_000L,
+                        displayName = null,
+                        announcePacketHash = ByteArray(16) { 0x61.toByte() },
+                    ),
+                ),
+            )
+            coVerify(timeout = 2_000) {
+                notificationHelper.notifyAnnounceHeard(any(), any(), any(), any(), any())
+            }
+
+            coVerify(exactly = 0) { conversationRepository.updatePeerNameForActiveIdentity(any(), any()) }
         }
 
     @Test

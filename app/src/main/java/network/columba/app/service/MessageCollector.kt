@@ -319,7 +319,7 @@ class MessageCollector
                             // Update existing conversation with the new name. A failed
                             // conversation write must not terminate announce fallback.
                             try {
-                                conversationRepository.updatePeerName(peerHash, incomingPeerName)
+                                conversationRepository.updatePeerNameForActiveIdentity(peerHash, incomingPeerName)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -449,7 +449,7 @@ class MessageCollector
 
                         // Check if this announce resolves a pending contact
                         try {
-                            val pendingContact = contactRepository.getContact(peerHash)
+                            val pendingContact = contactRepository.getContactForActiveIdentity(peerHash)
                             if (pendingContact?.status == ContactStatus.PENDING_IDENTITY) {
                                 contactRepository.updateContactWithIdentity(peerHash, publicKey)
                                 Log.i(TAG, "Resolved pending contact from announce: ${peerHash.take(16)}")

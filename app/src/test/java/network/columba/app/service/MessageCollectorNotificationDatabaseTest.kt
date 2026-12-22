@@ -130,6 +130,7 @@ class MessageCollectorNotificationDatabaseTest : DatabaseTest() {
         coEvery { announceRepository.getAnnounce(any()) } returns null
         contactRepository = mockk()
         coEvery { contactRepository.getContact(any()) } returns null
+        coEvery { contactRepository.getContactForActiveIdentity(any()) } returns null
         coEvery { contactRepository.hasContact(any()) } returns false
 
         messageFlow = MutableSharedFlow(extraBufferCapacity = 10)

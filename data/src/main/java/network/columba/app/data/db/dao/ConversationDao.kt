@@ -263,6 +263,30 @@ interface ConversationDao {
         peerName: String,
     )
 
+    /**
+     * Announce-path rename scoped to the active identity inside the statement.
+     *
+     * The subquery mirrors [LocalIdentityDao.getActiveIdentitySync]'s predicate
+     * (`isActive = 1 LIMIT 1`), so the owner is resolved when this statement executes —
+     * the caller never carries an identity across suspensions. With no active identity
+     * the subquery matches nothing and no row is renamed, preserving the repository's
+     * early-return semantics while saving a standalone identity SELECT per announce.
+     *
+     * Same-name updates are intentionally not filtered out: skipping them would change
+     * Room invalidation behavior.
+     */
+    @Query(
+        """
+        UPDATE conversations SET peerName = :peerName
+        WHERE peerHash = :peerHash
+          AND identityHash = (SELECT identityHash FROM local_identities WHERE isActive = 1 LIMIT 1)
+        """,
+    )
+    suspend fun updatePeerNameForActiveIdentity(
+        peerHash: String,
+        peerName: String,
+    )
+
     @Query("SELECT * FROM conversations WHERE identityHash = :identityHash")
     suspend fun getAllConversationsList(identityHash: String): List<ConversationEntity>
 

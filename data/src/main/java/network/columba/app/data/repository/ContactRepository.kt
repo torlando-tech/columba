@@ -70,6 +70,16 @@ class ContactRepository
         }
 
         /**
+         * Announce-path read of a contact scoped to the active identity by the DAO
+         * statement (see [ContactDao.getContactForActiveIdentity]).
+         *
+         * Resolves the owner at statement-execution time instead of issuing a standalone
+         * identity lookup per announce. Returns null when no identity is active.
+         */
+        suspend fun getContactForActiveIdentity(destinationHash: String): ContactEntity? =
+            contactDao.getContactForActiveIdentity(destinationHash)
+
+        /**
          * Get a specific contact as Flow (for observing changes) for the active identity.
          * Automatically switches when identity changes.
          */

@@ -118,8 +118,9 @@ class MessageCollectorAnnounceIdentityTest : DatabaseTest() {
             awaitCondition("conversation renamed") {
                 conversationDao.getConversation(peerHash, IDENTITY_A)?.peerName == "Announce Name"
             }
-
-            assertNotNull(announceRepository().getAnnounce(peerHash))
+            awaitCondition("announce stored") {
+                announceRepository().getAnnounce(peerHash) != null
+            }
             coVerify(timeout = 2_000) {
                 notificationHelper.notifyAnnounceHeard(peerHash, "Announce Name", 1, any(), any())
             }

@@ -50,7 +50,10 @@ class FixtureAndScheduleTests(unittest.TestCase):
             for aspect in pw.REQUIRED_ASPECTS
         }
         self.assertTrue(all(count > 0 for count in counts.values()), counts)
-        self.assertNotIn("material_hex", pw.public_peer_descriptors(specs))
+        descriptors = pw.public_peer_descriptors(specs)
+        self.assertEqual(len(descriptors), len(specs))
+        for peer in descriptors:
+            self.assertNotIn("material_hex", peer)
 
     def test_steady_schedule_144_events_over_120s(self):
         peers = pw.peer_specs(20261221, 48)
@@ -79,6 +82,23 @@ class FixtureAndScheduleTests(unittest.TestCase):
         counts = pw.schedule_aspect_counts(schedule)
         self.assertTrue(all(count > 0 for count in counts.values()), counts)
 
+    def test_bursty_schedule_honors_requested_burst_interval(self):
+        peers = pw.peer_specs(20261221, 48)
+        schedule = pw.build_schedule(
+            "bursty", 120.0, burst_interval_s=5.0, peers=peers
+        )
+        self.assertEqual(len(schedule), 144)
+        for burst_index in range(12):
+            burst = schedule[burst_index * 12 : (burst_index + 1) * 12]
+            self.assertEqual(len(burst), 12)
+            self.assertAlmostEqual(
+                burst[0]["offset_s"], 0.5 + burst_index * 5.0, places=6
+            )
+
+    def test_bursty_interval_must_fit_inside_window(self):
+        with self.assertRaisesRegex(ValueError, "final burst"):
+            pw.build_schedule("bursty", 120.0, burst_interval_s=20.0)
+
     def test_quiet_schedule_has_no_in_window_events(self):
         self.assertEqual(pw.build_schedule("quiet", 120.0), [])
         self.assertEqual(pw.schedule_aspect_counts([]), {
@@ -94,6 +114,8 @@ class FixtureAndScheduleTests(unittest.TestCase):
             pw.build_schedule("steady", 0.0)
         with self.assertRaises(ValueError):
             pw.build_schedule("steady", 120.0, rate_per_s=0.0)
+        with self.assertRaises(ValueError):
+            pw.build_schedule("bursty", 120.0, burst_interval_s=0.0)
 
 
 class VerificationTests(unittest.TestCase):

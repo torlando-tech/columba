@@ -271,6 +271,9 @@ class PositiveFixtureTests(unittest.TestCase):
                 "12-21 00:00:01.100 200 ServicePersistenceManager D Service persisted announce: 0123456789abcdef",
                 "12-21 00:00:01.200 200 ServicePersistenceManager D Ignoring replayed announce packet: 0123456789abcdef",
                 "12-21 00:00:01.300 100 MessageCollector D Persisted announce to database (fallback): 0123456789abcdef",
+                "12-21 00:00:01.400 100 MessageCollector E Failed to persist announce metadata (fallback)",
+                "12-21 00:00:01.500 100 MessageCollector E Failed to persist announce to database (fallback)",
+                "12-21 00:00:01.600 200 ServicePersistenceManager E Error persisting announce in service: 0123456789abcdef",
                 "12-21 00:00:02.000 300 PythonEventBridge I announce dispatch backlog full (4096), 2 announces dropped",
             ]
         )
@@ -279,6 +282,7 @@ class PositiveFixtureTests(unittest.TestCase):
         self.assertEqual(counts["service_persisted"], 1)
         self.assertEqual(counts["replay_skips"], 1)
         self.assertEqual(counts["fallback_saves"], 1)
+        self.assertEqual(counts["storage_errors"], 3)
         self.assertEqual(counts["python_dropped_cumulative"], 2)
 
     def test_bounded_epoch_log_window(self):
@@ -563,10 +567,10 @@ class InvalidIntervalTests(unittest.TestCase):
         self.assertFalse(interval["validity"]["sql_execution_ms"])
         self.assertIsNone(interval["db_statements"]["service"])
         self.assertIsNone(interval["db_execution_ms"]["total"])
-        self.assertTrue(
-            any("new_pool_unpaired" in issue for issue in interval["issues"]),
-            interval["issues"],
+        self.assertIn(
+            "service:new_pool_unpaired:interface_database#0", interval["issues"]
         )
+        self.assertFalse(any("/db/" in issue for issue in interval["issues"]))
 
     def test_latency_summary(self):
         values = [s * 1_000_000 for s in (1, 2, 3, 4, 100)]

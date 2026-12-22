@@ -150,7 +150,8 @@ def build_schedule(
     ``quiet`` has no in-window events (controls are sent outside the window).
     ``steady`` emits ``round(rate * duration)`` events at evenly spaced offsets
     with the same mean rate. ``bursty`` groups the same total events into
-    bursts of ``burst_size`` every ``burst_interval_s`` at the same mean.
+    bursts of ``burst_size`` at ``burst_interval_s`` spacing; the final burst
+    must finish inside the window or a ``ValueError`` is raised.
     """
     if arm not in ("quiet", "steady", "bursty"):
         raise ValueError(f"unsupported arm: {arm}")
@@ -191,19 +192,27 @@ def build_schedule(
         return events
 
     burst_count = max(1, int(math.ceil(total / burst_size)))
-    span = duration_s / burst_count
-    start_offset = min(0.5, span * 0.25)
-    spacing = min(0.05, max(0.001, span * 0.2 / max(1, burst_size)))
+    start_offset = min(0.5, burst_interval_s * 0.25)
+    spacing = min(0.05, max(0.000001, burst_interval_s * 0.2 / max(1, burst_size)))
+    last_remaining = total - (burst_count - 1) * burst_size
+    last_offset = (
+        start_offset
+        + (burst_count - 1) * burst_interval_s
+        + (last_remaining - 1) * spacing
+    )
+    if last_offset >= duration_s:
+        raise ValueError(
+            f"burst interval {burst_interval_s:g}s places the final burst at "
+            f"{last_offset:g}s, outside duration {duration_s:g}s"
+        )
     seq = 0
     for burst_index in range(burst_count):
         remaining = min(burst_size, total - seq)
         if remaining <= 0:
             break
-        burst_start = burst_index * span + start_offset
+        burst_start = burst_index * burst_interval_s + start_offset
         for within_burst in range(remaining):
             offset_s = burst_start + within_burst * spacing
-            if offset_s >= duration_s:
-                offset_s = duration_s - 0.001
             peer = peer_list[seq % len(peer_list)]
             events.append(
                 {
@@ -944,6 +953,13 @@ def main() -> int:
         parser.error("--pre-control-lead must be non-negative")
     if not 0 <= args.listen_port <= 65535:
         parser.error("--listen-port must be in 0..65535")
+    if args.arm == "bursty":
+        try:
+            build_schedule(
+                args.arm, args.duration, args.rate, args.burst_size, args.burst_interval
+            )
+        except ValueError as error:
+            parser.error(str(error))
     try:
         return run_generator(args)
     except RuntimeError as error:

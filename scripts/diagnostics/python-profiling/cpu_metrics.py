@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import re
+from pathlib import Path
 from typing import Any
 
 
@@ -130,7 +131,11 @@ _LOG_MARKERS: tuple[tuple[str, str], ...] = (
     ("stale_skips", r"Ignoring stale announce packet"),
     ("fallback_saves", r"Persisted announce to database \(fallback\):"),
     ("fallback_metadata_saves", r"Persisted announce metadata \(fallback\):"),
-    ("storage_errors", r"Error persisting announce in service"),
+    (
+        "storage_errors",
+        r"Error persisting announce in service"
+        r"|Failed to persist announce (?:metadata|to database) \(fallback\)",
+    ),
     ("tcp_refusals", r"could not be established"),
 )
 _LOG_PATTERNS = [(key, re.compile(pattern)) for key, pattern in _LOG_MARKERS]
@@ -305,6 +310,11 @@ def _pool_entries(
     return entries
 
 
+def _pool_label(path: str, index: int) -> str:
+    """Stable pool label for diagnostics without exposing full device paths."""
+    return f"{Path(path).name}#{index}"
+
+
 def _pool_rows_and_validity(
     start_pools: list[tuple[str, int, dict[str, Any]]],
     end_pools: list[tuple[str, int, dict[str, Any]]],
@@ -324,7 +334,7 @@ def _pool_rows_and_validity(
     for path, index in keys:
         start_pool = start_by_key.get((path, index))
         end_pool = end_by_key.get((path, index))
-        label = f"{path}#{index}"
+        label = _pool_label(path, index)
         row: dict[str, Any] = {
             "pid": role_pid,
             "path": path,

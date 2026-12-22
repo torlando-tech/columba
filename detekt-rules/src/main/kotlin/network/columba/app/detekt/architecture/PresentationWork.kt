@@ -18,7 +18,7 @@ internal object PresentationWork {
     private val waits = setOf("delay", "sleep", "postDelayed", "awaitFrame", "withFrameNanos")
     private val inventory = periodic + waits + setOf(
         "stateIn", "shareIn", "launch", "async", "launchIn", "collect", "collectLatest",
-        "callbackFlow", "collectAsState", "collectAsStateWithLifecycle", "repeatOnLifecycle",
+        "getEnrichedContacts", "callbackFlow", "collectAsState", "collectAsStateWithLifecycle", "repeatOnLifecycle",
         "observeForever", "addObserver", "registerReceiver", "observeAnnounces", "schedule",
         "repeatWhileVisible", "LaunchedEffect", "DisposableEffect", "produceState", "flow",
     )
@@ -180,6 +180,73 @@ internal object PresentationWork {
         }
         val result = mutableListOf<Site>()
         val calls = file.collectDescendantsOfType<KtCallExpression>()
+        // Require an auditable consumer of the multi-table contact join. Unknown
+        // wrappers and escaped flows fail closed rather than guessing their lifetime.
+        fun bounded(source: KtCallExpression, seen: Set<KtNamedFunction> = emptySet()): Boolean {
+            var expression: KtExpression = (source.parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression == source } ?: source
+            while (true) {
+                val parent = expression.parent
+                if (parent is KtValueArgument) {
+                    val combine = parent.parent.parent as? KtCallExpression ?: return false
+                    if (name(combine) != "combine") return false
+                    expression = combine
+                    continue
+                }
+                val chain = parent as? KtQualifiedExpression ?: return false
+                val next = chain.selectorExpression as? KtCallExpression ?: return false
+                when (name(next)) {
+                    "map", "distinctUntilChanged", "filter", "onEach", "flowOn" -> expression = chain
+                    "first", "firstOrNull", "collectAsStateWithLifecycle" -> return true
+                    "stateIn", "shareIn" -> {
+                        val strategy = next.valueArguments.firstOrNull { it.getArgumentName()?.asName?.asString() == "started" }
+                            ?: next.valueArguments.getOrNull(1)
+                        val value = strategy?.getArgumentExpression()
+                        val start = (value as? KtQualifiedExpression)?.selectorExpression ?: value
+                        return start is KtCallExpression && name(start) == "WhileSubscribed"
+                    }
+                    "collect", "collectLatest" -> {
+                        // Settings presentation is bound by MainActivity for global theme
+                        // and recovery work, even when the Settings route is absent.
+                        if (source.parents.filterIsInstance<KtClassOrObject>().any { it.name == "SettingsViewModel" }) return false
+                        if (owner(next, aliases) != null) {
+                            // Shared-instance recovery can stay active without a resumed owner.
+                            val lifetime = next.parents.filterIsInstance<KtCallExpression>()
+                                .first { name(it) in setOf("repeatWhileVisible", "repeatOnLifecycle") }
+                            return name(lifetime) == "repeatOnLifecycle" ||
+                                lifetime.valueArguments.all { it.getArgumentExpression() is KtLambdaExpression }
+                        }
+                        for (outer in next.parents.filterIsInstance<KtCallExpression>()) {
+                            when (name(outer)) {
+                                "launch", "async" -> if (outer.receiver() != null || outer.valueArguments.any {
+                                        it.getArgumentExpression() !is KtLambdaExpression
+                                    }) return false
+                                "channelFlow", "flow" -> {
+                                    val fn = outer.parents.filterIsInstance<KtNamedFunction>().firstOrNull() ?: return false
+                                    if (fn.bodyExpression != outer || !fn.hasModifier(KtTokens.PRIVATE_KEYWORD) || fn in seen) return false
+                                    val uses = file.collectDescendantsOfType<KtNameReferenceExpression> { it.getReferencedName() == fn.name }
+                                    return uses.isNotEmpty() && uses.all {
+                                        val call = it.parent as? KtCallExpression
+                                        call != null && call.calleeExpression == it && bounded(call, seen + fn)
+                                    }
+                                }
+                                "collectLatest" -> {
+                                    val visible = outer.receiver()
+                                    val flag = outer.lambdaArguments.singleOrNull()?.getLambdaExpression()?.valueParameters?.singleOrNull()?.name
+                                    val branch = next.parents.filterIsInstance<KtIfExpression>().firstOrNull()
+                                    return flag != null && branch?.condition?.text == flag && next.parents.any { it == branch.then } &&
+                                        outer in branch.parents && file.collectDescendantsOfType<KtProperty>().any {
+                                            !it.isVar && it.name == visible && it.initializer?.text == "presentation.visible"
+                                        }
+                                }
+                                else -> return false
+                            }
+                        }
+                        return false
+                    }
+                    else -> return false
+                }
+            }
+        }
         val functions = file.collectDescendantsOfType<KtNamedFunction>().mapNotNull { it.name }.toSet()
         val properties = file.collectDescendantsOfType<KtProperty>()
         val shared = calls.filter { name(it) in setOf("stateIn", "shareIn") }
@@ -222,6 +289,8 @@ internal object PresentationWork {
                 receiver in shared && receiver !in synchronous && ownership == null
             val violation = when {
                 key == "collectAsState" -> "Collect UI state with collectAsStateWithLifecycle()."
+                key == "getEnrichedContacts" && !bounded(call) ->
+                    "Use WhileSubscribed with a screen collector for enriched contacts. Settings has an activity-wide owner."
                 permanentCollector -> "A ViewModel collector pins $receiver. Collect display state from the UI or repeatWhileVisible."
                 detached || helper != null && ownership == null -> TIMER
                 key in setOf("shareIn", "stateIn") && (!propertyIsPrivate || exposesPrivateFlow) &&

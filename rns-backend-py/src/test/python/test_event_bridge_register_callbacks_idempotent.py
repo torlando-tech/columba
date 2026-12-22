@@ -29,6 +29,7 @@ from pathlib import Path
 EVENT_BRIDGE_PATH = Path(__file__).resolve().parents[2] / "main/python/event_bridge.py"
 
 _LXMF_DELIVERY = "lxmf.delivery"
+_LXMF_PROPAGATION = "lxmf.propagation"
 
 
 class FakeCallback:
@@ -204,19 +205,123 @@ class RegisterCallbacksIdempotentTests(unittest.TestCase):
         self.assertEqual(1, len(callback.payloads))
         self.assertEqual(_LXMF_DELIVERY, callback.payloads[0]["aspect"])
 
+    def test_concurrent_registrations_leave_one_handler_per_aspect(self):
+        # The remove-then-register swap must be atomic. Without a lock
+        # around it, two concurrent register_callbacks calls (the service
+        # self-init racing the UI init) can both finish removing the old
+        # batch before either installs its replacement: two fresh batches
+        # stack in RNS — every announce dispatches twice, the very bug this
+        # file pins — and `_announce_handlers` remembers only the last
+        # batch, so teardown orphans the other inside RNS.
+        #
+        # The fake Transport synchronizes the two threads: each waits for
+        # the other's removal pass before its first register call, which
+        # forces exactly that interleaving when the swap is unlocked. With
+        # the lock, the second thread cannot start removing until the first
+        # has fully swapped, so the cross-wait degrades to its bounded
+        # timeout and the final table still holds exactly one batch.
+        self._register(FakeCallback())  # seed the stale batch
+
+        removals_done = {"reg-A": threading.Event(), "reg-B": threading.Event()}
+        waited = {"reg-A": False, "reg-B": False}
+        original_register = self.transport.register_announce_handler
+        original_deregister = self.transport.deregister_announce_handler
+
+        def synced_register(handler):
+            name = threading.current_thread().name
+            if waited.get(name) is False:
+                waited[name] = True
+                other = "reg-B" if name == "reg-A" else "reg-A"
+                removals_done[other].wait(timeout=1.0)
+            original_register(handler)
+
+        def synced_deregister(handler):
+            original_deregister(handler)
+            event = removals_done.get(threading.current_thread().name)
+            if event is not None:
+                event.set()
+
+        self.transport.register_announce_handler = synced_register
+        self.transport.deregister_announce_handler = synced_deregister
+
+        start = threading.Barrier(2, timeout=5)
+        errors = []
+
+        def run(name):
+            def body():
+                try:
+                    start.wait()
+                    self._register(FakeCallback())
+                except Exception as e:  # noqa: BLE001 — surface thread failures
+                    errors.append(e)
+
+            thread = threading.Thread(target=body, name=name, daemon=True)
+            thread.start()
+            return thread
+
+        threads = [run("reg-A"), run("reg-B")]
+        for thread in threads:
+            thread.join(timeout=15)
+            self.assertFalse(thread.is_alive(), f"{thread.name} hung")
+        self.assertEqual([], errors)
+
+        # Exactly one live handler per aspect — the swap must not stack.
+        self.assertEqual(
+            {key: 1 for key in (_name_hash(a) for a in self.module._KNOWN_ASPECTS)},
+            self._bucket_sizes(),
+        )
+        # The live table must match the module's remembered batch: a
+        # forgotten batch is invisible to teardown.
+        live = {
+            handler
+            for bucket in self.transport.announce_handlers.values()
+            for handler in bucket
+        }
+        self.assertEqual(live, set(self.module._announce_handlers))
+
     def test_rewire_does_not_fence_queued_announce(self):
         # Re-wiring a *running* stack must not drop announce work already
         # queued: the generation fence belongs to stack teardown
         # (deregister_callbacks), not to register_callbacks.
+        #
+        # Park the worker inside the first dispatch so the queued announce
+        # is provably still sitting in the queue when the re-wire runs —
+        # otherwise the worker could drain it first and the test would
+        # pass even if re-wiring fenced the queue.
         callback = FakeCallback()
         setattr(self.module, "_on_announce", callback)
-
         self._register(callback)
-        self._dispatch_announce_via_table(_LXMF_DELIVERY)
-        self._register(callback)  # re-wire races the queued announce
-        self.assertTrue(self.module._flush_announce_queue(timeout=5.0))
 
-        self.assertEqual(1, len(callback.payloads))
+        release = threading.Event()
+        entered = threading.Event()
+        original_dispatch = self.module._dispatch_announce
+
+        def parked_dispatch(*item):
+            entered.set()
+            release.wait(timeout=10)
+            return original_dispatch(*item)
+
+        self.module._dispatch_announce = parked_dispatch
+        try:
+            # Blocker: the worker picks this up and parks inside dispatch.
+            self._dispatch_announce_via_table(_LXMF_PROPAGATION)
+            self.assertTrue(entered.wait(timeout=5), "worker never entered dispatch")
+            # Queued behind the parked worker.
+            self._dispatch_announce_via_table(_LXMF_DELIVERY)
+            self.assertGreaterEqual(self.module._announce_queue.qsize(), 1)
+
+            self._register(callback)  # re-wire races the queued announce
+
+            release.set()
+            self.assertTrue(self.module._flush_announce_queue(timeout=5.0))
+        finally:
+            release.set()
+            self.module._dispatch_announce = original_dispatch
+
+        delivered = [p for p in callback.payloads if p["aspect"] == _LXMF_DELIVERY]
+        propagated = [p for p in callback.payloads if p["aspect"] == _LXMF_PROPAGATION]
+        self.assertEqual(1, len(propagated))  # the blocker dispatched
+        self.assertEqual(1, len(delivered))   # the queued announce survived
 
 
 if __name__ == "__main__":

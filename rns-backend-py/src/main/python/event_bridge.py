@@ -756,6 +756,14 @@ _on_rnode_availability = None
 _rns_transport = None
 _lxmf_router = None
 _announce_handlers = []
+# Guards the remove-then-register swap in register_callbacks and the removal
+# in deregister_callbacks. Two concurrent register_callbacks calls (the
+# :reticulum service self-init racing the UI init, a recreated backend) must
+# not both finish removing the old batch before either installs its
+# replacement: that stacks two fresh batches in RNS — every announce
+# dispatches twice — while `_announce_handlers` remembers only the last, so
+# teardown orphans the other inside RNS for the process lifetime.
+_announce_registration_lock = threading.RLock()
 
 _fallback_queue = queue.Queue(maxsize=64)
 
@@ -2066,14 +2074,17 @@ def register_callbacks(
     # notification posts + service replay-skips). Deregister the previous
     # batch; deliberately do NOT fence the dispatch queue — the stack did
     # not stop, so already-queued announces still belong to this process.
-    for handler in _announce_handlers:
-        try:
-            RNS.Transport.deregister_announce_handler(handler)
-        except Exception as e:  # noqa: BLE001 — best-effort, mirrors deregister_callbacks
-            RNS.log(f"event_bridge: re-register deregister failed: {e}", RNS.LOG_ERROR)
-    _announce_handlers = [_AnnounceHandler(aspect) for aspect in _KNOWN_ASPECTS]
-    for handler in _announce_handlers:
-        RNS.Transport.register_announce_handler(handler)
+    # The whole swap holds `_announce_registration_lock` so a concurrent
+    # register_callbacks cannot interleave its removal into this one.
+    with _announce_registration_lock:
+        for handler in _announce_handlers:
+            try:
+                RNS.Transport.deregister_announce_handler(handler)
+            except Exception as e:  # noqa: BLE001 — best-effort, mirrors deregister_callbacks
+                RNS.log(f"event_bridge: re-register deregister failed: {e}", RNS.LOG_ERROR)
+        _announce_handlers = [_AnnounceHandler(aspect) for aspect in _KNOWN_ASPECTS]
+        for handler in _announce_handlers:
+            RNS.Transport.register_announce_handler(handler)
 
     if lxmf_router is not None:
         lxmf_router.register_delivery_callback(_lxmf_delivery_callback)
@@ -2092,13 +2103,17 @@ def deregister_callbacks():
     global _announce_handlers, _lxmf_router
     _reset_announce_dispatch()
     _reset_deferred_callbacks()
-    if _rns_transport is not None:
-        for handler in _announce_handlers:
-            try:
-                RNS.Transport.deregister_announce_handler(handler)
-            except Exception as e:  # noqa: BLE001
-                RNS.log(f"event_bridge: deregister failed: {e}", RNS.LOG_ERROR)
-    _announce_handlers = []
+    # Same lock as register_callbacks: teardown must not remove a batch a
+    # concurrent re-wire is about to replace, nor clear the list out from
+    # under an in-flight swap.
+    with _announce_registration_lock:
+        if _rns_transport is not None:
+            for handler in _announce_handlers:
+                try:
+                    RNS.Transport.deregister_announce_handler(handler)
+                except Exception as e:  # noqa: BLE001
+                    RNS.log(f"event_bridge: deregister failed: {e}", RNS.LOG_ERROR)
+        _announce_handlers = []
     _lxmf_router = None
 
 

@@ -1,13 +1,11 @@
 package network.columba.app.rns.host.ipc
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.shareIn
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsTelemetry
@@ -65,10 +63,8 @@ internal class BoundRnsTelemetry(
     override suspend fun setTelemetryAllowedRequesters(allowedHashes: Set<String>): Result<Unit> =
         awaitBound().telemetry.setTelemetryAllowedRequesters(allowedHashes)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val locationTelemetryFlow: SharedFlow<LocationTelemetry> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telemetry.locationTelemetryFlow }
+            .backendEventFlow { it.telemetry.locationTelemetryFlow }
             .shareIn(scope, SharingStarted.Eagerly, replay = 0)
 }

@@ -1,12 +1,10 @@
 package network.columba.app.rns.host.ipc
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsTelephony
@@ -71,60 +69,44 @@ internal class BoundRnsTelephony(
     override suspend fun getCallState(): Result<VoiceCallState> =
         awaitBound().telephony.getCallState()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val callState: StateFlow<CallState> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.callState }
+            .backendStateFlow(CallState.Idle) { it.telephony.callState }
             .stateIn(scope, SharingStarted.Eagerly, CallState.Idle)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val remoteIdentity: StateFlow<String?> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.remoteIdentity }
+            .backendStateFlow<String?>(null) { it.telephony.remoteIdentity }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val isMuted: StateFlow<Boolean> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.isMuted }
+            .backendStateFlow(false) { it.telephony.isMuted }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val isSpeakerOn: StateFlow<Boolean> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.isSpeakerOn }
+            .backendStateFlow(false) { it.telephony.isSpeakerOn }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val isPttMode: StateFlow<Boolean> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.isPttMode }
+            .backendStateFlow(false) { it.telephony.isPttMode }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val isPttActive: StateFlow<Boolean> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.isPttActive }
+            .backendStateFlow(false) { it.telephony.isPttActive }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val activeProfileCode: StateFlow<Int?> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.activeProfileCode }
+            .backendStateFlow<Int?>(null) { it.telephony.activeProfileCode }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val callMode: StateFlow<String?> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.telephony.callMode }
+            .backendStateFlow<String?>(null) { it.telephony.callMode }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
     override suspend fun setConnecting(destinationHash: String) {

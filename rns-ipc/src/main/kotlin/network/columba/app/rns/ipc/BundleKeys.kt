@@ -47,5 +47,6 @@ internal object BundleKeys {
 
     // RnsTransportAdmin
     const val INTERFACES = "interfaces"
+    const val INTERFACE_STATUS_SNAPSHOT = "interface_status_snapshot"
     const val HAS_STATS = "has_stats"
 }

@@ -1,15 +1,12 @@
 package network.columba.app.rns.host.ipc
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsCore
@@ -85,11 +82,9 @@ internal class BoundRnsCore(
 
     override suspend fun shutdown(): Result<Unit> = awaitBound().core.shutdown()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val networkStatus: StateFlow<NetworkStatus> =
         backendFlow
-            .filterNotNull()
-            .flatMapLatest { it.core.networkStatus }
+            .backendStateFlow(NetworkStatus.INITIALIZING) { it.core.networkStatus }
             .stateIn(scope, SharingStarted.Eagerly, NetworkStatus.INITIALIZING)
 
     override suspend fun createIdentity(): Result<Identity> = awaitBound().core.createIdentity()
@@ -135,9 +130,8 @@ internal class BoundRnsCore(
         packetType: PacketType,
     ): Result<PacketReceipt> = awaitBound().core.sendPacket(destination, data, packetType)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observePackets(): Flow<ReceivedPacket> =
-        backendFlow.filterNotNull().flatMapLatest { it.core.observePackets() }
+        backendFlow.backendEventFlow { it.core.observePackets() }
 
     override suspend fun establishLink(destination: Destination): Result<Link> =
         awaitBound().core.establishLink(destination)
@@ -147,9 +141,8 @@ internal class BoundRnsCore(
     override suspend fun sendOverLink(link: Link, data: ByteArray): Result<Unit> =
         awaitBound().core.sendOverLink(link, data)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeLinks(): Flow<LinkEvent> =
-        backendFlow.filterNotNull().flatMapLatest { it.core.observeLinks() }
+        backendFlow.backendEventFlow { it.core.observeLinks() }
 
     override suspend fun hasPath(destinationHash: ByteArray): Boolean =
         awaitBound().core.hasPath(destinationHash)
@@ -190,11 +183,8 @@ internal class BoundRnsCore(
     override suspend fun getConversationLinkStatus(destinationHash: ByteArray): ConversationLinkResult =
         awaitBound().core.getConversationLinkStatus(destinationHash)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeAnnounces(): Flow<AnnounceEvent> =
-        backendFlow.flatMapLatest { backend ->
-            backend?.core?.observeAnnounces() ?: emptyFlow()
-        }
+        backendFlow.backendEventFlow { it.core.observeAnnounces() }
 
     override suspend fun restorePeerIdentities(
         peerIdentities: List<Pair<String, ByteArray>>,

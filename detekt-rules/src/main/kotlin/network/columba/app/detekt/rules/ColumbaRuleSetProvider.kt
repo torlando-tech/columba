@@ -27,6 +27,7 @@ class ColumbaRuleSetProvider : RuleSetProvider {
                 NoHardcodedUiString(config),
                 NoRnsFacadeInPythonBackend(config),
                 ReflectivelyKeptRequiredRule(config),
+                NarrowStatsProviderRule(config),
                 NoRelaxedMocksRule(config),
                 NoVerifyOnlyTestsRule(config),
                 PasswordKeyboardTypeRequiredRule(config),

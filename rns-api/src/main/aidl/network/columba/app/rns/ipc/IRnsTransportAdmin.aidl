@@ -4,6 +4,8 @@
 //   - getDiscoveredInterfaces → "interfaces": ArrayList<DiscoveredInterface>
 //   - getFailedInterfaces     → "interfaces": ArrayList<FailedInterface>
 //   - getDebugInfo            → Bundle of mixed keys (free-form key/value snapshot)
+//   - getInterfaceStatusSnapshot → "interface_status_snapshot": ArrayList<Bundle>
+//                               (narrow per-interface row maps; no debug keys)
 //   - getInterfaceStats       → Bundle of stat keys, or Bundle.EMPTY when null
 //                               (with "has_stats": Boolean key indicating presence)
 //   - getAutoconnectedEndpoints → uses IRnsStringListCallback (Set<String> → List<String>)
@@ -13,6 +15,7 @@ package network.columba.app.rns.ipc;
 import network.columba.app.rns.api.model.BatteryProfile;
 import network.columba.app.rns.api.model.InterfaceConfig;
 import network.columba.app.rns.ipc.callback.IRnsBoolCallback;
+import network.columba.app.rns.ipc.callback.IRnsBoolEventCallback;
 import network.columba.app.rns.ipc.callback.IRnsIntCallback;
 import network.columba.app.rns.ipc.callback.IRnsResultCallback;
 import network.columba.app.rns.ipc.callback.IRnsStringCallback;
@@ -50,6 +53,7 @@ oneway interface IRnsTransportAdmin {
 
     void getDebugInfo(in IRnsResultCallback cb);
     void getFailedInterfaces(in IRnsResultCallback cb);
+    void getInterfaceStatusSnapshot(in IRnsResultCallback cb);
     void getInterfaceStats(String interfaceName, in IRnsResultCallback cb);
 
     // ==================== RNode ====================
@@ -84,6 +88,12 @@ oneway interface IRnsTransportAdmin {
 
     void registerDebugInfoObserver(in IRnsStringEventCallback cb);
     void unregisterDebugInfoObserver(in IRnsStringEventCallback cb);
+
+    void registerInterfaceStatusSnapshotObserver(in IRnsStringEventCallback cb);
+    void unregisterInterfaceStatusSnapshotObserver(in IRnsStringEventCallback cb);
+
+    void registerRNodeAvailableObserver(in IRnsBoolEventCallback cb);
+    void unregisterRNodeAvailableObserver(in IRnsBoolEventCallback cb);
 
     void registerInterfaceStatusObserver(
         in IRnsStringEventCallback cb,

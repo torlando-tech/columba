@@ -124,6 +124,7 @@ class PythonRnsCore(
             onLinkEvent = events.onLinkEvent,
             onLxmfDelivery = events.onLxmfDelivery,
             onLxmfFailure = events.onLxmfFailure,
+            onRNodeAvailability = events.onRNodeAvailability,
         )
         // LXST telephony setup is host-side: PythonCallManager observes this
         // networkStatus flow and runs setup() on READY.

@@ -75,10 +75,10 @@ class InterfaceManagementViewModelNetworkRestrictionTest {
 
         transportAdmin = mockk()
         every { transportAdmin.interfaceStatusFlow } returns MutableSharedFlow()
-        every { transportAdmin.debugInfoFlow } returns MutableSharedFlow()
+        every { transportAdmin.interfaceStatusSnapshotFlow } returns MutableSharedFlow()
         coEvery { transportAdmin.isDiscoveryEnabled() } returns false
         coEvery { transportAdmin.getDiscoveredInterfaces() } returns emptyList()
-        coEvery { transportAdmin.getDebugInfo() } returns emptyMap()
+        coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns emptyList()
         coEvery { transportAdmin.reloadInterfaces(any()) } returns Unit
 
         transportObserver = mockk()

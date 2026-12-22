@@ -1,5 +1,6 @@
 package network.columba.app.rns.host.manager
 
+import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import network.columba.app.rns.host.state.ServiceState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +55,8 @@ class ServiceNotificationManagerOngoingCallTest {
     private lateinit var service: Service
     private var foregroundId: Int? = null
     private var rejectNormalChannel = false
+    private var startForegroundCalls = 0
+    private var lastStartForegroundTypes: Int? = null
 
     @Before
     fun setup() {
@@ -67,6 +71,8 @@ class ServiceNotificationManagerOngoingCallTest {
         service = mockk()
         foregroundId = null
         rejectNormalChannel = false
+        startForegroundCalls = 0
+        lastStartForegroundTypes = null
     }
 
     /**
@@ -76,6 +82,8 @@ class ServiceNotificationManagerOngoingCallTest {
      */
     private fun stubStartForegroundToPost() {
         every { service.startForeground(any(), any<Notification>(), any()) } answers {
+            startForegroundCalls++
+            lastStartForegroundTypes = thirdArg<Int>()
             val id = firstArg<Int>()
             val notification = secondArg<Notification>()
             val previous = foregroundId
@@ -94,6 +102,7 @@ class ServiceNotificationManagerOngoingCallTest {
     /** Simulate the Binder/FGS failure that leaves the previously posted notification in place. */
     private fun stubStartForegroundToFail() {
         every { service.startForeground(any(), any<Notification>(), any()) } answers {
+            startForegroundCalls++
             error("startForeground failed (simulated Binder/FGS failure)")
         }
     }
@@ -105,6 +114,8 @@ class ServiceNotificationManagerOngoingCallTest {
     private fun stubStartForegroundToFailOnce() {
         var attempts = 0
         every { service.startForeground(any(), any<Notification>(), any()) } answers {
+            startForegroundCalls++
+            lastStartForegroundTypes = thirdArg<Int>()
             if (attempts++ == 0) {
                 error("startForeground failed once (simulated Binder/FGS failure)")
             }
@@ -141,6 +152,78 @@ class ServiceNotificationManagerOngoingCallTest {
             "The ongoing-call notification must be in the call category",
             Notification.CATEGORY_CALL,
             notification.category,
+        )
+    }
+
+    @Test
+    fun `identical repost content does not request another startForeground`() {
+        stubStartForegroundToPost()
+        manager.startForeground(service)
+        assertEquals("First startForeground must post", 1, startForegroundCalls)
+
+        manager.updateNotification("READY")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Identical content repost must be skipped", 1, startForegroundCalls)
+
+        // Explicit startForeground reassertions (permission/service restarts) still post.
+        manager.startForeground(service)
+        assertEquals(2, startForegroundCalls)
+    }
+
+    @Test
+    fun `changed status, disconnect and call transitions still request startForeground`() {
+        stubStartForegroundToPost()
+        manager.startForeground(service)
+        assertEquals(1, startForegroundCalls)
+
+        manager.updateNotification("CONNECTING")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Changed network status must post", 2, startForegroundCalls)
+
+        manager.updateNotification("READY")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Changing status back must post", 3, startForegroundCalls)
+
+        manager.updateRNodeStatus(false, "RNodeInterface[BLE]")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Disconnect transition must post", 4, startForegroundCalls)
+        assertTrue(
+            postedNotification()!!.extras.getString("android.bigText")!!.contains("(RNode disconnected)"),
+        )
+
+        manager.updateRNodeStatus(false, "RNodeInterface[BLE]")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Unchanged disconnect state must not churn the foreground post", 4, startForegroundCalls)
+
+        manager.updateRNodeStatus(true, "RNodeInterface[BLE]")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Disconnect clearing transition must post", 5, startForegroundCalls)
+
+        manager.setCallState(service, activeCall())
+        assertEquals("Call start must post", 6, startForegroundCalls)
+        manager.setCallState(service, activeCall().copy(peerName = "Nova"))
+        assertEquals("Changed call identity/name must post", 7, startForegroundCalls)
+        manager.setCallState(service, null)
+        assertEquals("Call end must post", 8, startForegroundCalls)
+    }
+
+    @Test
+    fun `permission-granted call foreground transition posts microphone type`() {
+        stubStartForegroundToPost()
+        manager.setCallState(service, activeCall())
+        assertEquals(1, startForegroundCalls)
+        assertEquals(
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            lastStartForegroundTypes,
+        )
+
+        shadowOf(context as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        manager.startForeground(service)
+        assertEquals(2, startForegroundCalls)
+        assertEquals(
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            lastStartForegroundTypes,
         )
     }
 
@@ -316,5 +399,70 @@ class ServiceNotificationManagerOngoingCallTest {
             "No normal notification should be posted when the service never reached the foreground",
             postedNotification(ServiceNotificationManager.NOTIFICATION_ID),
         )
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun `failed same-id call foreground post retries on identical update`() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        var attempt = 0
+        every { service.startForeground(any(), any<Notification>(), any()) } answers {
+            startForegroundCalls++
+            lastStartForegroundTypes = thirdArg<Int>()
+            if (attempt++ == 1) error("startForeground failed on call start")
+            val id = firstArg<Int>()
+            val notification = secondArg<Notification>()
+            notificationManager.notify(id, notification)
+            foregroundId = id
+        }
+        every { service.stopForeground(any<Int>()) } answers {
+            foregroundId?.let { notificationManager.cancel(it) }
+            foregroundId = null
+        }
+
+        manager.startForeground(service)
+        assertEquals(1, startForegroundCalls)
+        manager.setCallState(service, activeCall())
+        assertEquals(2, startForegroundCalls)
+        assertEquals(ServiceNotificationManager.NOTIFICATION_ID, foregroundId)
+        assertNotNull(postedNotification())
+
+        manager.updateNotification("READY")
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            "Identical update must retry startForeground after the fallback invalidates the key",
+            3,
+            startForegroundCalls,
+        )
+        assertEquals(
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            lastStartForegroundTypes,
+        )
+    }
+
+    @Test
+    fun `dismissed foreground notification is restored on identical update`() {
+        stubStartForegroundToPost()
+        manager.startForeground(service)
+        assertEquals(1, startForegroundCalls)
+
+        notificationManager.cancel(ServiceNotificationManager.NOTIFICATION_ID)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(
+            "Precondition: the foreground notification was dismissed",
+            postedNotification(),
+        )
+
+        manager.updateNotification("READY")
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            "A dismissed notification must be reposted even when content is unchanged",
+            2,
+            startForegroundCalls,
+        )
+        assertNotNull(postedNotification())
     }
 }

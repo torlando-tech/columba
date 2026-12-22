@@ -8,6 +8,7 @@ dependencies {
     // JavaExec classpath is compileClasspath, so it must be declared here.
     compileOnly("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
 
+    testImplementation("io.gitlab.arturbosch.detekt:detekt-core:1.23.8")
     testImplementation("io.gitlab.arturbosch.detekt:detekt-test:1.23.8")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     // Gradle 9 requires the launcher to be on the test runtime classpath explicitly
@@ -18,6 +19,7 @@ dependencies {
 tasks.withType<Test> {
     useJUnitPlatform()
     systemProperty("architecture.testClasspath", sourceSets.test.get().runtimeClasspath.asPath)
+    systemProperty("repository.root", rootProject.projectDir.absolutePath)
 }
 
 // Sink-equivalence dumper (i18n ticket 23). Usage:

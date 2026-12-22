@@ -566,6 +566,7 @@ class BoundRnsRebindPropertyTest {
         override suspend fun isHostingSharedInstance() = false
         override suspend fun getSharedInstanceAccessConfig(): String? = null
         override suspend fun getDebugInfo() = emptyMap<String, Any>()
+        override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> = emptyList()
         override suspend fun getFailedInterfaces(): List<FailedInterface> = emptyList()
         override suspend fun getInterfaceStats(interfaceName: String) = null
         override suspend fun reconnectRNodeInterface() = Unit
@@ -576,7 +577,9 @@ class BoundRnsRebindPropertyTest {
             MutableStateFlow(Unit).asStateFlow()
         override val bleConnectionsFlow: SharedFlow<String> = MutableStateFlow("[]").asStateFlow()
         override val debugInfoFlow: SharedFlow<String> = MutableStateFlow("").asStateFlow()
+        override val interfaceStatusSnapshotFlow: SharedFlow<String> = MutableStateFlow("").asStateFlow()
         override val interfaceStatusFlow: SharedFlow<String> = MutableStateFlow("").asStateFlow()
+        override val rnodeAvailableFlow: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
         override val reactionReceivedFlow: SharedFlow<String> = MutableStateFlow("").asStateFlow()
     }
 }

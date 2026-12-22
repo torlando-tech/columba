@@ -54,6 +54,7 @@ import network.columba.app.rns.api.util.Aspects
 import network.columba.app.rns.api.util.LxmfFields
 import network.columba.app.rns.api.util.PeriodicStateObserver
 import network.columba.app.rns.api.util.ReactionWireCodec
+import network.columba.app.rns.api.util.SingleFlight
 import network.columba.app.rns.api.util.hexToBytes
 import network.columba.app.rns.api.util.isUserVisibleChatMessage
 import network.columba.app.rns.api.util.toHex
@@ -302,10 +303,14 @@ class NativeRnsBackendImpl(
     private val _packets = MutableSharedFlow<ReceivedPacket>(extraBufferCapacity = 16)
     private val _links = MutableSharedFlow<LinkEvent>(extraBufferCapacity = 16)
     private val _debugInfoFlow = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 8)
+    private val _interfaceStatusSnapshotFlow = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 8)
     private val _interfaceStatusFlow = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 8)
+    private val _rnodeAvailableFlow = MutableStateFlow(false)
     private val _interfaceStatusChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     private val _propagationStateFlow = MutableSharedFlow<PropagationState>(replay = 1, extraBufferCapacity = 8)
     private val _bleConnectionsFlow = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 8)
+    private val interfaceSnapshotReads = SingleFlight<Unit, List<Map<String, Any>>>()
+    private val interfaceStatsReads = SingleFlight<String, Map<String, Any>?>()
 
     /**
      * Propagation transfer state observed by the UI sync indicator. Backed by a
@@ -1014,7 +1019,9 @@ class NativeRnsBackendImpl(
     override fun observeAnnounces(): Flow<AnnounceEvent> = _announces.asSharedFlow()
 
     override val debugInfoFlow = _debugInfoFlow.asSharedFlow()
+    override val interfaceStatusSnapshotFlow = _interfaceStatusSnapshotFlow.asSharedFlow()
     override val interfaceStatusFlow = _interfaceStatusFlow.asSharedFlow()
+    override val rnodeAvailableFlow = _rnodeAvailableFlow.asStateFlow()
     override val interfaceStatusChanged = _interfaceStatusChanged.asSharedFlow()
     override val nomadnetRequestStatusFlow: StateFlow<String> = nomadNetHandler.requestStatusFlow
     override val nomadnetDownloadProgressFlow: StateFlow<Float> = nomadNetHandler.downloadProgressFlow
@@ -1949,19 +1956,29 @@ class NativeRnsBackendImpl(
     private fun emitInterfaceSnapshotsAsync() {
         scope.launch {
             runCatching {
-                val debugInfo = getDebugInfo()
-                _debugInfoFlow.emit(JSONObject(debugInfo).toString())
+                val snapshot = collectInterfaceRows()
+                _interfaceStatusSnapshotFlow.emit(
+                    JSONObject(mapOf("interfaces" to snapshot))
+                        .put("published_at_ms", System.currentTimeMillis())
+                        .toString(),
+                )
 
                 val statusJson = JSONObject()
-                @Suppress("UNCHECKED_CAST")
-                (debugInfo["interfaces"] as? List<Map<String, Any>>)
-                    ?.forEach { iface ->
-                        val name = iface["name"] as? String ?: return@forEach
-                        val online = iface["online"] as? Boolean ?: false
-                        statusJson.put(name, online)
-                    }
+                snapshot.forEach { iface ->
+                    val name = iface["name"] as? String ?: return@forEach
+                    val online = iface["online"] as? Boolean ?: false
+                    statusJson.put(name, online)
+                }
+                statusJson.put("published_at_ms", System.currentTimeMillis())
                 _interfaceStatusFlow.emit(statusJson.toString())
                 _interfaceStatusChanged.emit(Unit)
+
+                // Full diagnostics stay available to the diagnostics screen
+                // only while it is actually subscribed; do not build the
+                // transport table summary for every narrow status change.
+                if (_debugInfoFlow.subscriptionCount.value > 0) {
+                    _debugInfoFlow.emit(JSONObject(getDebugInfo()).toString())
+                }
             }.onFailure { error ->
                 Log.w(TAG, "Failed to emit interface snapshot: ${error.message}")
             }
@@ -2048,22 +2065,28 @@ class NativeRnsBackendImpl(
         )
     }
 
+    override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> =
+        interfaceSnapshotReads.run(Unit) {
+            collectInterfaceRows()
+        }
+
+    private fun collectInterfaceRows(): List<Map<String, Any>> =
+        Transport.getInterfaces().map { iface ->
+            mapOf(
+                "name" to iface.name,
+                "type" to iface.name.substringBefore("[").trim(),
+                "is_rnode" to iface.discoveryInterfaceType.contains("RNode", ignoreCase = true),
+                "online" to iface.online,
+                "parent_name" to (iface.parentInterface?.name ?: ""),
+                "can_send" to iface.canSend,
+                "rx_bytes" to iface.rxBytes,
+                "tx_bytes" to iface.txBytes,
+            )
+        }
+
     override suspend fun getDebugInfo(): Map<String, Any> {
         val isReady = _networkStatus.value is NetworkStatus.READY
-        val transportInterfaces = Transport.getInterfaces()
-        val interfaceList =
-            transportInterfaces.map { iface ->
-                mapOf(
-                    "name" to iface.name,
-                    "type" to iface.name.substringBefore("[").trim(),
-                    "is_rnode" to iface.discoveryInterfaceType.contains("RNode", ignoreCase = true),
-                    "online" to iface.online,
-                    "parent_name" to (iface.parentInterface?.name ?: ""),
-                    "can_send" to iface.canSend,
-                    "rx_bytes" to iface.rxBytes,
-                    "tx_bytes" to iface.txBytes,
-                )
-            }
+        val interfaceList = collectInterfaceRows()
         return mapOf(
             "initialized" to isReady,
             "reticulum_available" to isReady,
@@ -2112,19 +2135,20 @@ class NativeRnsBackendImpl(
 
     override suspend fun getFailedInterfaces(): List<FailedInterface> = emptyList()
 
-    override suspend fun getInterfaceStats(interfaceName: String): Map<String, Any>? {
-        val iface = Transport.getInterfaces().find { it.name == interfaceName } ?: return null
-        return mapOf(
-            "name" to iface.name,
-            "online" to iface.online,
-            "status" to if (iface.online) "Online" else "Offline",
-            "rxb" to iface.rxBytes,
-            "txb" to iface.txBytes,
-            "mode" to iface.mode.name,
-            "bitrate" to iface.bitrate,
-            "mtu" to iface.hwMtu,
-        )
-    }
+    override suspend fun getInterfaceStats(interfaceName: String): Map<String, Any>? =
+        interfaceStatsReads.run(interfaceName) {
+            val iface = Transport.getInterfaces().find { it.name == interfaceName } ?: return@run null
+            mapOf(
+                "name" to iface.name,
+                "online" to iface.online,
+                "status" to if (iface.online) "Online" else "Offline",
+                "rxb" to iface.rxBytes,
+                "txb" to iface.txBytes,
+                "mode" to iface.mode.name,
+                "bitrate" to iface.bitrate,
+                "mtu" to iface.hwMtu,
+            )
+        }
 
     override suspend fun getDiscoveredInterfaces(): List<DiscoveredInterface> =
         Transport.listDiscoveredInterfaces().map { (info, status) ->

@@ -14,12 +14,16 @@ import androidx.lifecycle.viewModelScope
 import network.columba.app.R
 import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.repository.InterfaceRepository
+import network.columba.app.rns.api.BackendCapabilities
+import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.service.InterfaceConfigManager
 import network.columba.app.util.InterfaceReconnectSignal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +31,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -51,6 +58,7 @@ class InterfaceStatsViewModel
     constructor(
         savedStateHandle: SavedStateHandle,
         private val interfaceRepository: InterfaceRepository,
+        private val rnsBackend: RnsBackend,
         private val transportAdmin: RnsTransportAdmin,
         private val configManager: InterfaceConfigManager,
         @ApplicationContext private val context: Context,
@@ -60,6 +68,9 @@ class InterfaceStatsViewModel
             private const val STATS_REFRESH_INTERVAL_MS = 1000L // Poll faster for responsive UI
             private const val CONNECTING_TIMEOUT_MS = 15000L // Stop showing "connecting" after 15s
             private const val ACTION_USB_PERMISSION = "network.columba.app.USB_PERMISSION"
+
+            // Made internal var to allow injecting test dispatcher
+            internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
             // Test configuration flags - disable background operations during tests
             internal var enableStatsPolling = true
@@ -107,6 +118,7 @@ class InterfaceStatsViewModel
         private var connectingStartTime: Long = 0L
         private var hasEverBeenOnline: Boolean = false
         private var lastReconnectSignal: Long = 0L
+        private var lastRNodeBatteryGate: Boolean? = null
 
         internal val presentation = PresentationLifetime()
 
@@ -182,6 +194,15 @@ class InterfaceStatsViewModel
         private fun startStatsPolling() {
             viewModelScope.launch {
                 presentation.repeatWhileVisible {
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        rnodeBatteryGateFlow().collect { canRead ->
+                            val previous = lastRNodeBatteryGate
+                            lastRNodeBatteryGate = canRead
+                            if (!canRead && previous == true) {
+                                _state.update { it.copy(rnodeBattery = null) }
+                            }
+                        }
+                    }
                     while (isActive) {
                         refreshStats()
                         delay(STATS_REFRESH_INTERVAL_MS)
@@ -189,6 +210,14 @@ class InterfaceStatsViewModel
                 }
             }
         }
+
+        private fun rnodeBatteryGateFlow() =
+            combine(
+                rnsBackend.capabilities,
+                transportAdmin.rnodeAvailableFlow,
+            ) { capabilities, available ->
+                capabilities.interfaces.rnodeBatteryReporting != BackendCapabilities.Support.UNSUPPORTED && available
+            }.distinctUntilChanged()
 
         internal suspend fun refreshStats() {
             val entity = currentEntity ?: return
@@ -225,7 +254,7 @@ class InterfaceStatsViewModel
                 var rssi: Int? = null
                 if (entity.type == "RNode" && isOnline) {
                     val rnodeRssi =
-                        withContext(Dispatchers.IO) {
+                        withContext(ioDispatcher) {
                             configManager.getRNodeRssi()
                         }
                     if (rnodeRssi > -100) {
@@ -267,13 +296,19 @@ class InterfaceStatsViewModel
         }
 
         private suspend fun readRNodeBattery(interfaceType: String): Int? {
-            if (interfaceType != "RNode") return null
+            if (interfaceType != "RNode" || !rnodeBatteryGateOpen()) return null
             val battery =
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     transportAdmin.getRNodeBattery()
                 }
-            return if (battery > -1) battery else null
+            if (!rnodeBatteryGateOpen()) return null
+            return battery.takeIf { it > -1 }
         }
+
+        private fun rnodeBatteryGateOpen(): Boolean =
+            rnsBackend.capabilities.value.interfaces.rnodeBatteryReporting !=
+                BackendCapabilities.Support.UNSUPPORTED &&
+                transportAdmin.rnodeAvailableFlow.value
 
         private fun recordTrafficSample(
             interfaceStats: Map<String, Any>?,

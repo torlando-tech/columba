@@ -8,6 +8,7 @@ import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.ipc.BundleKeys
 import network.columba.app.rns.ipc.IRnsTransportAdmin
 import network.columba.app.rns.ipc.callback.IRnsBoolCallback
+import network.columba.app.rns.ipc.callback.IRnsBoolEventCallback
 import network.columba.app.rns.ipc.callback.IRnsIntCallback
 import network.columba.app.rns.ipc.callback.IRnsResultCallback
 import network.columba.app.rns.ipc.callback.IRnsStringCallback
@@ -29,6 +30,14 @@ internal class ServerRnsTransportAdmin(
     private val bleHub = stringHub(scope) { impl.bleConnectionsFlow }
     private val debugHub = stringHub(scope) { impl.debugInfoFlow }
     private val ifStatusHub = stringHub(scope) { impl.interfaceStatusFlow }
+    private val interfaceStatusSnapshotHub = stringHub(scope) { impl.interfaceStatusSnapshotFlow }
+    private val rnodeAvailableHub =
+        ObserverHub<Boolean, IRnsBoolEventCallback>(
+            scope = scope,
+            upstream = { impl.rnodeAvailableFlow },
+            callbackBinder = { it.asBinder() },
+            emit = { cb, available -> cb.onBool(available) },
+        )
     private val reactionHub = stringHub(scope) { impl.reactionReceivedFlow }
 
     override fun setBatteryProfile(profile: BatteryProfile) {
@@ -76,6 +85,15 @@ internal class ServerRnsTransportAdmin(
 
     override fun getDebugInfo(cb: IRnsResultCallback) = dispatch(cb, scope) {
         impl.getDebugInfo().toBundle()
+    }
+
+    override fun getInterfaceStatusSnapshot(cb: IRnsResultCallback) = dispatch(cb, scope) {
+        Bundle().apply {
+            putParcelableArrayList(
+                BundleKeys.INTERFACE_STATUS_SNAPSHOT,
+                ArrayList(impl.getInterfaceStatusSnapshot().map { it.toBundle() }),
+            )
+        }
     }
 
     override fun getFailedInterfaces(cb: IRnsResultCallback) = dispatch(cb, scope) {
@@ -131,6 +149,15 @@ internal class ServerRnsTransportAdmin(
         readyCb.onEvent()
     }
     override fun unregisterInterfaceStatusObserver(cb: IRnsStringEventCallback) = ifStatusHub.unregisterObserver(cb)
+
+    override fun registerInterfaceStatusSnapshotObserver(cb: IRnsStringEventCallback) =
+        interfaceStatusSnapshotHub.registerObserver(cb)
+    override fun unregisterInterfaceStatusSnapshotObserver(cb: IRnsStringEventCallback) =
+        interfaceStatusSnapshotHub.unregisterObserver(cb)
+
+    override fun registerRNodeAvailableObserver(cb: IRnsBoolEventCallback) = rnodeAvailableHub.registerObserver(cb)
+    override fun unregisterRNodeAvailableObserver(cb: IRnsBoolEventCallback) =
+        rnodeAvailableHub.unregisterObserver(cb)
 
     override fun registerReactionReceivedObserver(cb: IRnsStringEventCallback) = reactionHub.registerObserver(cb)
     override fun unregisterReactionReceivedObserver(cb: IRnsStringEventCallback) = reactionHub.unregisterObserver(cb)

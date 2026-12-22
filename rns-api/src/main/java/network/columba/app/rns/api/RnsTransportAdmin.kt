@@ -1,6 +1,7 @@
 package network.columba.app.rns.api
 
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.rns.api.model.FailedInterface
@@ -155,6 +156,17 @@ interface RnsTransportAdmin {
      */
     suspend fun getRNodeBattery(): Int
 
+    /**
+     * Whether an RNode transport interface is currently live and online, as
+     * reported by one provider-owned source of truth (live interfaces,
+     * reconnect transitions and detach/removal). Battery pollers subscribe to
+     * this and start/stop without calling [getRNodeBattery] to decide whether
+     * to poll; an absent battery reading (-1) while available means "unknown
+     * firmware value", not absent hardware. Kotlin native reports false because
+     * [BackendCapabilities.InterfaceCaps.rnodeBatteryReporting] is UNSUPPORTED.
+     */
+    val rnodeAvailableFlow: StateFlow<Boolean>
+
     // ==================== BLE ====================
 
     /**
@@ -184,8 +196,48 @@ interface RnsTransportAdmin {
     /** Stream of free-form debug log lines for the developer screen. */
     val debugInfoFlow: SharedFlow<String>
 
-    /** Stream of human-readable interface status descriptions. */
+    /**
+     * Stream of lightweight interface status JSON payloads. Python providers
+     * emit `{"updates":{name:bool},"published_at_ms":ms}`; the Kotlin native
+     * provider emits `{name:bool,"published_at_ms":ms}`. Consumers reject
+     * replay payloads whose `published_at_ms` predates an authoritative
+     * snapshot fetch; payloads without the optional timestamp are treated as
+     * live for older-provider compatibility. Kotlin providers replay the
+     * latest status.
+     */
     val interfaceStatusFlow: SharedFlow<String>
+
+    /**
+     * Narrow transport-interface snapshot rows for recurring status screens.
+     *
+     * Each row carries the fields InterfaceManagement displays: name, type,
+     * online, parent_name, can_send, rx_bytes, tx_bytes, optional
+     * status_reason and optional per-interface battery. It intentionally omits
+     * the transport-wide diagnostics (path/announce/link table sizes, lock and
+     * monitoring state) returned by [getDebugInfo]. Recurring UI stats must use
+     * this method or [getInterfaceStats] instead of [getDebugInfo].
+     *
+     * Compatibility contract: this method is part of the same APK-bundled
+     * AIDL surface as [getDebugInfo]; UI and service always ship together, so
+     * there is no older-binder fallback to a full diagnostics snapshot. A
+     * binder missing the new method surfaces an IPC failure rather than
+     * silently reintroducing the full snapshot. Simultaneous reads coalesce
+     * within one bound backend generation; completed reads are not cached
+     * across calls or generation rebinds.
+     */
+    suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>>
+
+    /**
+     * Stream of narrow interface snapshot JSON payloads (the same shape as
+     * [getInterfaceStatusSnapshot] wrapped as
+     * `{"interfaces":[...],"published_at_ms":ms}`). Replays the latest payload
+     * to a late subscriber; consumers apply events under the screen's mutex and
+     * reject replay payloads whose `published_at_ms` predates an authoritative
+     * snapshot fetch. Payloads without the optional timestamp are treated as
+     * live for older-provider compatibility. Python providers emit this shape
+     * after live reloads instead of the full debug snapshot.
+     */
+    val interfaceStatusSnapshotFlow: SharedFlow<String>
 
     /**
      * Stream of inbound LXMF reaction frames (`FIELD_REACTION` 0x40, with a

@@ -4,14 +4,17 @@ import app.cash.turbine.test
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PythonRnsTransportAdminRNodeStatusTest {
     private fun createAdmin(): PythonRnsTransportAdmin {
         val events = mockk<PythonEventBridge>()
         every { events.reactionReceived } returns MutableSharedFlow()
+        every { events.rnodeAvailable } returns MutableStateFlow(false)
         return PythonRnsTransportAdmin(runtime = mockk(), events = events)
     }
 
@@ -23,10 +26,9 @@ class PythonRnsTransportAdminRNodeStatusTest {
             admin.publishRNodeOnlineStatus("Test RNode", true)
 
             admin.interfaceStatusFlow.test {
-                assertEquals(
-                    """{"updates":{"Test RNode":true}}""",
-                    awaitItem(),
-                )
+                val payload = JSONObject(awaitItem())
+                assertTrue(payload.getLong("published_at_ms") > 0L)
+                assertTrue(payload.getJSONObject("updates").getBoolean("Test RNode"))
             }
         }
 
@@ -39,10 +41,9 @@ class PythonRnsTransportAdminRNodeStatusTest {
             admin.publishRNodeOnlineStatus("Test RNode", true)
 
             admin.interfaceStatusFlow.test {
-                assertEquals(
-                    """{"updates":{"Test RNode":true}}""",
-                    awaitItem(),
-                )
+                val payload = JSONObject(awaitItem())
+                assertTrue(payload.getLong("published_at_ms") > 0L)
+                assertTrue(payload.getJSONObject("updates").getBoolean("Test RNode"))
             }
         }
 }

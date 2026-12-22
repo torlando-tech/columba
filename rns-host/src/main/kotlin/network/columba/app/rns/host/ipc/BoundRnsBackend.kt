@@ -2,11 +2,8 @@ package network.columba.app.rns.host.ipc
 
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import network.columba.app.rns.api.BackendCapabilities
 import network.columba.app.rns.api.RnsBackend
@@ -58,10 +55,8 @@ class BoundRnsBackend(
     override val nomadnet: RnsNomadnet = BoundRnsNomadnet(connectionFlow, scope)
     override val transportAdmin: RnsTransportAdmin = BoundRnsTransportAdmin(connectionFlow, scope)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override val capabilities: StateFlow<BackendCapabilities> =
         connectionFlow
-            .filterNotNull()
-            .flatMapLatest { it.capabilities }
+            .backendStateFlow(BackendCapabilities.UNKNOWN) { it.capabilities }
             .stateIn(scope, SharingStarted.Eagerly, BackendCapabilities.UNKNOWN)
 }

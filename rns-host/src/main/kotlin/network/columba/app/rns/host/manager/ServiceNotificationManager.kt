@@ -84,6 +84,16 @@ class ServiceNotificationManager(
     @Volatile
     private var foregroundNotificationId: Int? = null
 
+    // Content + type key of the foreground notification attached at
+    // foregroundNotificationId. Compare before reposting so identical status,
+    // battery, sync or call-state refreshes do not churn startForeground; first
+    // startForeground and explicit transitions (call, disconnect, permission)
+    // still post unconditionally. Reposting additionally requires the
+    // notification to still be active: Android 13+ user dismissal removes it
+    // while this cached key remains.
+    @Volatile
+    private var lastForegroundContentKey: String? = null
+
     // The live voice call, as presented by the foreground notification and used
     // to claim the MICROPHONE foreground type. Null when no call is Active.
     @Volatile
@@ -590,13 +600,15 @@ class ServiceNotificationManager(
                 } else {
                     NOTIFICATION_ID
                 }
+            val types = foregroundTypes()
+            val key = foregroundContentKey(targetId, notification, types, activeCall)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     // Android 10+ requires explicit foreground service type
                     service.startForeground(
                         targetId,
                         notification,
-                        foregroundTypes(),
+                        types,
                     )
                 } else {
                     // Android 9 and below
@@ -605,6 +617,7 @@ class ServiceNotificationManager(
                 Log.d(TAG, "Foreground service started successfully")
                 foregroundActive = true
                 foregroundNotificationId = targetId
+                lastForegroundContentKey = key
                 return true
             } catch (e: Exception) {
                 // Handle ForegroundServiceStartNotAllowedException and other exceptions
@@ -622,7 +635,7 @@ class ServiceNotificationManager(
                     )
                 }
 
-                recoverFailedForegroundPostLocked(service, targetId, notification)
+                recoverFailedForegroundPostLocked(service, targetId, notification, types, key)
                 // Service continues to run but not as foreground - it's now killable
                 return false
             }
@@ -650,6 +663,17 @@ class ServiceNotificationManager(
                     NOTIFICATION_ID
                 }
             val notification = syncNotification ?: createNotification(lastNetworkStatus)
+            val types = foregroundTypes()
+            val key = foregroundContentKey(targetId, notification, types, activeCall)
+            if (
+                foregroundActive &&
+                foregroundNotificationId == targetId &&
+                lastForegroundContentKey == key
+            ) {
+                if (notificationManager.getActiveNotifications().any { it.id == targetId }) {
+                    return
+                }
+            }
             val svc = service
             if (svc != null) {
                 try {
@@ -657,13 +681,14 @@ class ServiceNotificationManager(
                         svc.startForeground(
                             targetId,
                             notification,
-                            foregroundTypes(),
+                            types,
                         )
                     } else {
                         svc.startForeground(targetId, notification)
                     }
                     foregroundActive = true
                     foregroundNotificationId = targetId
+                    lastForegroundContentKey = key
                 } catch (
                     // startForeground() makes a Binder IPC call; if the system server's ProcessRecord
                     // is null (race during process teardown) it throws a RemoteException that Parcel
@@ -672,7 +697,7 @@ class ServiceNotificationManager(
                     e: RuntimeException,
                 ) {
                     Log.w(TAG, "startForeground failed during process teardown", e)
-                    recoverFailedForegroundPostLocked(svc, targetId, notification)
+                    recoverFailedForegroundPostLocked(svc, targetId, notification, types, key)
                 }
             } else {
                 notificationManager.notify(targetId, notification)
@@ -700,12 +725,17 @@ class ServiceNotificationManager(
         svc: Service,
         targetId: Int,
         notification: Notification,
+        types: Int,
+        contentKey: String,
     ) {
         if (!foregroundActive) return
         val previousId = foregroundNotificationId
         if (previousId == targetId) {
             runCatching { notificationManager.notify(targetId, notification) }
                 .onFailure { Log.w(TAG, "notify() fallback after startForeground failure also failed", it) }
+                // notify() applies content but not foreground service types; clear
+                // the key so later updates retry startForeground() until applied.
+                .onSuccess { lastForegroundContentKey = null }
             return
         }
         if (previousId == NOTIFICATION_ID_CALL && targetId == NOTIFICATION_ID) {
@@ -713,14 +743,16 @@ class ServiceNotificationManager(
                 .onFailure { Log.w(TAG, "stopForeground() could not remove stale call notification", it) }
             foregroundActive = false
             foregroundNotificationId = null
+            lastForegroundContentKey = null
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    svc.startForeground(targetId, notification, foregroundTypes())
+                    svc.startForeground(targetId, notification, types)
                 } else {
                     svc.startForeground(targetId, notification)
                 }
                 foregroundActive = true
                 foregroundNotificationId = targetId
+                lastForegroundContentKey = contentKey
             } catch (e: Exception) {
                 Log.w(TAG, "Retry startForeground after removing stale call notification failed", e)
             }
@@ -791,4 +823,48 @@ internal fun foregroundServiceTypes(
         types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
     }
     return types
+}
+
+/**
+ * Foreground content + type key. Includes only stable rendered content:
+ * title/text/bigText, progress bar values, call type/actions, active call
+ * fields and foreground service types. Notification.when is omitted because
+ * NotificationCompat leaves it at build wall-clock time for normal posts.
+ */
+private fun foregroundContentKey(
+    targetId: Int,
+    notification: Notification,
+    types: Int,
+    activeCall: ServiceNotificationManager.ActiveCall?,
+): String {
+    val extras = notification.extras
+    val actions =
+        notification.actions
+            ?.joinToString("\u0001") { it.title?.toString().orEmpty() }
+            .orEmpty()
+    return buildString {
+        listOf(
+            targetId.toString(),
+            types.toString(),
+            notification.category.orEmpty(),
+            notification.priority.toString(),
+            notification.visibility.toString(),
+            notification.flags.toString(),
+            extras.getCharSequence("android.title")?.toString().orEmpty(),
+            extras.getCharSequence("android.text")?.toString().orEmpty(),
+            extras.getCharSequence("android.bigText")?.toString().orEmpty(),
+            extras.getCharSequence("android.subText")?.toString().orEmpty(),
+            extras.get("android.progress")?.toString().orEmpty(),
+            extras.get("android.progress.max")?.toString().orEmpty(),
+            extras.get("android.progress.indeterminate")?.toString().orEmpty(),
+            extras.get("android.callType")?.toString().orEmpty(),
+            actions,
+            activeCall?.identityHash.orEmpty(),
+            activeCall?.peerName.orEmpty(),
+            activeCall?.startedAtWallClockMs?.toString().orEmpty(),
+        ).forEach {
+            append(it)
+            append('\u0000')
+        }
+    }
 }

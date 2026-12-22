@@ -163,6 +163,98 @@ def get_ble_bridge():
 # constructor / method shapes so they're kept separate rather than wrapped.
 _rnode_bridge = None
 
+# Live ColumbaRNodeInterface instances, keyed by the Python attribute `name`.
+# One provider-owned source of truth for RNode battery/availability: Kotlin
+# reads this registry instead of enumerating Transport.interfaces, which used
+# to run for TCP/BLE-only setups with no RNode configured.
+_rnode_interfaces = {}
+_rnode_available = False
+_rnode_registry_lock = threading.RLock()
+
+def register_rnode_interface(interface):
+    try:
+        name = getattr(interface, "name", None)
+    except Exception:
+        name = None
+    if name is None:
+        return
+    with _rnode_registry_lock:
+        _rnode_interfaces[str(name)] = interface
+        _publish_rnode_availability_locked()
+
+def unregister_rnode_interface(interface):
+    try:
+        name = getattr(interface, "name", None)
+    except Exception:
+        name = None
+    if name is None:
+        return
+    with _rnode_registry_lock:
+        if _rnode_interfaces.get(str(name)) is interface:
+            del _rnode_interfaces[str(name)]
+        _publish_rnode_availability_locked()
+
+def rnode_interface_online_changed():
+    _publish_rnode_availability()
+
+def _rnode_is_live(interface):
+    try:
+        return bool(getattr(interface, "online", False)) and not bool(
+            getattr(interface, "detached", False)
+        )
+    except Exception:
+        return False
+
+def _rnode_registry_available():
+    for interface in list(_rnode_interfaces.values()):
+        if _rnode_is_live(interface):
+            return True
+    return False
+
+def _publish_rnode_availability_locked():
+    global _rnode_available
+    available = _rnode_registry_available()
+    if available == _rnode_available:
+        return
+    _rnode_available = available
+    _emit(_on_rnode_availability, {"available": available})
+
+
+def _publish_rnode_availability():
+    with _rnode_registry_lock:
+        _publish_rnode_availability_locked()
+
+def _reset_rnode_registry():
+    with _rnode_registry_lock:
+        _rnode_interfaces.clear()
+        _publish_rnode_availability_locked()
+
+def get_rnode_battery():
+    """Return an online registered RNode's battery percent, or None.
+
+    Reads only the registry of Columba RNode interfaces, never enumerating
+    RNS.Transport.interfaces. Offline interfaces stay registered for removal
+    bookkeeping, but their stale last frame must not surface while another RNode
+    is online (or while availability is false). An online interface with no
+    frame yet returns None -> the Kotlin absent sentinel (-1) while availability
+    remains true, preserving "unknown firmware value" polling.
+    """
+    with _rnode_registry_lock:
+        interfaces = list(_rnode_interfaces.values())
+    for interface in interfaces:
+        if not _rnode_is_live(interface):
+            continue
+        try:
+            getter = getattr(interface, "get_battery", None)
+            if getter is None:
+                return None
+            value = getter()
+            if value is None:
+                return None
+            return int(value)
+        except Exception:
+            return None
+    return None
 
 def set_rnode_bridge(bridge):
     """Hand a `KotlinRNodeBridge` (or compatible duck-typed bridge exposing
@@ -176,6 +268,100 @@ def set_rnode_bridge(bridge):
 def get_rnode_bridge():
     return _rnode_bridge
 
+
+def _local_display_label(cls, iface, raw):
+    """Mirror Kotlin formatLocalInterfaceLabel for the targeted lookup."""
+    def optional_attr(name):
+        try:
+            value = getattr(iface, name, None)
+        except Exception:
+            return None
+        return None if value is None else str(value)
+
+    if cls == "LocalServerInterface":
+        socket_path = optional_attr("socket_path")
+        bind_port = optional_attr("bind_port")
+        cleaned_socket = (
+            socket_path.replace("\u0000", "") if socket_path is not None else None
+        )
+        if cleaned_socket is None or cleaned_socket.strip() == "" or cleaned_socket == "None":
+            cleaned_socket = None
+        if cleaned_socket:
+            endpoint = f"unix:{cleaned_socket}"
+        elif bind_port is not None and bind_port.strip() != "" and bind_port != "None":
+            endpoint = f"TCP {bind_port}"
+        else:
+            endpoint = "TCP 37428"
+        return f"Shared Instance @ {endpoint}", "Shared Instance (host)"
+    target_ip = optional_attr("target_ip")
+    target_port = optional_attr("target_port")
+    ip = target_ip if target_ip is not None and target_ip.strip() != "" and target_ip != "None" else None
+    port = target_port if target_port is not None and target_port.strip() != "" and target_port != "None" else None
+    if ip is not None and port is not None:
+        endpoint = f"{ip}:{port}"
+    elif port is not None:
+        endpoint = f"port {port}"
+    else:
+        endpoint = raw
+    return f"Client @ {endpoint}", "Shared Instance (client)"
+
+
+def serialize_interface_stats(interface_name):
+    """Serialize the first valid matching interface's targeted stats.
+
+    Walks RNS.Transport.interfaces in order, comparing normal raw names and
+    local shared-instance display aliases with the same label rules as
+    collectInterfaces(). Required stats are read only after a candidate matches
+    and are read once; malformed candidates are skipped so a later duplicate
+    label can still win. Optional local fields never fail a candidate. Stops at
+    the first valid match instead of enumerating stats for every interface.
+    Returns None when no valid candidate matches.
+    """
+    try:
+        interfaces = list(getattr(RNS.Transport, "interfaces", []) or [])
+    except Exception:
+        return None
+    local_prefix = interface_name.startswith("Shared Instance @ ") or interface_name.startswith("Client @ ")
+    for iface in interfaces:
+        try:
+            cls = type(iface).__name__
+        except Exception:
+            continue
+        is_local = cls in ("LocalServerInterface", "LocalClientInterface")
+        if is_local and not local_prefix:
+            continue
+        try:
+            raw = getattr(iface, "name", None)
+        except Exception:
+            continue
+        if raw is None:
+            continue
+        raw = str(raw)
+        if is_local:
+            display, _ = _local_display_label(cls, iface, raw)
+        else:
+            display = raw
+        if display != interface_name:
+            continue
+        try:
+            online = getattr(iface, "online")
+            rxb = getattr(iface, "rxb")
+            txb = getattr(iface, "txb")
+            if online is None or rxb is None or txb is None:
+                raise ValueError("required interface stats missing")
+            stats = {"online": bool(online), "rxb": int(rxb), "txb": int(txb)}
+        except Exception:
+            continue
+        row = {"className": cls, "rawName": raw, "stats": stats}
+        if is_local:
+            for attr in ("bind_port", "socket_path", "target_ip", "target_port"):
+                try:
+                    value = getattr(iface, attr, None)
+                    row[attr] = None if value is None else str(value)
+                except Exception:
+                    row[attr] = None
+        return json.dumps({"matches": [row]})
+    return None
 
 def reconnect_rnode_interfaces():
     """Re-arm every live Columba RNode interface after a presence/UI trigger.
@@ -549,6 +735,8 @@ def reset_reticulum_for_restart():
     if stamper_thread is not None and not stamper_thread.is_alive():
         transport.stamper_thread = None
 
+    _reset_rnode_registry()
+
     import gc
 
     gc.collect()
@@ -563,6 +751,7 @@ _on_packet = None
 _on_link_event = None
 _on_lxmf_delivery = None
 _on_lxmf_failure = None
+_on_rnode_availability = None
 
 _rns_transport = None
 _lxmf_router = None
@@ -1834,6 +2023,7 @@ def register_callbacks(
     on_link_event,
     on_lxmf_delivery,
     on_lxmf_failure,
+    on_rnode_availability=None,
 ):
     """Wire the Kotlin event sinks into upstream RNS/LXMF.
 
@@ -1841,6 +2031,7 @@ def register_callbacks(
     class, used statically by RNS) and `lxmf_router` is the live LXMRouter.
     """
     global _on_announce, _on_packet, _on_link_event, _on_lxmf_delivery, _on_lxmf_failure
+    global _on_rnode_availability, _rnode_available
     global _rns_transport, _lxmf_router, _announce_handlers
 
     _on_announce = on_announce
@@ -1848,6 +2039,10 @@ def register_callbacks(
     _on_link_event = on_link_event
     _on_lxmf_delivery = on_lxmf_delivery
     _on_lxmf_failure = on_lxmf_failure
+    with _rnode_registry_lock:
+        _on_rnode_availability = on_rnode_availability
+        _rnode_available = False
+        _publish_rnode_availability_locked()
     _rns_transport = rns_transport
     _lxmf_router = lxmf_router
 

@@ -5,6 +5,7 @@ import com.chaquo.python.PyObject
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,6 +15,7 @@ import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.rns.api.model.FailedInterface
 import network.columba.app.rns.api.model.InterfaceConfig
+import network.columba.app.rns.api.util.SingleFlight
 import org.json.JSONObject
 
 /**
@@ -74,11 +76,23 @@ class PythonRnsTransportAdmin(
             extraBufferCapacity = 1,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
+    private val _interfaceStatusSnapshotFlow =
+        MutableSharedFlow<String>(
+            replay = 1,
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
 
     override val interfaceStatusChanged: SharedFlow<Unit> = _interfaceStatusChanged.asSharedFlow()
     override val bleConnectionsFlow: SharedFlow<String> = _bleConnectionsFlow.asSharedFlow()
     override val debugInfoFlow: SharedFlow<String> = _debugInfoFlow.asSharedFlow()
+    override val interfaceStatusSnapshotFlow: SharedFlow<String> = _interfaceStatusSnapshotFlow.asSharedFlow()
     override val interfaceStatusFlow: SharedFlow<String> = _interfaceStatusFlow.asSharedFlow()
+    override val rnodeAvailableFlow: StateFlow<Boolean> = events.rnodeAvailable
+
+    private val interfaceStatsReads = SingleFlight<String, Map<String, Any>?>()
+    private val snapshotReads = SingleFlight<Unit, List<Map<String, Any>>>()
+    private val batteryReads = SingleFlight<Unit, Int>()
 
     /**
      * Serializes the whole live-reload sequence (read baseline -> rewrite config ->
@@ -105,6 +119,7 @@ class PythonRnsTransportAdmin(
         val payload =
             JSONObject()
                 .put("updates", JSONObject().put(interfaceName, isOnline))
+                .put("published_at_ms", System.currentTimeMillis())
                 .toString()
         check(_interfaceStatusFlow.tryEmit(payload)) {
             "Unable to publish replayable RNode status update"
@@ -242,6 +257,17 @@ class PythonRnsTransportAdmin(
                 Unit
             }
         }
+        runCatching { publishInterfaceStatusSnapshot() }
+            .onFailure { Log.w(TAG, "Failed to publish narrow interface snapshot after reload", it) }
+    }
+
+    private suspend fun publishInterfaceStatusSnapshot() {
+        val snapshot = getInterfaceStatusSnapshot()
+        _interfaceStatusSnapshotFlow.emit(
+            JSONObject(mapOf("interfaces" to snapshot))
+                .put("published_at_ms", System.currentTimeMillis())
+                .toString(),
+        )
     }
 
     /**
@@ -442,6 +468,11 @@ class PythonRnsTransportAdmin(
             )
         }
 
+    override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> =
+        snapshotReads.run(Unit) {
+            pyCall { collectInterfaces() }
+        }
+
     override suspend fun getFailedInterfaces(): List<FailedInterface> =
         pyCall {
             // Honest empty list: upstream RNS logs interface init failures but
@@ -453,13 +484,21 @@ class PythonRnsTransportAdmin(
         }
 
     override suspend fun getInterfaceStats(interfaceName: String): Map<String, Any>? =
-        pyCall {
-            // Reticulum.get_interface_stats() reads optional fields from every
-            // interface. One third-party/runtime interface missing one of those
-            // fields can therefore hide stats for every healthy interface.
-            // collectInterfaces() reads only Columba's required fields and
-            // isolates failures to the malformed interface.
-            interfaceStatsFromSnapshot(collectInterfaces(), interfaceName)
+        interfaceStatsReads.run(interfaceName) {
+            pyCall {
+                // Targeted lookup: read only interface names until a match (or
+                // local-display candidates) and then the three stats fields on
+                // that interface. Avoids the full per-interface field/option
+                // enumeration collectInterfaces() performs for every 1s UI poll.
+                // interfaceStatsFromSnapshot remains the parity reference for
+                // batch/full snapshots.
+                val json =
+                    runtime.eventBridge
+                        .callAttr("serialize_interface_stats", interfaceName)
+                        .takeIfNotNone()
+                        ?.toJava(String::class.javaObjectType)
+                targetedInterfaceStatsFromJson(interfaceName, json)
+            }
         }
 
     // ==================== RNode ====================
@@ -483,28 +522,23 @@ class PythonRnsTransportAdmin(
 
     override suspend fun getRNodeBattery(): Int {
         // RNode battery is a KISS data-channel scalar (CMD_STAT_BAT 0x27) read
-        // into ColumbaRNodeInterface.r_stat_bat by its read loop. Find the live
-        // interface on the RNS Transport and read it. Returns RNODE_BATTERY_ABSENT
-        // (-1) when there is no RNode interface or no frame received yet - same
-        // "sentinel, no UI branch" contract as getRNodeRssi.
+        // into ColumbaRNodeInterface.r_stat_bat by its read loop. The Python
+        // event_bridge registry tracks live RNode interface objects, so this
+        // read does not enumerate RNS.Transport.interfaces (zero interface
+        // scans on TCP-only configurations). Returns RNODE_BATTERY_ABSENT (-1)
+        // when there is no live RNode interface or no frame received yet.
         //
-        // NOTE: this is a LIVE fetch (deliberately NOT the getRNodeRssi stub,
-        // which returns the sentinel unconditionally). Battery changes slowly,
-        // so callers poll on a slow cadence.
-        return pyCall {
-            val interfaces = transport()["interfaces"] ?: return@pyCall RNODE_BATTERY_ABSENT
-            val rnodeIfaces = runtime.python.builtins.callAttr("list", interfaces).asList()
-            val rnode = rnodeIfaces.firstOrNull { iface ->
+        // NOTE: this is a LIVE fetch; battery changes slowly, so callers poll
+        // on a slow cadence while an RNode is present.
+        return batteryReads.run(Unit) {
+            pyCall {
                 runCatching {
-                    runtime.python.builtins.callAttr("type", iface)["__name__"]?.toString()
-                }.getOrNull() == "ColumbaRNodeInterface"
-            } ?: return@pyCall RNODE_BATTERY_ABSENT
-            // get_battery() returns Python None until the first 0x27 frame. Chaquopy
-            // wraps None as a NON-NULL PyObject, so toJava(Int) on it would throw -
-            // guard with takeIfNotNone() (PythonExt.kt) to fold None into null.
-            runCatching {
-                rnode.callAttr("get_battery").takeIfNotNone()?.toJava(Int::class.javaObjectType)
-            }.getOrNull() ?: RNODE_BATTERY_ABSENT
+                    runtime.eventBridge
+                        .callAttr("get_rnode_battery")
+                        .takeIfNotNone()
+                        ?.toJava(Int::class.javaObjectType)
+                }.getOrNull() ?: RNODE_BATTERY_ABSENT
+            }
         }
     }
 
@@ -756,12 +790,62 @@ internal fun interfaceStatsFromSnapshot(
     interfaceName: String,
 ): Map<String, Any>? {
     val match = interfaces.firstOrNull { it["name"] == interfaceName } ?: return null
+    return interfaceStatsFromSnapshotRow(match)
+}
+
+internal fun interfaceStatsFromSnapshotRow(row: Map<String, Any>): Map<String, Any> =
+    mapOf(
+        "online" to (row["online"] as? Boolean ?: false),
+        "rxb" to ((row["rx_bytes"] as? Number)?.toLong() ?: 0L),
+        "txb" to ((row["tx_bytes"] as? Number)?.toLong() ?: 0L),
+    )
+
+/**
+ * Pure parser for event_bridge.serialize_interface_stats's ordered candidate
+ * list. Mirrors interfaceStatsFromSnapshot: first matching display name wins,
+ * local-interface aliases are resolved with the same [formatLocalInterfaceLabel]
+ * as collectInterfaces, and malformed/absent candidates are skipped.
+ */
+internal fun targetedInterfaceStatsFromJson(
+    interfaceName: String,
+    json: String?,
+): Map<String, Any>? {
+    if (json == null) return null
+    val matches = runCatching { JSONObject(json).optJSONArray("matches") }.getOrNull() ?: return null
+    return (0 until matches.length())
+        .asSequence()
+        .mapNotNull { matches.optJSONObject(it)?.targetedStatsFor(interfaceName) }
+        .firstOrNull()
+}
+
+private fun JSONObject.targetedStatsFor(interfaceName: String): Map<String, Any>? {
+    val className = nullableString("className")
+    val rawName = nullableString("rawName")
+    val stats = optJSONObject("stats")
+    if (className == null || rawName == null || stats == null) return null
+    val uiName =
+        if (className == "LocalServerInterface" || className == "LocalClientInterface") {
+            formatLocalInterfaceLabel(
+                pyClassName = className,
+                bindPort = nullableString("bind_port"),
+                socketPath = nullableString("socket_path"),
+                targetIp = nullableString("target_ip"),
+                targetPort = nullableString("target_port"),
+                rawName = rawName,
+            ).first
+        } else {
+            rawName
+        }
+    if (uiName != interfaceName) return null
     return mapOf(
-        "online" to (match["online"] as? Boolean ?: false),
-        "rxb" to ((match["rx_bytes"] as? Number)?.toLong() ?: 0L),
-        "txb" to ((match["tx_bytes"] as? Number)?.toLong() ?: 0L),
+        "online" to stats.optBoolean("online", false),
+        "rxb" to stats.optLong("rxb", 0L),
+        "txb" to stats.optLong("txb", 0L),
     )
 }
+
+private fun JSONObject.nullableString(key: String): String? =
+    if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
 
 /**
  * True when [parentId] is not one of [liveInterfaceIds] — the child is live but the

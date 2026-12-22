@@ -93,6 +93,14 @@ data class BackendCapabilities(
          */
         val liveDiscoveryManagement: Boolean = false,
         val degradationHint: String? = null,
+        /**
+         * Whether [RnsTransportAdmin.getRNodeBattery] can read a live RNode
+         * battery percentage. The Python adapter exposes the live KISS battery
+         * scalar on its `ColumbaRNodeInterface`; the Kotlin native backend does
+         * not report RNode battery and keeps the absent sentinel. Callers gate
+         * battery polling on this capability instead of polling unconditionally.
+         */
+        val rnodeBatteryReporting: Support = Support.UNSUPPORTED,
     ) : Parcelable
 
     /**
@@ -193,6 +201,7 @@ data class BackendCapabilities(
             interfaces = InterfaceCaps(
                 hotReloadInterfaces = false,
                 autoconnectIfacOnlyFilter = false,
+                rnodeBatteryReporting = Support.UNSUPPORTED,
             ),
             telemetry = TelemetryCaps(
                 collectorHostMode = Support.UNSUPPORTED,

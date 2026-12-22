@@ -1,5 +1,7 @@
 package network.columba.app.rns.ipc.client
 
+import android.os.Bundle
+import android.os.RemoteException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CompletableDeferred
@@ -7,11 +9,15 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.BatteryProfile
@@ -20,6 +26,7 @@ import network.columba.app.rns.api.model.FailedInterface
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.ipc.BundleKeys
 import network.columba.app.rns.ipc.IRnsTransportAdmin
+import network.columba.app.rns.ipc.callback.IRnsBoolEventCallback
 import network.columba.app.rns.ipc.callback.IRnsStringEventCallback
 import network.columba.app.rns.ipc.callback.IRnsUnitEventCallback
 import network.columba.app.rns.ipc.toAnyMap
@@ -76,6 +83,13 @@ internal class ClientRnsTransportAdmin(
         return bundle.toAnyMap()
     }
 
+    override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> {
+        val bundle = awaitResult { cb -> remote.getInterfaceStatusSnapshot(cb) }
+        @Suppress("DEPRECATION")
+        val rows = bundle.getParcelableArrayList<Bundle>(BundleKeys.INTERFACE_STATUS_SNAPSHOT).orEmpty()
+        return rows.map { it.toAnyMap() }
+    }
+
     override suspend fun getFailedInterfaces(): List<FailedInterface> {
         val bundle = awaitResult { cb -> remote.getFailedInterfaces(cb) }
         bundle.classLoader = FailedInterface::class.java.classLoader
@@ -110,6 +124,12 @@ internal class ClientRnsTransportAdmin(
             awaitNullableInt { cb -> remote.getRNodeBattery(cb) } ?: -1
         }.getOrDefault(-1)
 
+    override val rnodeAvailableFlow: StateFlow<Boolean> =
+        boolEventFlow(
+            register = { remote.registerRNodeAvailableObserver(it) },
+            unregister = { remote.unregisterRNodeAvailableObserver(it) },
+        ).stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
+
     // getBleConnectionDetails is also non-suspend on the Kotlin side. Same
     // observer-cache trick — the BLE connections SharedFlow emits the same
     // JSON snapshot whenever peers connect/disconnect, so caching covers the
@@ -120,8 +140,21 @@ internal class ClientRnsTransportAdmin(
 
     private val interfaceStatusChangedShared = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
     private val bleConnectionsShared = MutableSharedFlow<String>(extraBufferCapacity = 32)
-    private val debugInfoShared = MutableSharedFlow<String>(extraBufferCapacity = 64)
-    private val interfaceStatusShared = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 32)
+    private val debugInfoState: SharedFlow<String> =
+        stringEventFlow(
+            register = { remote.registerDebugInfoObserver(it) },
+            unregister = { remote.unregisterDebugInfoObserver(it) },
+        ).shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 0)
+    private val interfaceStatusState: SharedFlow<String> =
+        stringEventFlow(
+            register = { cb -> remote.registerInterfaceStatusObserver(cb, noopUnitCallback()) },
+            unregister = { remote.unregisterInterfaceStatusObserver(it) },
+        ).shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    private val interfaceStatusSnapshotState: SharedFlow<String> =
+        stringEventFlow(
+            register = { remote.registerInterfaceStatusSnapshotObserver(it) },
+            unregister = { remote.unregisterInterfaceStatusSnapshotObserver(it) },
+        ).shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
     private val interfaceStatusReady = CompletableDeferred<Unit>()
     private val reactionReceivedShared = MutableSharedFlow<String>(extraBufferCapacity = 32)
 
@@ -137,23 +170,25 @@ internal class ClientRnsTransportAdmin(
             unregister = { remote.unregisterBleConnectionsObserver(it) },
         ).onEach { lastBleConnections = it; bleConnectionsShared.emit(it) }.launchIn(scope)
 
-        stringEventFlow(
-            register = { remote.registerDebugInfoObserver(it) },
-            unregister = { remote.unregisterDebugInfoObserver(it) },
-        ).onEach { debugInfoShared.emit(it) }.launchIn(scope)
-
-        val interfaceStatusJob =
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                interfaceStatusEventFlow(
-                    register = { cb, readyCb -> remote.registerInterfaceStatusObserver(cb, readyCb) },
-                    unregister = { remote.unregisterInterfaceStatusObserver(it) },
-                ).collect { interfaceStatusShared.emit(it) }
+        // Register once so the bound service reports readiness for reconnect
+        // flows, then release the observer. Presentation-only status observers
+        // are launched lazily by interfaceStatusState when a screen subscribes.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val probeCb = object : IRnsStringEventCallback.Stub() {
+                override fun onString(value: String?) = Unit
             }
-        interfaceStatusJob.invokeOnCompletion { cause ->
-            if (!interfaceStatusReady.isCompleted) {
-                interfaceStatusReady.completeExceptionally(
-                    cause ?: IllegalStateException("Interface status observer ended before registration was ready"),
-                )
+            val readyCb = object : IRnsUnitEventCallback.Stub() {
+                override fun onEvent() {
+                    interfaceStatusReady.complete(Unit)
+                }
+            }
+            try {
+                remote.registerInterfaceStatusObserver(probeCb, readyCb)
+                runCatching { remote.unregisterInterfaceStatusObserver(probeCb) }
+            } catch (e: RemoteException) {
+                if (!interfaceStatusReady.isCompleted) {
+                    interfaceStatusReady.completeExceptionally(remoteToRnsException(e))
+                }
             }
         }
 
@@ -182,23 +217,24 @@ internal class ClientRnsTransportAdmin(
         awaitClose { runCatching { unregister(cb) } }
     }
 
-    private fun interfaceStatusEventFlow(
-        register: (IRnsStringEventCallback, IRnsUnitEventCallback) -> Unit,
-        unregister: (IRnsStringEventCallback) -> Unit,
-    ): Flow<String> = callbackFlow {
-        val cb = object : IRnsStringEventCallback.Stub() {
-            override fun onString(value: String?) {
-                if (value != null) trySend(value)
-            }
+    private fun noopUnitCallback(): IRnsUnitEventCallback =
+        object : IRnsUnitEventCallback.Stub() {
+            override fun onEvent() = Unit
         }
-        val readyCb = object : IRnsUnitEventCallback.Stub() {
-            override fun onEvent() {
-                interfaceStatusReady.complete(Unit)
+
+    private fun boolEventFlow(
+        register: (IRnsBoolEventCallback) -> Unit,
+        unregister: (IRnsBoolEventCallback) -> Unit,
+    ): Flow<Boolean> =
+        callbackFlow {
+            val cb = object : IRnsBoolEventCallback.Stub() {
+                override fun onBool(value: Boolean) {
+                    trySend(value)
+                }
             }
+            if (!registerObserverOrClose { register(cb) }) return@callbackFlow
+            awaitClose { runCatching { unregister(cb) } }
         }
-        if (!registerObserverOrClose { register(cb, readyCb) }) return@callbackFlow
-        awaitClose { runCatching { unregister(cb) } }
-    }
 
     internal suspend fun awaitInterfaceStatusReady() {
         interfaceStatusReady.await()
@@ -206,7 +242,8 @@ internal class ClientRnsTransportAdmin(
 
     override val interfaceStatusChanged: SharedFlow<Unit> get() = interfaceStatusChangedShared.asSharedFlow()
     override val bleConnectionsFlow: SharedFlow<String> get() = bleConnectionsShared.asSharedFlow()
-    override val debugInfoFlow: SharedFlow<String> get() = debugInfoShared.asSharedFlow()
-    override val interfaceStatusFlow: SharedFlow<String> get() = interfaceStatusShared.asSharedFlow()
+    override val debugInfoFlow: SharedFlow<String> get() = debugInfoState
+    override val interfaceStatusFlow: SharedFlow<String> get() = interfaceStatusState
+    override val interfaceStatusSnapshotFlow: SharedFlow<String> get() = interfaceStatusSnapshotState
     override val reactionReceivedFlow: SharedFlow<String> get() = reactionReceivedShared.asSharedFlow()
 }

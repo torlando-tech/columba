@@ -315,6 +315,49 @@ class BoundRnsBackendTest {
         }
 
     @Test
+    fun `BoundRnsTransportAdmin snapshot live updates survive unsubscribe and return around stop timeout`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+            val fake = FakeRnsBackend()
+            val payloadA = """{"interfaces":[{"name":"a","online":true}],"published_at_ms":1}"""
+            val payloadB = """{"interfaces":[{"name":"a","online":false}],"published_at_ms":2}"""
+            val payloadC = """{"interfaces":[{"name":"a","online":true}],"published_at_ms":3}"""
+            fake.transportAdminFake.emitInterfaceStatusSnapshot(payloadA)
+            flow.value = fake
+            runCurrent()
+
+            admin.interfaceStatusSnapshotFlow.test {
+                assertEquals(payloadA, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            assertEquals(1, fake.transportAdminFake.snapshotSubscriptions())
+
+            // Returning before the stop timeout keeps the provider collector and live updates.
+            admin.interfaceStatusSnapshotFlow.test {
+                assertEquals(payloadA, awaitItem())
+                assertEquals(1, fake.transportAdminFake.snapshotSubscriptions())
+                fake.transportAdminFake.emitInterfaceStatusSnapshot(payloadB)
+                assertEquals(payloadB, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            advanceTimeBy(6_000)
+            assertEquals(0, fake.transportAdminFake.snapshotSubscriptions())
+
+            // Returning after the timeout starts a fresh collector that still delivers live updates.
+            admin.interfaceStatusSnapshotFlow.test {
+                assertEquals(payloadB, awaitItem())
+                assertEquals(1, fake.transportAdminFake.snapshotSubscriptions())
+                fake.transportAdminFake.emitInterfaceStatusSnapshot(payloadC)
+                assertEquals(payloadC, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            advanceTimeBy(6_000)
+            assertEquals(0, fake.transportAdminFake.snapshotSubscriptions())
+        }
+
+    @Test
     fun `BoundRnsTransportAdmin snapshot flow rebinds and forwards narrow provider calls`() =
         runTest {
             val flow = MutableStateFlow<RnsBackend?>(null)

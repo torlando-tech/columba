@@ -3,6 +3,7 @@ package network.columba.app.rns.host.ipc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -139,8 +140,12 @@ private class BackendReplaySharedFlow<T>(
         var stopJob: Job? = null
         relay.subscriptionCount.collect { subscribers ->
             if (subscribers > 0) {
-                stopJob?.cancel()
+                val pendingStop = stopJob
                 stopJob = null
+                // Await the timer: it may already have cancelled collectorJob and
+                // be about to clear it, so checking collectorJob before it settles
+                // can skip restarting live updates for the returning subscriber.
+                pendingStop?.cancelAndJoin()
                 if (collectorJob == null) {
                     collectorJob = scope.launch { collectProviders() }
                 }
@@ -150,7 +155,6 @@ private class BackendReplaySharedFlow<T>(
                     collectorJob?.cancel()
                     collectorJob = null
                     synchronized(stateLock) { relay.resetReplayCache() }
-                    stopJob = null
                 }
             }
         }

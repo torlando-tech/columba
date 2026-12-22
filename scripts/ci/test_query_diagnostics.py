@@ -75,6 +75,25 @@ PEER_IDENTITIES_CREATE = (
     "`peerHash` TEXT NOT NULL, `publicKey` BLOB NOT NULL, "
     "`lastSeenTimestamp` INTEGER NOT NULL)"
 )
+CONTACTS_CREATE = (
+    "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` ("
+    "`destinationHash` TEXT NOT NULL, `identityHash` TEXT NOT NULL, "
+    "`publicKey` BLOB NOT NULL, `customNickname` TEXT, `notes` TEXT, `tags` TEXT, "
+    "`addedTimestamp` INTEGER NOT NULL, `addedVia` TEXT NOT NULL, "
+    "`lastInteractionTimestamp` INTEGER, `isPinned` INTEGER NOT NULL, "
+    "`status` TEXT NOT NULL, `isMyRelay` INTEGER NOT NULL, "
+    "PRIMARY KEY(`destinationHash`, `identityHash`))"
+)
+LOCAL_IDENTITIES_CREATE = (
+    "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` ("
+    "`identityHash` TEXT NOT NULL, `destinationHash` TEXT NOT NULL, "
+    "`isActive` INTEGER NOT NULL, PRIMARY KEY(`identityHash`))"
+)
+CONVERSATIONS_CREATE = (
+    "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` ("
+    "`peerHash` TEXT NOT NULL, `identityHash` TEXT NOT NULL, "
+    "`peerName` TEXT NOT NULL, PRIMARY KEY(`peerHash`, `identityHash`))"
+)
 
 
 def add_nullable_column(create_sql: str) -> str:
@@ -132,6 +151,24 @@ def parse_query(source: str, method: str, dao_path: str = SAMPLE_DAO_PATH) -> ko
     queries, _ = kotlin.scan_declarations(source, dao_path)
     return next(query for query in queries if query.method == method)
 
+
+def active_identity_schema_info(*, version: int = 1) -> room_review.SchemaInfo:
+    database = {
+        "version": version,
+        "entities": [
+            {"tableName": "contacts", "createSql": CONTACTS_CREATE, "indices": []},
+            {"tableName": "local_identities", "createSql": LOCAL_IDENTITIES_CREATE, "indices": []},
+            {"tableName": "conversations", "createSql": CONVERSATIONS_CREATE, "indices": []},
+        ],
+        "setupQueries": [],
+    }
+    return room_review.SchemaInfo(
+        version=version,
+        database=database,
+        fingerprint=room_review.schema_fingerprint(database),
+        database_source_fingerprint="test",
+        source_changed_note=None,
+    )
 
 def manifest_for_test(*, exceptions: list[dict] | None = None, engine: str | None = None,
                       fixture_version: str | None = None) -> dict:
@@ -198,6 +235,48 @@ interface SampleDao {
 }
 """
 
+
+ACTIVE_IDENTITY_CONTACT_DAO_PATH = (
+    "data/src/main/java/network/columba/app/data/db/dao/ContactDao.kt"
+)
+ACTIVE_IDENTITY_CONVERSATION_DAO_PATH = (
+    "data/src/main/java/network/columba/app/data/db/dao/ConversationDao.kt"
+)
+ACTIVE_IDENTITY_CONTACT_DAO_SOURCE = '''
+@Dao
+interface ContactDao {
+    /**
+     * Announce-path contact read scoped to the active identity inside the statement.
+     */
+    @Query(
+        """
+        SELECT * FROM contacts
+        WHERE destinationHash = :destinationHash
+          AND identityHash = (SELECT identityHash FROM local_identities WHERE isActive = 1 LIMIT 1)
+        """,
+    )
+    suspend fun getContactForActiveIdentity(destinationHash: String): ContactEntity?
+}
+'''
+ACTIVE_IDENTITY_CONVERSATION_DAO_SOURCE = '''
+@Dao
+interface ConversationDao {
+    /**
+     * Announce-path rename scoped to the active identity inside the statement.
+     */
+    @Query(
+        """
+        UPDATE conversations SET peerName = :peerName
+        WHERE peerHash = :peerHash
+          AND identityHash = (SELECT identityHash FROM local_identities WHERE isActive = 1 LIMIT 1)
+        """,
+    )
+    suspend fun updatePeerNameForActiveIdentity(
+        peerHash: String,
+        peerName: String,
+    )
+}
+'''
 
 class KotlinQueryParserTest(unittest.TestCase):
     def test_literal_queries_and_unsupported_declarations_are_classified(self):
@@ -737,6 +816,25 @@ class RoomQueryReviewTest(unittest.TestCase):
         finally:
             fixtures.close()
 
+    def test_engine_mismatch_is_conspicuous_in_report_without_findings(self):
+        manifest_path = self.root / "budget-manifest.json"
+        manifest_path.write_text(
+            json.dumps(manifest_for_test(engine="sqlite3-0.0")), encoding="utf-8"
+        )
+        result = room_review.review(
+            self.root, "head", "head", manifest_path=manifest_path
+        )
+        budget_manifest = result["budget_manifest"]
+        self.assertFalse(budget_manifest["engine_matches"])
+        self.assertTrue(budget_manifest["fixture_matches"])
+        self.assertFalse(budget_manifest["calibrated"])
+        self.assertFalse(result["summary"]["budget_manifest_calibrated"])
+        report = room_review.format_report(result)
+        self.assertIn("ENGINE MISMATCH", report)
+        self.assertIn("BUDGET CALIBRATION MISMATCH", report)
+        self.assertIn("engine manifest=sqlite3-0.0 actual=", report)
+        self.assertIn("Calibrated budget policies are disabled", report)
+
     def test_clean_unchanged_comparison_has_no_findings_or_new_gaps(self):
         result = room_review.review(self.root, "head", "head")
         summary = result["summary"]
@@ -1267,6 +1365,75 @@ class QueryProfileEvaluationTest(unittest.TestCase):
         self.assertEqual(applied, [])
         self.assertTrue(all(not warning["suppressed"] for warning in assertion_warnings))
 
+    def test_active_identity_scoped_queries_resolve_filtered_table_not_scalar_subquery(self):
+        schema = active_identity_schema_info()
+        contact = parse_query(
+            ACTIVE_IDENTITY_CONTACT_DAO_SOURCE,
+            "getContactForActiveIdentity",
+            ACTIVE_IDENTITY_CONTACT_DAO_PATH,
+        )
+        contact_profile = query_profiles.infer_profile(contact)
+        self.assertEqual((contact_profile.kind, contact_profile.mode), ("lookup", "lookup"))
+        contact_scenarios = query_profiles.plan_scenarios(contact, contact_profile)
+        self.assertEqual(
+            [scenario.name for scenario in contact_scenarios],
+            ["hit_common", "hit_rare", "miss"],
+        )
+        contact_params = {
+            scenario.name: scenario.params["destinationHash"]
+            for scenario in contact_scenarios
+        }
+        self.assertEqual(contact_params["hit_common"], query_fixtures.destination_hash(0))
+        self.assertEqual(contact_params["hit_rare"], query_fixtures.destination_hash(8))
+        connection = sqlite3.connect(
+            f"{self._fixtures.path(schema, 1000).as_uri()}?mode=ro",
+            uri=True,
+        )
+        try:
+            contact_metrics = {
+                scenario.name: query_budgets.measure_read_scenario(
+                    connection, contact, scenario, interval=100, cap=50000
+                )
+                for scenario in contact_scenarios
+            }
+        finally:
+            connection.close()
+        self.assertTrue(contact_metrics["hit_common"]["expectation_ok"], "hit_common")
+        self.assertTrue(contact_metrics["hit_rare"]["expectation_ok"], "hit_rare")
+        self.assertEqual(contact_metrics["hit_common"]["rows"], 1)
+        self.assertEqual(contact_metrics["hit_rare"]["rows"], 1)
+        self.assertEqual(contact_metrics["miss"]["rows"], 0)
+
+        conversation = parse_query(
+            ACTIVE_IDENTITY_CONVERSATION_DAO_SOURCE,
+            "updatePeerNameForActiveIdentity",
+            ACTIVE_IDENTITY_CONVERSATION_DAO_PATH,
+        )
+        conversation_profile = query_profiles.infer_profile(conversation)
+        self.assertEqual(
+            (conversation_profile.kind, conversation_profile.mode),
+            ("write", "write"),
+        )
+        conversation_scenarios = query_profiles.plan_scenarios(
+            conversation, conversation_profile
+        )
+        snapshot = self._fixtures.path(
+            schema, query_fixtures.WRITE_FIXTURE_SIZE, analyze=False
+        )
+        for scenario in conversation_scenarios:
+            metric = query_budgets.measure_write_scenario(
+                snapshot,
+                conversation,
+                scenario,
+                interval=100,
+                cap=query_budgets.load_manifest()["write_probe_cap_callbacks"],
+            )
+            self.assertTrue(metric["expectation_ok"], scenario.name)
+            if scenario.name == "miss":
+                self.assertEqual(metric["affected_rows"], 0)
+            else:
+                self.assertEqual(metric["affected_rows"], 1)
+
     def test_planner_statistics_pass_reports_plan_changes(self):
         record = parse_query(PROFILE_DAO_SOURCE, "slowLookup")
         profile = query_profiles.infer_profile(record)
@@ -1456,7 +1623,7 @@ class QueryBudgetManifestTest(unittest.TestCase):
         manifest = query_budgets.load_manifest()
         self.assertEqual(manifest["manifest_version"], 1)
         self.assertEqual(manifest["fixture_version"], query_fixtures.FIXTURE_VERSION)
-        self.assertTrue(manifest["engine"].startswith("sqlite3-"))
+        self.assertEqual(manifest["engine"], "sqlite3-3.46")
         expected_policies = {
             "lookup:lookup",
             "existence:existence",

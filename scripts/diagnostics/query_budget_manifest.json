@@ -1,6 +1,6 @@
 {
   "manifest_version": 1,
-  "engine": "sqlite3-3.45",
+  "engine": "sqlite3-3.46",
   "fixture_version": "room-query-fixtures-v2",
   "progress_interval": 100,
   "probe_cap_callbacks": 50000,

@@ -251,6 +251,126 @@ def _call_attempt_value(
     return rare if variant == "rare" else common
 
 
+_SUBQUERY_SELECT = re.compile(r"^\s*(?:SELECT|WITH)\b", re.IGNORECASE)
+_TABLE_ALIAS_KEYWORDS = {
+    "as", "where", "join", "left", "right", "inner", "outer", "cross", "on",
+    "group", "order", "limit", "union", "set", "values", "select", "having",
+    "using", "and", "or", "not", "indexed",
+}
+
+
+def _subquery_spans(sql: str) -> list[tuple[int, int]]:
+    """Return parenthesized scalar/CTE subquery ranges in literal-masked SQL."""
+    spans: list[tuple[int, int]] = []
+    stack: list[int] = []
+    for index, character in enumerate(sql):
+        if character == "(":
+            stack.append(index)
+        elif character == ")" and stack:
+            start = stack.pop()
+            if _SUBQUERY_SELECT.match(sql[start + 1 : index]):
+                spans.append((start, index + 1))
+    return spans
+
+
+def _scope_tables(
+    sql: str,
+    span_start: int | None,
+    span_end: int | None,
+    spans: list[tuple[int, int]],
+) -> tuple[str, ...]:
+    """Extract tables from one query scope with nested subqueries blanked."""
+    if span_start is None:
+        base_start, base_end = 0, len(sql)
+    else:
+        base_start, base_end = span_start + 1, span_end - 1
+    scope = list(sql[base_start:base_end])
+    for start, end in spans:
+        if start <= base_start or end >= base_end + 1:
+            continue
+        for index in range(max(start, base_start), min(end, base_end)):
+            scope[index - base_start] = " "
+    return sql_tables("".join(scope))
+
+
+def _table_aliases(masked: str) -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    for match in re.finditer(
+        r"\b(?:FROM|JOIN|UPDATE|INTO)\s+([A-Za-z_]\w*)"
+        r"(?:\s+(?:AS\s+)?([A-Za-z_]\w*))?",
+        masked,
+        re.IGNORECASE,
+    ):
+        table = match.group(1)
+        aliases.setdefault(table.lower(), table)
+        alias = match.group(2)
+        if alias and alias.lower() not in _TABLE_ALIAS_KEYWORDS:
+            aliases[alias.lower()] = table
+    return aliases
+
+
+def _qualified_predicate_table(
+    masked: str,
+    placeholder_start: int,
+    placeholder_end: int,
+    aliases: dict[str, str],
+) -> str | None:
+    """Find the table qualifier on the column compared to one placeholder."""
+    left = masked[max(0, placeholder_start - 64) : placeholder_start]
+    match = re.search(
+        r"(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)\s*"
+        r"(?:=|!=|<>|<=|>=|<|>|LIKE)\s*$",
+        left,
+        re.IGNORECASE,
+    )
+    if match and match.group(1):
+        return aliases.get(match.group(1).lower())
+    right = masked[placeholder_end : min(len(masked), placeholder_end + 64)]
+    match = re.match(
+        r"\s*(?:=|!=|<>|<=|>=|<|>)\s*"
+        r"(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)",
+        right,
+        re.IGNORECASE,
+    )
+    if match and match.group(1):
+        return aliases.get(match.group(1).lower())
+    return None
+
+
+def parameter_table_context(sql: str, name: str) -> tuple[str, ...]:
+    """Tables that own the filtered column for one named SQL placeholder.
+
+    Each placeholder occurrence is scoped to its own query or scalar subquery,
+    so tables referenced only by an unrelated scalar subquery do not override
+    the outer predicate's table. Qualified predicate aliases resolve to their
+    source table before falling back to the scope's tables.
+    """
+    masked = mask_sql_literals(sql)
+    spans = _subquery_spans(masked)
+    aliases = _table_aliases(masked)
+    tables: list[str] = []
+    for match in re.finditer(rf":{re.escape(name)}\b", masked):
+        position, end = match.start(), match.end()
+        qualified = _qualified_predicate_table(masked, position, end, aliases)
+        if qualified:
+            local = (qualified,)
+        else:
+            innermost: tuple[int, int] | None = None
+            for start, span_end in spans:
+                if start < position < span_end and (
+                    innermost is None or start > innermost[0]
+                ):
+                    innermost = (start, span_end)
+            if innermost is None:
+                local = _scope_tables(masked, None, None, spans)
+            else:
+                local = _scope_tables(masked, innermost[0], innermost[1], spans)
+        for table in local:
+            if table not in tables:
+                tables.append(table)
+    return tuple(tables) or sql_tables(sql)
+
+
 def _destination_value(
     method: str,
     tables: set[str],
@@ -671,7 +791,7 @@ def resolve_params(
             profile,
             scenario,
             variant,
-            tables,
+            set(parameter_table_context(record.sql, name)),
             masked,
             masked_lower,
             method,

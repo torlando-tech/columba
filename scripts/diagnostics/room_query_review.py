@@ -1003,6 +1003,10 @@ def review(
         }
     )
     fixture_families = [str(family["name"]) for family in FIXTURE_FAMILIES]
+    actual_engine = current_engine()
+    engine_matches = manifest["engine"] == actual_engine
+    fixture_matches = manifest["fixture_version"] == FIXTURE_VERSION
+    calibrated = engine_matches and fixture_matches
 
     return {
         "base": base_info.resolved,
@@ -1032,8 +1036,11 @@ def review(
         "budget_manifest": {
             "engine": manifest["engine"],
             "fixture_version": manifest["fixture_version"],
-            "actual_engine": current_engine(),
+            "actual_engine": actual_engine,
             "actual_fixture_version": FIXTURE_VERSION,
+            "engine_matches": engine_matches,
+            "fixture_matches": fixture_matches,
+            "calibrated": calibrated,
             "exceptions_total": len(manifest["exceptions"]),
             "exceptions_applied": applied_exceptions,
             "exceptions_expired": expired_exceptions,
@@ -1064,6 +1071,10 @@ def review(
             "unreviewed_budget_warnings": unreviewed_warnings,
             "budget_exceptions_applied": suppressed_warnings,
             "profile_assertion_failures": profile_assertion_failures,
+            "budget_manifest_calibrated": calibrated,
+            "budget_uncalibrated_warnings": sum(
+                1 for warning in all_budget_warnings if warning["kind"] == "budget_uncalibrated"
+            ),
             "plan_warnings": plan_warnings,
             "manifest_exceptions_expired": len(expired_exceptions),
         },
@@ -1157,6 +1168,26 @@ def format_report(result: dict[str, Any]) -> str:
     fixture = result.get("fixture", {})
     budget_manifest = result.get("budget_manifest", {})
     sizes = fixture.get("sizes", list(FIXTURE_SIZES))
+    manifest_line = (
+        f"Budget manifest: engine={budget_manifest.get('engine')} "
+        f"fixture={budget_manifest.get('fixture_version')} "
+        f"exceptions={budget_manifest.get('exceptions_total')} "
+        f"(actual engine={budget_manifest.get('actual_engine')} "
+        f"fixture={budget_manifest.get('actual_fixture_version')})"
+    )
+    manifest_mismatches: list[str] = []
+    if budget_manifest.get("engine_matches") is False:
+        manifest_line += " [ENGINE MISMATCH]"
+        manifest_mismatches.append(
+            f"engine manifest={budget_manifest.get('engine')} "
+            f"actual={budget_manifest.get('actual_engine')}"
+        )
+    if budget_manifest.get("fixture_matches") is False:
+        manifest_line += " [FIXTURE MISMATCH]"
+        manifest_mismatches.append(
+            f"fixture manifest={budget_manifest.get('fixture_version')} "
+            f"actual={budget_manifest.get('actual_fixture_version')}"
+        )
     lines = [
         "## Room query regression review (report-only)",
         "",
@@ -1174,11 +1205,7 @@ def format_report(result: dict[str, Any]) -> str:
         f"Probe caps: profile {fixture.get('profile_probe_cap_callbacks', '?')} callbacks; "
         f"disposable write {fixture.get('write_probe_cap_callbacks', '?')}; "
         f"legacy smoke {fixture.get('legacy_probe_cap_callbacks', PROBE_CAP)}",
-        f"Budget manifest: engine={budget_manifest.get('engine')} "
-        f"fixture={budget_manifest.get('fixture_version')} "
-        f"exceptions={budget_manifest.get('exceptions_total')} "
-        f"(actual engine={budget_manifest.get('actual_engine')} "
-        f"fixture={budget_manifest.get('actual_fixture_version')})",
+        manifest_line,
         "",
         "Summary: "
         f"unchanged={summary['unchanged_queries']} changed={summary['changed_queries']} "
@@ -1191,9 +1218,17 @@ def format_report(result: dict[str, Any]) -> str:
         f"budget_warnings={summary.get('budget_warnings', 0)} "
         f"unreviewed_budget={summary.get('unreviewed_budget_warnings', 0)} "
         f"budget_exceptions={summary.get('budget_exceptions_applied', 0)} "
+        f"budget_uncalibrated={summary.get('budget_uncalibrated_warnings', 0)} "
+        f"budget_manifest_calibrated={summary.get('budget_manifest_calibrated')} "
         f"plan_warnings={summary.get('plan_warnings', 0)} "
         f"assertion_failures={summary.get('profile_assertion_failures', 0)}",
     ]
+    if manifest_mismatches:
+        lines.append(
+            "BUDGET CALIBRATION MISMATCH: "
+            + "; ".join(manifest_mismatches)
+            + ". Calibrated budget policies are disabled; profile budget warnings are uncalibrated."
+        )
     if budget_manifest.get("exceptions_expired"):
         lines.append("Expired manifest exceptions (not suppressing warnings):")
         for exception in budget_manifest["exceptions_expired"]:

@@ -141,19 +141,14 @@ class StartupConfigReconciler
                         .map { },
                 )
                 val propagationFlow = rnsLxmf.propagationStateFlow
-                val initialPropagationState =
-                    (propagationFlow as? SharedFlow<PropagationState>)?.replayCache?.lastOrNull()?.state
+                val initialPropagationState = propagationFlow.replayCache.lastOrNull()
                 boundaryJobs +=
                     launch(start = CoroutineStart.UNDISPATCHED) {
                         var previousState = initialPropagationState
                         propagationFlow.collect { update ->
                             val previous = previousState
-                            previousState = update.state
-                            if (
-                                update.isBoundaryState() &&
-                                previous != null &&
-                                !previous.isBoundaryState()
-                            ) {
+                            previousState = update
+                            if (update.isNewBoundary(previous)) {
                                 boundaryEvents.trySend(Unit)
                             }
                         }
@@ -199,8 +194,11 @@ class StartupConfigReconciler
         private fun PropagationState.isBoundaryState(): Boolean =
             state == PropagationState.STATE_IDLE || state == PropagationState.STATE_COMPLETE
 
-        private fun Int.isBoundaryState(): Boolean =
-            this == PropagationState.STATE_IDLE || this == PropagationState.STATE_COMPLETE
+        private fun PropagationState.isNewBoundary(previous: PropagationState?): Boolean {
+            if (!isBoundaryState()) return false
+            if (this == previous) return false
+            return previous != null || state == PropagationState.STATE_COMPLETE
+        }
 
         private fun Outcome.isTerminal(): Boolean =
             this == Outcome.APPLIED ||

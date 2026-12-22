@@ -542,4 +542,76 @@ class StartupConfigReconcilerTest {
             assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
             assertEquals("exactly one corrective apply after call ends", 1, allowedApplies)
         }
+
+    @Test
+    fun `first propagation completion without observed active state is not discarded`() =
+        runTest {
+            val configManager = mockk<InterfaceConfigManager>()
+            val flagManager = mockk<ConfigApplyFlagManager>()
+            val telephony = mockk<RnsTelephony>()
+            val lxmf = mockk<RnsLxmf>()
+            every { flagManager.isApplyingConfig() } returns false
+            every { configManager.currentApplyRevision() } returns 5L
+            every { configManager.currentApplyCompletionSequence() } returns 0L
+            coEvery { telephony.getCallState() } returns Result.success(callState("idle"))
+            every { telephony.callState } returns MutableStateFlow(CallState.Idle)
+
+            val propagationActiveState =
+                PropagationState(
+                    state = PropagationState.STATE_RECEIVING,
+                    stateName = "receiving",
+                    progress = 0.5f,
+                    messagesReceived = 0,
+                )
+            val propagationCompleteState =
+                PropagationState(
+                    state = PropagationState.STATE_COMPLETE,
+                    stateName = "complete",
+                    progress = 1f,
+                    messagesReceived = 3,
+                )
+            val propagationFlow =
+                MutableSharedFlow<PropagationState>(replay = 1, extraBufferCapacity = 16)
+            propagationFlow.tryEmit(PropagationState.IDLE)
+            every { lxmf.propagationStateFlow } returns propagationFlow
+            var propagationActive = true
+            coEvery { lxmf.getPropagationState() } coAnswers {
+                Result.success(if (propagationActive) propagationActiveState else propagationCompleteState)
+            }
+            coEvery { lxmf.hasActiveTransfers() } returns Result.success(false)
+            every { lxmf.observeTransferProgress() } returns emptyFlow()
+            every { lxmf.observeDeliveryStatus() } returns emptyFlow()
+            every { configManager.applyCompletions } returns MutableSharedFlow<ApplyCompletion>()
+
+            var allowedApplies = 0
+            coEvery { configManager.applyInterfaceChangesIfAllowed(any(), any(), any()) } coAnswers {
+                val allowed = firstArg<suspend () -> Boolean>().invoke()
+                if (allowed) {
+                    allowedApplies++
+                    GuardedApplyOutcome.APPLIED
+                } else {
+                    GuardedApplyOutcome.SKIPPED
+                }
+            }
+            val subject =
+                StartupConfigReconciler(
+                    interfaceConfigManager = configManager,
+                    configApplyFlagManager = flagManager,
+                    rnsTelephony = telephony,
+                    rnsLxmf = lxmf,
+                )
+
+            val deferred = async { subject.reconcileDeferred(expectedRevision = 5L) }
+            advanceUntilIdle()
+            assertFalse("deferred correction must wait while propagation is active", deferred.isCompleted)
+
+            // Kotlin getPropagationState() reports active without publishing; the
+            // poll emits only the completed state after the transfer finishes.
+            propagationActive = false
+            propagationFlow.tryEmit(propagationCompleteState)
+            advanceUntilIdle()
+
+            assertEquals(StartupConfigReconciler.Outcome.APPLIED, deferred.await())
+            assertEquals("exactly one corrective apply after propagation completes", 1, allowedApplies)
+        }
 }

@@ -33,12 +33,15 @@ import io.mockk.spyk
 import network.columba.app.rns.host.notifications.ServiceMessageNotifier
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -58,6 +61,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CyclicBarrier
 
 /**
  * Database-backed tests for ServicePersistenceManager.
@@ -865,7 +869,11 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
             every { spyDatabase.announceDao() } returns spyAnnounceDao
             every { ServiceDatabaseProvider.getDatabase(any()) } returns spyDatabase
             val manager = ServicePersistenceManager(context, testScope, settingsAccessor, false)
-            coEvery { spyAnnounceDao.upsertInterfaceSighting(any()) } throws IOException("persistent fault")
+            var sightingAttempts = 0
+            coEvery { spyAnnounceDao.upsertInterfaceSighting(any()) } coAnswers {
+                sightingAttempts++
+                throw IOException("persistent fault")
+            }
 
             val failed =
                 manager.persistAnnounce(
@@ -894,6 +902,9 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
             assertNull(database.peerActivityDao().getActivity(destinationHash))
             assertFalse(database.peerActivityDao().hasEvent("announce:persistent01"))
             assertEquals(0, countLedgerEvents())
+            // Bounded retry: the initial attempt plus the two ANNOUNCE_RETRY_DELAYS_MS retries,
+            // each entering the faulted sighting call exactly once before giving up.
+            assertEquals(3, sightingAttempts)
 
             // Rolled-back attempts must not consume the event ID: the same packet still
             // admits cleanly afterwards, which is what keeps app-side recovery possible.
@@ -926,6 +937,76 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
             assertNotNull(announceDao.getAnnounce(destinationHash))
             assertTrue(database.peerActivityDao().hasEvent("announce:persistent01"))
             assertEquals(1, countLedgerEvents())
+        }
+
+    @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
+    @Test
+    fun `cancellation mid-write rolls back atomically and is not retried`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "cancel_midwrite_peer"
+            val spyAnnounceDao = spyk(database.announceDao())
+            val spyDatabase = spyk(database)
+            every { spyDatabase.announceDao() } returns spyAnnounceDao
+            every { ServiceDatabaseProvider.getDatabase(any()) } returns spyDatabase
+            val manager = ServicePersistenceManager(context, testScope, settingsAccessor, false)
+
+            // Park the writer inside the sighting call, which runs after the ledger, activity and
+            // parent writes have already started in this transaction. await() on a deferred that
+            // never completes is a cancellable suspension point: cancelling the job delivers
+            // CancellationException right here, inside the still-open transaction.
+            val entered = CompletableDeferred<Unit>()
+            val neverCompletes = CompletableDeferred<Unit>()
+            var sightingCalls = 0
+            coEvery { spyAnnounceDao.upsertInterfaceSighting(any()) } coAnswers {
+                sightingCalls++
+                entered.complete(Unit)
+                neverCompletes.await()
+            }
+
+            val returned = CompletableDeferred<Boolean>()
+            val job =
+                launch(Dispatchers.IO) {
+                    val persisted =
+                        manager.persistAnnounce(
+                            destinationHash = destinationHash,
+                            peerName = "Cancel Peer",
+                            publicKey = testPublicKey,
+                            appData = testAppData,
+                            hops = 1,
+                            timestamp = 1_000L,
+                            nodeType = "PEER",
+                            receivingInterface = "TCP",
+                            receivingInterfaceType = "TCP_CLIENT",
+                            aspect = "lxmf.delivery",
+                            stampCost = null,
+                            stampCostFlexibility = null,
+                            peeringCost = null,
+                            propagationTransferLimitKb = null,
+                            announcePacketHash = "cancel01",
+                            isPathResponse = false,
+                        )
+                    returned.complete(persisted)
+                }
+            // Wait until the writer is parked inside the transaction, then cancel it.
+            entered.await()
+            job.cancel()
+            job.join()
+            advanceUntilIdle()
+            Thread.sleep(200)
+
+            // Cancellation propagates: persistAnnounce never returned a value, so it was not
+            // swallowed into a false STORAGE_FAILURE result.
+            assertFalse("persistAnnounce must not return a value when cancelled", returned.isCompleted)
+            // The retry loop never re-entered the faulted call: cancellation is not retried.
+            assertEquals(1, sightingCalls)
+            // The open transaction rolled back atomically: no partial row survived.
+            assertNull(announceDao.getAnnounce(destinationHash))
+            assertNull(database.peerActivityDao().getActivity(destinationHash))
+            assertFalse(database.peerActivityDao().hasEvent("announce:cancel01"))
+            assertTrue(announceDao.getRecentInterfaceSightings(destinationHash, 0L).first().isEmpty())
+            assertNull(peerIdentityDao.getPeerIdentity(HashUtils.computeIdentityHash(testPublicKey)))
+            assertEquals(0, countLedgerEvents())
         }
 
     @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
@@ -1016,6 +1097,82 @@ class ServicePersistenceManagerDatabaseTest : DatabaseTest() {
             assertTrue(database.peerActivityDao().hasEvent("announce:conv_announce_first"))
             assertTrue(database.peerActivityDao().hasEvent("announce:conv_announce_old"))
             assertTrue(database.peerActivityDao().hasEvent("announce:conv_announce_new"))
+        }
+
+    @Suppress("SleepInsteadOfDelay") // Room dispatches to IO, test dispatcher can't control it
+    @Test
+    fun `concurrent competing announces converge on the newer packet`() =
+        testScope.runTest {
+            insertTestIdentity()
+            val destinationHash = "concurrent_compete_peer"
+            val olderTimestamp = 2_000L
+            val newerTimestamp = 5_000L
+
+            suspend fun persist(
+                timestamp: Long,
+                packetHash: String,
+            ): Boolean =
+                persistenceManager.persistAnnounce(
+                    destinationHash = destinationHash,
+                    peerName = "Concurrent Peer",
+                    publicKey = testPublicKey,
+                    appData = testAppData,
+                    hops = 1,
+                    timestamp = timestamp,
+                    nodeType = "PEER",
+                    receivingInterface = "TCP",
+                    receivingInterfaceType = "TCP_CLIENT",
+                    aspect = "lxmf.delivery",
+                    stampCost = null,
+                    stampCostFlexibility = null,
+                    peeringCost = null,
+                    propagationTransferLimitKb = null,
+                    announcePacketHash = packetHash,
+                    isPathResponse = false,
+                )
+
+            // Both writers race from a shared barrier. Room serializes the two transactions on the
+            // single in-memory connection (the second waits for the first to commit; it does not
+            // collide), so the commit order is non-deterministic but the convergence result is
+            // not: the newer packet's timestamp must win regardless of which writer commits
+            // first, and neither write may be lost or duplicated.
+            val barrier = CyclicBarrier(2)
+            val older =
+                async(Dispatchers.IO) {
+                    barrier.await()
+                    persist(olderTimestamp, "concurrent_old")
+                }
+            val newer =
+                async(Dispatchers.IO) {
+                    barrier.await()
+                    persist(newerTimestamp, "concurrent_new")
+                }
+            val olderResult = older.await()
+            val newerResult = newer.await()
+            advanceUntilIdle()
+            Thread.sleep(200)
+
+            // Both writers committed; neither hit a storage collision.
+            assertTrue(olderResult)
+            assertTrue(newerResult)
+
+            // The newer packet wins the shared activity row in either commit order.
+            val activity = database.peerActivityDao().getActivity(destinationHash)
+            assertEquals(newerTimestamp, activity?.lastReceivedAt)
+            assertEquals("ANNOUNCE", activity?.activityType)
+
+            // The announce row and its interface sighting converge on the newer timestamp, with
+            // exactly one sighting row (no duplicate, no lost write).
+            val announce = announceDao.getAnnounce(destinationHash)
+            assertNotNull(announce)
+            assertEquals(newerTimestamp, announce?.lastSeenTimestamp)
+            val sightings = announceDao.getRecentInterfaceSightings(destinationHash, 0L).first()
+            assertEquals(1, sightings.size)
+            assertEquals(newerTimestamp, sightings.first().lastSeenTimestamp)
+
+            // Both packets were admitted exactly once through the ledger dedup.
+            assertTrue(database.peerActivityDao().hasEvent("announce:concurrent_old"))
+            assertTrue(database.peerActivityDao().hasEvent("announce:concurrent_new"))
         }
 
     // Note: "persistAnnounce preserves favorite status on update" test was removed.

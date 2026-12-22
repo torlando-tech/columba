@@ -126,6 +126,9 @@ internal class BoundRnsLxmf(
 
     override suspend fun cancelMessageSync(): Result<Unit> = awaitBound().lxmf.cancelMessageSync()
 
+    override suspend fun hasActiveTransfers(): Result<Boolean> =
+        awaitBound().lxmf.hasActiveTransfers()
+
     // SharedFlow republishing: flatMapLatest subscribes to the active backend's
     // propagationStateFlow on each rebind, then shareIn caches replay=1 so late
     // subscribers see the most recent upstream emission across the rebind seam.

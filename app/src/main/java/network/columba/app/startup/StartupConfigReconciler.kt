@@ -1,7 +1,15 @@
 package network.columba.app.startup
 
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
+import network.columba.app.rns.api.model.CallState
+import network.columba.app.rns.api.model.DeliveryStatus
 import network.columba.app.rns.api.model.PropagationState
+import network.columba.app.rns.api.model.TransferPhase
 import network.columba.app.rns.api.model.VoiceCallState
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelephony
@@ -28,6 +36,7 @@ class StartupConfigReconciler
     ) {
         companion object {
             private const val STATUS_TIMEOUT_MS = 5_000L
+            private const val DEFAULT_DEFERRED_ATTEMPTS = 8
             private val FINISHED_CALL_STATUSES = setOf("idle", "ended", "busy", "rejected")
         }
 
@@ -85,8 +94,72 @@ class StartupConfigReconciler
             }
         }
 
+        /**
+         * Wait for a non-polling boundary event that can clear a deferred
+         * correction: call ending, propagation transfer completing, direct
+         * Resource/delivery completion, or an explicit apply completing. The
+         * caller still runs [reconcile], so the allow guard revalidates every
+         * session and revision immediately before teardown.
+         */
+        suspend fun awaitDeferredBoundary(afterCompletionSequence: Long = 0L) {
+            merge(
+                rnsTelephony.callState
+                    .drop(1)
+                    .map { it.isLiveCallState() }
+                    .filter { !it }
+                    .map { },
+                rnsLxmf.propagationStateFlow
+                    .drop(1)
+                    .filter { it.state == PropagationState.STATE_IDLE || it.state == PropagationState.STATE_COMPLETE }
+                    .map { },
+                rnsLxmf.observeTransferProgress()
+                    .filter { it.phase == TransferPhase.COMPLETE || it.phase == TransferPhase.FAILED }
+                    .map { },
+                rnsLxmf.observeDeliveryStatus()
+                    .filter {
+                        it.status == DeliveryStatus.DELIVERED ||
+                            it.status == DeliveryStatus.FAILED ||
+                            it.status == DeliveryStatus.PROPAGATED
+                    }
+                    .map { },
+                interfaceConfigManager.applyCompletions
+                    .filter { it.sequence > afterCompletionSequence }
+                    .map { },
+            ).first()
+        }
+
+        /**
+         * Reconsider a deferred correction only on event boundaries, with a
+         * bounded number of attempts. Returns the terminal outcome, or
+         * [Outcome.SKIPPED_ACTIVE_SESSION] when attempts are exhausted.
+         */
+        suspend fun reconcileDeferred(
+            expectedRevision: Long,
+            maxAttempts: Int = DEFAULT_DEFERRED_ATTEMPTS,
+            onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+        ): Outcome {
+            // Re-check immediately so an explicit apply that completed or failed
+            // between the initial reconcile and this call is not missed.
+            val immediateOutcome = reconcile(expectedRevision, onAppliedConfig)
+            if (immediateOutcome.isTerminal()) return immediateOutcome
+            var outcome = immediateOutcome
+            var completionBaseline = interfaceConfigManager.currentApplyCompletionSequence()
+            repeat(maxAttempts.coerceAtLeast(1)) {
+                awaitDeferredBoundary(completionBaseline)
+                completionBaseline = interfaceConfigManager.currentApplyCompletionSequence()
+                outcome = reconcile(expectedRevision, onAppliedConfig)
+                if (outcome.isTerminal()) return outcome
+            }
+            return outcome
+        }
+
+        private fun Outcome.isTerminal(): Boolean =
+            this == Outcome.APPLIED ||
+                this == Outcome.SKIPPED_NEWER_APPLY ||
+                this == Outcome.FAILED
+
         private suspend fun hasActiveOrUnknownSession(): Boolean =
-            hasActiveOrUnknownPropagation() || hasLiveOrUnknownCall()
+            hasActiveOrUnknownPropagation() || hasActiveOrUnknownTransfers() || hasLiveOrUnknownCall()
 
         private suspend fun hasActiveOrUnknownPropagation(): Boolean {
             val result =
@@ -97,6 +170,24 @@ class StartupConfigReconciler
             return state.state != PropagationState.STATE_IDLE &&
                 state.state != PropagationState.STATE_COMPLETE
         }
+
+        private suspend fun hasActiveOrUnknownTransfers(): Boolean {
+            val result =
+                withTimeoutOrNull(STATUS_TIMEOUT_MS) {
+                    rnsLxmf.hasActiveTransfers()
+                }
+            return result?.getOrNull() ?: true
+        }
+
+        private fun CallState.isLiveCallState(): Boolean =
+            when (this) {
+                is CallState.Connecting,
+                is CallState.Ringing,
+                is CallState.Incoming,
+                is CallState.Active,
+                -> true
+                else -> false
+            }
 
         private suspend fun hasLiveOrUnknownCall(): Boolean {
             val result =

@@ -12,6 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,6 +47,13 @@ import javax.inject.Singleton
 data class PendingInterfaceChanges(
     val hasPendingChanges: Boolean = false,
     val interfaceIds: Set<Long> = emptySet(),
+)
+
+/** Completion event for an explicit [InterfaceConfigManager.applyInterfaceChanges]. */
+data class ApplyCompletion(
+    val revision: Long,
+    val success: Boolean,
+    val sequence: Long,
 )
 
 /**
@@ -92,6 +102,25 @@ class InterfaceConfigManager
         private val snapshotMutex = Mutex()
         private val applyRevision = AtomicLong(0)
         private val pendingApplyRequests = AtomicInteger(0)
+        private val applyCompletionSequence = AtomicLong(0)
+
+        // Live configuration ownership vs. successful persistence. applyRevision
+        // advances whenever a config takes ownership of the running stack, even
+        // if the snapshot write fails; lastPersistedRevision tracks only writes
+        // that actually reached disk so a failed write can be safely retried.
+        private var lastLiveConfig: ReticulumConfig? = null
+        private var lastLiveIdentityHash: String? = null
+        private var lastPersistedRevision: Long = -1L
+
+        private val _applyCompletions = MutableSharedFlow<ApplyCompletion>(replay = 1, extraBufferCapacity = 16)
+        val applyCompletions: SharedFlow<ApplyCompletion> = _applyCompletions.asSharedFlow()
+
+        /** Monotonic sequence of completion events, used to ignore replay of already-observed events. */
+        fun currentApplyCompletionSequence(): Long = applyCompletionSequence.get()
+
+        private class TeardownGuard(val allow: suspend () -> Boolean) {
+            var denied: Boolean = false
+        }
 
         enum class GuardedApplyOutcome {
             APPLIED,
@@ -130,13 +159,23 @@ class InterfaceConfigManager
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
         ): Result<Unit> {
             pendingApplyRequests.incrementAndGet()
+            var outcome: Result<Unit> =
+                Result.failure(IllegalStateException("Interface config apply did not complete"))
             try {
-                return applyMutex.withLock {
+                outcome = applyMutex.withLock {
                     applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
                 }
             } finally {
                 pendingApplyRequests.decrementAndGet()
+                _applyCompletions.tryEmit(
+                    ApplyCompletion(
+                        revision = applyRevision.get(),
+                        success = outcome.isSuccess,
+                        sequence = applyCompletionSequence.incrementAndGet(),
+                    ),
+                )
             }
+            return outcome
         }
 
         /**
@@ -162,11 +201,17 @@ class InterfaceConfigManager
                 if (pendingApplyRequests.get() > 0) {
                     return@withLock GuardedApplyOutcome.SKIPPED
                 }
-                val result = applyInterfaceChangesLocked(onServiceReady, onAppliedConfig)
-                if (result.isSuccess) {
-                    GuardedApplyOutcome.APPLIED
-                } else {
-                    GuardedApplyOutcome.FAILED
+                val teardownGuard = TeardownGuard(allow)
+                val result =
+                    applyInterfaceChangesLocked(
+                        onServiceReady = onServiceReady,
+                        onAppliedConfig = onAppliedConfig,
+                        teardownGuard = teardownGuard,
+                    )
+                when {
+                    teardownGuard.denied -> GuardedApplyOutcome.SKIPPED
+                    result.isSuccess -> GuardedApplyOutcome.APPLIED
+                    else -> GuardedApplyOutcome.FAILED
                 }
             }
 
@@ -174,6 +219,7 @@ class InterfaceConfigManager
         private suspend fun applyInterfaceChangesLocked(
             onServiceReady: (() -> Unit)? = null,
             onAppliedConfig: ((count: Int, mode: String?) -> Unit)? = null,
+            teardownGuard: TeardownGuard? = null,
         ): Result<Unit> {
             // Apply flag lifecycle: set in Step 3, cleared HERE in finally. Keeping
             // the flag set across the whole apply (not just until initialize returns)
@@ -198,6 +244,8 @@ class InterfaceConfigManager
             }
             var outcome: Result<Unit> =
                 Result.failure(IllegalStateException("Interface config apply did not complete"))
+            var snapshotFailure: Throwable? = null
+            var guardDenied = false
             try {
                 withTimeout(APPLY_CHANGES_TIMEOUT_MS) {
                     Log.i(TAG, "==== Applying Interface Configuration Changes (Service Restart) ====")
@@ -263,6 +311,21 @@ class InterfaceConfigManager
                         .putBoolean("is_applying_config", true)
                         .commit() // Synchronous write - blocks until written to disk
                     Log.d(TAG, "✓ Flag written to disk - service process will skip auto-init")
+
+                    // Revalidate the session boundary immediately before the
+                    // destructive teardown. Identity resolution, manager stops,
+                    // and database reads above can suspend while a call or
+                    // direct transfer starts; defer instead of interrupting it.
+                    if (teardownGuard != null && !teardownGuard.allow()) {
+                        teardownGuard.denied = true
+                        Log.w(
+                            TAG,
+                            "Session activity appeared before teardown — restoring managers and keeping backend running",
+                        )
+                        restoreAppComponentsAfterGuardDenial()
+                        guardDenied = true
+                        return@withTimeout
+                    }
 
                     // Step 4: Shutdown + unbind + send ACTION_STOP in quick succession
                     // We just need Python to start teardown (2s), then immediately unbind and
@@ -523,7 +586,20 @@ class InterfaceConfigManager
                     // field changed via Apply & Restart (e.g. shareInstanceHosting)
                     // silently reverts the next time the OS reaps and START_STICKY-
                     // restarts the :reticulum process from the stale snapshot.
-                    recordAppliedSnapshot(config, activeIdentity?.identityHash)
+                    val snapshotWritten = recordAppliedSnapshot(config, activeIdentity?.identityHash)
+                    if (!snapshotWritten) {
+                        // The new stack is live and owns the config revision, but
+                        // its startup snapshot did not reach disk. Keep the
+                        // best-effort post-init bookkeeping below so managers are
+                        // not left stopped; report failure at the end so callers
+                        // can retry persistence instead of believing headless
+                        // startup is safe.
+                        snapshotFailure =
+                            UiMessageException(
+                                UiMessage.Text(R.string.iface_apply_snapshot_failed),
+                            )
+                        Log.e(TAG, "Applied configuration snapshot write failed", snapshotFailure)
+                    }
 
                     // Persist shared instance status so the Settings UI banner reflects
                     // the actual transport mode. This is the same check performed in
@@ -539,6 +615,12 @@ class InterfaceConfigManager
 
                     Unit // Hint inference: function return is Result<Unit>.
                 } // withTimeout — wraps ONLY the critical-path RNS restart (Steps 1-9, onServiceReady fires inside).
+                if (guardDenied) {
+                    // Not an applied restart; applyInterfaceChangesIfAllowed reads
+                    // the guard's denied flag to return SKIPPED. Managers were
+                    // already restored above; skip post-init bookkeeping.
+                    return Result.success(Unit)
+                }
                 // Post-init bookkeeping (Steps 10-12) runs outside the timeout: by
                 // this point RNS is up and the user-facing apply has succeeded.
                 // Identity restoration on devices with thousands of stored peers
@@ -626,8 +708,12 @@ class InterfaceConfigManager
 
                 cancellation?.let { throw it }
 
-                Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
-                outcome = Result.success(Unit)
+                if (snapshotFailure != null) {
+                    outcome = Result.failure(snapshotFailure)
+                } else {
+                    Log.i(TAG, "==== Configuration Changes Applied Successfully ====")
+                    outcome = Result.success(Unit)
+                }
             } catch (e: TimeoutCancellationException) {
                 outcome = Result.failure(e)
             } catch (e: CancellationException) {
@@ -650,16 +736,38 @@ class InterfaceConfigManager
             return outcome
         }
 
-        private suspend fun recordAppliedSnapshot(config: ReticulumConfig, identityHashHex: String?) {
+        private suspend fun recordAppliedSnapshot(config: ReticulumConfig, identityHashHex: String?): Boolean =
             snapshotMutex.withLock {
-                // Advance before writing so a stale startup confirmation that is
-                // waiting on this mutex sees this newer live apply and skips.
-                applyRevision.incrementAndGet()
-                ReticulumConfigSnapshot.write(
-                    context = context,
-                    config = config,
-                    identityHashHex = identityHashHex,
-                )
+                // Advance live ownership before writing so a stale startup
+                // confirmation waiting on this mutex sees the newer live config
+                // and skips — even when this write fails.
+                val revision = applyRevision.incrementAndGet()
+                lastLiveConfig = config
+                lastLiveIdentityHash = identityHashHex
+                val persisted =
+                    ReticulumConfigSnapshot.write(
+                        context = context,
+                        config = config,
+                        identityHashHex = identityHashHex,
+                    )
+                if (persisted) lastPersistedRevision = revision
+                persisted
+            }
+
+        private suspend fun restoreAppComponentsAfterGuardDenial() {
+            withContext(NonCancellable) {
+                try {
+                    messageCollector.startCollecting()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error resuming message collector after guard denial", e)
+                }
+                try {
+                    autoAnnounceManager.start()
+                    identityResolutionManager.start(applicationScope)
+                    propagationNodeManager.start()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error resuming managers after guard denial", e)
+                }
             }
         }
 
@@ -681,13 +789,52 @@ class InterfaceConfigManager
                     )
                     return@withLock false
                 }
-                ReticulumConfigSnapshot.write(
-                    context = context,
-                    config = config,
-                    identityHashHex = identityHashHex,
-                )
-                applyRevision.incrementAndGet()
-                true
+                // Advance ownership before persistence so an older completion
+                // with the same captured revision cannot overwrite this live
+                // config after a failed write.
+                val revision = applyRevision.incrementAndGet()
+                lastLiveConfig = config
+                lastLiveIdentityHash = identityHashHex
+                val persisted =
+                    ReticulumConfigSnapshot.write(
+                        context = context,
+                        config = config,
+                        identityHashHex = identityHashHex,
+                    )
+                if (persisted) {
+                    lastPersistedRevision = revision
+                } else {
+                    Log.w(
+                        TAG,
+                        "Startup snapshot persistence failed; live config revision ownership retained",
+                    )
+                }
+                persisted
+            }
+
+        /**
+         * Safely retry persisting the last live config if its snapshot write
+         * failed or is still behind the current live ownership revision. Uses
+         * the latest live owner, so a stale caller cannot resurrect an older
+         * config; a successful write repairs headless startup.
+         */
+        suspend fun retryPersistLiveSnapshot(): Boolean =
+            snapshotMutex.withLock {
+                val config = lastLiveConfig ?: return@withLock false
+                val revision = applyRevision.get()
+                if (lastPersistedRevision == revision) return@withLock true
+                val persisted =
+                    ReticulumConfigSnapshot.write(
+                        context = context,
+                        config = config,
+                        identityHashHex = lastLiveIdentityHash,
+                    )
+                if (persisted) {
+                    lastPersistedRevision = revision
+                } else {
+                    Log.w(TAG, "Retry of live config snapshot persistence failed")
+                }
+                persisted
             }
 
         /**

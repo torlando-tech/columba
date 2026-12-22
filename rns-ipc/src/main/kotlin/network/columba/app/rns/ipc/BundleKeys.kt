@@ -35,6 +35,7 @@ internal object BundleKeys {
 
     // RnsLxmf
     const val PROPAGATION_STATE = "state"
+    const val ACTIVE_TRANSFERS = "active_transfers"
 
     // RnsTelephony
     const val CALL_STATE = "state"

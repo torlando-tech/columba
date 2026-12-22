@@ -152,7 +152,10 @@ class ColumbaApplication : Application() {
     // SupervisorJob ensures failures don't crash the entire app
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Ensures at most one corrective startup apply is attempted per process startup. */
+    /** Ensures at most one corrective startup reconciliation loop starts per process startup. */
+    @Volatile private var startupConflictReconciliationStarted = false
+
+    /** True once startup reconciliation reached a terminal outcome (not merely deferred). */
     @Volatile private var startupConflictReconciled = false
 
     // Build-time-swappable crash reporter. The `sentry` flavor binds a Sentry-backed
@@ -686,6 +689,18 @@ class ColumbaApplication : Application() {
                                 "ColumbaApplication",
                                 "Startup snapshot skipped — a newer applied configuration owns the snapshot",
                             )
+                            val repaired = interfaceConfigManager.retryPersistLiveSnapshot()
+                            if (repaired) {
+                                android.util.Log.i(
+                                    "ColumbaApplication",
+                                    "Live configuration snapshot repaired after startup persistence check",
+                                )
+                            } else {
+                                android.util.Log.w(
+                                    "ColumbaApplication",
+                                    "Live configuration snapshot still unpersisted after startup persistence check",
+                                )
+                            }
                         }
 
                         // Persist shared instance status so the Settings UI banner reflects
@@ -745,13 +760,13 @@ class ColumbaApplication : Application() {
                         )
                     }.onFailure { error ->
                         if (error.isRunningConfigConflict()) {
-                            if (startupConflictReconciled) {
+                            if (startupConflictReconciliationStarted) {
                                 android.util.Log.w(
                                     "ColumbaApplication",
-                                    "Startup conflict already handled this process — not retrying corrective apply",
+                                    "Startup conflict reconciliation already started this process — not retrying",
                                 )
                             } else {
-                                startupConflictReconciled = true
+                                startupConflictReconciliationStarted = true
                                 handleStartupConfigConflict(
                                     autoconnectCountAtStart = autoconnectCountAtStart,
                                     autoconnectModeAtStart = autoconnectModeAtStart,
@@ -800,30 +815,27 @@ class ColumbaApplication : Application() {
         var appliedDiscoveryReported = false
         var appliedDiscoveryCount = autoconnectCountAtStart
         var appliedDiscoveryMode = autoconnectModeAtStart
+        val onAppliedConfig: (Int, String?) -> Unit = { count, mode ->
+            appliedDiscoveryReported = true
+            appliedDiscoveryCount = count
+            appliedDiscoveryMode = mode
+        }
         val outcome =
             startupConfigReconciler.reconcile(
                 expectedRevision = startupApplyRevision,
-                onAppliedConfig = { count, mode ->
-                    appliedDiscoveryReported = true
-                    appliedDiscoveryCount = count
-                    appliedDiscoveryMode = mode
-                },
+                onAppliedConfig = onAppliedConfig,
             )
         when (outcome) {
-            StartupConfigReconciler.Outcome.APPLIED -> {
-                android.util.Log.i("ColumbaApplication", "Startup config reconciled via corrective apply")
-                clearPendingDiscoveryRestartIfUnchanged(
-                    countAtStart = appliedDiscoveryCount,
-                    modeAtStart = appliedDiscoveryMode,
-                    context = "Corrective startup apply completed",
+            StartupConfigReconciler.Outcome.APPLIED ->
+                finishReconciliation(
+                    finalOutcome = outcome,
+                    appliedDiscoveryReported = true,
+                    appliedDiscoveryCount = appliedDiscoveryCount,
+                    appliedDiscoveryMode = appliedDiscoveryMode,
                 )
-                ensureIdentityRegisteredInRoom(null)
-            }
             StartupConfigReconciler.Outcome.SKIPPED_NEWER_APPLY -> {
-                android.util.Log.i(
-                    "ColumbaApplication",
-                    "A newer successful apply already owns the startup snapshot — skipping corrective apply",
-                )
+                startupConflictReconciled = true
+                logTerminalOutcome(outcome)
             }
             StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION -> {
                 // Keep the call/transfer alive; start app collectors so the app is usable
@@ -832,40 +844,122 @@ class ColumbaApplication : Application() {
                     "ColumbaApplication",
                     "Startup config mismatch deferred during active session — keeping running stack",
                 )
-                applySavedIncomingMessageSizeLimit()
-                try {
-                    SharedInstanceStatus.persist(rnsTransportAdmin, settingsRepository)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("ColumbaApplication", "Failed to persist shared instance status", e)
-                }
-                restorePeerIdentities(rnsCore)
-                messageCollector.startCollecting()
-                autoAnnounceManager.start()
-                identityResolutionManager.start(applicationScope)
-                propagationNodeManager.start()
-                telemetryCollectorManager.start()
+                startCollectorsForDeferredStartupConflict()
+                val finalOutcome =
+                    startupConfigReconciler.reconcileDeferred(
+                        expectedRevision = startupApplyRevision,
+                        onAppliedConfig = onAppliedConfig,
+                    )
+                finishReconciliation(
+                    finalOutcome = finalOutcome,
+                    appliedDiscoveryReported = appliedDiscoveryReported,
+                    appliedDiscoveryCount = appliedDiscoveryCount,
+                    appliedDiscoveryMode = appliedDiscoveryMode,
+                )
             }
             StartupConfigReconciler.Outcome.SKIPPED_APPLY_IN_PROGRESS -> {
                 android.util.Log.i(
                     "ColumbaApplication",
-                    "Explicit config apply in progress — startup conflict left to that apply",
+                    "Explicit config apply in progress — waiting for its completion before reconsidering",
+                )
+                val finalOutcome =
+                    startupConfigReconciler.reconcileDeferred(
+                        expectedRevision = startupApplyRevision,
+                        onAppliedConfig = onAppliedConfig,
+                    )
+                finishReconciliation(
+                    finalOutcome = finalOutcome,
+                    appliedDiscoveryReported = appliedDiscoveryReported,
+                    appliedDiscoveryCount = appliedDiscoveryCount,
+                    appliedDiscoveryMode = appliedDiscoveryMode,
                 )
             }
             StartupConfigReconciler.Outcome.FAILED -> {
-                android.util.Log.e(
+                startupConflictReconciled = true
+                logTerminalOutcome(outcome)
+            }
+        }
+    }
+
+    private suspend fun finishReconciliation(
+        finalOutcome: StartupConfigReconciler.Outcome,
+        appliedDiscoveryReported: Boolean,
+        appliedDiscoveryCount: Int,
+        appliedDiscoveryMode: String?,
+    ) {
+        when (finalOutcome) {
+            StartupConfigReconciler.Outcome.APPLIED -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(finalOutcome)
+                clearPendingDiscoveryRestartIfUnchanged(
+                    countAtStart = appliedDiscoveryCount,
+                    modeAtStart = appliedDiscoveryMode,
+                    context = "Corrective startup apply completed",
+                )
+                ensureIdentityRegisteredInRoom(null)
+            }
+            StartupConfigReconciler.Outcome.SKIPPED_NEWER_APPLY -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(finalOutcome)
+            }
+            StartupConfigReconciler.Outcome.FAILED -> {
+                startupConflictReconciled = true
+                logTerminalOutcome(finalOutcome)
+            }
+            StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION,
+            StartupConfigReconciler.Outcome.SKIPPED_APPLY_IN_PROGRESS,
+            -> {
+                // Bounded attempts exhausted while still deferred; leave the pending
+                // correction unresolved rather than claiming reconciliation completed.
+                android.util.Log.w(
                     "ColumbaApplication",
-                    "Corrective apply for startup config conflict failed — backend may already be shut down",
+                    "Startup config reconciliation still deferred after bounded attempts — keeping running stack",
                 )
             }
         }
-        if (appliedDiscoveryReported && outcome != StartupConfigReconciler.Outcome.APPLIED) {
+        if (appliedDiscoveryReported && finalOutcome != StartupConfigReconciler.Outcome.APPLIED) {
             android.util.Log.w(
                 "ColumbaApplication",
                 "Corrective apply reported discovery values before failing; keeping startup discovery baseline",
             )
         }
+    }
+
+    private suspend fun logTerminalOutcome(outcome: StartupConfigReconciler.Outcome) {
+        when (outcome) {
+            StartupConfigReconciler.Outcome.APPLIED ->
+                android.util.Log.i("ColumbaApplication", "Startup config reconciled via corrective apply")
+            StartupConfigReconciler.Outcome.SKIPPED_NEWER_APPLY ->
+                android.util.Log.i(
+                    "ColumbaApplication",
+                    "A newer successful apply already owns the startup snapshot — skipping corrective apply",
+                )
+            StartupConfigReconciler.Outcome.FAILED ->
+                android.util.Log.e(
+                    "ColumbaApplication",
+                    "Corrective apply for startup config conflict failed — backend may already be shut down",
+                )
+            StartupConfigReconciler.Outcome.SKIPPED_ACTIVE_SESSION,
+            StartupConfigReconciler.Outcome.SKIPPED_APPLY_IN_PROGRESS,
+            -> android.util.Log.w("ColumbaApplication", "Startup reconciliation deferred ($outcome)")
+        }
+    }
+
+    private suspend fun startCollectorsForDeferredStartupConflict() {
+        applySavedIncomingMessageSizeLimit()
+        try {
+            SharedInstanceStatus.persist(rnsTransportAdmin, settingsRepository)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ColumbaApplication", "Failed to persist shared instance status", e)
+        }
+        restorePeerIdentities(rnsCore)
+        messageCollector.startCollecting()
+        autoAnnounceManager.start()
+        identityResolutionManager.start(applicationScope)
+        propagationNodeManager.start()
+        telemetryCollectorManager.start()
     }
 
     private suspend fun clearPendingDiscoveryRestartIfUnchanged(

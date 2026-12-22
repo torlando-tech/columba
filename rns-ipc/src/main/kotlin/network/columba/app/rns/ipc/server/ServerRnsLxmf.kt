@@ -209,6 +209,11 @@ internal class ServerRnsLxmf(
     override fun cancelMessageSync(cb: IRnsResultCallback) =
         dispatch(cb, scope) { impl.cancelMessageSync().bundleOrThrow() }
 
+    override fun hasActiveTransfers(cb: IRnsResultCallback) = dispatch(cb, scope) {
+        val active = impl.hasActiveTransfers().getOrThrow()
+        Bundle().apply { putBoolean(BundleKeys.ACTIVE_TRANSFERS, active) }
+    }
+
     override fun registerPropagationStateObserver(cb: IRnsPropagationStateCallback) =
         propagationHub.registerObserver(cb)
     override fun unregisterPropagationStateObserver(cb: IRnsPropagationStateCallback) =

@@ -12,6 +12,7 @@ import network.columba.app.rns.api.model.ReticulumConfig
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -58,11 +59,63 @@ class NativeRnsBackendInitializeRaceTest {
         }
 
     @Test
+    fun `hasActiveTransfers reports idle after initialize`() =
+        runBlocking {
+            assertTrue(backend.initialize(config()).isSuccess)
+            val result = backend.hasActiveTransfers()
+            assertTrue("active transfer probe failed: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals(false, result.getOrNull())
+        }
+
+    @Test
     fun `initialize after shutdown starts the stack again`() =
         runBlocking {
             assertTrue(backend.initialize(config()).isSuccess)
             assertTrue(backend.shutdown().isSuccess)
             assertTrue(backend.initialize(config()).isSuccess)
+            assertEquals(NetworkStatus.READY, backend.networkStatus.value)
+        }
+
+    @Test
+    fun `reconnecting RNode preserves configured priority and unchanged warm initialize succeeds`() =
+        runBlocking {
+            val rnode =
+                InterfaceConfig.RNode(
+                    name = "prio-rnode",
+                    enabled = true,
+                    connectionMode = "usb",
+                    enableFramebuffer = false,
+                )
+            val tcp =
+                InterfaceConfig.TCPClient(
+                    name = "prio-tcp",
+                    enabled = true,
+                    targetHost = "127.0.0.1",
+                    targetPort = 4246,
+                )
+            val config = config(listOf(rnode, tcp))
+            assertTrue("first initialize failed", backend.initialize(config).isSuccess)
+            val tcpInterface =
+                NativeInterfaceFactory.currentInterfaces.first { it.name == "prio-tcp" }
+            assertEquals(
+                listOf("prio-rnode", "prio-tcp"),
+                NativeInterfaceFactory.currentAppliedInterfaces().map { it.name },
+            )
+
+            NativeInterfaceFactory.restartInterface(rnode)
+
+            assertEquals(
+                "individual RNode reconnect must not reorder configured priority",
+                listOf("prio-rnode", "prio-tcp"),
+                NativeInterfaceFactory.currentAppliedInterfaces().map { it.name },
+            )
+            val warmResult = backend.initialize(config)
+            assertTrue("unchanged warm initialize must succeed: ${warmResult.exceptionOrNull()}", warmResult.isSuccess)
+            assertSame(
+                "healthy TCP interface must not be restarted by the unchanged warm initialize",
+                tcpInterface,
+                NativeInterfaceFactory.currentInterfaces.first { it.name == "prio-tcp" },
+            )
             assertEquals(NetworkStatus.READY, backend.networkStatus.value)
         }
 

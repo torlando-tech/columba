@@ -5,6 +5,7 @@
 //   - getLxmfIdentity     → "identity": Identity
 //   - getLxmfDestination  → "destination": Destination
 //   - requestMessagesFromPropagationNode / getPropagationState → "state": PropagationState
+//   - hasActiveTransfers → "active_transfers": Boolean
 //   - getOutboundPropagationNode (Result<String?>) — uses IRnsStringCallback, not Bundle.
 //   - Result<Unit>        → Bundle.EMPTY
 //
@@ -90,6 +91,7 @@ oneway interface IRnsLxmf {
     void requestMessagesFromPropagationNode(in @nullable byte[] identityPrivateKey, int maxMessages, in IRnsResultCallback cb);
     void getPropagationState(in IRnsResultCallback cb);
     void cancelMessageSync(in IRnsResultCallback cb);
+    void hasActiveTransfers(in IRnsResultCallback cb);
 
     // SharedFlow<PropagationState>: observer register/unregister.
     void registerPropagationStateObserver(in IRnsPropagationStateCallback cb);

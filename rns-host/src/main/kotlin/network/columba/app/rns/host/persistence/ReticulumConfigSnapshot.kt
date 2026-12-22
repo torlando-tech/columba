@@ -96,20 +96,24 @@ object ReticulumConfigSnapshot {
 
     /**
      * Write [config] (with [ReticulumConfig.deliveryIdentityKey] stripped) and
-     * [identityHashHex] to the snapshot file. Best-effort: a write failure is
-     * logged and swallowed — the next successful write overwrites cleanly,
-     * and a missing snapshot just means `:reticulum` waits for UI to drive
-     * initialize.
+     * [identityHashHex] to the snapshot file.
+     *
+     * @return true when persistence completed, false when the write failed.
+     *   Failures are logged here and surfaced to callers so a live config is
+     *   never mistaken for a persisted config; a subsequent successful write
+     *   overwrites cleanly.
      */
     fun write(
         context: Context,
         config: ReticulumConfig,
         identityHashHex: String?,
-    ) {
-        try {
+    ): Boolean {
+        return try {
             withSnapshotLock(context) { writeLocked(context, config, identityHashHex) }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to write config snapshot: ${e.message}", e)
+            false
         }
     }
 

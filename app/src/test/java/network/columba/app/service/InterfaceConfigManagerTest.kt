@@ -13,17 +13,22 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import network.columba.app.BuildConfig
@@ -184,7 +189,7 @@ class InterfaceConfigManagerTest {
         // The snapshot's own serialization is covered elsewhere; here we only
         // care about the manager's orchestration.
         mockkObject(ReticulumConfigSnapshot)
-        every { ReticulumConfigSnapshot.write(any(), any(), any()) } just Runs
+        every { ReticulumConfigSnapshot.write(any(), any(), any()) } returns true
 
         // Setup manager mocks (start/stop methods)
         every { messageCollector.stopCollecting() } just Runs
@@ -956,6 +961,88 @@ class InterfaceConfigManagerTest {
             coVerify(exactly = 0) { rnsCore.shutdown() }
             coVerify(exactly = 0) { rnsCore.initialize(any()) }
             verify(exactly = 0) { messageCollector.stopCollecting() }
+        }
+
+    @Test
+    fun `apply reports snapshot write failure but keeps live revision and repairs on retry`() =
+        runTest {
+            val startupRevision = manager.currentApplyRevision()
+            val staleConfig =
+                network.columba.app.rns.api.model.ReticulumConfig(
+                    storagePath = "/tmp",
+                    enabledInterfaces = emptyList(),
+                )
+            val appliedConfigSlot = slot<network.columba.app.rns.api.model.ReticulumConfig>()
+            every { ReticulumConfigSnapshot.write(any(), any(), any()) } returns false
+            every {
+                ReticulumConfigSnapshot.write(any(), capture(appliedConfigSlot), any())
+            } returns false
+
+            val applyResult = manager.applyInterfaceChanges()
+
+            assertTrue("snapshot persistence failure must be reported", applyResult.isFailure)
+            val liveRevision = manager.currentApplyRevision()
+            assertTrue("live ownership must advance despite write failure", liveRevision > startupRevision)
+            val appliedConfig = appliedConfigSlot.captured
+
+            val staleWritten =
+                manager.confirmStartupSnapshot(
+                    config = staleConfig,
+                    identityHashHex = "identity-hash",
+                    expectedRevision = startupRevision,
+                )
+            assertFalse("older startup completion must not overwrite the live config", staleWritten)
+            verify(exactly = 0) {
+                ReticulumConfigSnapshot.write(context, staleConfig, "identity-hash")
+            }
+
+            every { ReticulumConfigSnapshot.write(any(), any(), any()) } returns true
+            assertTrue("subsequent successful write must repair persistence", manager.retryPersistLiveSnapshot())
+            assertEquals("retry must not disturb live ownership", liveRevision, manager.currentApplyRevision())
+            verify(exactly = 2) {
+                ReticulumConfigSnapshot.write(context, appliedConfig, null)
+            }
+        }
+
+    @Test
+    fun `conditional apply revalidates session before teardown and keeps backend running`() =
+        runTest {
+            val identity =
+                network.columba.app.data.db.entity.LocalIdentityEntity(
+                    identityHash = "aabbccdd",
+                    displayName = "Test",
+                    destinationHash = "11223344",
+                    filePath = "",
+                    createdTimestamp = 0L,
+                    lastUsedTimestamp = 0L,
+                    isActive = true,
+                )
+            val gate = CompletableDeferred<Unit>()
+            val entered = CompletableDeferred<Unit>()
+            coEvery { identityRepository.getActiveIdentitySync() } returns identity
+            coEvery { identityKeyProvider.getDecryptedKeyData("aabbccdd", any()) } coAnswers {
+                entered.complete(Unit)
+                gate.await()
+                Result.success(ByteArray(64))
+            }
+            var callActive = false
+            val job =
+                async {
+                    manager.applyInterfaceChangesIfAllowed(allow = { !callActive })
+                }
+            runCurrent()
+            entered.await()
+            callActive = true
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            val outcome = job.await()
+
+            assertEquals(InterfaceConfigManager.GuardedApplyOutcome.SKIPPED, outcome)
+            coVerify(exactly = 0) { rnsCore.shutdown() }
+            coVerify(exactly = 0) { rnsCore.initialize(any()) }
+            coVerify(exactly = 0) { settingsRepository.saveIsSharedInstance(any()) }
+            assertNextManagersStartedOnce()
         }
 
     @Test

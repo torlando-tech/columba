@@ -56,31 +56,27 @@ internal object NativeInterfaceFactory {
 
     private val appliedOrderLock = Any()
 
-    /** Actual configured-interface priority order for running/pending accepted interfaces. */
-    private var appliedOrder: List<String> = emptyList()
+    /**
+     * Configured priority order captured from syncInterfaces. It is deliberately
+     * independent of individual interface lifecycle transitions (RNode reconnect,
+     * recovery, stop/start) so a warm initialize() with unchanged config never
+     * sees a manufactured order conflict.
+     */
+    private var configuredOrder: List<String> = emptyList()
+
+    /** Desired configurations by name, independent of running/pending state. */
+    private val configuredConfigs = java.util.concurrent.ConcurrentHashMap<String, InterfaceConfig>()
 
     internal fun currentAppliedInterfaces(): List<InterfaceConfig> =
         synchronized(appliedOrderLock) {
-            appliedOrder.mapNotNull { name ->
+            configuredOrder.mapNotNull { name ->
                 runningConfigs[name] ?: pendingAsyncConfigs[name]
             }
         }
 
     private fun recordAppliedName(name: String) {
         synchronized(appliedOrderLock) {
-            if (name !in appliedOrder) appliedOrder = appliedOrder + name
-        }
-    }
-
-    private fun removeAppliedName(name: String) {
-        synchronized(appliedOrderLock) {
-            appliedOrder = appliedOrder.filterNot { it == name }
-        }
-    }
-
-    private fun alignAppliedOrder(names: List<String>) {
-        synchronized(appliedOrderLock) {
-            appliedOrder = names.filter { it in appliedOrder }
+            if (name !in configuredOrder) configuredOrder = configuredOrder + name
         }
     }
 
@@ -90,7 +86,6 @@ internal object NativeInterfaceFactory {
     ) {
         if (currentGeneration(name) != gen) return
         pendingAsyncConfigs.remove(name)
-        removeAppliedName(name)
     }
 
     /**
@@ -169,6 +164,11 @@ internal object NativeInterfaceFactory {
         val desiredNames = desiredEnabled.map { it.name }.toSet()
         val runningNames = runningInterfaces.keys.toSet()
         val managedNames = runningNames + pendingAsyncConfigs.keys.toSet()
+        synchronized(appliedOrderLock) {
+            configuredOrder = desiredEnabled.map { it.name }
+        }
+        configuredConfigs.keys.filter { it !in desiredNames }.forEach { configuredConfigs.remove(it) }
+        desiredEnabled.forEach { configuredConfigs[it.name] = it }
 
         // Stop removed interfaces (including accepted-but-not-registered async
         // starts so a pending RNode/BLE cannot revive a disabled/deleted row).
@@ -225,10 +225,6 @@ internal object NativeInterfaceFactory {
             }
         }
 
-        // Restarts append the new interface at the end of appliedOrder; align to
-        // the desired priority order so a later warm initialize sees equivalence.
-        alignAppliedOrder(desiredEnabled.map { it.name })
-
         Log.d(
             TAG,
             "Sync complete: ${runningInterfaces.size} running (stopped ${(managedNames - desiredNames).size}, started $startedCount)",
@@ -264,7 +260,8 @@ internal object NativeInterfaceFactory {
         }
         runningConfigs.clear()
         pendingAsyncConfigs.clear()
-        synchronized(appliedOrderLock) { appliedOrder = emptyList() }
+        configuredConfigs.clear()
+        synchronized(appliedOrderLock) { configuredOrder = emptyList() }
     }
 
     /**
@@ -488,8 +485,8 @@ internal object NativeInterfaceFactory {
                 hostBridge = rnodeHostBridge,
                 scope = scope,
                 onRegisterAndTrack = { name, iface -> registerAndTrack(name, iface, config, gen) },
-                onMonitorLifecycle = ::monitorRNodeLifecycle,
-                onEnsureRecovery = ::ensureRNodeRecovery,
+                onMonitorLifecycle = { config, iface -> monitorRNodeLifecycle(config, iface, gen) },
+                onEnsureRecovery = { config -> ensureRNodeRecovery(config, gen) },
             )
         }
     }
@@ -507,7 +504,6 @@ internal object NativeInterfaceFactory {
         runningSignatures.remove(name)
         runningConfigs.remove(name)
         pendingAsyncConfigs.remove(name)
-        removeAppliedName(name)
         onlineObservers.remove(name)?.cancel()
         if (iface == null) return
         try {
@@ -548,6 +544,7 @@ internal object NativeInterfaceFactory {
     private fun monitorRNodeLifecycle(
         config: InterfaceConfig.RNode,
         iface: network.reticulum.interfaces.rnode.RNodeInterface,
+        gen: Long,
     ) {
         RNodeRecoveryHelper.monitorLifecycle(
             config = config,
@@ -555,11 +552,21 @@ internal object NativeInterfaceFactory {
             scope = scope,
             runningInterfaces = runningInterfaces,
             onNotifyListeners = ::notifyListeners,
-            onEnsureRecovery = ::ensureRNodeRecovery,
+            onEnsureRecovery = { config -> ensureRNodeRecovery(config, gen) },
         )
     }
 
-    private fun ensureRNodeRecovery(config: InterfaceConfig.RNode) {
+    private fun ensureRNodeRecovery(
+        config: InterfaceConfig.RNode,
+        gen: Long,
+    ) {
+        if (currentGeneration(config.name) != gen || configuredConfigs[config.name] != config) {
+            Log.i(
+                TAG,
+                "RNode recovery for ${config.name} superseded (gen $gen -> ${currentGeneration(config.name)}); ignoring obsolete failure",
+            )
+            return
+        }
         RNodeRecoveryHelper.ensureRecovery(
             config = config,
             scope = scope,
@@ -567,6 +574,7 @@ internal object NativeInterfaceFactory {
             runningInterfaces = runningInterfaces,
             onStopInterface = ::stopInterface,
             onStartInterface = ::startInterface,
+            isStillDesired = { configuredConfigs[config.name] == config },
         )
     }
 

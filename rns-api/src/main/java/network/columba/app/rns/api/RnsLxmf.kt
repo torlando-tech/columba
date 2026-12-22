@@ -110,6 +110,17 @@ interface RnsLxmf {
     /** Ephemeral per-Resource progress. Unsupported backends emit nothing. */
     fun observeTransferProgress(): Flow<TransferProgressUpdate> = emptyFlow()
 
+    /**
+     * One-shot probe for in-flight direct LXMF Resource transfers and queued
+     * delivery work. A configuration restart must not interrupt these sessions.
+     *
+     * Failure means safety cannot be established (unknown/unsupported probe);
+     * callers must treat it as active and defer destructive teardown rather
+     * than assuming idle.
+     */
+    suspend fun hasActiveTransfers(): Result<Boolean> =
+        Result.failure(RnsException(RnsError.FeatureUnsupported("lxmf.activeTransfers")))
+
     // ==================== LXMF identity access ====================
 
     /**

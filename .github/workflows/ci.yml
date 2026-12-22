@@ -942,12 +942,14 @@ jobs:
 
   kotlin-r8-reflection-verification:
     name: Verify Kotlin Backend Reflection Keeps (R8)
-    # Builds the minified kotlinBackend RELEASE APK and asserts, against R8's
-    # mapping.txt, that the private LXMF-kt/reticulum-kt field names read by
-    # NativeRnsBackendImpl.hasActiveLxmfResourceWork() via getDeclaredField keep
-    # their names. The pythonBackend gate above cannot cover this: :rns-backend-kt
-    # is wired only into the kotlinBackend flavor (rns-host/build.gradle.kts), so
-    # the probe code and its reflected fields never appear in that APK's mapping.
+    # Builds the minified kotlinBackend RELEASE APK and asserts, against the
+    # release DEX (via dexdump), that the private LXMF-kt/reticulum-kt field
+    # names read by NativeRnsBackendImpl.hasActiveLxmfResourceWork() via
+    # getDeclaredField survive minification. mapping.txt cannot be used here:
+    # R8 never enumerates reflection-only fields in it (no code reference it can
+    # see), even when the -keepclassmembers rules keep them in the DEX. The
+    # pythonBackend gate above cannot cover this: :rns-backend-kt is wired only
+    # into the kotlinBackend flavor (rns-host/build.gradle.kts).
     needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -979,11 +981,10 @@ jobs:
         timeout-minutes: 40
         run: ./gradlew :app:assembleNoSentryKotlinBackendRelease --stacktrace --max-workers=2
 
-      - name: Assert reflection-read field names survived R8
+      - name: Assert reflection-read field names survived R8 (release DEX)
         run: |
-          python3 scripts/assert_bridges_kept.py \
-            app/build/outputs/mapping/noSentryKotlinBackendRelease/mapping.txt \
-            --profile kotlin
+          apk=$(find app/build/outputs/apk/noSentryKotlinBackend/release -name '*.apk' -print -quit)
+          python3 scripts/assert_bridges_kept.py --profile kotlin --apk "$apk"
 
       - name: Upload R8 mapping file
         # Only on failure — the mapping is only useful for debugging a gate

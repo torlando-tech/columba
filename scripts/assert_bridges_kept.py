@@ -1,32 +1,44 @@
 #!/usr/bin/env python3
 """Assert reflectively-consumed members survived R8 minification.
 
-R8's mapping.txt is the authoritative rename table; this reads it and fails
-the build if a member that code resolves *by name* was renamed or stripped.
-Two profiles, selected with --profile:
+R8's mapping.txt is the authoritative rename table for members that code
+references directly. This gate fails the build if a member resolved *by name*
+was renamed or stripped. Two profiles, selected with --profile:
 
-python (default) — the Chaquopy Python<->Kotlin bridge surface. Chaquopy
-    resolves bridge classes/methods by name from Python, so obfuscation
-    silently breaks the pythonBackend release at runtime. Asserts bridge
-    classes un-renamed (@ReflectivelyKept), host-bridge methods Python calls
-    un-renamed, and callback SAM (`onEvent`) implementations alive.
+python (default) — the Chaquopy Python<->Kotlin bridge surface, checked against
+    mapping.txt. Chaquopy resolves bridge classes/methods by name from Python,
+    so obfuscation silently breaks the pythonBackend release at runtime. These
+    members are referenced by kept code, so mapping.txt enumerates them and an
+    identity mapping proves they survived. Asserts bridge classes un-renamed
+    (@ReflectivelyKept), host-bridge methods Python calls un-renamed, and
+    callback SAM (`onEvent`) implementations alive.
     Mapping source: :app:assembleNoSentryPythonBackendRelease.
 
 kotlin — the private LXMF-kt / reticulum-kt field names that
-    NativeRnsBackendImpl.hasActiveLxmfResourceWork() probes via
-    getDeclaredField. Only the kotlinBackend flavor packages that code
-    (:rns-backend-kt wiring in rns-host/build.gradle.kts), so the python
-    profile's mapping cannot cover it. Only field *names* are asserted, not
-    class names: the probe reflects on `instance.javaClass`, so R8 may rename
-    the classes harmlessly. Mapping source:
-    :app:assembleNoSentryKotlinBackendRelease.
+    NativeRnsBackendImpl.hasActiveLxmfResourceWork() probes via getDeclaredField,
+    checked against the release DEX with dexdump (NOT mapping.txt). These fields
+    are reflection-only: R8 never lists them in mapping.txt (there is no code
+    reference it can see), even when the -keepclassmembers rules keep them in the
+    DEX. The DEX is the only ground truth, so this profile unzips classes*.dex
+    and asserts each field name is a real field entry. Only field *names* are
+    asserted, not class names: the probe reflects on `instance.javaClass`, so R8
+    may rename the classes harmlessly.
+    APK source: :app:assembleNoSentryKotlinBackendRelease.
 
-Usage: assert_bridges_kept.py <path-to-mapping.txt> [--profile python|kotlin]
+Usage:
+    assert_bridges_kept.py <mapping.txt> --profile python
+    assert_bridges_kept.py --profile kotlin --apk <release.apk>
 Exit: 0 = all kept, 1 = something obfuscated, 2 = usage/IO error.
 """
 import argparse
+import glob
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 
 # Every bridge class Chaquopy touches must keep its name (proves @ReflectivelyKept fired).
@@ -80,12 +92,13 @@ SAM_PATTERNS = {
 
 # Field names NativeRnsBackendImpl.hasActiveLxmfResourceWork() probes via
 # getDeclaredField — kotlinBackend flavor only (:rns-backend-kt is not on the
-# pythonBackend classpath, so the python profile's mapping cannot see this
-# code). Kept by the -keepclassmembers rules in app/proguard-rules.pro; this
-# is the regression gate that proves R8 honored them (a probe miss degrades
-# to "unknown work" and silently defers restarts). Class names are
-# deliberately NOT asserted: the probe reflects on `instance.javaClass`, so
-# R8 renaming LXMRouter/Link itself is harmless.
+# pythonBackend classpath, so the python profile cannot cover this code). Kept by
+# the -keepclassmembers rules in app/proguard-rules.pro; this is the regression
+# gate that proves R8 honored them (a probe miss degrades to "unknown work" and
+# silently defers restarts). Verified against the release DEX, not mapping.txt:
+# R8 never enumerates reflection-only fields there. Class names are deliberately
+# NOT asserted: the probe reflects on `instance.javaClass`, so R8 renaming
+# LXMRouter/Link itself is harmless.
 REFLECTION_FIELD_KEEPS = {
     "network.reticulum.lxmf.LXMRouter": [
         "pendingInbound",
@@ -130,23 +143,6 @@ def kept_method_names(members):
     return kept
 
 
-def kept_field_names(members):
-    """Field names in a class block that R8 left un-renamed (mapped == original).
-
-    Field lines carry no parentheses — that is what kept_method_names keys on;
-    the format is `type name -> mapped`.
-    """
-    kept = set()
-    for ln in members:
-        if " -> " not in ln or "(" in ln:
-            continue  # method or non-member line
-        left, mapped = ln.rsplit(" -> ", 1)
-        name = left.split()[-1].split(".")[-1]
-        if name == mapped.strip():
-            kept.add(name)
-    return kept
-
-
 def check_python_profile(blocks, lines):
     """Chaquopy bridge surface: classes un-renamed, Python-called methods kept, SAMs alive."""
     failures = []
@@ -176,30 +172,126 @@ def check_python_profile(blocks, lines):
     return failures
 
 
-def check_kotlin_profile(blocks):
-    """kotlinBackend probe fields: names must survive for getDeclaredField lookups.
+# --- DEX parsing (kotlin profile) -----------------------------------------
+#
+# R8's mapping.txt never lists reflection-only fields, even when the
+# -keepclassmembers rules keep them in the DEX — there is no code reference R8
+# can see to associate the field with a rename. The DEX is the only ground
+# truth for the kotlin profile, so we dexdump the release APK's classes*.dex
+# and assert each probe field name is a real field entry.
+#
+# dexdump -n (no debug info) output, per class:
+#
+#     Instance fields   -
+#       #0              : (in Lnetwork/reticulum/link/Link;)
+#         name          : 'incomingResources'
+#         type          : 'Ljava/util/List;'
+#         access        : 0x0012 (PRIVATE FINAL)
+#     ...
+#     Virtual methods   -
+#       #0              : (in Lnetwork/reticulum/link/Link;)
+#         name          : 'connect'
+#         type          : '()V'
+#
+# Field names are single-quoted under "Static/Instance fields" section headers.
+# Reflection string literals only ever appear as double-quoted const-string
+# operands under -d (which we never pass), and method names live under
+# "Direct/Virtual methods" — so a single-quoted name line inside a field
+# section is unambiguously a field.
 
-    Class names are deliberately not asserted — the probe reflects on
-    `instance.javaClass`, so R8 renaming LXMRouter/Link itself is harmless.
+_FIELD_SECTION_RE = re.compile(r"^\s*(?:Static|Instance) fields\b")
+_METHOD_SECTION_RE = re.compile(r"^\s*(?:Direct|Virtual) methods\b")
+_DEX_FIELD_NAME_RE = re.compile(r"name\s*:\s*'([^']+)'")
+
+
+def parse_dex_field_names(lines):
+    """Field names from a dexdump listing, collected only inside field sections."""
+    names = set()
+    in_fields = False
+    for line in lines:
+        if _FIELD_SECTION_RE.match(line):
+            in_fields = True
+            continue
+        if _METHOD_SECTION_RE.match(line):
+            in_fields = False
+            continue
+        if in_fields:
+            m = _DEX_FIELD_NAME_RE.search(line)
+            if m:
+                names.add(m.group(1))
+    return names
+
+
+def find_dexdump():
+    """Locate dexdump: newest build-tools under ANDROID_HOME/ANDROID_SDK_ROOT, else PATH."""
+    candidates = []
+    for env_var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        root = os.environ.get(env_var)
+        if root:
+            candidates.extend(glob.glob(os.path.join(root, "build-tools", "*", "dexdump")))
+    if candidates:
+        return sorted(candidates, reverse=True)[0]
+    return shutil.which("dexdump")
+
+
+def collect_dex_field_names(apk_path, dexdump):
+    """Union of field names across every classes*.dex in the APK.
+
+    Returns (names, error_or_None). dexdump stdout is streamed line-by-line:
+    real release APKs are multi-dex and the dump is large, so it is never
+    buffered whole in memory.
+    """
+    names = set()
+    try:
+        with zipfile.ZipFile(apk_path) as zf:
+            dex_entries = [n for n in zf.namelist() if re.fullmatch(r"classes\d*\.dex", n)]
+            if not dex_entries:
+                return set(), f"no classes*.dex entries in {apk_path}"
+            with tempfile.TemporaryDirectory() as tmp:
+                for entry in dex_entries:
+                    zf.extract(entry, tmp)
+                    dex_path = os.path.join(tmp, entry)
+                    proc = subprocess.Popen(
+                        [dexdump, "-n", dex_path],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                    )
+                    names |= parse_dex_field_names(proc.stdout)
+                    returncode = proc.wait()
+                    if proc.stdout:
+                        proc.stdout.close()
+                    if returncode != 0:
+                        return set(), f"dexdump exited {returncode} on {entry}"
+    except zipfile.BadZipFile:
+        return set(), f"{apk_path} is not a valid APK (bad zip)"
+    except OSError as exc:
+        return set(), f"cannot run dexdump at {dexdump}: {exc}"
+    return names, None
+
+
+def check_kotlin_profile(dex_field_names):
+    """kotlinBackend probe fields: each name must be a real field in the release DEX.
+
+    mapping.txt cannot be used here — R8 never lists reflection-only fields in
+    it, even when the -keepclassmembers rules keep them in the DEX. Class names
+    are deliberately not asserted: the probe reflects on `instance.javaClass`, so
+    R8 renaming LXMRouter/Link itself is harmless, and the probe field names are
+    unique across the DEX.
     """
     failures = []
-
     for cls, fields in REFLECTION_FIELD_KEEPS.items():
-        b = blocks.get(cls)
-        if b is None:
-            failures.append(
-                f"class stripped entirely (not in mapping): {cls}  "
-                "(the kotlinBackend probe reflects into it — check the flavor wiring)",
-            )
-            continue
-        missing = sorted(set(fields) - kept_field_names(b["members"]))
-        if missing:
-            failures.append(
-                f"fields renamed/stripped on {cls}: {missing}  "
-                "(the -keepclassmembers rules in app/proguard-rules.pro must hold their "
-                "names — NativeRnsBackendImpl reads them via getDeclaredField)",
-            )
-
+        for field in fields:
+            if field not in dex_field_names:
+                failures.append(
+                    f"reflection-read field '{field}' of {cls} is missing from the "
+                    "release DEX (R8 stripped or renamed it)"
+                )
+    if failures:
+        failures.append(
+            "getDeclaredField would throw NoSuchFieldException at runtime; the "
+            "-keepclassmembers rules in app/proguard-rules.pro must hold these names."
+        )
     return failures
 
 
@@ -208,33 +300,59 @@ def main():
         prog="assert_bridges_kept.py",
         description="Assert reflectively-consumed members survived R8 minification.",
     )
-    parser.add_argument("mapping", help="path to R8 mapping.txt from a built release APK")
+    parser.add_argument(
+        "mapping",
+        nargs="?",
+        help="path to R8 mapping.txt (required for --profile python, ignored for kotlin)",
+    )
     parser.add_argument(
         "--profile",
         choices=PROFILES,
         default="python",
         help=(
-            "python: Chaquopy bridge classes/methods (pythonBackend APK); "
-            "kotlin: reflection-read LXMF-kt/Link field names (kotlinBackend APK)"
+            "python: Chaquopy bridge classes/methods via mapping.txt (pythonBackend); "
+            "kotlin: reflection-read LXMF-kt/Link field names via the release DEX (kotlinBackend)"
         ),
     )
+    parser.add_argument(
+        "--apk",
+        help="path to the release APK to dexdump (required for --profile kotlin)",
+    )
     args = parser.parse_args()
-    path = Path(args.mapping)
-    if not path.exists():
-        print(f"ERROR: mapping not found: {path}", file=sys.stderr)
-        sys.exit(2)
-
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    blocks = parse_blocks(lines)
 
     if args.profile == "kotlin":
-        failures = check_kotlin_profile(blocks)
-        ok = "✓ R8 kept all kotlinBackend reflection-read field names un-renamed."
+        if not args.apk:
+            parser.error("--profile kotlin requires --apk <release.apk>")
+        apk_path = Path(args.apk)
+        if not apk_path.is_file():
+            print(f"ERROR: APK not found: {apk_path}", file=sys.stderr)
+            sys.exit(2)
+        dexdump = find_dexdump()
+        if dexdump is None:
+            print(
+                "ERROR: dexdump not found (set ANDROID_HOME/ANDROID_SDK_ROOT or put dexdump on PATH)",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        dex_field_names, err = collect_dex_field_names(apk_path, dexdump)
+        if err is not None:
+            print(f"ERROR: {err}", file=sys.stderr)
+            sys.exit(2)
+        failures = check_kotlin_profile(dex_field_names)
+        ok = "✓ R8 kept all kotlinBackend reflection-read field names in the release DEX."
         hint = (
             "NativeRnsBackendImpl.hasActiveLxmfResourceWork resolves these field names "
-            "via getDeclaredField; renaming breaks the kotlinBackend release at runtime."
+            "via getDeclaredField; a missing field breaks the kotlinBackend release at runtime."
         )
     else:
+        if not args.mapping:
+            parser.error("--profile python requires the mapping.txt path")
+        path = Path(args.mapping)
+        if not path.is_file():
+            print(f"ERROR: mapping not found: {path}", file=sys.stderr)
+            sys.exit(2)
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        blocks = parse_blocks(lines)
         failures = check_python_profile(blocks, lines)
         ok = "✓ R8 kept all Python<->Kotlin bridge classes/methods un-renamed."
         hint = "Chaquopy calls these by name; renaming breaks the pythonBackend release at runtime."

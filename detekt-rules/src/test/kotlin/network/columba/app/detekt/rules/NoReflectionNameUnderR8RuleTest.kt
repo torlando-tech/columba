@@ -126,6 +126,20 @@ class NoReflectionNameUnderR8RuleTest {
     }
 
     @Test
+    fun `flags a template comparison method inside a log argument`() {
+        // A qualified comparison (`.equals(...)`) consumes the template; the log
+        // argument is the boolean result, not diagnostic message text.
+        val source =
+            """
+            import android.util.Log
+            fun f(x: Any) {
+                Log.d("TAG", "${'$'}{x::class.simpleName}".equals("Foo"))
+            }
+            """.trimIndent()
+        assertEquals(1, findingsFor(source).size)
+    }
+
+    @Test
     fun `flags a template compared inside a log argument`() {
         // The argument is a comparison, not a message template; the name is used
         // in a semantic comparison, so the cosmetic-message exception must not

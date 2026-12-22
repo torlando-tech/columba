@@ -307,6 +307,22 @@ class WorkerLifecycleTests(unittest.TestCase):
                 vm.spawn_worker("noSentry-python-debug", 47555, 1, 48)
         self.assertEqual(process.stdin.written, ["QUIT\n"])
 
+    def test_worker_popen_failure_removes_temporary_config_dir(self):
+        arm = "test-launch-arm"
+        with mock.patch.object(vm.subprocess, "Popen", side_effect=OSError("spawn failed")):
+            with self.assertRaisesRegex(OSError, "spawn failed"):
+                vm.spawn_worker(arm, 47555, 1, 48)
+        self.assertEqual(list(Path("/tmp").glob(f"columba-18-{arm}-*")), [])
+        Path(f"/tmp/columba-18-{arm}.worker.log").unlink(missing_ok=True)
+
+    def test_worker_log_open_failure_removes_temporary_config_dir(self):
+        arm = "test-log-arm"
+        with mock.patch.object(Path, "open", side_effect=OSError("log open failed")):
+            with self.assertRaisesRegex(OSError, "log open failed"):
+                vm.spawn_worker(arm, 47555, 1, 48)
+        self.assertEqual(list(Path("/tmp").glob(f"columba-18-{arm}-*")), [])
+        Path(f"/tmp/columba-18-{arm}.worker.log").unlink(missing_ok=True)
+
     def test_worker_startup_failure_removes_temporary_config_dir(self):
         arm = "test-fail-arm"
         process = self.FakeProcess([

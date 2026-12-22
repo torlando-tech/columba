@@ -490,13 +490,19 @@ def spawn_worker(
     # its own temporary configdir and teardown removes it after the worker stops.
     configdir = Path(tempfile.mkdtemp(prefix=f"columba-18-{arm}-"))
     worker_log = Path(f"/tmp/columba-18-{arm}.worker.log")
-    process = subprocess.Popen(
-        [str(PY), str(WORKER), "--port", str(port), "--seed", str(seed),
-         "--peers", str(peers), "--configdir", str(configdir)],
-        cwd=SCRIPT_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=worker_log.open("w"), text=True, bufsize=1,
-    )
+    process: Any = None
     try:
+        # Open the log, launch the child, and read startup replies inside one
+        # cleanup scope: a failure at any step kills the child (if launched) and
+        # removes the temporary folder instead of leaving it behind.
+        with worker_log.open("w") as log_handle:
+            process = subprocess.Popen(
+                [str(PY), str(WORKER), "--port", str(port), "--seed", str(seed),
+                 "--peers", str(peers), "--configdir", str(configdir)],
+                cwd=SCRIPT_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=log_handle, text=True, bufsize=1,
+            )
+
         def read_stage(stage: str) -> dict[str, Any]:
             line = process.stdout.readline()
             if not line.strip():
@@ -511,7 +517,8 @@ def spawn_worker(
     except Exception:
         # The child exists now: kill it on any startup/warmup failure so a dead
         # worker never survives while the caller's cleanup scope owns nothing.
-        terminate_worker(process, process.stdin)
+        if process is not None:
+            terminate_worker(process, process.stdin)
         shutil.rmtree(configdir, ignore_errors=True)
         raise
     return process, process.stdin, process.stdout, peers, configdir

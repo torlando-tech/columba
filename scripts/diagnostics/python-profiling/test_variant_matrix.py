@@ -1,0 +1,521 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import device_collect as dc
+import summarize_variant_matrix as summary
+import variant_matrix as vm
+
+SERIAL = "emulator-5554"
+
+
+class FakeAdb:
+    """Fake device client recording commands; no real adb process is touched."""
+
+    def __init__(self, package="network.columba.app", props=None, installed=None,
+                 marker=False, running=False, logtext="", uid="10123"):
+        self.package = package
+        self.serial = None
+        self.root_mode = False
+        self.props = props or {"ro.kernel.qemu": "1", "ro.build.type": "userdebug"}
+        self.installed = installed or {}
+        self.marker = marker
+        self.running = running
+        self.logtext = logtext
+        self.uid = uid
+        self.calls = []
+
+    def shell(self, command, timeout=60.0):
+        self.calls.append(("shell", command))
+        if command.startswith("getprop "):
+            return self.props.get(command.split(" ", 1)[1], "")
+        return ""
+
+    def run_as(self, command, timeout=60.0):
+        self.calls.append(("run_as", command))
+        return ""
+
+    def allow(self, command, *, run_as=False, timeout=60.0):
+        self.calls.append(("allow", command, run_as))
+        if command == "id -u":
+            return self.uid
+        if command.startswith("pm path "):
+            package = command.split()[2]
+            return "package:/data/app/x.apk" if self.installed.get(package) else ""
+        if command.startswith("test -f "):
+            return "lab-owned" if self.marker else ""
+        if command.startswith("logcat"):
+            return self.logtext
+        if command.startswith("pidof "):
+            target = command.split()[1]
+            if self.running and target == self.package:
+                return "1234"
+            if self.running and target == self.package + ":reticulum":
+                return "5678"
+            return ""
+        if command.startswith("ps -A"):
+            return ""
+        return ""
+
+
+def fake_result(returncode=0, stdout="", stderr=""):
+    return mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+class GuardTests(unittest.TestCase):
+    def test_requires_explicit_serial(self):
+        adb = FakeAdb()
+        for serial in (None, ""):
+            with self.assertRaisesRegex(dc.DeviceError, "explicit emulator serial"):
+                vm.require_disposable_target(adb, serial, True)
+        self.assertEqual(adb.calls, [])
+
+    def test_requires_destructive_opt_in(self):
+        adb = FakeAdb()
+        with self.assertRaisesRegex(dc.DeviceError, "allow-destructive-provisioning"):
+            vm.require_disposable_target(adb, SERIAL, False)
+        self.assertEqual(adb.calls, [])
+
+    def test_accepts_selected_userdebug_emulator_with_opt_in(self):
+        adb = FakeAdb()
+        vm.require_disposable_target(adb, SERIAL, True)
+        self.assertEqual(adb.calls, [
+            ("shell", "getprop ro.kernel.qemu"),
+            ("shell", "getprop ro.build.type"),
+        ])
+
+    def test_rejects_phone_and_non_userdebug_build(self):
+        phone = FakeAdb(props={"ro.kernel.qemu": "0", "ro.build.type": "userdebug"})
+        with self.assertRaisesRegex(dc.DeviceError, "disposable userdebug emulator"):
+            vm.require_disposable_target(phone, SERIAL, True)
+        user = FakeAdb(props={"ro.kernel.qemu": "1", "ro.build.type": "user"})
+        with self.assertRaisesRegex(dc.DeviceError, "disposable userdebug emulator"):
+            vm.require_disposable_target(user, SERIAL, True)
+
+
+class TargetProtectionTests(unittest.TestCase):
+    def setUp(self):
+        self._serial, self._allow = vm.ADB_SERIAL, vm.ALLOW_DESTRUCTIVE_PROVISION
+        vm.ADB_SERIAL, vm.ALLOW_DESTRUCTIVE_PROVISION = SERIAL, True
+
+    def tearDown(self):
+        vm.ADB_SERIAL, vm.ALLOW_DESTRUCTIVE_PROVISION = self._serial, self._allow
+
+    def test_populated_emulator_rejected_without_modification(self):
+        package = "network.columba.app"
+        adb = FakeAdb(package=package, installed={package: True}, marker=False)
+        slot = {}
+        with mock.patch.object(vm.subprocess, "run") as run:
+            with self.assertRaisesRegex(dc.DeviceError, "refusing to uninstall"):
+                vm.provision(adb, package, Path("/tmp/arm.apk"), 47556, slot)
+            run.assert_not_called()
+        self.assertFalse(slot.get("installed") or slot.get("mapped"))
+
+    def test_foreign_install_refused_before_delete(self):
+        package = "network.columba.app"
+        adb = FakeAdb(installed={package: True}, marker=False)
+        with mock.patch.object(vm.subprocess, "run") as run:
+            with self.assertRaisesRegex(dc.DeviceError, "harness lab marker"):
+                vm.guarded_uninstall(adb, package)
+            run.assert_not_called()
+
+    def test_harness_owned_install_uninstalled_with_selected_serial(self):
+        package = "network.columba.app"
+        adb = FakeAdb(installed={package: True}, marker=True)
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            if "uninstall" in argv:
+                adb.installed[argv[-1]] = False
+            return fake_result()
+
+        with mock.patch.object(vm.subprocess, "run", side_effect=fake_run):
+            self.assertTrue(vm.guarded_uninstall(adb, package))
+        self.assertEqual(calls, [["adb", "-s", SERIAL, "uninstall", package]])
+
+    def test_absent_package_skips_uninstall(self):
+        adb = FakeAdb(installed={})
+        with mock.patch.object(vm.subprocess, "run") as run:
+            self.assertFalse(vm.guarded_uninstall(adb, "network.columba.app"))
+            run.assert_not_called()
+
+
+class CleanupTests(unittest.TestCase):
+    def setUp(self):
+        self._serial = vm.ADB_SERIAL
+        vm.ADB_SERIAL = SERIAL
+
+    def tearDown(self):
+        vm.ADB_SERIAL = self._serial
+
+    def test_stop_arm_uses_shell_force_stop_and_verified_commands(self):
+        package = "network.columba.app"
+        adb = FakeAdb(package=package, running=False)
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            return fake_result(stdout="")
+
+        with mock.patch.object(vm.subprocess, "run", side_effect=fake_run):
+            vm.stop_arm(adb, package, 47555, verify_timeout=0.2)
+        self.assertEqual(calls, [
+            ["adb", "-s", SERIAL, "shell", "am", "force-stop", package],
+            ["adb", "-s", SERIAL, "reverse", "--remove", "tcp:47555"],
+            ["adb", "-s", SERIAL, "reverse", "--list"],
+        ])
+        # No bare `adb am force-stop` command anywhere.
+        self.assertTrue(all("shell" in argv for argv in calls[:1]))
+        self.assertFalse(any(argv[1] == "am" for argv in calls))
+
+    def test_force_stop_failure_with_lingering_processes_raises(self):
+        package = "network.columba.app"
+        adb = FakeAdb(package=package, running=True)
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            if "force-stop" in argv:
+                return fake_result(returncode=1, stderr="Error: unknown command")
+            return fake_result(stdout="")
+
+        with mock.patch.object(vm.subprocess, "run", side_effect=fake_run):
+            with self.assertRaisesRegex(dc.DeviceError, "processes still running"):
+                vm.stop_arm(adb, package, 47555, verify_timeout=0.05)
+
+    def test_force_stop_failure_on_installed_package_raises_even_if_idle(self):
+        package = "network.columba.app"
+        adb = FakeAdb(package=package, running=False, installed={package: True})
+        with mock.patch.object(vm.subprocess, "run",
+                               side_effect=lambda argv, **kw: fake_result(1, stderr="bad")):
+            with self.assertRaisesRegex(dc.DeviceError, "force-stop failed"):
+                vm.stop_arm(adb, package, 47555, verify_timeout=0.05)
+
+    def test_stale_reverse_mapping_raises(self):
+        package = "network.columba.app"
+        adb = FakeAdb(package=package, running=False)
+        with mock.patch.object(vm.subprocess, "run",
+                               side_effect=lambda argv, **kw: fake_result(
+                                   stdout="UsbDevice[transport_id:1] tcp:47555 tcp:47555\n")):
+            with self.assertRaisesRegex(dc.DeviceError, "still present"):
+                vm.stop_arm(adb, package, 47555, verify_timeout=0.05)
+
+    def test_teardown_slot_targets_only_its_own_arm_pair(self):
+        slots = [
+            {"adb": FakeAdb(package="network.columba.app.debug"),
+             "package": "network.columba.app.debug", "port": 47555,
+             "installed": True, "mapped": True, "provisioned": True},
+            {"adb": FakeAdb(package="network.columba.app"),
+             "package": "network.columba.app", "port": 47556,
+             "installed": True, "mapped": True, "provisioned": True},
+        ]
+        with mock.patch.object(vm, "stop_arm") as stop, \
+                mock.patch.object(vm, "guarded_uninstall") as uninstall:
+            for slot in reversed(slots):
+                self.assertEqual(vm.teardown_slot(slot), [])
+            self.assertEqual(stop.call_args_list, [
+                mock.call(slots[1]["adb"], "network.columba.app", 47556),
+                mock.call(slots[0]["adb"], "network.columba.app.debug", 47555),
+            ])
+            uninstall.assert_not_called()
+
+    def test_partial_provisioning_cleanup_stops_and_guarded_uninstalls(self):
+        adb = FakeAdb(package="network.columba.app")
+        slot = {"adb": adb, "package": "network.columba.app", "port": 47556,
+                "installed": True, "mapped": True, "provisioned": False}
+        with mock.patch.object(vm, "stop_arm") as stop, \
+                mock.patch.object(vm, "guarded_uninstall") as uninstall:
+            self.assertEqual(vm.teardown_slot(slot), [])
+            stop.assert_called_once_with(adb, "network.columba.app", 47556)
+            uninstall.assert_called_once_with(adb, "network.columba.app")
+
+    def test_rejected_target_slot_does_no_modification(self):
+        slot = {"adb": FakeAdb(), "package": "network.columba.app", "port": 47556,
+                "installed": False, "mapped": False, "provisioned": False}
+        with mock.patch.object(vm, "stop_arm") as stop, \
+                mock.patch.object(vm, "guarded_uninstall") as uninstall:
+            self.assertEqual(vm.teardown_slot(slot), [])
+            stop.assert_not_called()
+            uninstall.assert_not_called()
+
+
+class WorkerLifecycleTests(unittest.TestCase):
+    class FakeStream:
+        def __init__(self, lines):
+            self.lines = list(lines)
+
+        def readline(self):
+            return self.lines.pop(0) if self.lines else ""
+
+    class FakeStdin:
+        def __init__(self, error=None):
+            self.error = error
+            self.written = []
+
+        def write(self, text):
+            if self.error is not None:
+                raise self.error
+            self.written.append(text)
+
+        def flush(self):
+            pass
+
+    class FakeProcess:
+        def __init__(self, lines, poll_rc=None, stdin_error=None, wait_timeouts=None):
+            self.stdout = WorkerLifecycleTests.FakeStream(lines)
+            self.stdin = WorkerLifecycleTests.FakeStdin(stdin_error)
+            self._poll_rc = poll_rc
+            self.killed = False
+            self.waits = 0
+            self._wait_timeouts = list(wait_timeouts or [])
+
+        def poll(self):
+            return self._poll_rc
+
+        def wait(self, timeout=None):
+            self.waits += 1
+            if timeout in self._wait_timeouts:
+                raise subprocess.TimeoutExpired("worker", timeout)
+            return 0
+
+        def kill(self):
+            self.killed = True
+
+    def test_worker_warmup_failure_terminates_child(self):
+        process = self.FakeProcess([
+            json.dumps({"ready": True, "peers": 48}),
+            json.dumps({"warmed": False, "error": "warmup send failed"}),
+        ])
+        with mock.patch.object(vm.subprocess, "Popen", return_value=process):
+            with self.assertRaisesRegex(dc.DeviceError, "worker warmup failed"):
+                vm.spawn_worker("noSentry-python-debug", 47555, 1, 48)
+        self.assertEqual(process.stdin.written, ["QUIT\n"])
+
+    def test_worker_eof_during_warmup_terminates_child(self):
+        process = self.FakeProcess([json.dumps({"ready": True})])
+        with mock.patch.object(vm.subprocess, "Popen", return_value=process):
+            with self.assertRaisesRegex(dc.DeviceError, "exited before warmup reply"):
+                vm.spawn_worker("noSentry-python-debug", 47555, 1, 48)
+        self.assertEqual(process.stdin.written, ["QUIT\n"])
+
+    def test_terminate_worker_tolerates_already_exited_process(self):
+        process = self.FakeProcess([], poll_rc=0)
+        self.assertEqual(vm.terminate_worker(process, process.stdin), [])
+        self.assertEqual(process.stdin.written, [])
+        self.assertEqual(process.killed, False)
+
+    def test_terminate_worker_tolerates_closed_input_pipe(self):
+        process = self.FakeProcess([], poll_rc=None, stdin_error=BrokenPipeError())
+        self.assertEqual(vm.terminate_worker(process, process.stdin), [])
+        self.assertEqual(process.waits, 1)
+
+    def test_terminate_worker_kills_unresponsive_worker(self):
+        process = self.FakeProcess([], poll_rc=None, wait_timeouts=[30.0])
+        self.assertEqual(vm.terminate_worker(process, process.stdin), [])
+        self.assertTrue(process.killed)
+
+
+class WarmupCalibrationTests(unittest.TestCase):
+    def _adb(self, logtext):
+        return FakeAdb(logtext=logtext)
+
+    @staticmethod
+    def _lines(per_destinations):
+        return "\n".join(
+            f"1000.0 1 1 I MessageCollector: Processing announce: destHash={dest}"
+            for dest, count in per_destinations.items() for _ in range(count)
+        )
+
+    def test_uniform_duplicate_lines_calibrate_multiplier(self):
+        destinations = {f"{i:08x}": 2 for i in range(48)}
+        adb = self._adb(self._lines(destinations))
+        self.assertEqual(vm.measure_warmup_multiplier(adb, 48, 1000.0), 2.0)
+        # One logging statement per event calibrates to 1.0.
+        adb = self._adb(self._lines({f"{i:08x}": 1 for i in range(48)}))
+        self.assertEqual(vm.measure_warmup_multiplier(adb, 48, 1000.0), 1.0)
+
+    def test_partial_warmup_coverage_rejected_not_normalized(self):
+        # 48 admitted announces but receipts cover only 24 destinations (48
+        # lines, 2 per dest): would previously yield receipts/warmed = 1.0 or
+        # 0.5-style permissive multipliers. Reject incomplete coverage.
+        destinations = {f"{i:08x}": 2 for i in range(24)}
+        adb = self._adb(self._lines(destinations))
+        with self.assertRaisesRegex(dc.DeviceError, "incomplete warmup coverage"):
+            vm.measure_warmup_multiplier(adb, 48, 1000.0)
+
+    def test_nonuniform_destination_counts_rejected(self):
+        destinations = {f"{i:08x}": 2 for i in range(47)}
+        destinations["deadbeef"] = 1
+        adb = self._adb(self._lines(destinations))
+        with self.assertRaisesRegex(dc.DeviceError, "non-uniform"):
+            vm.measure_warmup_multiplier(adb, 48, 1000.0)
+
+    def test_empty_log_and_zero_warmup_rejected(self):
+        with self.assertRaisesRegex(dc.DeviceError, "zero announces"):
+            vm.measure_warmup_multiplier(FakeAdb(), 0, 1000.0)
+        with self.assertRaisesRegex(dc.DeviceError, "returned nothing"):
+            vm.measure_warmup_multiplier(self._adb(""), 48, 1000.0)
+
+
+class WindowValidationTests(unittest.TestCase):
+    def test_calibrated_duplicate_receipts_are_valid(self):
+        issues = vm.window_issues(
+            "steady", 2.0, 144, 5000, 1, 0.01,
+            receipts=288, distinct=48, expected_distinct=48, reconnect_attempts=0,
+        )
+        self.assertEqual(issues, [])
+
+    def test_one_statement_per_event_kotlin_window_is_valid(self):
+        issues = vm.window_issues(
+            "steady", 1.0, 144, 5000, 1, 0.01,
+            receipts=144, distinct=48, expected_distinct=48, reconnect_attempts=0,
+        )
+        self.assertEqual(issues, [])
+
+    def test_partial_event_loss_is_not_normalized_away(self):
+        issues = vm.window_issues(
+            "steady", 2.0, 144, 5000, 1, 0.01,
+            receipts=144, distinct=24, expected_distinct=48, reconnect_attempts=0,
+        )
+        self.assertIn("event_coverage_differs expected=48 observed=24", issues)
+        self.assertIn("receipt_count_differs expected=288", issues)
+
+    def test_duplicate_receipts_beyond_multiplier_flagged(self):
+        issues = vm.window_issues(
+            "steady", 2.0, 144, 5000, 1, 0.01,
+            receipts=576, distinct=48, expected_distinct=48, reconnect_attempts=0,
+        )
+        self.assertIn("receipt_count_differs expected=288", issues)
+
+    def test_quiet_window_with_receipts_flagged(self):
+        issues = vm.window_issues(
+            "quiet", 2.0, 0, 0, 1, 0.01,
+            receipts=2, distinct=1, expected_distinct=0, reconnect_attempts=0,
+        )
+        self.assertIn("receipt_count_differs expected=0", issues)
+        self.assertIn("event_coverage_differs expected=0 observed=1", issues)
+
+    def test_refusal_window_requires_no_receipts_and_reconnect_marker(self):
+        ok = vm.window_issues(
+            "refusal", 2.0, 0, 0, None, 0.0,
+            receipts=0, distinct=0, expected_distinct=0, reconnect_attempts=2,
+        )
+        self.assertEqual(ok, [])
+        issues = vm.window_issues(
+            "refusal", 2.0, 0, 0, None, 0.0,
+            receipts=4, distinct=0, expected_distinct=0, reconnect_attempts=0,
+        )
+        self.assertIn("refusal_window_should_be_traffic_free", issues)
+        self.assertIn("refusal_not_observed", issues)
+
+    def test_nonpositive_multiplier_raises(self):
+        with self.assertRaisesRegex(dc.DeviceError, "multiplier is not positive"):
+            vm.window_issues(
+                "steady", 0.0, 144, 5000, 1, 0.01,
+                receipts=144, distinct=48, expected_distinct=48, reconnect_attempts=0,
+            )
+
+
+def minimal_window_record(arm="arm", mode="steady", repeat=1, receipts=144,
+                          multiplier=1.0, total_cpu=1.4):
+    interval = {
+        "valid": True,
+        "status": "ok",
+        "issues": [],
+        "elapsed_s": 120.0,
+        "snapshot_skew_s": 0.1,
+        "cpu_s": {"app": total_cpu * 0.7, "service": total_cpu * 0.3,
+                  "total": total_cpu},
+        "db_statements": {"app": 10, "service": 5, "total": 15},
+        "db_execution_ms": {"app": 1.0, "service": 0.5, "total": 1.5},
+        "io_s": {
+            "app": {"write_bytes": 1048576, "read_bytes": 0},
+            "service": {"write_bytes": 0, "read_bytes": 0},
+        },
+        "validity": {
+            "cpu": True, "sql_statements": True, "sql_execution_ms": True,
+            "io_logical": True, "io_storage": True, "events": True,
+        },
+    }
+    return {
+        "arm": arm, "mode": mode, "repeat": repeat,
+        "interval": interval,
+        "logs": {"counts": {"incoming_processing": receipts}},
+        "log_shape": {
+            "lines": 100, "bytes": 2000, "by_severity": {},
+            "bytes_by_severity": {}, "by_category": {},
+            "bytes_by_category": {}, "gc_lines": 3,
+        },
+        "scheduled": 144, "tx_bytes": 5000,
+        "comparison_issues": [], "receipts_per_event": multiplier,
+    }
+
+
+class SummaryTests(unittest.TestCase):
+    def test_missing_window_file_becomes_error_record(self):
+        index = {"arms": ["arm"], "valid": False,
+                 "results": [{"arm": "arm", "mode": "steady", "repeat": 1,
+                              "path": "arm-steady-1.json"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "index.json").write_text(json.dumps(index))
+            rows, loaded_index, _ = summary.load_run(out)
+            self.assertEqual(rows, [{"arm": "arm", "mode": "steady", "repeat": 1,
+                                     "error": "missing_window_file"}])
+            compact_rows = [summary.compact(r) for r in rows if "error" not in r]
+            result = summary.summarize(compact_rows, loaded_index, rows)
+            self.assertEqual(result["arms"]["arm"]["meta"]["errors"], 1)
+            steady = result["arms"]["arm"]["steady"]
+            self.assertEqual(steady["n"], 0)
+            self.assertTrue(steady["insufficient"])
+
+    def test_partial_or_invalid_quiet_pairs_are_flagged(self):
+        rows = [
+            {"arm": "arm", "mode": "steady", "repeat": repeat, "matched": True,
+             "total_cpu_s_min": 6.0 + repeat, "issues": []}
+            for repeat in (1, 2, 3)
+        ] + [
+            {"arm": "arm", "mode": "quiet", "repeat": 1, "matched": True,
+             "total_cpu_s_min": 2.0, "issues": []},
+            {"arm": "arm", "mode": "quiet", "repeat": 2, "matched": False,
+             "total_cpu_s_min": None, "issues": ["receipt_count_differs expected=0"]},
+            {"arm": "arm", "mode": "quiet", "repeat": 3, "matched": True,
+             "total_cpu_s_min": 3.0, "issues": []},
+        ]
+        stats = summary.group_stats(rows, "steady", "arm")
+        quiet = stats["total_cpu_s_min_quiet_subtracted"]
+        self.assertEqual(quiet["paired_repeats"], [1, 3])
+        self.assertEqual(quiet["unpaired_repeats"], [2])
+        self.assertTrue(quiet["quiet_pairs_incomplete"])
+        self.assertTrue(quiet["insufficient"])
+        self.assertEqual(quiet["n"], 2)
+
+    def test_cost_per_event_normalizes_one_and_two_statements(self):
+        kotlin = summary.compact(minimal_window_record(
+            arm="noSentry-kotlin-release", receipts=144, multiplier=1.0, total_cpu=1.4,
+        ))
+        python = summary.compact(minimal_window_record(
+            arm="noSentry-python-release", receipts=288, multiplier=2.0, total_cpu=1.4,
+        ))
+        self.assertEqual(kotlin["total_cpu_s_per_event"], python["total_cpu_s_per_event"])
+        self.assertAlmostEqual(kotlin["total_cpu_s_per_event"], 1.4 / 144)
+        self.assertAlmostEqual(python["total_cpu_s_per_receipt"], 1.4 / 288)
+        self.assertAlmostEqual(kotlin["total_cpu_s_per_receipt"], 1.4 / 144)
+
+    def test_missing_multiplier_leaves_per_event_unavailable(self):
+        compact_row = summary.compact(minimal_window_record(
+            receipts=288, multiplier=None, total_cpu=1.4,
+        ))
+        self.assertIsNone(compact_row["total_cpu_s_per_event"])
+        self.assertIsNotNone(compact_row["total_cpu_s_per_receipt"])
+
+
+if __name__ == "__main__":
+    unittest.main()

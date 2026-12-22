@@ -158,10 +158,11 @@ class NoReflectionNameUnderR8Rule(config: Config = Config.empty) : Rule(config) 
 
     /**
      * True when [template]'s value reaches a diagnostic call's argument list,
-     * walking qualified expressions (`"$tpl".lowercase()`), concatenation
+     * walking qualified expressions (`"$tpl".lowercase()`), string concatenation
      * (`"a " + tpl`), and nested template entries on the way. The first parent
-     * that consumes the value rather than carrying the text onward — a property
-     * or function initializer, a return — stops the walk and this returns false.
+     * that consumes the value rather than carrying the text onward — a comparison,
+     * a property or function initializer, a return — stops the walk and this
+     * returns false.
      */
     private fun isMessageArgument(template: KtStringTemplateExpression): Boolean {
         var node: PsiElement = template
@@ -180,13 +181,13 @@ class NoReflectionNameUnderR8Rule(config: Config = Config.empty) : Rule(config) 
      * Walking from an inner expression up to [parent] keeps the string in the same
      * "handed onward" role: qualified expressions (`"$tpl".lowercase()`), string
      * concatenation (`"a " + $tpl`), and template entries all carry the text
-     * forward toward an enclosing call. Anything else — a property or function
-     * initializer, a return — consumes it as a value, so the walk stops and the
-     * name is flagged.
+     * forward toward an enclosing call. Anything else — a comparison
+     * (`"$tpl" == "foo"`), a property or function initializer, a return — consumes
+     * it as a value, so the walk stops and the name is flagged.
      */
     private fun isPassThrough(parent: PsiElement): Boolean =
         parent is KtQualifiedExpression ||
-            parent is KtBinaryExpression ||
+            (parent is KtBinaryExpression && parent.operationReference.text == "+") ||
             parent is KtStringTemplateEntry
 
     private fun isDiagnosticCall(call: KtCallExpression): Boolean {

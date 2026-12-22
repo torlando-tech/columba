@@ -126,6 +126,39 @@ class NoReflectionNameUnderR8RuleTest {
     }
 
     @Test
+    fun `flags a template compared inside a log argument`() {
+        // The argument is a comparison, not a message template; the name is used
+        // in a semantic comparison, so the cosmetic-message exception must not
+        // swallow it.
+        val source =
+            """
+            import android.util.Log
+            fun f(x: Any) {
+                Log.d("TAG", "${'$'}{x::class.simpleName}" == "Foo")
+            }
+            """.trimIndent()
+        assertEquals(1, findingsFor(source).size)
+    }
+
+    @Test
+    fun `flags a template compared and assigned`() {
+        val source = "val same = \"${'$'}{x::class.simpleName}\" == \"Foo\""
+        assertEquals(1, findingsFor(source).size)
+    }
+
+    @Test
+    fun `allows a template concatenated into a log message`() {
+        val source =
+            """
+            import android.util.Log
+            fun f(x: Any) {
+                Log.d("TAG", "state=" + "${'$'}{x::class.simpleName}")
+            }
+            """.trimIndent()
+        assertEquals(0, findingsFor(source).size)
+    }
+
+    @Test
     fun `flags getSimpleName assigned inside a string template`() {
         val source =
             """

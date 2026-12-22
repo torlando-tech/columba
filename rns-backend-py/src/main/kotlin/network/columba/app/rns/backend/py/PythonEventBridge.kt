@@ -3,8 +3,11 @@ package network.columba.app.rns.backend.py
 import android.util.Log
 import com.chaquo.python.PyObject
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import network.columba.app.rns.api.annotation.ReflectivelyKept
 import network.columba.app.rns.api.model.AnnounceEvent
 import network.columba.app.rns.api.model.DeliveryStatus
@@ -125,6 +128,7 @@ class PythonEventBridge {
     private val _reactionReceived = MutableSharedFlow<String>(extraBufferCapacity = 64)
     private val _packets = MutableSharedFlow<ReceivedPacket>(extraBufferCapacity = 16)
     private val _links = MutableSharedFlow<LinkEvent>(extraBufferCapacity = 16)
+    private val _rnodeAvailable = MutableStateFlow(false)
 
     val announces: SharedFlow<AnnounceEvent> = _announces.asSharedFlow()
     val messages: SharedFlow<ReceivedMessage> = _messages.asSharedFlow()
@@ -133,6 +137,7 @@ class PythonEventBridge {
     val reactionReceived: SharedFlow<String> = _reactionReceived.asSharedFlow()
     val packets: SharedFlow<ReceivedPacket> = _packets.asSharedFlow()
     val links: SharedFlow<LinkEvent> = _links.asSharedFlow()
+    val rnodeAvailable: StateFlow<Boolean> = _rnodeAvailable.asStateFlow()
 
     // --- The five sinks event_bridge.py drives -----------------------------
 
@@ -167,6 +172,11 @@ class PythonEventBridge {
      * `register_callbacks` signature is satisfied today.
      */
     val onPacket = PyEventCallback { payload -> handlePacket(payload) }
+
+    /** Provider-owned RNode availability transitions (live interface online/detach). */
+    val onRNodeAvailability = PyEventCallback { payload ->
+        _rnodeAvailable.value = payload.dictBool("available")
+    }
 
     /**
      * Link events are per-`RNS.Link` upstream (no global stream). Wiring this

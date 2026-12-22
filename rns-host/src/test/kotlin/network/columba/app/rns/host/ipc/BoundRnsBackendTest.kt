@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import network.columba.app.rns.api.BackendCapabilities
@@ -292,6 +293,77 @@ class BoundRnsBackendTest {
     }
 
     @Test
+    fun `BoundRnsTransportAdmin snapshot flow is lazy, replays before bind, and stops after unsubscribe`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+            val fake = FakeRnsBackend()
+            val payload = """{"interfaces":[{"name":"mac","online":true}]}"""
+            fake.transportAdminFake.emitInterfaceStatusSnapshot(payload)
+
+            flow.value = fake
+            advanceUntilIdle()
+            assertEquals(0, fake.transportAdminFake.snapshotSubscriptions())
+
+            admin.interfaceStatusSnapshotFlow.test {
+                assertEquals(payload, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            advanceTimeBy(6_000)
+            assertEquals(0, fake.transportAdminFake.snapshotSubscriptions())
+        }
+
+    @Test
+    fun `BoundRnsTransportAdmin snapshot flow rebinds and forwards narrow provider calls`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend().apply {
+                transportAdminFake.snapshotResult =
+                    listOf(mapOf("name" to "mac", "online" to true, "rx_bytes" to 10L, "tx_bytes" to 20L))
+            }
+            flow.value = first
+            advanceUntilIdle()
+
+            assertEquals(first.transportAdminFake.snapshotResult, admin.getInterfaceStatusSnapshot())
+            assertEquals(0, first.transportAdminFake.debugInfoCalls)
+
+            admin.interfaceStatusSnapshotFlow.test {
+                val second = FakeRnsBackend()
+                second.transportAdminFake.emitInterfaceStatusSnapshot("""{"interfaces":[{"name":"tcp","online":false}]}""")
+                flow.value = second
+                advanceUntilIdle()
+                assertEquals("""{"interfaces":[{"name":"tcp","online":false}]}""", awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `BoundRnsTransportAdmin rnode availability state is lazy and republishes across rebind`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val admin = BoundRnsTransportAdmin(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend().apply { transportAdminFake.rnodeAvailableState.value = true }
+            flow.value = first
+            advanceUntilIdle()
+            assertEquals(0, first.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+
+            val second = FakeRnsBackend()
+            admin.rnodeAvailableFlow.test {
+                assertEquals(false, awaitItem())
+                advanceUntilIdle()
+                assertEquals(true, awaitItem())
+
+                flow.value = second
+                advanceUntilIdle()
+                assertEquals(false, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            advanceTimeBy(6_000)
+            assertEquals(0, second.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+        }
+
+    @Test
     fun `BoundRnsTelephony callState republishes across rebinds`() = runTest {
         val flow = MutableStateFlow<RnsBackend?>(null)
         val tel = BoundRnsTelephony(flow.asStateFlow(), backgroundScope)
@@ -452,10 +524,18 @@ class BoundRnsBackendTest {
         val batteryProfileSets = mutableListOf<BatteryProfile>()
         var rssi: Int = -100
         var bleConnections: String = "[]"
+        var snapshotResult: List<Map<String, Any>> = emptyList()
+        var debugInfoCalls = 0
+        val rnodeAvailableState = MutableStateFlow(false)
+        fun snapshotSubscriptions(): Int = interfaceSnapshotEmitter.subscriptionCount.value
+        fun emitInterfaceStatusSnapshot(payload: String) {
+            check(interfaceSnapshotEmitter.tryEmit(payload))
+        }
         private val statusChangedEmitter = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 16)
         private val bleConnectionsEmitter = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 32)
         private val debugInfoEmitter = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
         private val interfaceStatusEmitter = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 32)
+        private val interfaceSnapshotEmitter = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 32)
         private val reactionReceivedEmitter = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 32)
 
         override fun setBatteryProfile(profile: BatteryProfile) { batteryProfileSets.add(profile) }
@@ -469,7 +549,11 @@ class BoundRnsBackendTest {
         override suspend fun isSharedInstanceAvailable() = false
         override suspend fun isHostingSharedInstance() = false
         override suspend fun getSharedInstanceAccessConfig(): String? = null
-        override suspend fun getDebugInfo() = emptyMap<String, Any>()
+        override suspend fun getDebugInfo(): Map<String, Any> {
+            debugInfoCalls++
+            return emptyMap()
+        }
+        override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> = snapshotResult
         override suspend fun getFailedInterfaces(): List<FailedInterface> = emptyList()
         override suspend fun getInterfaceStats(interfaceName: String) = null
         override suspend fun reconnectRNodeInterface() {}
@@ -482,7 +566,9 @@ class BoundRnsBackendTest {
         override val interfaceStatusChanged: SharedFlow<Unit> = statusChangedEmitter.asSharedFlow()
         override val bleConnectionsFlow: SharedFlow<String> = bleConnectionsEmitter.asSharedFlow()
         override val debugInfoFlow: SharedFlow<String> = debugInfoEmitter.asSharedFlow()
+        override val interfaceStatusSnapshotFlow: SharedFlow<String> = interfaceSnapshotEmitter.asSharedFlow()
         override val interfaceStatusFlow: SharedFlow<String> = interfaceStatusEmitter.asSharedFlow()
+        override val rnodeAvailableFlow: StateFlow<Boolean> = rnodeAvailableState.asStateFlow()
         override val reactionReceivedFlow: SharedFlow<String> = reactionReceivedEmitter.asSharedFlow()
     }
 

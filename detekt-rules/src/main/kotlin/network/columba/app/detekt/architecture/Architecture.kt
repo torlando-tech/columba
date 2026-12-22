@@ -73,7 +73,7 @@ internal object Architecture {
     fun run(enforce: Boolean) {
         val root = File(".")
         val sources = sources(root, System.getProperty("architecture.modules").split(","))
-        val findings = (PresentationWork.scan(sources) + AnnounceNotificationPolicy.scan(sources))
+        val findings = (PresentationWork.scan(sources) + AnnounceNotificationPolicy.scan(sources) + NarrowStatsProvider.scan(sources))
             .sortedWith(compareBy(Finding::path, Finding::line, Finding::rule, Finding::operation))
         val report = root.resolve("detekt-rules/build/reports/architecture/background.json")
         report.parentFile.mkdirs()

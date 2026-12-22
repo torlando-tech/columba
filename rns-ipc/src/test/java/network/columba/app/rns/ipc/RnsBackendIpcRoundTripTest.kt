@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -282,6 +283,65 @@ class RnsBackendIpcRoundTripTest {
             assertEquals(payload, awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `narrow interface snapshot list round-trips without debug diagnostics call`() = runTest {
+        val (client, _) = buildClientAndServer()
+        advanceUntilIdle()
+        val expected =
+            listOf(
+                mapOf("name" to "mac", "online" to true, "rx_bytes" to 100L, "tx_bytes" to 50L),
+                mapOf("name" to "tcp", "online" to false, "rx_bytes" to 0L, "tx_bytes" to 0L),
+            )
+        fake.transportAdminFake.snapshotResult = expected
+
+        assertEquals(expected, client.transportAdmin.getInterfaceStatusSnapshot())
+        assertEquals(1, fake.transportAdminFake.snapshotCalls)
+        assertEquals(0, fake.transportAdminFake.debugInfoCalls)
+    }
+
+    @Test
+    fun `snapshot flow is lazy, replays before setup, and stops upstream after unsubscribe`() =
+        runTest {
+            val payload = """{"interfaces":[{"name":"mac","online":true}]}"""
+            fake.transportAdminFake.emitInterfaceStatusSnapshot(payload)
+
+            val (client, _) = buildClientAndServer()
+            advanceUntilIdle()
+            assertEquals(0, fake.transportAdminFake.snapshotSubscriptions())
+
+            client.transportAdmin.interfaceStatusSnapshotFlow.test {
+                assertEquals(payload, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            advanceTimeBy(6_000)
+            advanceUntilIdle()
+            assertEquals(0, fake.transportAdminFake.snapshotSubscriptions())
+        }
+
+    @Test
+    fun `rnode availability callback round-trips state changes across AIDL`() = runTest {
+        val (client, _) = buildClientAndServer()
+        advanceUntilIdle()
+        assertEquals(0, fake.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
+
+        client.transportAdmin.rnodeAvailableFlow.test {
+            advanceUntilIdle()
+            assertEquals(false, awaitItem())
+
+            fake.transportAdminFake.rnodeAvailableState.value = true
+            advanceUntilIdle()
+            assertEquals(true, awaitItem())
+
+            fake.transportAdminFake.rnodeAvailableState.value = false
+            advanceUntilIdle()
+            assertEquals(false, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceTimeBy(6_000)
+        advanceUntilIdle()
+        assertEquals(0, fake.transportAdminFake.rnodeAvailableState.subscriptionCount.value)
     }
 
     @Test
@@ -892,11 +952,21 @@ private class FakeRnsNomadnet : RnsNomadnet {
 private class FakeRnsTransportAdmin : RnsTransportAdmin {
     var sharedInstanceAccessConfig: String? = null
     var batteryResult: Int = -1
+    var snapshotResult: List<Map<String, Any>> = emptyList()
+    var snapshotCalls = 0
+    var debugInfoCalls = 0
+    val rnodeAvailableState = MutableStateFlow(false)
+    fun snapshotSubscriptions(): Int = interfaceSnapshots.subscriptionCount.value
 
     private val interfaceStatuses = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 8)
+    private val interfaceSnapshots = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 8)
 
     fun emitInterfaceStatus(payload: String) {
         check(interfaceStatuses.tryEmit(payload))
+    }
+
+    fun emitInterfaceStatusSnapshot(payload: String) {
+        check(interfaceSnapshots.tryEmit(payload))
     }
 
     override fun setBatteryProfile(profile: network.columba.app.rns.api.model.BatteryProfile) {}
@@ -910,7 +980,14 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     override suspend fun isSharedInstanceAvailable(): Boolean = false
     override suspend fun isHostingSharedInstance(): Boolean = false
     override suspend fun getSharedInstanceAccessConfig(): String? = sharedInstanceAccessConfig
-    override suspend fun getDebugInfo(): Map<String, Any> = emptyMap()
+    override suspend fun getDebugInfo(): Map<String, Any> {
+        debugInfoCalls++
+        return emptyMap()
+    }
+    override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> {
+        snapshotCalls++
+        return snapshotResult
+    }
     override suspend fun getFailedInterfaces(): List<FailedInterface> = emptyList()
     override suspend fun getInterfaceStats(interfaceName: String): Map<String, Any>? = null
     override suspend fun reconnectRNodeInterface() {}
@@ -920,6 +997,8 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     override val interfaceStatusChanged: SharedFlow<Unit> = MutableSharedFlow()
     override val bleConnectionsFlow: SharedFlow<String> = MutableSharedFlow()
     override val debugInfoFlow: SharedFlow<String> = MutableSharedFlow()
+    override val interfaceStatusSnapshotFlow: SharedFlow<String> = interfaceSnapshots.asSharedFlow()
     override val interfaceStatusFlow: SharedFlow<String> = interfaceStatuses.asSharedFlow()
+    override val rnodeAvailableFlow: StateFlow<Boolean> = rnodeAvailableState.asStateFlow()
     override val reactionReceivedFlow: SharedFlow<String> = MutableSharedFlow()
 }

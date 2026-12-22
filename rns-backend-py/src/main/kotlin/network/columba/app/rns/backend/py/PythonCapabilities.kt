@@ -82,6 +82,9 @@ val PYTHON_CAPABILITIES: BackendCapabilities = BackendCapabilities(
         // Full parity with the kotlin backend now that RNS 1.5.5 provides the
         // live attach/detach/reload API (no degradation to surface).
         degradationHint = null,
+        // Python ColumbaRNodeInterface exposes the live KISS battery scalar;
+        // Kotlin native RNode interfaces keep UNSUPPORTED and do not poll.
+        rnodeBatteryReporting = Support.FULL,
     ),
     telemetry = TelemetryCaps(
         collectorHostMode = Support.FULL,

@@ -449,6 +449,7 @@ class PythonRnsRuntime(
         onLinkEvent: PyEventCallback,
         onLxmfDelivery: PyEventCallback,
         onLxmfFailure: PyEventCallback,
+        onRNodeAvailability: PyEventCallback? = null,
     ) {
         eventBridge.callAttr(
             "register_callbacks",
@@ -459,6 +460,7 @@ class PythonRnsRuntime(
             onLinkEvent,
             onLxmfDelivery,
             onLxmfFailure,
+            onRNodeAvailability,
         )
         Log.i(TAG, "Event bridge wired")
     }

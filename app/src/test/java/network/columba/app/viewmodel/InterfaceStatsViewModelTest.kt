@@ -11,14 +11,18 @@ import app.cash.turbine.test
 import network.columba.app.R
 import network.columba.app.data.database.entity.InterfaceEntity
 import network.columba.app.repository.InterfaceRepository
+import network.columba.app.rns.api.BackendCapabilities
+import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.service.InterfaceConfigManager
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -47,7 +51,10 @@ class InterfaceStatsViewModelTest {
 
     private lateinit var savedStateHandle: SavedStateHandle
     private lateinit var interfaceRepository: InterfaceRepository
+    private lateinit var rnsBackend: RnsBackend
     private lateinit var reticulumProtocol: RnsTransportAdmin
+    private lateinit var capabilitiesFlow: MutableStateFlow<BackendCapabilities>
+    private lateinit var rnodeAvailableFlow: MutableStateFlow<Boolean>
     private lateinit var configManager: InterfaceConfigManager
     private lateinit var context: Context
     private lateinit var usbManager: UsbManager
@@ -89,13 +96,19 @@ class InterfaceStatsViewModelTest {
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
+        InterfaceStatsViewModel.ioDispatcher = testDispatcher
 
         // Disable background operations during tests
         InterfaceStatsViewModel.enableStatsPolling = false
         InterfaceStatsViewModel.enableReconnectSignalObserver = false
 
         interfaceRepository = mockk(relaxed = true)
+        rnsBackend = mockk(relaxed = true)
         reticulumProtocol = mockk(relaxed = true)
+        capabilitiesFlow = MutableStateFlow(rnodeBatteryCapabilities(true))
+        rnodeAvailableFlow = MutableStateFlow(true)
+        every { rnsBackend.capabilities } returns capabilitiesFlow
+        every { reticulumProtocol.rnodeAvailableFlow } returns rnodeAvailableFlow
         configManager = mockk(relaxed = true)
         context = mockk(relaxed = true)
         usbManager = mockk(relaxed = true)
@@ -110,15 +123,31 @@ class InterfaceStatsViewModelTest {
         clearAllMocks()
 
         // Restore defaults for other tests
+        InterfaceStatsViewModel.ioDispatcher = Dispatchers.IO
         InterfaceStatsViewModel.enableStatsPolling = true
         InterfaceStatsViewModel.enableReconnectSignalObserver = true
     }
+
+    private fun rnodeBatteryCapabilities(supported: Boolean): BackendCapabilities =
+        BackendCapabilities.UNKNOWN.copy(
+            interfaces =
+                BackendCapabilities.InterfaceCaps(
+                    hotReloadInterfaces = false,
+                    rnodeBatteryReporting =
+                        if (supported) {
+                            BackendCapabilities.Support.FULL
+                        } else {
+                            BackendCapabilities.Support.UNSUPPORTED
+                        },
+                ),
+        )
 
     private fun createViewModel(interfaceId: Long): InterfaceStatsViewModel {
         savedStateHandle = SavedStateHandle(mapOf("interfaceId" to interfaceId))
         return InterfaceStatsViewModel(
             savedStateHandle = savedStateHandle,
             interfaceRepository = interfaceRepository,
+            rnsBackend = rnsBackend,
             transportAdmin = reticulumProtocol,
             configManager = configManager,
             context = context,
@@ -425,6 +454,67 @@ class InterfaceStatsViewModelTest {
             viewModel.refreshStats()
 
             assertNull(viewModel.state.value.rnodeBattery)
+        }
+
+    @Test
+    fun `rnode battery is not read when reporting capability is unsupported`() =
+        runTest {
+            capabilitiesFlow.value = rnodeBatteryCapabilities(false)
+            coEvery { interfaceRepository.getInterfaceByIdOnce(1L) } returns testRNodeEntity
+            coEvery { reticulumProtocol.getInterfaceStats("Test RNode") } returns
+                mapOf("online" to true, "rxb" to 0L, "txb" to 0L)
+            coEvery { reticulumProtocol.getRNodeBattery() } returns 82
+
+            val viewModel = createViewModel(1L)
+            advanceTimeBy(1100)
+            viewModel.refreshStats()
+
+            assertNull(viewModel.state.value.rnodeBattery)
+            coVerify(exactly = 0) { reticulumProtocol.getRNodeBattery() }
+        }
+
+    @Test
+    fun `rnode battery is not read while provider reports no available RNode`() =
+        runTest {
+            rnodeAvailableFlow.value = false
+            coEvery { interfaceRepository.getInterfaceByIdOnce(1L) } returns testRNodeEntity
+            coEvery { reticulumProtocol.getInterfaceStats("Test RNode") } returns
+                mapOf("online" to true, "rxb" to 0L, "txb" to 0L)
+            coEvery { reticulumProtocol.getRNodeBattery() } returns 82
+
+            val viewModel = createViewModel(1L)
+            advanceTimeBy(1100)
+            viewModel.refreshStats()
+
+            assertNull(viewModel.state.value.rnodeBattery)
+            coVerify(exactly = 0) { reticulumProtocol.getRNodeBattery() }
+        }
+
+    @Test
+    fun `rnode availability drop clears stale battery once without further reads`() =
+        runTest {
+            InterfaceStatsViewModel.enableStatsPolling = true
+            coEvery { interfaceRepository.getInterfaceByIdOnce(1L) } returns testRNodeEntity
+            coEvery { reticulumProtocol.getInterfaceStats("Test RNode") } returns
+                mapOf("online" to true, "rxb" to 0L, "txb" to 0L)
+            coEvery { reticulumProtocol.getRNodeBattery() } returns 82
+
+            val viewModel = createViewModel(1L)
+            try {
+                viewModel.presentation.setResumed(this, true)
+                advanceTimeBy(1)
+                assertEquals(82, viewModel.state.value.rnodeBattery)
+                coVerify(exactly = 1) { reticulumProtocol.getRNodeBattery() }
+
+                rnodeAvailableFlow.value = false
+                advanceTimeBy(1)
+                assertNull(viewModel.state.value.rnodeBattery)
+                advanceTimeBy(10_000)
+                assertNull(viewModel.state.value.rnodeBattery)
+                coVerify(exactly = 1) { reticulumProtocol.getRNodeBattery() }
+            } finally {
+                viewModel.viewModelScope.cancel()
+            }
         }
 
     @Test

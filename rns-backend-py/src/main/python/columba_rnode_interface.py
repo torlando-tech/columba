@@ -167,6 +167,14 @@ class ColumbaRNodeInterface(AndroidRNodeInterface):
         # RnsConfigFile emits ble/classic as force_ble, usb as a serial port name.
         super().__init__(owner, configuration)
 
+        try:
+            import event_bridge
+            register = getattr(event_bridge, "register_rnode_interface", None)
+            if register is not None:
+                register(self)
+        except Exception as e:  # noqa: BLE001
+            RNS.log(f"ColumbaRNodeInterface: RNode registry register failed: {e}", RNS.LOG_DEBUG)
+
         self._display_logo()
 
         # Upstream only starts its periodic reconnect when the first failure left
@@ -190,6 +198,13 @@ class ColumbaRNodeInterface(AndroidRNodeInterface):
             self._online = value
         if changed:
             self._notify_online_status(value)
+            try:
+                import event_bridge
+                notify = getattr(event_bridge, "rnode_interface_online_changed", None)
+                if notify is not None:
+                    notify()
+            except Exception as e:  # noqa: BLE001
+                RNS.log(f"ColumbaRNodeInterface: RNode availability notify failed: {e}", RNS.LOG_DEBUG)
             if value and self.enable_framebuffer and not self._logo_requested:
                 # Upstream only re-displays last_imagedata from reconnect_port(),
                 # so the first connection has to show the logo itself. Off the
@@ -480,6 +495,13 @@ class ColumbaRNodeInterface(AndroidRNodeInterface):
             # Mark detached before waking a supervisor parked in the reconnect
             # backoff so it observes the flag immediately, not after the wait.
             self.detached = True
+            try:
+                import event_bridge
+                unregister = getattr(event_bridge, "unregister_rnode_interface", None)
+                if unregister is not None:
+                    unregister(self)
+            except Exception as e:  # noqa: BLE001
+                RNS.log(f"ColumbaRNodeInterface: RNode registry unregister failed: {e}", RNS.LOG_DEBUG)
             wakeup = getattr(self, "_reconnect_wakeup", None)
             if wakeup is not None:
                 wakeup.set()

@@ -1,6 +1,7 @@
 package network.columba.app.rns.api
 
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.DiscoveredInterface
 import network.columba.app.rns.api.model.FailedInterface
@@ -155,6 +156,17 @@ interface RnsTransportAdmin {
      */
     suspend fun getRNodeBattery(): Int
 
+    /**
+     * Whether an RNode transport interface is currently live and online, as
+     * reported by one provider-owned source of truth (live interfaces,
+     * reconnect transitions and detach/removal). Battery pollers subscribe to
+     * this and start/stop without calling [getRNodeBattery] to decide whether
+     * to poll; an absent battery reading (-1) while available means "unknown
+     * firmware value", not absent hardware. Kotlin native reports false because
+     * [BackendCapabilities.InterfaceCaps.rnodeBatteryReporting] is UNSUPPORTED.
+     */
+    val rnodeAvailableFlow: StateFlow<Boolean>
+
     // ==================== BLE ====================
 
     /**
@@ -186,6 +198,36 @@ interface RnsTransportAdmin {
 
     /** Stream of human-readable interface status descriptions. */
     val interfaceStatusFlow: SharedFlow<String>
+
+    /**
+     * Narrow transport-interface snapshot rows for recurring status screens.
+     *
+     * Each row carries the fields InterfaceManagement displays: name, type,
+     * online, parent_name, can_send, rx_bytes, tx_bytes, optional
+     * status_reason and optional per-interface battery. It intentionally omits
+     * the transport-wide diagnostics (path/announce/link table sizes, lock and
+     * monitoring state) returned by [getDebugInfo]. Recurring UI stats must use
+     * this method or [getInterfaceStats] instead of [getDebugInfo].
+     *
+     * Compatibility contract: this method is part of the same APK-bundled
+     * AIDL surface as [getDebugInfo]; UI and service always ship together, so
+     * there is no older-binder fallback to a full diagnostics snapshot. A
+     * binder missing the new method surfaces an IPC failure rather than
+     * silently reintroducing the full snapshot. Simultaneous reads coalesce
+     * within one bound backend generation; completed reads are not cached
+     * across calls or generation rebinds.
+     */
+    suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>>
+
+    /**
+     * Stream of narrow interface snapshot JSON payloads (the same shape as
+     * [getInterfaceStatusSnapshot] wrapped as `{"interfaces":[...]}`).
+     * Replays the latest payload to a late subscriber; events delivered before
+     * the initial snapshot fetch must be applied under the screen's mutex so
+     * newer event/snapshot data wins. Python providers emit this shape after
+     * live reloads instead of the full debug snapshot.
+     */
+    val interfaceStatusSnapshotFlow: SharedFlow<String>
 
     /**
      * Stream of inbound LXMF reaction frames (`FIELD_REACTION` 0x40, with a

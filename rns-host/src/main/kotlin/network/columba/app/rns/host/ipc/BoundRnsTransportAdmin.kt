@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsTransportAdmin
@@ -76,6 +77,9 @@ internal class BoundRnsTransportAdmin(
     override suspend fun getDebugInfo(): Map<String, Any> =
         awaitBound().transportAdmin.getDebugInfo()
 
+    override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> =
+        awaitBound().transportAdmin.getInterfaceStatusSnapshot()
+
     override suspend fun getFailedInterfaces(): List<FailedInterface> =
         awaitBound().transportAdmin.getFailedInterfaces()
 
@@ -90,6 +94,13 @@ internal class BoundRnsTransportAdmin(
 
     override suspend fun getRNodeBattery(): Int =
         awaitBound().transportAdmin.getRNodeBattery()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val rnodeAvailableFlow: StateFlow<Boolean> =
+        backendFlow
+            .filterNotNull()
+            .flatMapLatest { it.transportAdmin.rnodeAvailableFlow }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
 
     override fun getBleConnectionDetails(): String =
         backendFlow.value?.transportAdmin?.getBleConnectionDetails() ?: "[]"
@@ -113,14 +124,21 @@ internal class BoundRnsTransportAdmin(
         backendFlow
             .filterNotNull()
             .flatMapLatest { it.transportAdmin.debugInfoFlow }
-            .shareIn(scope, SharingStarted.Eagerly, replay = 0)
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val interfaceStatusFlow: SharedFlow<String> =
         backendFlow
             .filterNotNull()
             .flatMapLatest { it.transportAdmin.interfaceStatusFlow }
-            .shareIn(scope, SharingStarted.Eagerly, replay = 1)
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val interfaceStatusSnapshotFlow: SharedFlow<String> =
+        backendFlow
+            .filterNotNull()
+            .flatMapLatest { it.transportAdmin.interfaceStatusSnapshotFlow }
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val reactionReceivedFlow: SharedFlow<String> =

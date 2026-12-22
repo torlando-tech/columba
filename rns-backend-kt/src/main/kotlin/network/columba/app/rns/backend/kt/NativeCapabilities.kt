@@ -39,6 +39,9 @@ val NATIVE_CAPABILITIES: BackendCapabilities = BackendCapabilities(
         // reticulum-kt's autoconnect path hardcodes its own mode logic
         // (AC_TRANSPORT_MODE) with no config knob.
         autoconnectInterfaceMode = false,
+        // Native RNode interfaces do not expose a live battery scalar; keep the
+        // absent sentinel and gate callers on UNSUPPORTED.
+        rnodeBatteryReporting = Support.UNSUPPORTED,
     ),
     telemetry = TelemetryCaps(
         collectorHostMode = Support.EXPERIMENTAL,

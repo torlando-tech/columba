@@ -71,8 +71,8 @@ class InterfaceManagementViewModel
 
             // Interface online-status poll cadence while this screen is open.
             // The kotlin backend also pushes status via interfaceStatusFlow /
-            // debugInfoFlow; the Python backend's RNS has no interface-status
-            // event stream, so this poll is its only refresh path.
+            // interfaceStatusSnapshotFlow; the Python backend's RNS has no
+            // interface-status event stream, so this poll is its only refresh path.
             private const val INTERFACE_STATUS_POLL_INTERVAL_MS = 5_000L
 
             /**
@@ -145,13 +145,15 @@ class InterfaceManagementViewModel
          * - a poll loop calls `fetchInterfaceStatus()` every
          *   [INTERFACE_STATUS_POLL_INTERVAL_MS] while this screen is open
          * - `interfaceStatusFlow` provides lightweight online/offline updates
-         * - `debugInfoFlow` provides full transport interface snapshots including spawned peers
+         * - `interfaceStatusSnapshotFlow` provides narrow per-interface snapshots
          *
-         * The Kotlin backend pushes complete status maps through these flows.
-         * The Python backend additionally publishes replayable RNode change
-         * notifications; those are resolved through getInterfaceStats before
+         * The Kotlin backend pushes narrow interface snapshot rows through the
+         * snapshot flow; the Python backend additionally publishes replayable
+         * RNode change notifications resolved through getInterfaceStats before
          * applying them so delayed replay cannot overwrite newer backend state.
-         * Polling remains a periodic authoritative re-sync for both backends.
+         * Full debug snapshots are reserved for the diagnostics screen and fresh
+         * recovery checks; polling remains the authoritative re-sync for both
+         * backends.
          */
         private fun observeInterfaceStatusChanges() {
             viewModelScope.launch(ioDispatcher) {
@@ -171,15 +173,15 @@ class InterfaceManagementViewModel
                     }
 
                     launch(start = CoroutineStart.UNDISPATCHED) {
-                        transportAdmin.debugInfoFlow.collect { debugInfoJson ->
+                        transportAdmin.interfaceStatusSnapshotFlow.collect { snapshotJson ->
                             try {
                                 interfaceStatusMutex.withLock {
-                                    parseAndUpdateDebugInfo(debugInfoJson)
+                                    parseAndUpdateInterfaceSnapshot(snapshotJson)
                                 }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                Log.e(TAG, "Error parsing debug info event", e)
+                                Log.e(TAG, "Error parsing interface snapshot event", e)
                             }
                         }
                     }
@@ -237,8 +239,8 @@ class InterfaceManagementViewModel
             }
         }
 
-        private fun parseAndUpdateDebugInfo(debugInfoJson: String) {
-            val json = JSONObject(debugInfoJson)
+        private fun parseAndUpdateInterfaceSnapshot(snapshotJson: String) {
+            val json = JSONObject(snapshotJson)
             val interfacesArray = json.optJSONArray("interfaces") ?: return
 
             val statusMap = mutableMapOf<String, Boolean>()
@@ -273,7 +275,7 @@ class InterfaceManagementViewModel
                     transportInterfaces = transportList,
                 )
             }
-            Log.d(TAG, "Interface debug info updated from event: interfaces=${transportList.size}")
+            Log.d(TAG, "Interface snapshot updated from event: interfaces=${transportList.size}")
         }
 
         /**
@@ -321,12 +323,10 @@ class InterfaceManagementViewModel
         /**
          * Fetch interface online status from Reticulum.
          */
-        @Suppress("UNCHECKED_CAST")
         private suspend fun fetchInterfaceStatus() {
             interfaceStatusMutex.withLock {
                 try {
-                    val debugInfo = transportAdmin.getDebugInfo()
-                    val interfacesData = debugInfo["interfaces"] as? List<Map<String, Any>> ?: return@withLock
+                    val interfacesData = transportAdmin.getInterfaceStatusSnapshot()
 
                     val statusMap = mutableMapOf<String, Boolean>()
                     val batteryMap = mutableMapOf<String, Int>()
@@ -1211,7 +1211,7 @@ class InterfaceManagementViewModel
                                 // Force-refresh the interface status list shortly
                                 // after RNS is ready. The 5s poll loop catches up
                                 // eventually, but on the Python backend the push
-                                // flows (interfaceStatusFlow / debugInfoFlow) don't
+                                // flows (interfaceStatusFlow / interfaceStatusSnapshotFlow) don't
                                 // re-subscribe across the :reticulum process kill +
                                 // respawn that Apply&Restart does, so without this
                                 // the user sees stale offline cards for up to 5s.

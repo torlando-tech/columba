@@ -175,7 +175,7 @@ class AcceptedCallLifecycle(
 
     suspend fun shutdown(): Result<Unit> {
         shutdownStarted.set(true)
-        while (admissionReservation.get() != null) delay(retryDelayMillis)
+        while (admissionReservation.get() != null) delay(retryDelayMillis.coerceAtLeast(1L))
         awaitObservationBarrier()
         val snapshot = activeAttempt
         if (snapshot == null) return awaitObservationBarrier().let { Result.success(Unit) }
@@ -415,7 +415,7 @@ class AcceptedCallLifecycle(
 
     internal fun schedule(observation: AcceptedCallObservation) {
         scope.launch(dispatcher) {
-            delay(retryDelayMillis)
+            delay(retryDelayMillis.coerceAtLeast(1L))
             observations.trySend(observation)
         }
     }

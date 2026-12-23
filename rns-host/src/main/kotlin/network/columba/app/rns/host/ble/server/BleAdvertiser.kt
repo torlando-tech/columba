@@ -337,7 +337,7 @@ class BleAdvertiser(
         refreshJob =
             scope.launch {
                 while (isActive) {
-                    delay(advertisingRefreshIntervalMs)
+                    delay(advertisingRefreshIntervalMs.coerceAtLeast(1L))
                     if (_isAdvertising.value && !isRefreshing) {
                         Log.d(TAG, "Proactive advertising refresh")
                         refreshAdvertising()

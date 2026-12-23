@@ -68,6 +68,7 @@ class TelemetryCollectorManagerTest {
     private val lastRequestTimeFlow = MutableStateFlow<Long?>(null)
     private val allowedRequestersFlow = MutableStateFlow<Set<String>>(emptySet())
     private val locationSharingEnabledFlow = MutableStateFlow(true)
+    private val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(null)
 
     @Suppress("NoRelaxedMocks") // Android Context requires relaxed mock
     @Before
@@ -81,6 +82,7 @@ class TelemetryCollectorManagerTest {
 
         // Default: no active identity (no icon appearance)
         coEvery { mockIdentityRepository.getActiveIdentitySync() } returns null
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
 
         // Setup settings repository flows
         every { mockSettingsRepository.telemetryCollectorAddressFlow } returns collectorAddressFlow

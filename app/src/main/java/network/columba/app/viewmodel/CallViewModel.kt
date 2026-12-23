@@ -147,7 +147,7 @@ class CallViewModel
                         while (isActive) {
                             val elapsed = elapsedMillis() - started
                             _callDuration.value = elapsed / 1000L
-                            delay(1000L - elapsed % 1000L)
+                            delay((1000L - elapsed % 1000L).coerceAtLeast(1L))
                         }
                     }
                 }

@@ -62,7 +62,7 @@ internal class RNodeBatteryPoller(
                                 -1
                             }
                         publishBattery(battery)
-                        delay(intervalMs)
+                        delay(intervalMs.coerceAtLeast(1L))
                     }
                 }
         }

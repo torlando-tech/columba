@@ -1203,7 +1203,7 @@ class ESPToolFlasher(
         timeoutMs: Long = COMMAND_TIMEOUT_MS,
         expectedPayloadLength: Int = 0,
     ): ByteArray? =
-        withTimeoutOrNull(timeoutMs) {
+        withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) {
             val buffer = mutableListOf<Byte>()
             var inPacket = false
             var escape = false

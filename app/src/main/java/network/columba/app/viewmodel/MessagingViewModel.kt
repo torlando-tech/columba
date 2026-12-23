@@ -1640,7 +1640,7 @@ class MessagingViewModel
                             16,
                         )}... not found, retrying in ${retryDelays[attempt]}ms (attempt ${attempt + 1}/$maxRetries)",
                     )
-                    kotlinx.coroutines.delay(retryDelays[attempt])
+                    kotlinx.coroutines.delay(retryDelays[attempt].coerceAtLeast(1L))
                     message =
                         conversationRepository.applyDeliveryStatus(
                             update.messageHash,

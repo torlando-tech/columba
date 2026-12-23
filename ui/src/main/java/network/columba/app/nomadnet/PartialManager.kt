@@ -263,7 +263,7 @@ class PartialManager(
                     Log.w(TAG, "Partial $url: $consecutiveErrors consecutive errors, stopping refresh")
                     return
                 }
-                delay(refreshInterval * 1000L)
+                delay((refreshInterval * 1000L).coerceAtLeast(1_000L))
             }
         } catch (_: kotlinx.coroutines.CancellationException) {
             // Normal cancellation from clear() or navigation

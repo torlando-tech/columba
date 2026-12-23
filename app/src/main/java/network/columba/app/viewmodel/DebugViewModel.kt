@@ -544,7 +544,7 @@ class DebugViewModel
                             return@launch
                         }
                         Log.w(TAG, "Error loading identity data (attempt $attempt/$maxAttempts), retrying in ${delay}ms: ${e.message}")
-                        kotlinx.coroutines.delay(delay)
+                        kotlinx.coroutines.delay(delay.coerceAtLeast(1L))
                         delay *= 2 // Exponential backoff
                     }
                 }

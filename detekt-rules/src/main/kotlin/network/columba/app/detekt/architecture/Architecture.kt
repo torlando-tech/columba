@@ -79,6 +79,7 @@ internal object Architecture {
                 AnnounceNotificationPolicy.scan(sources) +
                 NarrowStatsProvider.scan(sources) +
                 NullableBackendFlow.scan(sources) +
+                RecurringDeadlineBoundary.scan(sources) +
                 ReflectionNameUnderR8.scan(sources, verifiedFieldNames)
             )
             .sortedWith(compareBy(Finding::path, Finding::line, Finding::rule, Finding::operation))

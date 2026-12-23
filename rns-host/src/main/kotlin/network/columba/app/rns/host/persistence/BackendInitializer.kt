@@ -11,6 +11,7 @@ import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.RnsError
 import network.columba.app.rns.api.RnsException
 import network.columba.app.rns.api.model.ReticulumConfig
+import network.columba.app.rns.host.di.ServiceDatabaseProvider
 
 /**
  * Self-initialization driver for the `:reticulum` foreground service.
@@ -121,6 +122,17 @@ class BackendInitializer @Inject constructor(
             backend.core.initialize(resolvedConfig).fold(
                 onSuccess = {
                     Log.i(TAG, "Self-init completed — backend ready")
+                    // Upstream LXMF keeps its per-peer ignore list in memory
+                    // only, so this freshly (re)created router starts empty.
+                    // Rebuild it from blocked_peers — the app process may be
+                    // dead here (boot autostart / OOM restart), so this is the
+                    // only place that can enforce blocks during self-init.
+                    runCatching {
+                        BlockedPeerIgnoreRestorer.restore(
+                            backend.core,
+                            ServiceDatabaseProvider.getDatabase(context),
+                        )
+                    }.onFailure { Log.w(TAG, "Blocked-peer ignore restore failed", it) }
                     InitOutcome.INITIALIZED
                 },
                 onFailure = { error ->

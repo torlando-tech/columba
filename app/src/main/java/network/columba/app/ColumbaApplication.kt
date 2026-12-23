@@ -121,6 +121,9 @@ class ColumbaApplication : Application() {
     lateinit var identityRepository: IdentityRepository
 
     @Inject
+    lateinit var database: network.columba.app.data.db.ColumbaDatabase
+
+    @Inject
     lateinit var identityKeyProvider: network.columba.app.data.crypto.IdentityKeyProvider
 
     @Inject
@@ -747,6 +750,7 @@ class ColumbaApplication : Application() {
                         ensureIdentityRegisteredInRoom(displayName)
 
                         restorePeerIdentities(rnsCore)
+                        restoreBlockedPeerIgnores(rnsCore)
 
                         // Start the message collector service after Reticulum is ready
                         messageCollector.startCollecting()
@@ -955,6 +959,7 @@ class ColumbaApplication : Application() {
             android.util.Log.w("ColumbaApplication", "Failed to persist shared instance status", e)
         }
         restorePeerIdentities(rnsCore)
+        restoreBlockedPeerIgnores(rnsCore)
         messageCollector.startCollecting()
         autoAnnounceManager.start()
         identityResolutionManager.start(applicationScope)
@@ -1286,6 +1291,27 @@ class ColumbaApplication : Application() {
             } catch (e: Exception) {
                 android.util.Log.e("ColumbaApplication", "Error restoring peer identities", e)
             }
+        }
+    }
+
+    /**
+     * Helper to re-apply blocked-peer ignores to the LXMF router after Reticulum
+     * (re)initialization. The router's `ignored_list` is in-memory only, so a
+     * freshly created router starts without the user's blocks; this rebuilds it
+     * from `blocked_peers` before the message collector starts, so blocked
+     * senders are dropped at the router instead of leaking notifications.
+     */
+    private suspend fun restoreBlockedPeerIgnores(rnsCore: RnsCore) {
+        try {
+            val restored =
+                network.columba.app.rns.host.persistence.BlockedPeerIgnoreRestorer.restore(rnsCore, database)
+            if (restored > 0) {
+                android.util.Log.d("ColumbaApplication", "Re-applied $restored blocked destination ignore(s)")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("ColumbaApplication", "Error restoring blocked-peer ignores", e)
         }
     }
 

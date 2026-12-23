@@ -73,8 +73,12 @@ class PythonRnsCore(
     /** Monotonic handle ids for live `RNS.Link` objects (mirrors `:rns-ipc` HandleRegistry). */
     private val linkHandleSeq = AtomicLong(1)
 
-    /** Local block/blackhole sets. Enforcement is shared app-logic in `:rns-host`. */
-    private val blockedDestinations = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * Local identity/blackhole sets. Destination blocks are NOT kept here:
+     * they are enforced by the LXMF router's own in-memory `ignored_list`
+     * (see [blockDestination]) and rebuilt from the `blocked_peers` table at
+     * backend-ready points by `BlockedPeerIgnoreRestorer`.
+     */
     private val blockedIdentities = ConcurrentHashMap.newKeySet<String>()
     private val blackholedIdentities = ConcurrentHashMap.newKeySet<String>()
 
@@ -1414,15 +1418,49 @@ class PythonRnsCore(
         }
 
     // ==================== Peer Blocking & Blackhole ====================
-    // Enforcement is shared Kotlin app-logic in :rns-host (it filters the
-    // observeMessages/observeAnnounces streams). These methods just maintain
-    // the backend-side set so a restart re-applies it.
+    // Destination blocks are enforced by the LXMF router itself: upstream keeps
+    // an in-memory `ignored_list` that `lxmf_delivery()` checks before dedupe,
+    // the delivery callback, and receipt — a message from an ignored
+    // destination never reaches either process, so no collector or notifier
+    // can leak it. The list lives only as long as the router instance, so
+    // every backend-ready point rebuilds it from the `blocked_peers` table
+    // (the source of truth the block UI writes) via
+    // `BlockedPeerIgnoreRestorer`. Identity-level blocks and blackholes remain
+    // app-side sets: they gate the announce/ingest paths in :rns-host, not the
+    // LXMF router.
 
     override suspend fun blockDestination(destinationHashHex: String): Result<Unit> =
-        pyResult { blockedDestinations.add(destinationHashHex); Unit }
+        pyResult {
+            val router =
+                runtime.lxmRouter
+                    ?: error(
+                        "LXMRouter not initialized — destination $destinationHashHex " +
+                            "will be re-applied from blocked_peers at the next backend start",
+                    )
+            val hashPy = destinationHashHex.hexToBytes().toPyBytes()
+            // Upstream `ignore_destination` appends unconditionally. Repeated
+            // blocks of the same destination (identity block + explicit peer
+            // block) would leave duplicates that `unignore_destination`'s
+            // `list.remove` (first occurrence only) cannot fully drain, so
+            // check membership against the router's own list first.
+            val ignoredList = router["ignored_list"] ?: error("LXMRouter.ignored_list missing")
+            if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) == 0) {
+                router.callAttr("ignore_destination", hashPy)
+            }
+            Unit
+        }
 
     override suspend fun unblockDestination(destinationHashHex: String): Result<Unit> =
-        pyResult { blockedDestinations.remove(destinationHashHex); Unit }
+        pyResult {
+            val router =
+                runtime.lxmRouter
+                    ?: error(
+                        "LXMRouter not initialized — destination $destinationHashHex " +
+                            "is not ignored on this router instance",
+                    )
+            router.callAttr("unignore_destination", destinationHashHex.hexToBytes().toPyBytes())
+            Unit
+        }
 
     override suspend fun blockIdentity(identityHashHex: String): Result<Unit> =
         pyResult { blockedIdentities.add(identityHashHex.lowercase()); Unit }

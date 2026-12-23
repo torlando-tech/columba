@@ -20,6 +20,7 @@ import network.columba.app.domain.scheduling.DeadlineExecutionResult
 import network.columba.app.domain.scheduling.DeadlineScheduleState
 import network.columba.app.domain.scheduling.RecurringDeadlinePolicy
 import network.columba.app.domain.scheduling.RecurringDeadlineWorker
+import network.columba.app.domain.scheduling.WALL_CLOCK_RECHECK_BOUND_MS
 import network.columba.app.domain.scheduling.WakeupGate
 import network.columba.app.domain.util.HexCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -186,8 +187,10 @@ class TelemetryCollectorManager
 
         private val sendWakeup = WakeupGate()
         private val requestWakeup = WakeupGate()
-        private val sendWorker = RecurringDeadlineWorker(timeProvider, sendWakeup)
-        private val requestWorker = RecurringDeadlineWorker(timeProvider, requestWakeup)
+        private val sendWorker =
+            RecurringDeadlineWorker(timeProvider, sendWakeup, WALL_CLOCK_RECHECK_BOUND_MS)
+        private val requestWorker =
+            RecurringDeadlineWorker(timeProvider, requestWakeup, WALL_CLOCK_RECHECK_BOUND_MS)
 
         private var wallClockReceiverRegistered = false
         private val wallClockChangeReceiver =

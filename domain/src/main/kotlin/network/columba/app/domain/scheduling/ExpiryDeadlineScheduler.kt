@@ -72,7 +72,12 @@ object ExpiryDeadlinePolicy {
 class ExpiryDeadlineWorker(
     private val timeProvider: Clock,
     private val wakeup: WakeupGate,
+    private val wallClockRecheckBoundMs: Long = Long.MAX_VALUE,
 ) {
+    init {
+        require(wallClockRecheckBoundMs > 0L) { "wallClockRecheckBoundMs must be positive" }
+    }
+
     suspend fun run(
         readState: () -> ExpiryScheduleState,
         execute: suspend () -> Unit,
@@ -89,7 +94,8 @@ class ExpiryDeadlineWorker(
 
                 is ExpiryDecision.Delay -> {
                     onDecision(decision)
-                    withTimeoutOrNull(decision.waitMs) {
+                    val waitMs = minOf(decision.waitMs, wallClockRecheckBoundMs)
+                    withTimeoutOrNull(waitMs) {
                         wakeup.awaitChangeAfter(observedVersion)
                     }
                 }

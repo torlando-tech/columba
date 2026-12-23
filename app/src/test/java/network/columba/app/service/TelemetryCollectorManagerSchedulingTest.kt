@@ -635,6 +635,32 @@ class TelemetryCollectorManagerSchedulingTest {
         }
 
     @Test
+    fun `bounded wait rechecks wall time and sends overdue without wake broadcast`() =
+        testScope.runTest {
+            collectorAddressFlow.value = collectorHash
+            collectorEnabledFlow.value = true
+            sendIntervalFlow.value = 300
+            lastSendTimeFlow.value = baseTimeMs
+            networkStatusFlow.value = NetworkStatus.READY
+
+            manager = createManager()
+            manager.start()
+            runCurrent()
+            advanceTimeBy(60_000L)
+            runCurrent()
+            assertEquals(0, sendCount)
+
+            clock.advance(300_000L)
+            advanceTimeBy(60_000L)
+            runCurrent()
+            assertEquals(1, sendCount)
+            assertEquals(baseTimeMs + 420_000L, lastSendTimeFlow.value)
+
+            manager.stop()
+            runCurrent()
+        }
+
+    @Test
     fun `wall clock forward jump wakes immediately and backward jump extends wait`() =
         testScope.runTest {
             collectorAddressFlow.value = collectorHash

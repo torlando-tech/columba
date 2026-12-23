@@ -24,6 +24,7 @@ import network.columba.app.rns.api.model.LocationTelemetry
 import network.columba.app.di.ApplicationScope
 import network.columba.app.domain.scheduling.ExpiryDeadlineWorker
 import network.columba.app.domain.scheduling.ExpiryScheduleState
+import network.columba.app.domain.scheduling.WALL_CLOCK_RECHECK_BOUND_MS
 import network.columba.app.domain.scheduling.WakeupGate
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsLxmf
@@ -84,6 +85,7 @@ class LocationSharingManager
             private const val LOCATION_UPDATE_INTERVAL_MS = 60_000L // 60 seconds
             private const val LOCATION_MIN_UPDATE_INTERVAL_MS = 30_000L // 30 seconds
             private const val CLEANUP_INTERVAL_MS = 5 * 60 * 1000L // 5 minutes
+            private const val CLEANUP_WALL_CLOCK_RECHECK_BOUND_MS = 60_000L
             private const val SESSION_EXPIRY_ERROR_RETRY_MS = 5_000L
         }
 
@@ -114,8 +116,10 @@ class LocationSharingManager
         private var maintenanceJob: Job? = null
         private var lastLocation: Location? = null
         private val sessionWakeup = WakeupGate()
-        private val sessionExpiryWorker = ExpiryDeadlineWorker(timeProvider, sessionWakeup)
+        private val sessionExpiryWorker =
+            ExpiryDeadlineWorker(timeProvider, sessionWakeup, WALL_CLOCK_RECHECK_BOUND_MS)
         private val maintenanceWakeup = WakeupGate()
+        private var nextCleanupAtMs = Long.MAX_VALUE
         private var wallClockReceiverRegistered = false
         private val wallClockChangeReceiver =
             object : BroadcastReceiver() {
@@ -597,14 +601,21 @@ class LocationSharingManager
          * Runs every 5 minutes to remove locations that have expired past the grace period.
          */
         private fun startMaintenanceLoop() {
+            nextCleanupAtMs = timeProvider.millis() + CLEANUP_INTERVAL_MS
             maintenanceJob =
                 scope.launch {
                     while (isActive) {
                         val observedVersion = maintenanceWakeup.currentVersion
-                        withTimeoutOrNull(CLEANUP_INTERVAL_MS) {
+                        val remainingMs = (nextCleanupAtMs - timeProvider.millis()).coerceAtLeast(1L)
+                        val waitMs = minOf(remainingMs, CLEANUP_WALL_CLOCK_RECHECK_BOUND_MS)
+                        withTimeoutOrNull(waitMs) {
                             maintenanceWakeup.awaitChangeAfter(observedVersion)
                         }
-                        cleanupExpiredLocations()
+                        val nowMs = timeProvider.millis()
+                        if (nowMs >= nextCleanupAtMs) {
+                            cleanupExpiredLocations()
+                            nextCleanupAtMs = nowMs + CLEANUP_INTERVAL_MS
+                        }
                     }
                 }
             Log.d(TAG, "Started maintenance loop for location cleanup")

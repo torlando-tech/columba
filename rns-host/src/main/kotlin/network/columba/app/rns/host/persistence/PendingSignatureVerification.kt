@@ -110,7 +110,7 @@ internal class PendingSignatureVerification(
             } catch (e: Exception) {
                 Log.w(TAG, "Pending signature observation deferred", e)
             }
-            delay(backoffMs)
+            delay(backoffMs.coerceAtLeast(1L))
             backoffMs = minOf(backoffMs * 2, MAX_RETRY_MS)
         }
     }
@@ -131,7 +131,7 @@ internal class PendingSignatureVerification(
             } catch (e: Exception) {
                 Log.w(TAG, "Pending signature key observation deferred", e)
             }
-            delay(backoffMs)
+            delay(backoffMs.coerceAtLeast(1L))
             backoffMs = minOf(backoffMs * 2, MAX_RETRY_MS)
         }
     }

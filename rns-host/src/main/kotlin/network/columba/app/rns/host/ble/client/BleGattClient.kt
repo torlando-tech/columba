@@ -1161,7 +1161,7 @@ class BleGattClient(
 
                         // Continue with regular interval
                         while (isActive) {
-                            delay(BleConstants.CONNECTION_KEEPALIVE_INTERVAL_MS)
+                            delay(BleConstants.CONNECTION_KEEPALIVE_INTERVAL_MS.coerceAtLeast(1L))
 
                             // Early exit if connection was removed by another code path
                             val stillConnected =

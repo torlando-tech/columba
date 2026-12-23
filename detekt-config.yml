@@ -194,6 +194,9 @@ columba:
   PresentationWork:
     active: true
     excludes: ["**/src/test*/**", "**/src/androidTest*/**"]
+  RecurringDeadlineBoundary:
+    active: true
+    excludes: ["**/src/test*/**", "**/src/androidTest*/**"]
   StateFlowPollingLoop:
     active: true
 

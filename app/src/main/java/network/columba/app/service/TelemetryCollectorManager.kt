@@ -1,7 +1,11 @@
 package network.columba.app.service
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import network.columba.app.di.ApplicationScope
@@ -11,6 +15,12 @@ import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelemetry
 import network.columba.app.util.LocationCompat
+import network.columba.app.domain.scheduling.DeadlineDecision
+import network.columba.app.domain.scheduling.DeadlineExecutionResult
+import network.columba.app.domain.scheduling.DeadlineScheduleState
+import network.columba.app.domain.scheduling.RecurringDeadlinePolicy
+import network.columba.app.domain.scheduling.RecurringDeadlineWorker
+import network.columba.app.domain.scheduling.WakeupGate
 import network.columba.app.domain.util.HexCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -30,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.time.Clock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -104,6 +115,7 @@ class TelemetryCollectorManager
         private val rnsTelemetry: RnsTelemetry,
         private val identityRepository: network.columba.app.data.repository.IdentityRepository,
         @ApplicationScope private val scope: CoroutineScope,
+        private val timeProvider: Clock = Clock.systemUTC(),
     ) {
         // Only initialize FusedLocationProviderClient when Google Play Services is available
         // to avoid flooding the log with warnings on devices without GMS (issue #456)
@@ -114,6 +126,8 @@ class TelemetryCollectorManager
         companion object {
             private const val TAG = "TelemetryCollectorManager"
             private const val DEST_HASH_LENGTH = 32
+            private const val ALREADY_SENDING = "Already sending"
+            private const val ALREADY_REQUESTING = "Already requesting"
         }
 
         // State flows for UI observation
@@ -167,9 +181,28 @@ class TelemetryCollectorManager
         private var settingsObserverJob: Job? = null
         private var periodicSendJob: Job? = null
         private var periodicRequestJob: Job? = null
+        private var scheduledSendCollectorAddress: String? = null
+        private var scheduledRequestCollectorAddress: String? = null
+
+        private val sendWakeup = WakeupGate()
+        private val requestWakeup = WakeupGate()
+        private val sendWorker = RecurringDeadlineWorker(timeProvider, sendWakeup)
+        private val requestWorker = RecurringDeadlineWorker(timeProvider, requestWakeup)
+
+        private var wallClockReceiverRegistered = false
+        private val wallClockChangeReceiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(
+                    context: Context,
+                    intent: Intent,
+                ) {
+                    Log.d(TAG, "Wall clock changed (${intent.action}); re-evaluating telemetry deadlines")
+                    signalWallClockChanged()
+                }
+            }
 
         // On-demand location fixes for background sends.
-        private val locationTracker = TelemetryLocationTracker(context, useGms, fusedLocationClient)
+        private val locationTracker = TelemetryLocationTracker(context, useGms, fusedLocationClient, timeProvider)
 
         @androidx.annotation.VisibleForTesting
         internal fun ensureLocationTrackerActive() {
@@ -194,6 +227,8 @@ class TelemetryCollectorManager
             }
             Log.d(TAG, "Starting TelemetryCollectorManager")
 
+            registerWallClockReceiver()
+
             // Observe settings changes
             settingsObserverJob =
                 scope.launch {
@@ -202,10 +237,10 @@ class TelemetryCollectorManager
                     launchHostModeObservers()
                 }
 
-            // Start periodic sending and requesting
-            restartPeriodicSend()
-            restartPeriodicRequest()
-            locationTracker.update(shouldTrackLocation(), _sendIntervalSeconds.value * 1000L)
+            // Start periodic sending and requesting when settings are valid
+            reconcilePeriodicSend()
+            reconcilePeriodicRequest()
+            locationTracker.update(shouldTrackLocation(), trackerSendIntervalMs())
         }
 
         private fun CoroutineScope.launchSendSettingsObservers() {
@@ -231,9 +266,9 @@ class TelemetryCollectorManager
                         }
                         _collectorAddress.value = address
                         Log.d(TAG, "Collector address updated: ${address?.take(16) ?: "none"}")
-                        restartPeriodicSend()
-                        restartPeriodicRequest()
-                        locationTracker.update(shouldTrackLocation(), _sendIntervalSeconds.value * 1000L)
+                        reconcilePeriodicSend()
+                        reconcilePeriodicRequest()
+                        locationTracker.update(shouldTrackLocation(), trackerSendIntervalMs())
                     }
             }
             launch {
@@ -242,8 +277,8 @@ class TelemetryCollectorManager
                     .collect { enabled ->
                         _isEnabled.value = enabled
                         Log.d(TAG, "Collector enabled: $enabled")
-                        restartPeriodicSend()
-                        locationTracker.update(shouldTrackLocation(), _sendIntervalSeconds.value * 1000L)
+                        reconcilePeriodicSend()
+                        locationTracker.update(shouldTrackLocation(), trackerSendIntervalMs())
                     }
             }
             launch {
@@ -252,8 +287,8 @@ class TelemetryCollectorManager
                     .collect { interval ->
                         _sendIntervalSeconds.value = interval
                         Log.d(TAG, "Send interval updated: ${interval}s")
-                        restartPeriodicSend()
-                        locationTracker.update(shouldTrackLocation(), interval * 1000L)
+                        reconcilePeriodicSend()
+                        locationTracker.update(shouldTrackLocation(), trackerSendIntervalMs())
                     }
             }
             launch {
@@ -261,6 +296,15 @@ class TelemetryCollectorManager
                     .distinctUntilChanged()
                     .collect { timestamp ->
                         _lastSendTime.value = timestamp
+                        sendWakeup.signal()
+                    }
+            }
+            launch {
+                identityRepository.activeIdentity
+                    .collect {
+                        // Local/self collector handling depends on the active identity.
+                        sendWakeup.signal()
+                        requestWakeup.signal()
                     }
             }
         }
@@ -272,7 +316,7 @@ class TelemetryCollectorManager
                     .collect { enabled ->
                         _isRequestEnabled.value = enabled
                         Log.d(TAG, "Request enabled: $enabled")
-                        restartPeriodicRequest()
+                        reconcilePeriodicRequest()
                     }
             }
             launch {
@@ -281,7 +325,7 @@ class TelemetryCollectorManager
                     .collect { interval ->
                         _requestIntervalSeconds.value = interval
                         Log.d(TAG, "Request interval updated: ${interval}s")
-                        restartPeriodicRequest()
+                        reconcilePeriodicRequest()
                     }
             }
             launch {
@@ -289,6 +333,7 @@ class TelemetryCollectorManager
                     .distinctUntilChanged()
                     .collect { timestamp ->
                         _lastRequestTime.value = timestamp
+                        requestWakeup.signal()
                     }
             }
         }
@@ -325,6 +370,16 @@ class TelemetryCollectorManager
                         }
                     }
             }
+
+            // Wake scheduled workers whenever readiness changes so due/offline work
+            // executes promptly on READY without losing a just-before-registration event.
+            launch {
+                rnsCore.networkStatus
+                    .collect {
+                        sendWakeup.signal()
+                        requestWakeup.signal()
+                    }
+            }
         }
 
         /**
@@ -335,13 +390,56 @@ class TelemetryCollectorManager
             settingsObserverJob?.cancel()
             periodicSendJob?.cancel()
             periodicRequestJob?.cancel()
+            unregisterWallClockReceiver()
             locationTracker.stop()
             settingsObserverJob = null
             periodicSendJob = null
             periodicRequestJob = null
         }
 
-        private fun shouldTrackLocation(): Boolean = _isEnabled.value && _collectorAddress.value != null
+        @androidx.annotation.VisibleForTesting
+        internal fun signalWallClockChanged() {
+            sendWakeup.signal()
+            requestWakeup.signal()
+        }
+
+        private fun registerWallClockReceiver() {
+            if (wallClockReceiverRegistered) return
+            val filter = IntentFilter(Intent.ACTION_TIME_CHANGED)
+            try {
+                ContextCompat.registerReceiver(
+                    context,
+                    wallClockChangeReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                wallClockReceiverRegistered = true
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to register wall-clock change receiver", e)
+            }
+        }
+
+        private fun unregisterWallClockReceiver() {
+            if (!wallClockReceiverRegistered) return
+            wallClockReceiverRegistered = false
+            try {
+                context.unregisterReceiver(wallClockChangeReceiver)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to unregister wall-clock change receiver", e)
+            }
+        }
+
+        private fun shouldTrackLocation(): Boolean =
+            _isEnabled.value &&
+                _collectorAddress.value != null &&
+                RecurringDeadlinePolicy.isValidIntervalSeconds(_sendIntervalSeconds.value)
+
+        private fun trackerSendIntervalMs(): Long =
+            if (RecurringDeadlinePolicy.isValidIntervalSeconds(_sendIntervalSeconds.value)) {
+                _sendIntervalSeconds.value.toLong() * 1000L
+            } else {
+                0L
+            }
 
         /**
          * Update the collector address.
@@ -532,62 +630,86 @@ class TelemetryCollectorManager
         }
 
         /**
-         * Restart the periodic send job with current settings.
+         * Reconcile the periodic send worker with current settings. Invalid or
+         * disabled configurations cancel the worker; valid edits wake an active
+         * worker; collector changes cancel in-flight work to avoid old recipients.
          */
-        private fun restartPeriodicSend() {
-            periodicSendJob?.cancel()
-
+        private fun reconcilePeriodicSend() {
             val enabled = _isEnabled.value
             val collector = _collectorAddress.value
+            val validInterval = RecurringDeadlinePolicy.isValidIntervalSeconds(_sendIntervalSeconds.value)
+            val shouldRun = enabled && collector != null && validInterval
 
-            if (!enabled || collector == null) {
-                Log.d(TAG, "Periodic send disabled (enabled=$enabled, collector=${collector != null})")
+            if (!shouldRun) {
+                Log.d(TAG, "Periodic send disabled (enabled=$enabled, collector=${collector != null}, validInterval=$validInterval)")
+                periodicSendJob?.cancel()
+                periodicSendJob = null
+                scheduledSendCollectorAddress = null
                 return
             }
 
+            if (scheduledSendCollectorAddress != collector) {
+                periodicSendJob?.cancel()
+                periodicSendJob = null
+                scheduledSendCollectorAddress = collector
+                startPeriodicSendWorker()
+                return
+            }
+
+            if (periodicSendJob?.isActive != true) {
+                startPeriodicSendWorker()
+            } else {
+                sendWakeup.signal()
+            }
+        }
+
+        private fun startPeriodicSendWorker() {
             periodicSendJob =
                 scope.launch {
                     try {
-                        _isSending.first { !it }
-                        rnsCore.networkStatus.first { it is NetworkStatus.READY }
-                        Log.d(TAG, "Network ready, starting periodic telemetry sends")
-
-                        while (isActive) {
-                            val nextSendTime = executePeriodicSendIteration()
-                            delayUntil(nextSendTime)
-                        }
+                        sendWorker.run(
+                            readState = { sendScheduleState() },
+                            execute = { executePeriodicSendIfDue() },
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.e(TAG, "Periodic send job crashed", e)
-                        if (_isEnabled.value && _collectorAddress.value != null) {
-                            delay(5_000L)
-                            restartPeriodicSend()
+                        delay(5_000L)
+                        if (isActive) {
+                            periodicSendJob = null
+                            reconcilePeriodicSend()
                         }
                     }
                 }
         }
 
-        /**
-         * Execute one iteration of the periodic send loop.
-         * @return The next scheduled send time (epoch ms).
-         */
-        private suspend fun executePeriodicSendIteration(): Long {
-            val intervalSeconds = _sendIntervalSeconds.value
-            val lastSend = maxOf(_lastSendTime.value ?: 0L, lastSendAttemptAt ?: 0L)
-            val nextSendTime = lastSend + (intervalSeconds * 1000L)
+        private fun sendScheduleState(nowMs: Long = 0L): DeadlineScheduleState =
+            DeadlineScheduleState(
+                enabled = _isEnabled.value,
+                collectorConfigured = _collectorAddress.value != null,
+                intervalSeconds = _sendIntervalSeconds.value,
+                lastSuccessAtMs = _lastSendTime.value,
+                lastAttemptAtMs = lastSendAttemptAt,
+                nowMs = nowMs,
+                networkReady = rnsCore.networkStatus.value is NetworkStatus.READY,
+                operationInFlight = _isSending.value,
+            )
 
-            if (System.currentTimeMillis() >= nextSendTime) {
-                val currentCollector = _collectorAddress.value
-                if (currentCollector != null && rnsCore.networkStatus.value is NetworkStatus.READY) {
-                    lastSendAttemptAt = System.currentTimeMillis()
-                    Log.d(TAG, "📡 Periodic telemetry send to collector")
-                    logSendResult(sendTelemetryToCollector(currentCollector))
-                } else {
-                    Log.d(TAG, "Skipping periodic send (collector=${currentCollector != null}, network=${rnsCore.networkStatus.value})")
-                }
+        private suspend fun executePeriodicSendIfDue(): DeadlineExecutionResult {
+            val decision =
+                RecurringDeadlinePolicy.decide(sendScheduleState(timeProvider.millis()))
+            if (decision !is DeadlineDecision.Execute) return DeadlineExecutionResult.Deferred
+
+            val currentCollector = _collectorAddress.value ?: return DeadlineExecutionResult.Deferred
+            Log.d(TAG, "📡 Periodic telemetry send to collector")
+            val result = sendTelemetryToCollector(currentCollector)
+            logSendResult(result)
+            return if (result == TelemetrySendResult.Error(ALREADY_SENDING)) {
+                DeadlineExecutionResult.Deferred
+            } else {
+                DeadlineExecutionResult.Advanced
             }
-            return nextSendTime
         }
 
         private fun logSendResult(result: TelemetrySendResult) {
@@ -599,62 +721,86 @@ class TelemetryCollectorManager
         }
 
         /**
-         * Restart the periodic request job with current settings.
+         * Reconcile the periodic request worker with current settings. Invalid or
+         * disabled configurations cancel the worker; valid edits wake an active
+         * worker; collector changes cancel in-flight work to avoid old recipients.
          */
-        private fun restartPeriodicRequest() {
-            periodicRequestJob?.cancel()
-
+        private fun reconcilePeriodicRequest() {
             val enabled = _isRequestEnabled.value
             val collector = _collectorAddress.value
+            val validInterval = RecurringDeadlinePolicy.isValidIntervalSeconds(_requestIntervalSeconds.value)
+            val shouldRun = enabled && collector != null && validInterval
 
-            if (!enabled || collector == null) {
-                Log.d(TAG, "Periodic request disabled (enabled=$enabled, collector=${collector != null})")
+            if (!shouldRun) {
+                Log.d(TAG, "Periodic request disabled (enabled=$enabled, collector=${collector != null}, validInterval=$validInterval)")
+                periodicRequestJob?.cancel()
+                periodicRequestJob = null
+                scheduledRequestCollectorAddress = null
                 return
             }
 
+            if (scheduledRequestCollectorAddress != collector) {
+                periodicRequestJob?.cancel()
+                periodicRequestJob = null
+                scheduledRequestCollectorAddress = collector
+                startPeriodicRequestWorker()
+                return
+            }
+
+            if (periodicRequestJob?.isActive != true) {
+                startPeriodicRequestWorker()
+            } else {
+                requestWakeup.signal()
+            }
+        }
+
+        private fun startPeriodicRequestWorker() {
             periodicRequestJob =
                 scope.launch {
                     try {
-                        _isRequesting.first { !it }
-                        rnsCore.networkStatus.first { it is NetworkStatus.READY }
-                        Log.d(TAG, "Network ready, starting periodic telemetry requests")
-
-                        while (isActive) {
-                            val nextRequestTime = executePeriodicRequestIteration()
-                            delayUntil(nextRequestTime)
-                        }
+                        requestWorker.run(
+                            readState = { requestScheduleState() },
+                            execute = { executePeriodicRequestIfDue() },
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.e(TAG, "Periodic request job crashed", e)
-                        if (_isRequestEnabled.value && _collectorAddress.value != null) {
-                            delay(5_000L)
-                            restartPeriodicRequest()
+                        delay(5_000L)
+                        if (isActive) {
+                            periodicRequestJob = null
+                            reconcilePeriodicRequest()
                         }
                     }
                 }
         }
 
-        /**
-         * Execute one iteration of the periodic request loop.
-         * @return The next scheduled request time (epoch ms).
-         */
-        private suspend fun executePeriodicRequestIteration(): Long {
-            val intervalSeconds = _requestIntervalSeconds.value
-            val lastRequest = maxOf(_lastRequestTime.value ?: 0L, lastRequestAttemptAt ?: 0L)
-            val nextRequestTime = lastRequest + (intervalSeconds * 1000L)
+        private fun requestScheduleState(nowMs: Long = 0L): DeadlineScheduleState =
+            DeadlineScheduleState(
+                enabled = _isRequestEnabled.value,
+                collectorConfigured = _collectorAddress.value != null,
+                intervalSeconds = _requestIntervalSeconds.value,
+                lastSuccessAtMs = _lastRequestTime.value,
+                lastAttemptAtMs = lastRequestAttemptAt,
+                nowMs = nowMs,
+                networkReady = rnsCore.networkStatus.value is NetworkStatus.READY,
+                operationInFlight = _isRequesting.value,
+            )
 
-            if (System.currentTimeMillis() >= nextRequestTime) {
-                val currentCollector = _collectorAddress.value
-                if (currentCollector != null && rnsCore.networkStatus.value is NetworkStatus.READY) {
-                    lastRequestAttemptAt = System.currentTimeMillis()
-                    Log.d(TAG, "📡 Periodic telemetry request from collector")
-                    logRequestResult(requestTelemetryFromCollector(currentCollector))
-                } else {
-                    Log.d(TAG, "Skipping periodic request (collector=${currentCollector != null}, network=${rnsCore.networkStatus.value})")
-                }
+        private suspend fun executePeriodicRequestIfDue(): DeadlineExecutionResult {
+            val decision =
+                RecurringDeadlinePolicy.decide(requestScheduleState(timeProvider.millis()))
+            if (decision !is DeadlineDecision.Execute) return DeadlineExecutionResult.Deferred
+
+            val currentCollector = _collectorAddress.value ?: return DeadlineExecutionResult.Deferred
+            Log.d(TAG, "📡 Periodic telemetry request from collector")
+            val result = requestTelemetryFromCollector(currentCollector)
+            logRequestResult(result)
+            return if (result == TelemetryRequestResult.Error(ALREADY_REQUESTING)) {
+                DeadlineExecutionResult.Deferred
+            } else {
+                DeadlineExecutionResult.Advanced
             }
-            return nextRequestTime
         }
 
         private fun logRequestResult(result: TelemetryRequestResult) {
@@ -663,14 +809,6 @@ class TelemetryCollectorManager
                 is TelemetryRequestResult.Error -> Log.w(TAG, "❌ Periodic telemetry request failed: ${result.message}")
                 else -> Log.d(TAG, "Periodic request skipped: $result")
             }
-        }
-
-        /**
-         * Delay until [targetTimeMs], capping at 30 seconds for responsiveness.
-         */
-        private suspend fun delayUntil(targetTimeMs: Long) {
-            val timeUntil = maxOf(0L, targetTimeMs - System.currentTimeMillis())
-            delay(minOf(timeUntil, 30_000L))
         }
 
         /**
@@ -697,12 +835,11 @@ class TelemetryCollectorManager
          */
         @Suppress("ReturnCount") // Early returns for validation are clearer than nested conditions
         private suspend fun sendTelemetryToCollector(collectorHash: String): TelemetrySendResult {
-            if (_isSending.value) {
+            if (!_isSending.compareAndSet(false, true)) {
                 Log.d(TAG, "Already sending, skipping")
-                return TelemetrySendResult.Error("Already sending")
+                return TelemetrySendResult.Error(ALREADY_SENDING)
             }
-
-            _isSending.value = true
+            lastSendAttemptAt = timeProvider.millis()
 
             try {
                 // Use continuously tracked location when available; otherwise try a fresh one-shot fix.
@@ -719,7 +856,7 @@ class TelemetryCollectorManager
                         lat = location.latitude,
                         lng = location.longitude,
                         acc = location.accuracy,
-                        ts = if (location.time > 0) location.time else System.currentTimeMillis(),
+                        ts = if (location.time > 0) location.time else timeProvider.millis(),
                         altitude = location.altitude,
                         speed = location.speed.toDouble(),
                         bearing = location.bearing.toDouble(),
@@ -785,7 +922,7 @@ class TelemetryCollectorManager
 
                 return if (result.isSuccess) {
                     // Update last send time
-                    val timestamp = System.currentTimeMillis()
+                    val timestamp = timeProvider.millis()
                     settingsRepository.saveLastTelemetrySendTime(timestamp)
                     Log.i(TAG, "✅ Telemetry sent to collector ${collectorHash.take(16)}")
                     TelemetrySendResult.Success
@@ -796,6 +933,7 @@ class TelemetryCollectorManager
                 }
             } finally {
                 _isSending.value = false
+                sendWakeup.signal()
             }
         }
 
@@ -805,12 +943,11 @@ class TelemetryCollectorManager
          */
         @Suppress("ReturnCount") // Early returns for guard conditions improve readability
         private suspend fun requestTelemetryFromCollector(collectorHash: String): TelemetryRequestResult {
-            if (_isRequesting.value) {
+            if (!_isRequesting.compareAndSet(false, true)) {
                 Log.d(TAG, "Already requesting, skipping")
-                return TelemetryRequestResult.Error("Already requesting")
+                return TelemetryRequestResult.Error(ALREADY_REQUESTING)
             }
-
-            _isRequesting.value = true
+            lastRequestAttemptAt = timeProvider.millis()
 
             try {
                 // Get LXMF identity
@@ -840,7 +977,7 @@ class TelemetryCollectorManager
 
                 return if (result.isSuccess) {
                     // Update last request time
-                    val timestamp = System.currentTimeMillis()
+                    val timestamp = timeProvider.millis()
                     settingsRepository.saveLastTelemetryRequestTime(timestamp)
                     Log.i(TAG, "✅ Telemetry request sent to collector ${collectorHash.take(16)}")
                     TelemetryRequestResult.Success
@@ -851,6 +988,7 @@ class TelemetryCollectorManager
                 }
             } finally {
                 _isRequesting.value = false
+                requestWakeup.signal()
             }
         }
 

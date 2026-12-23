@@ -361,7 +361,7 @@ class AnnounceStreamViewModel
                                 if (updateIntervalMs > 0) {
                                     while (isActive) {
                                         if (reachableCountDirty.getAndSet(false)) updateReachableCount()
-                                        delay(updateIntervalMs)
+                                        delay(updateIntervalMs.coerceAtLeast(1L))
                                     }
                                 }
                             }
@@ -370,7 +370,7 @@ class AnnounceStreamViewModel
                     // Window expiry is local. Keep it working offline without moving a scrolled viewport.
                     if (updateIntervalMs > 0) {
                         while (isActive) {
-                            delay(updateIntervalMs)
+                            delay(updateIntervalMs.coerceAtLeast(1L))
                             if (_selectedInterfaceTypes.value.isNotEmpty()) _windowRefreshPending.value = true
                         }
                     }

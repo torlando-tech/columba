@@ -36,6 +36,7 @@ private data class DeadlineWaitEvidence(
     val kind: String,
     val argumentText: String,
     val positive: Boolean,
+    val mustSuspend: Boolean,
     val viaHelper: String?,
 )
 
@@ -52,6 +53,9 @@ internal object RecurringDeadlineBoundary {
     const val RULE = "RecurringDeadlineBoundary"
 
     private val waits = setOf("delay", "withTimeout", "withTimeoutOrNull")
+    private val timeoutWaits = setOf("withTimeout", "withTimeoutOrNull")
+    private val guaranteedSuspendCalls =
+        setOf("awaitCancellation", "collect", "collectLatest", "awaitChangeAfter", "suspendCancellableCoroutine")
     private val positiveSelectors = setOf("minutes", "inWholeMilliseconds", "millis", "toMillis")
     private val approvedPath =
         Regex("^domain/src/[^/]+/kotlin/network/columba/app/domain/scheduling/.*\\.kt$")
@@ -60,10 +64,12 @@ internal object RecurringDeadlineBoundary {
     private const val BOUNDED_OWNERSHIP = "Bounded recurring wait"
     private const val RAW_OWNERSHIP = "Recurring deadline wait"
     private const val VIOLATION =
-        "Recurring wait can reach zero or lacks a provable positive bound. Use the tested scheduler " +
-            "abstraction in :domain scheduling (RecurringDeadlineWorker/ExpiryDeadlineWorker) with explicit " +
-            "Stop, WaitForChange, positive Delay and Execute-and-advance outcomes; fixed positive maintenance " +
-            "waits remain allowed."
+        "Recurring wait can reach zero or lacks a provable positive bound, or wraps a timeout around a block " +
+            "that can return immediately. Use the tested scheduler abstraction in :domain scheduling " +
+            "(RecurringDeadlineWorker/ExpiryDeadlineWorker) with explicit Stop, WaitForChange, positive Delay " +
+            "and Execute-and-advance outcomes; fixed positive maintenance waits remain allowed. A timeout " +
+            "block must contain a genuinely suspending wait (e.g. collect or first on a SharedFlow), not a " +
+            "ready StateFlow.first() or plain operation."
 
     private fun KtElement.aliases() = containingKtFile.importDirectives.mapNotNull { directive ->
         val alias = directive.aliasName ?: return@mapNotNull null
@@ -347,6 +353,84 @@ internal object RecurringDeadlineBoundary {
         return resolved
     }
 
+    private fun timeoutBlock(call: KtCallExpression): KtElement? =
+        call.lambdaArguments.lastOrNull { it.getArgumentName() == null }?.getLambdaExpression()?.bodyExpression
+
+    private fun receiverFlowKind(call: KtCallExpression): String? {
+        val receiver = call.receiverText()?.substringAfterLast('.') ?: return null
+        val function = call.parents.filterIsInstance<KtNamedFunction>().firstOrNull()
+        val file = call.containingKtFile
+        val localProperty =
+            function?.collectDescendantsOfType<KtProperty>()
+                ?.filter { it.name == receiver && it.textOffset < call.textOffset }
+                ?.maxByOrNull { it.textOffset }
+        val classProperty =
+            file.collectDescendantsOfType<KtProperty>()
+                .filter { it.name == receiver && it.textOffset < call.textOffset }
+                .maxByOrNull { it.textOffset }
+        val property = localProperty ?: classProperty
+        val initializerKind =
+            (property?.initializer as? KtCallExpression)?.calleeExpression?.text?.substringAfterLast('.')
+        val typeText =
+            property?.typeReference?.text
+                ?: function?.valueParameters?.firstOrNull { it.name == receiver }?.typeReference?.text
+        return when {
+            initializerKind?.contains("SharedFlow") == true -> "shared"
+            initializerKind?.contains("StateFlow") == true -> "state"
+            typeText?.contains("SharedFlow") == true -> "shared"
+            typeText?.contains("StateFlow") == true -> "state"
+            else -> null
+        }
+    }
+
+    private fun blockHasBlockingWait(
+        root: KtElement,
+        aliases: Map<String, String>,
+        localFunctions: Set<String>,
+        index: SourceIndex,
+        seen: Set<KtNamedFunction> = emptySet(),
+    ): Boolean =
+        callsIn(root).any { call ->
+            val raw = call.calleeExpression?.text ?: return@any false
+            val resolved = aliases[raw] ?: raw
+            val function = call.parents.filterIsInstance<KtNamedFunction>().firstOrNull()
+            when {
+                resolved in guaranteedSuspendCalls -> true
+                resolved == "delay" -> {
+                    val argument = call.valueArguments.firstOrNull()?.getArgumentExpression()
+                    argument != null && index.isPositive(argument, function)
+                }
+                resolved == "first" -> {
+                    when (receiverFlowKind(call)) {
+                        "shared" -> true
+                        "state" -> call.lambdaArguments.isNotEmpty()
+                        else -> false
+                    }
+                }
+                resolved in timeoutWaits -> {
+                    val argument = call.valueArguments.firstOrNull()?.getArgumentExpression()
+                    val block = timeoutBlock(call)
+                    argument != null &&
+                        block != null &&
+                        index.isPositive(argument, function) &&
+                        blockHasBlockingWait(block, aliases, localFunctions, index, seen)
+                }
+                else -> {
+                    val helper = index.resolveHelper(call, aliases) ?: return@any false
+                    if (helper in seen) return@any false
+                    val body = helper.bodyExpression ?: return@any false
+                    val helperFile = helper.containingKtFile
+                    blockHasBlockingWait(
+                        body,
+                        helperFile.aliases(),
+                        helperFile.collectDescendantsOfType<KtNamedFunction>().mapNotNull { it.name }.toSet(),
+                        index,
+                        seen + helper,
+                    )
+                }
+            }
+        }
+
     private fun gatherWaits(
         root: KtElement,
         aliases: Map<String, String>,
@@ -361,8 +445,16 @@ internal object RecurringDeadlineBoundary {
                 val argument = call.valueArguments.firstOrNull()?.getArgumentExpression()
                 val function = call.parents.filterIsInstance<KtNamedFunction>().firstOrNull()
                 val positive = argument != null && index.isPositive(argument, function)
+                val mustSuspend =
+                    when (kind) {
+                        in timeoutWaits -> timeoutBlock(call)?.let { block ->
+                            blockHasBlockingWait(block, aliases, localFunctions, index)
+                        } == true
+                        "delay" -> positive
+                        else -> true
+                    }
                 val argumentText = argument?.text?.replace(Regex("\\s+"), " ")?.take(80).orEmpty()
-                evidence += DeadlineWaitEvidence(call, kind, argumentText, positive, viaHelper)
+                evidence += DeadlineWaitEvidence(call, kind, argumentText, positive, mustSuspend, viaHelper)
                 return
             }
 
@@ -403,7 +495,7 @@ internal object RecurringDeadlineBoundary {
             val body = loop.body ?: return@mapNotNull null
             val evidence = gatherWaits(body, aliases, localFunctions, index)
             if (evidence.isEmpty()) return@mapNotNull null
-            val positive = evidence.all { it.positive }
+            val positive = evidence.all { it.positive && it.mustSuspend }
             val violation = if (!approved && !positive) VIOLATION else null
             val loopKind = when (loop) {
                 is KtWhileExpression -> "while"

@@ -81,6 +81,7 @@ class RecurringDeadlineBoundaryTest {
                             private const val MAX_INTERVAL_MINUTES = 720
                         }
                         private val classFixedDelay = 2 * 1000L
+                        private val signal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
                         suspend fun run() {
                             while (isActive) {
@@ -114,6 +115,75 @@ class RecurringDeadlineBoundaryTest {
             )
         assertEquals(5, findings.size)
         assertTrue(findings.all { it.violation == null && it.ownership == "Bounded recurring wait" }, findings.toString())
+    }
+
+    @Test
+    fun timeoutAroundReadyStateFlowFirstIsFlagged() {
+        val findings =
+            violations(
+                "app/src/main/StateLoop.kt" to
+                    """
+                    import kotlinx.coroutines.flow.MutableStateFlow
+                    class StateLoop {
+                        private val state = MutableStateFlow(1)
+                        suspend fun run() {
+                            while (isActive) {
+                                withTimeoutOrNull(30_000L) {
+                                    state.first()
+                                }
+                            }
+                        }
+                    }
+                    """,
+            )
+        assertEquals(1, findings.size)
+        val finding = findings.single()
+        assertEquals("Recurring deadline wait", finding.ownership)
+        assertTrue(finding.operation.contains("withTimeoutOrNull(30_000L)"), finding.operation)
+    }
+
+    @Test
+    fun timeoutAroundStateFlowPredicateWaitIsAllowed() {
+        val findings =
+            violations(
+                "app/src/main/StatePredicateLoop.kt" to
+                    """
+                    import kotlinx.coroutines.flow.MutableStateFlow
+                    class StatePredicateLoop {
+                        private val state = MutableStateFlow(0)
+                        suspend fun run() {
+                            while (isActive) {
+                                withTimeoutOrNull(30_000L) {
+                                    state.first { it == 1 }
+                                }
+                            }
+                        }
+                    }
+                    """,
+            )
+        assertTrue(findings.isEmpty(), findings.toString())
+    }
+
+    @Test
+    fun timeoutAroundPlainOperationIsFlagged() {
+        val findings =
+            violations(
+                "app/src/main/PlainLoop.kt" to
+                    """
+                    class PlainLoop {
+                        private suspend fun work() = Unit
+                        suspend fun run() {
+                            while (isActive) {
+                                withTimeoutOrNull(30_000L) {
+                                    work()
+                                }
+                            }
+                        }
+                    }
+                    """,
+            )
+        assertEquals(1, findings.size)
+        assertEquals("Recurring deadline wait", findings.single().ownership)
     }
 
     @Test

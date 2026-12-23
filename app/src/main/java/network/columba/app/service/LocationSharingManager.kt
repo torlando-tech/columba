@@ -15,6 +15,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.Task
 import network.columba.app.data.db.dao.ReceivedLocationDao
 import network.columba.app.data.db.entity.ReceivedLocationEntity
 import network.columba.app.rns.api.model.IconAppearance
@@ -34,7 +35,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,11 +45,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.time.Clock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 
@@ -102,14 +105,17 @@ class LocationSharingManager
         private val _sharingEvents = MutableSharedFlow<SharingEvent>(extraBufferCapacity = 10)
         val sharingEvents: SharedFlow<SharingEvent> = _sharingEvents.asSharedFlow()
 
-        // Location update job
+        // Location update ownership guards stale cancellation cleanup from touching a replacement.
+        private val locationRegistrationLock = Any()
+        private var nextLocationRegistrationOwner = 0L
+        private var activeLocationRegistrationOwner = 0L
         private var locationUpdateJob: Job? = null
-        private var locationUpdatesActive = false
         private var sessionExpiryJob: Job? = null
         private var maintenanceJob: Job? = null
         private var lastLocation: Location? = null
         private val sessionWakeup = WakeupGate()
         private val sessionExpiryWorker = ExpiryDeadlineWorker(timeProvider, sessionWakeup)
+        private val maintenanceWakeup = WakeupGate()
         private var wallClockReceiverRegistered = false
         private val wallClockChangeReceiver =
             object : BroadcastReceiver() {
@@ -117,24 +123,14 @@ class LocationSharingManager
                     context: Context,
                     intent: Intent,
                 ) {
-                    Log.d(TAG, "Wall clock changed (${intent.action}); re-evaluating session expiry")
+                    Log.d(TAG, "Device wake or wall clock changed (${intent.action}); re-evaluating session expiry")
                     signalSessionClockChanged()
                 }
             }
 
-        // Platform LocationManager listener (used when GMS is not available)
+        // Registration handles owned by the active registration owner (used when GMS is not available).
+        private var gmsLocationCallback: LocationCallback? = null
         private var platformLocationListener: LocationListener? = null
-
-        // Location callback for GMS updates
-        private val locationCallback =
-            object : LocationCallback() {
-                override fun onLocationResult(result: LocationResult) {
-                    result.lastLocation?.let { location ->
-                        lastLocation = location
-                        sendLocationToRecipients(location)
-                    }
-                }
-            }
 
         // Master gate cache. `Settings → Location Sharing` is a hard
         // kill-switch — when OFF, [startSharing] refuses and outbound
@@ -227,7 +223,7 @@ class LocationSharingManager
             }
 
             // Start location updates if not already running
-            if (!locationUpdatesActive) {
+            if (!hasActiveLocationUpdates()) {
                 startLocationUpdates()
             }
 
@@ -360,92 +356,167 @@ class LocationSharingManager
             }
         }
 
-        @SuppressLint("MissingPermission")
-        private fun startLocationUpdates() {
-            if (locationUpdatesActive) return
-            locationUpdatesActive = true
-            locationUpdateJob =
-                scope.launch {
-                    try {
-                        if (useGms) {
-                            // Active location sharing implies the user wants
-                            // accuracy ("Precise" in the precision picker
-                            // means radius=0 and they expect a real GPS fix,
-                            // not a Wi-Fi/cell-tower-positioning fallback).
-                            // `PRIORITY_BALANCED_POWER_ACCURACY` was producing
-                            // 600m+ fixes indoors that drift kilometers
-                            // between colocated peers — the network-positioning
-                            // signal is too noisy for "share my location with
-                            // someone in the same room" to look right.
-                            // `PRIORITY_HIGH_ACCURACY` engages GPS, which is
-                            // the right power/accuracy trade for the lifetime
-                            // of an active share (foreground service is
-                            // already running, user is actively engaged).
-                            val locationRequest =
-                                LocationRequest
-                                    .Builder(
-                                        Priority.PRIORITY_HIGH_ACCURACY,
-                                        LOCATION_UPDATE_INTERVAL_MS,
-                                    ).apply {
-                                        setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
-                                    }.build()
-
-                            fusedLocationClient!!.requestLocationUpdates(
-                                locationRequest,
-                                locationCallback,
-                                context.mainLooper,
-                            )
-                            if (!currentCoroutineContext().isActive) {
-                                locationUpdatesActive = false
-                                fusedLocationClient.removeLocationUpdates(locationCallback)
-                                return@launch
-                            }
-                        } else {
-                            val listener =
-                                LocationCompat.requestLocationUpdates(
-                                    context,
-                                    LOCATION_UPDATE_INTERVAL_MS,
-                                ) { location ->
-                                    lastLocation = location
-                                    sendLocationToRecipients(location)
-                                }
-                            platformLocationListener = listener
-                            if (!currentCoroutineContext().isActive) {
-                                locationUpdatesActive = false
-                                platformLocationListener = null
-                                LocationCompat.removeLocationUpdates(context, listener)
-                                return@launch
-                            }
-                        }
-
-                        Log.d(TAG, "Location updates started")
-                    } catch (e: SecurityException) {
-                        locationUpdatesActive = false
-                        Log.e(TAG, "Location permission not granted", e)
-                        _sharingEvents.emit(SharingEvent.Error("Location permission required"))
-                    } catch (e: Exception) {
-                        locationUpdatesActive = false
-                        Log.e(TAG, "Failed to start location updates", e)
-                        _sharingEvents.emit(SharingEvent.Error("Unable to start location updates"))
+        private fun createLocationCallback(): LocationCallback =
+            object : LocationCallback() {
+                override fun onLocationResult(result: LocationResult) {
+                    result.lastLocation?.let { location ->
+                        lastLocation = location
+                        sendLocationToRecipients(location)
                     }
                 }
+            }
+
+        private fun hasActiveLocationUpdates(): Boolean =
+            synchronized(locationRegistrationLock) { activeLocationRegistrationOwner != 0L }
+
+        private fun startLocationUpdates() {
+            synchronized(locationRegistrationLock) {
+                if (activeLocationRegistrationOwner != 0L) return
+                val owner = ++nextLocationRegistrationOwner
+                activeLocationRegistrationOwner = owner
+                val callback = if (useGms) createLocationCallback() else null
+                gmsLocationCallback = callback
+                locationUpdateJob =
+                    scope.launch {
+                        startLocationUpdatesForOwner(owner, callback)
+                    }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        private suspend fun startLocationUpdatesForOwner(
+            owner: Long,
+            callback: LocationCallback?,
+        ) {
+            try {
+                if (useGms) {
+                    // Active location sharing implies the user wants accuracy ("Precise" means radius=0).
+                    val locationRequest =
+                        LocationRequest
+                            .Builder(
+                                Priority.PRIORITY_HIGH_ACCURACY,
+                                LOCATION_UPDATE_INTERVAL_MS,
+                            ).apply {
+                                setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
+                            }.build()
+                    val gmsCallback = callback ?: return
+                    val task =
+                        fusedLocationClient!!.requestLocationUpdates(
+                            locationRequest,
+                            gmsCallback,
+                            context.mainLooper,
+                        )
+                    val outcome = awaitGmsRegistration(task)
+                    if (outcome.isFailure) {
+                        reportLocationStartFailure(
+                            owner,
+                            outcome.exceptionOrNull() ?: IllegalStateException("Location update registration failed"),
+                        )
+                    } else if (!isCurrentLocationOwner(owner)) {
+                        fusedLocationClient!!.removeLocationUpdates(gmsCallback)
+                    } else {
+                        Log.d(TAG, "Location updates started")
+                    }
+                } else {
+                    val listener =
+                        LocationCompat.requestLocationUpdates(
+                            context,
+                            LOCATION_UPDATE_INTERVAL_MS,
+                        ) { location ->
+                            lastLocation = location
+                            sendLocationToRecipients(location)
+                        }
+                    if (claimPlatformLocationListener(owner, listener)) {
+                        Log.d(TAG, "Location updates started")
+                    } else {
+                        LocationCompat.removeLocationUpdates(context, listener)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportLocationStartFailure(owner, e)
+            }
+        }
+
+        private suspend fun awaitGmsRegistration(task: Task<Void>): Result<Unit> =
+            suspendCancellableCoroutine { continuation ->
+                task.addOnCompleteListener { completed ->
+                    if (!continuation.isActive) return@addOnCompleteListener
+                    if (completed.isSuccessful) {
+                        continuation.resume(Result.success(Unit))
+                    } else {
+                        continuation.resume(
+                            Result.failure(
+                                completed.exception
+                                    ?: IllegalStateException("Location update registration failed"),
+                            ),
+                        )
+                    }
+                }
+            }
+
+        private fun isCurrentLocationOwner(owner: Long): Boolean =
+            synchronized(locationRegistrationLock) { activeLocationRegistrationOwner == owner }
+
+        private fun claimPlatformLocationListener(
+            owner: Long,
+            listener: LocationListener,
+        ): Boolean =
+            synchronized(locationRegistrationLock) {
+                if (activeLocationRegistrationOwner != owner) return@synchronized false
+                platformLocationListener = listener
+                true
+            }
+
+        private suspend fun reportLocationStartFailure(
+            owner: Long,
+            error: Throwable,
+        ) {
+            val wasCurrent =
+                synchronized(locationRegistrationLock) {
+                    if (activeLocationRegistrationOwner != owner) return@synchronized false
+                    activeLocationRegistrationOwner = 0L
+                    gmsLocationCallback = null
+                    platformLocationListener = null
+                    locationUpdateJob = null
+                    true
+                }
+            if (!wasCurrent) return
+            val permissionDenied = error is SecurityException
+            Log.e(
+                TAG,
+                if (permissionDenied) "Location permission not granted" else "Failed to start location updates",
+                error,
+            )
+            _sharingEvents.emit(
+                SharingEvent.Error(
+                    if (permissionDenied) "Location permission required" else "Unable to start location updates",
+                ),
+            )
         }
 
         private fun stopLocationUpdates() {
-            val wasActive = locationUpdatesActive
-            locationUpdatesActive = false
-            locationUpdateJob?.cancel()
-            locationUpdateJob = null
-            if (useGms) {
-                if (wasActive) {
-                    fusedLocationClient!!.removeLocationUpdates(locationCallback)
+            var callbackToRemove: LocationCallback? = null
+            var listenerToRemove: LocationListener? = null
+            val jobToCancel =
+                synchronized(locationRegistrationLock) {
+                    val wasActive = activeLocationRegistrationOwner != 0L
+                    activeLocationRegistrationOwner = 0L
+                    val job = locationUpdateJob
+                    locationUpdateJob = null
+                    if (useGms) {
+                        if (wasActive) callbackToRemove = gmsLocationCallback
+                        gmsLocationCallback = null
+                    } else {
+                        listenerToRemove = platformLocationListener
+                        platformLocationListener = null
+                    }
+                    job
                 }
-            } else {
-                platformLocationListener?.let {
-                    LocationCompat.removeLocationUpdates(context, it)
-                    platformLocationListener = null
-                }
-            }
+            jobToCancel?.cancel()
+            callbackToRemove?.let { fusedLocationClient?.removeLocationUpdates(it) }
+            listenerToRemove?.let { LocationCompat.removeLocationUpdates(context, it) }
             Log.d(TAG, "Location updates stopped")
         }
 
@@ -494,7 +565,13 @@ class LocationSharingManager
 
         private fun registerWallClockReceiver() {
             if (wallClockReceiverRegistered) return
-            val filter = IntentFilter(Intent.ACTION_TIME_CHANGED)
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
             try {
                 ContextCompat.registerReceiver(
                     context,
@@ -511,6 +588,7 @@ class LocationSharingManager
         @androidx.annotation.VisibleForTesting
         internal fun signalSessionClockChanged() {
             sessionWakeup.signal()
+            maintenanceWakeup.signal()
             reconcileSessionExpiry()
         }
 
@@ -522,7 +600,10 @@ class LocationSharingManager
             maintenanceJob =
                 scope.launch {
                     while (isActive) {
-                        delay(CLEANUP_INTERVAL_MS)
+                        val observedVersion = maintenanceWakeup.currentVersion
+                        withTimeoutOrNull(CLEANUP_INTERVAL_MS) {
+                            maintenanceWakeup.awaitChangeAfter(observedVersion)
+                        }
                         cleanupExpiredLocations()
                     }
                 }

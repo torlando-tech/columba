@@ -1,15 +1,29 @@
 package network.columba.app.service
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.location.Location
 import android.location.LocationListener
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.tasks.OnCompleteListener
+import com.google.android.gms.tasks.Task
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -38,6 +52,7 @@ import network.columba.app.util.LocationCompat
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -56,6 +71,10 @@ class LocationSharingManagerTest {
     private lateinit var mockSettings: SettingsRepository
     private lateinit var mockIdentityRepository: IdentityRepository
     private lateinit var clock: SharingMutableClock
+    private var locationServicesMocked = false
+    private val gmsTasks = ArrayDeque<ControlledGmsTask>()
+    private val gmsRequestedCallbacks = mutableListOf<LocationCallback>()
+    private val gmsRemovedCallbacks = mutableListOf<LocationCallback>()
 
     private val incomingTelemetryFlow = kotlinx.coroutines.flow.MutableSharedFlow<LocationTelemetry>(extraBufferCapacity = 10)
     private val precisionRadiusFlow = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -151,6 +170,10 @@ class LocationSharingManagerTest {
 
     @After
     fun tearDown() {
+        if (locationServicesMocked) {
+            unmockkStatic(LocationServices::class)
+            locationServicesMocked = false
+        }
         unmockkObject(LocationCompat)
     }
 
@@ -159,6 +182,41 @@ class LocationSharingManagerTest {
         mutableClock.scheduler = scheduler
         clock = mutableClock
         return mutableClock
+    }
+
+    @Suppress("NoRelaxedMocks") // Play Services provider and Task need relaxed mocks
+    private fun controlledGmsTask(
+        success: Boolean,
+        failure: Exception? = null,
+    ): ControlledGmsTask {
+        val task = mockk<Task<Void>>(relaxed = true)
+        var listener: OnCompleteListener<Void>? = null
+        every { task.isSuccessful } returns success
+        every { task.exception } returns failure
+        every { task.addOnCompleteListener(any<OnCompleteListener<Void>>()) } answers {
+            listener = firstArg()
+            task
+        }
+        return ControlledGmsTask(task) { listener?.onComplete(task) }
+    }
+
+    @Suppress("NoRelaxedMocks") // Play Services provider needs a relaxed mock
+    private fun installGmsClient(vararg tasks: ControlledGmsTask) {
+        gmsTasks.addAll(tasks)
+        every { LocationCompat.isPlayServicesAvailable(any()) } returns true
+        val client = mockk<FusedLocationProviderClient>(relaxed = true)
+        mockkStatic(LocationServices::class)
+        locationServicesMocked = true
+        every { LocationServices.getFusedLocationProviderClient(any<Context>()) } returns client
+        every { client.requestLocationUpdates(any<LocationRequest>(), any<LocationCallback>(), any<Looper>()) } answers {
+            gmsRequestedCallbacks += secondArg<LocationCallback>()
+            gmsTasks.removeFirst().task
+        }
+        every { client.removeLocationUpdates(any<LocationCallback>()) } answers {
+            gmsRemovedCallbacks += firstArg<LocationCallback>()
+            mockk<Task<Void>>(relaxed = true)
+        }
+        every { mockContext.mainLooper } returns mockk<Looper>(relaxed = true)
     }
 
     private fun createManager(scope: CoroutineScope): LocationSharingManager =
@@ -589,6 +647,145 @@ class LocationSharingManagerTest {
         }
 
     @Test
+    fun `wake clock signal runs maintenance cleanup without waiting full interval`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+            assertEquals(0, cleanupCount)
+
+            manager.signalSessionClockChanged()
+            runCurrent()
+            assertEquals(1, cleanupCount)
+        }
+
+    @Test
+    fun `manager registers receiver for device wake and wall clock changes`() =
+        runTest {
+            installClock(testScheduler)
+            mockkStatic(ContextCompat::class)
+            mockkConstructor(IntentFilter::class)
+            var filter: IntentFilter? = null
+            val actions = mutableListOf<String>()
+            try {
+                every { anyConstructed<IntentFilter>().addAction(any()) } answers {
+                    actions += firstArg<String>()
+                    self as IntentFilter
+                }
+                every { ContextCompat.registerReceiver(any(), any(), any(), any()) } answers {
+                    filter = thirdArg<IntentFilter>()
+                    null
+                }
+                createManager(backgroundScope)
+                runCurrent()
+                assertNotNull(filter)
+                assertEquals(
+                    listOf(
+                        Intent.ACTION_TIME_CHANGED,
+                        Intent.ACTION_TIMEZONE_CHANGED,
+                        Intent.ACTION_SCREEN_ON,
+                        Intent.ACTION_USER_PRESENT,
+                    ),
+                    actions,
+                )
+            } finally {
+                unmockkConstructor(IntentFilter::class)
+                unmockkStatic(ContextCompat::class)
+            }
+        }
+
+    @Test
+    fun `GMS registration failure clears state and allows retry`() =
+        runTest {
+            installClock(testScheduler)
+            val failingTask = controlledGmsTask(success = false, failure = RuntimeException("gms unavailable"))
+            val retryTask = controlledGmsTask(success = true)
+            installGmsClient(failingTask, retryTask)
+            val manager = createManager(backgroundScope)
+            val events = mutableListOf<SharingEvent>()
+            backgroundScope.launch { manager.sharingEvents.collect { events += it } }
+            runCurrent()
+
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.ONE_HOUR,
+            )
+            runCurrent()
+            assertEquals(1, manager.activeSessions.value.size)
+            assertTrue(platformRegistrations.isEmpty())
+            assertEquals(1, gmsRequestedCallbacks.size)
+            val firstCallback = gmsRequestedCallbacks.single()
+            failingTask.complete()
+            runCurrent()
+            assertEquals(
+                listOf(SharingEvent.Error("Unable to start location updates")),
+                events.filterIsInstance<SharingEvent.Error>(),
+            )
+
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.ONE_HOUR,
+            )
+            runCurrent()
+            assertEquals(2, gmsRequestedCallbacks.size)
+            val retryCallback = gmsRequestedCallbacks.last()
+            assertTrue(firstCallback !== retryCallback)
+            retryTask.complete()
+            runCurrent()
+            assertEquals(1, manager.activeSessions.value.size)
+            assertTrue(gmsRemovedCallbacks.none { it === retryCallback })
+
+            manager.stopSharing(null)
+            runCurrent()
+            assertEquals(1, gmsRemovedCallbacks.count { it === retryCallback })
+        }
+
+    @Test
+    fun `stale GMS completion after restart does not remove replacement callback`() =
+        runTest {
+            installClock(testScheduler)
+            val firstTask = controlledGmsTask(success = true)
+            val secondTask = controlledGmsTask(success = true)
+            installGmsClient(firstTask, secondTask)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.ONE_HOUR,
+            )
+            runCurrent()
+            assertEquals(1, gmsRequestedCallbacks.size)
+            val firstCallback = gmsRequestedCallbacks.single()
+            firstTask.complete()
+
+            manager.stopSharing(null)
+            runCurrent()
+            manager.startSharing(
+                contactHashes = listOf(contactB),
+                displayNames = mapOf(contactB to "Bob"),
+                duration = SharingDuration.ONE_HOUR,
+            )
+            runCurrent()
+            assertEquals(2, gmsRequestedCallbacks.size)
+            val replacementCallback = gmsRequestedCallbacks.last()
+            assertTrue(firstCallback !== replacementCallback)
+            assertTrue(gmsRemovedCallbacks.none { it === replacementCallback })
+
+            secondTask.complete()
+            runCurrent()
+            assertEquals(listOf(contactB), manager.activeSessions.value.map { it.destinationHash })
+            assertTrue(gmsRemovedCallbacks.none { it === replacementCallback })
+
+            manager.stopSharing(null)
+            runCurrent()
+            assertEquals(1, gmsRemovedCallbacks.count { it === replacementCallback })
+        }
+
+    @Test
     fun `wall clock jump re-arms expiry promptly without waiting remaining monotonic delay`() =
         runTest {
             installClock(testScheduler)
@@ -716,6 +913,11 @@ private data class SharingPlatformRegistration(
 private data class SentTelemetry(
     val destinationHex: String,
     val telemetry: LocationTelemetry,
+)
+
+private data class ControlledGmsTask(
+    val task: Task<Void>,
+    val complete: () -> Unit,
 )
 
 private class SharingMutableClock(

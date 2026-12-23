@@ -196,7 +196,7 @@ class TelemetryCollectorManager
                     context: Context,
                     intent: Intent,
                 ) {
-                    Log.d(TAG, "Wall clock changed (${intent.action}); re-evaluating telemetry deadlines")
+                    Log.d(TAG, "Device wake or wall clock changed (${intent.action}); re-evaluating telemetry deadlines")
                     signalWallClockChanged()
                 }
             }
@@ -405,7 +405,13 @@ class TelemetryCollectorManager
 
         private fun registerWallClockReceiver() {
             if (wallClockReceiverRegistered) return
-            val filter = IntentFilter(Intent.ACTION_TIME_CHANGED)
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
             try {
                 ContextCompat.registerReceiver(
                     context,

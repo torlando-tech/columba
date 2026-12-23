@@ -71,7 +71,7 @@ class UiPresencePublisher(
         tickJob =
             scope.launch {
                 while (isActive) {
-                    delay(MessageNotificationBridge.UI_FOREGROUND_TICK_MS)
+                    delay(MessageNotificationBridge.UI_FOREGROUND_TICK_MS.coerceAtLeast(1L))
                     writeTick(System.currentTimeMillis())
                 }
             }

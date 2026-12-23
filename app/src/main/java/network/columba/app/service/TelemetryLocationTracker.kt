@@ -13,6 +13,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import network.columba.app.util.LocationCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Clock
 import kotlin.coroutines.resume
 
 /**
@@ -29,6 +30,7 @@ internal class TelemetryLocationTracker(
     private val context: Context,
     private val useGms: Boolean,
     private val fusedLocationClient: FusedLocationProviderClient?,
+    private val timeProvider: Clock = Clock.systemUTC(),
 ) {
     companion object {
         private const val TAG = "TelemetryLocationTracker"
@@ -107,14 +109,14 @@ internal class TelemetryLocationTracker(
      * a one-shot HIGH_ACCURACY fix as fallback.
      */
     suspend fun getTelemetryLocation(): Location? {
-        if (!locationTrackingActive) return null
-
-        val tracked = latestTrackedLocation
-        if (tracked != null && isLocationRecent(tracked)) {
-            return tracked
+        if (locationTrackingActive) {
+            val tracked = latestTrackedLocation
+            if (tracked != null && isLocationRecent(tracked)) {
+                return tracked
+            }
         }
 
-        // Cache stale or empty — try a one-shot fix
+        // Cache stale, tracking inactive, or explicit one-shot — try a current fix
         val current =
             withTimeoutOrNull(ONE_SHOT_LOCATION_TIMEOUT_MS) {
                 getCurrentLocation()
@@ -123,8 +125,8 @@ internal class TelemetryLocationTracker(
         if (current == null) {
             Log.w(TAG, "Timed out waiting for one-shot location (${ONE_SHOT_LOCATION_TIMEOUT_MS}ms)")
         } else if (!isFixFresh(current)) {
-            Log.w(TAG, "One-shot fix is stale (age=${System.currentTimeMillis() - current.time}ms), rejecting")
-        } else {
+            Log.w(TAG, "One-shot fix is stale (age=${timeProvider.millis() - current.time}ms), rejecting")
+        } else if (locationTrackingActive) {
             cacheTrackedLocation(current)
         }
         return current?.takeIf { isFixFresh(it) }
@@ -173,7 +175,7 @@ internal class TelemetryLocationTracker(
 
     private fun cacheTrackedLocation(location: Location) {
         latestTrackedLocation = location
-        latestTrackedLocationRecordedAtMs = System.currentTimeMillis()
+        latestTrackedLocationRecordedAtMs = timeProvider.millis()
     }
 
     /** Check if a fix from the OS is recent enough based on its capture time. */
@@ -181,7 +183,7 @@ internal class TelemetryLocationTracker(
         // location.time == 0 means the provider didn't set a timestamp (common in test/mock);
         // treat as fresh since we just received it from the OS
         if (location.time <= 0) return true
-        return System.currentTimeMillis() - location.time <= MAX_ONE_SHOT_FIX_AGE_MS
+        return timeProvider.millis() - location.time <= MAX_ONE_SHOT_FIX_AGE_MS
     }
 
     private fun getTrackedLocationAgeMs(location: Location): Long {
@@ -189,7 +191,7 @@ internal class TelemetryLocationTracker(
         val recordedTimestamp = latestTrackedLocationRecordedAtMs ?: 0L
         val bestTimestamp = maxOf(fixTimestamp, recordedTimestamp)
         return if (bestTimestamp > 0L) {
-            System.currentTimeMillis() - bestTimestamp
+            timeProvider.millis() - bestTimestamp
         } else {
             Long.MAX_VALUE
         }
@@ -230,8 +232,18 @@ internal class TelemetryLocationTracker(
                                     continuation.resume(null)
                                 }
                             }
+                    } catch (e: SecurityException) {
+                        Log.w(TAG, "Location permission revoked before one-shot request", e)
+                        if (continuation.isActive) {
+                            continuation.resume(null)
+                        }
                     } catch (e: IllegalArgumentException) {
                         Log.w(TAG, "Location request cancelled before it could start", e)
+                        if (continuation.isActive) {
+                            continuation.resume(null)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to request a one-shot location", e)
                         if (continuation.isActive) {
                             continuation.resume(null)
                         }
@@ -242,9 +254,21 @@ internal class TelemetryLocationTracker(
                 continuation.invokeOnCancellation { signal.cancel() }
 
                 if (continuation.isActive) {
-                    LocationCompat.getCurrentLocation(context, signal) { location ->
+                    try {
+                        LocationCompat.getCurrentLocation(context, signal) { location ->
+                            if (continuation.isActive) {
+                                continuation.resume(location)
+                            }
+                        }
+                    } catch (e: SecurityException) {
+                        Log.w(TAG, "Location permission revoked before one-shot request", e)
                         if (continuation.isActive) {
-                            continuation.resume(location)
+                            continuation.resume(null)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to request a one-shot location", e)
+                        if (continuation.isActive) {
+                            continuation.resume(null)
                         }
                     }
                 }

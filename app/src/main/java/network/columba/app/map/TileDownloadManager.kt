@@ -480,7 +480,7 @@ class TileDownloadManager(
                     writer.close()
                     // Retry deletion with backoff - file handles may not release immediately
                     repeat(5) { attempt ->
-                        delay(100L * (attempt + 1))
+                        delay((100L * (attempt + 1)).coerceAtLeast(100L))
                         if (params.outputFile.delete() || !params.outputFile.exists()) {
                             return@repeat
                         }
@@ -677,7 +677,7 @@ class TileDownloadManager(
             } catch (e: IOException) {
                 Log.w(TAG, "Download attempt ${attempt + 1} failed for tile ${tile.z}/${tile.x}/${tile.y}: ${e.message}")
                 if (attempt < MAX_RETRIES - 1) {
-                    delay(RETRY_DELAY_MS * (attempt + 1))
+                    delay((RETRY_DELAY_MS * (attempt + 1)).coerceAtLeast(RETRY_DELAY_MS))
                 }
             }
         }

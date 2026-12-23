@@ -33,6 +33,7 @@ class ColumbaRuleSetProvider : RuleSetProvider {
                 NoVerifyOnlyTestsRule(config),
                 PasswordKeyboardTypeRequiredRule(config),
                 PresentationWorkRule(config),
+                RecurringDeadlineBoundaryRule(config),
                 ScrollableAlertDialogRule(config),
                 StateFlowPollingLoopRule(config),
             ),

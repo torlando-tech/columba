@@ -28,7 +28,7 @@ fun rememberLifecycleTickerMillis(
             value = System.currentTimeMillis()
             @Suppress("StateFlowPollingLoop")
             while (enabled) {
-                delay(periodMs)
+                delay(periodMs.coerceAtLeast(1L))
                 value = System.currentTimeMillis()
             }
         }

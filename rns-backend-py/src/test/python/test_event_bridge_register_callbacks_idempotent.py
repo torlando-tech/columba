@@ -387,6 +387,98 @@ class RegisterCallbacksIdempotentTests(unittest.TestCase):
         self.assertTrue(self.module._flush_announce_queue(timeout=5.0))
         self.assertEqual([], callback.payloads)
 
+    def test_handler_retired_mid_snapshot_cannot_enqueue_with_new_generation(self):
+        # Sequence: the old handler passes `_active` and enters identity
+        # extraction; teardown retires it and bumps the generation; a
+        # replacement stack registers a new callback; the old handler resumes
+        # and enqueues. Without the handler's immutable creation-time
+        # generation it would tag the item with the replacement generation and
+        # deliver the old announce to the new callback.
+        old_callback = FakeCallback()
+        new_callback = FakeCallback()
+        self._register(old_callback)
+        old_handler = next(
+            handler for handler in self.module._announce_handlers
+            if handler.aspect_filter == _LXMF_DELIVERY
+        )
+
+        entered = threading.Event()
+        release = threading.Event()
+        original_snapshot_identity = self.module._snapshot_announce_identity
+
+        def parked_snapshot_identity(identity):
+            entered.set()
+            release.wait(timeout=5.0)
+            return original_snapshot_identity(identity)
+
+        self.module._snapshot_announce_identity = parked_snapshot_identity
+        errors = []
+
+        def invoke_old_handler():
+            try:
+                old_handler.received_announce(
+                    b"destination", FakeIdentity(), b"app-data", b"packet-hash", False
+                )
+            except Exception as e:  # noqa: BLE001 — surface thread failures
+                errors.append(e)
+
+        thread = threading.Thread(target=invoke_old_handler, daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(
+                entered.wait(timeout=5.0),
+                "old handler never reached identity extraction",
+            )
+            self.module.deregister_callbacks()
+            self._register(new_callback)  # replacement stack
+        finally:
+            release.set()
+            self.module._snapshot_announce_identity = original_snapshot_identity
+            thread.join(timeout=5.0)
+
+        self.assertFalse(thread.is_alive(), "old handler thread hung")
+        self.assertEqual([], errors)
+        self.assertTrue(self.module._flush_announce_queue(timeout=5.0))
+        self.assertEqual([], old_callback.payloads)
+        self.assertEqual([], new_callback.payloads)
+
+    def test_worker_retired_mid_lookup_cannot_emit_to_replacement_callback(self):
+        # Sequence: the worker passes the early generation check and parks in
+        # `Transport.hops_to()`; teardown bumps the generation and a
+        # replacement stack registers a new callback; the worker resumes.
+        # Without final generation validation coordinated with callback
+        # selection it reads the replacement callback and delivers the old
+        # announce to it.
+        old_callback = FakeCallback()
+        new_callback = FakeCallback()
+        self._register(old_callback)
+
+        entered = threading.Event()
+        release = threading.Event()
+        original_hops_to = self.transport.hops_to
+
+        def parked_hops_to(destination_hash):
+            entered.set()
+            release.wait(timeout=5.0)
+            return original_hops_to(destination_hash)
+
+        self.transport.hops_to = parked_hops_to
+        try:
+            self._dispatch_announce_via_table(_LXMF_DELIVERY)
+            self.assertTrue(
+                entered.wait(timeout=5.0),
+                "worker never reached hops lookup",
+            )
+            self.module.deregister_callbacks()
+            self._register(new_callback)  # replacement stack
+        finally:
+            release.set()
+            self.transport.hops_to = original_hops_to
+
+        self.assertTrue(self.module._flush_announce_queue(timeout=5.0))
+        self.assertEqual([], old_callback.payloads)
+        self.assertEqual([], new_callback.payloads)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1856,15 +1856,38 @@ class SettingsViewModel
         }
 
         /**
+         * Persist a notification preference and update [state] only after the save succeeds.
+         * Storage failures are logged instead of escaping the launched coroutine; cancellation
+         * is rethrown so the calling job still ends as cancelled.
+         */
+        private fun persistNotificationPreference(
+            label: String,
+            save: suspend () -> Unit,
+            onSaved: () -> Unit,
+        ) {
+            viewModelScope.launch {
+                try {
+                    save()
+                    onSaved()
+                    Log.d(TAG, label)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error saving notification preference: $label", e)
+                }
+            }
+        }
+
+        /**
          * Set the notifications enabled setting.
          * When disabled, all notifications are suppressed.
          */
         fun setNotificationsEnabled(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationsEnabled(enabled)
-                _state.update { it.copy(notificationsEnabled = enabled) }
-                Log.d(TAG, "Notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "Notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationsEnabled(enabled) },
+                onSaved = { _state.update { it.copy(notificationsEnabled = enabled) } },
+            )
         }
 
         /**
@@ -1872,22 +1895,22 @@ class SettingsViewModel
          * When disabled, incoming message notifications are suppressed.
          */
         fun setNotificationReceivedMessage(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationReceivedMessage(enabled)
-                _state.update { it.copy(notificationReceivedMessage = enabled) }
-                Log.d(TAG, "Received message notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "Received message notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationReceivedMessage(enabled) },
+                onSaved = { _state.update { it.copy(notificationReceivedMessage = enabled) } },
+            )
         }
 
         /**
          * Set the saved-peer (favorite) message notification preference.
          */
         fun setNotificationReceivedMessageFavorite(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationReceivedMessageFavorite(enabled)
-                _state.update { it.copy(notificationReceivedMessageFavorite = enabled) }
-                Log.d(TAG, "Favorite message notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "Favorite message notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationReceivedMessageFavorite(enabled) },
+                onSaved = { _state.update { it.copy(notificationReceivedMessageFavorite = enabled) } },
+            )
         }
 
         /**
@@ -1895,55 +1918,55 @@ class SettingsViewModel
          * Enabling reveals the direct-only / exclude-TCP sub-options in the card.
          */
         fun setNotificationHeardAnnounce(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationHeardAnnounce(enabled)
-                _state.update { it.copy(notificationHeardAnnounce = enabled) }
-                Log.d(TAG, "Heard announce notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "Heard announce notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationHeardAnnounce(enabled) },
+                onSaved = { _state.update { it.copy(notificationHeardAnnounce = enabled) } },
+            )
         }
 
         /**
          * Set the direct-only sub-option for heard-announce notifications.
          */
         fun setNotificationAnnounceDirectOnly(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationAnnounceDirectOnly(enabled)
-                _state.update { it.copy(notificationAnnounceDirectOnly = enabled) }
-                Log.d(TAG, "Announce direct-only notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "Announce direct-only notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationAnnounceDirectOnly(enabled) },
+                onSaved = { _state.update { it.copy(notificationAnnounceDirectOnly = enabled) } },
+            )
         }
 
         /**
          * Set the exclude-TCP sub-option for heard-announce notifications.
          */
         fun setNotificationAnnounceExcludeTcp(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationAnnounceExcludeTcp(enabled)
-                _state.update { it.copy(notificationAnnounceExcludeTcp = enabled) }
-                Log.d(TAG, "Announce exclude TCP notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "Announce exclude TCP notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationAnnounceExcludeTcp(enabled) },
+                onSaved = { _state.update { it.copy(notificationAnnounceExcludeTcp = enabled) } },
+            )
         }
 
         /**
          * Set the BLE connected notification preference.
          */
         fun setNotificationBleConnected(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationBleConnected(enabled)
-                _state.update { it.copy(notificationBleConnected = enabled) }
-                Log.d(TAG, "BLE connected notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "BLE connected notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationBleConnected(enabled) },
+                onSaved = { _state.update { it.copy(notificationBleConnected = enabled) } },
+            )
         }
 
         /**
          * Set the BLE disconnected notification preference.
          */
         fun setNotificationBleDisconnected(enabled: Boolean) {
-            viewModelScope.launch {
-                settingsRepository.saveNotificationBleDisconnected(enabled)
-                _state.update { it.copy(notificationBleDisconnected = enabled) }
-                Log.d(TAG, "BLE disconnected notifications ${if (enabled) "enabled" else "disabled"}")
-            }
+            persistNotificationPreference(
+                label = "BLE disconnected notifications ${if (enabled) "enabled" else "disabled"}",
+                save = { settingsRepository.saveNotificationBleDisconnected(enabled) },
+                onSaved = { _state.update { it.copy(notificationBleDisconnected = enabled) } },
+            )
         }
 
         /**
@@ -1951,11 +1974,11 @@ class SettingsViewModel
          * This prevents us from asking again on subsequent app launches.
          */
         fun markNotificationPermissionRequested() {
-            viewModelScope.launch {
-                settingsRepository.markNotificationPermissionRequested()
-                _state.update { it.copy(hasRequestedNotificationPermission = true) }
-                Log.d(TAG, "Marked notification permission as requested")
-            }
+            persistNotificationPreference(
+                label = "Marked notification permission as requested",
+                save = { settingsRepository.markNotificationPermissionRequested() },
+                onSaved = { _state.update { it.copy(hasRequestedNotificationPermission = true) } },
+            )
         }
 
         // Privacy methods
@@ -2024,6 +2047,8 @@ class SettingsViewModel
                 try {
                     notificationHelper.setMessagePrivacyLevel(level)
                     Log.d(TAG, "Message privacy level: ${level.name}")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Error saving message privacy level", e)
                 }

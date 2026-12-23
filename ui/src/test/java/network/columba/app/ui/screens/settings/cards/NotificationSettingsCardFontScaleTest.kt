@@ -21,9 +21,11 @@ import org.robolectric.annotation.GraphicsMode
  * sliver by the rows above it, fails here. The header controls stay reachable at rest.
  *
  * The claim that the card really overflows the band is measured, not assumed: [assertCardOverflowsTheBand]
- * fails the moment the layout fits and the scroll-dependent checks would stop testing anything. The window
- * is the rule's own: the fixture certifies the tagged frame equals the composition root, and the 64 dp app
- * bar the band starts below is reserved by the fixture.
+ * fails the moment the layout fits and the scroll-dependent checks would stop testing anything. Font scale
+ * itself is measured too: [assertPrivacyParagraphGrewUnder] compares the unscaled and scaled privacy
+ * paragraph in one host band, so a regression that stops applying [WithFontScale] cannot pass at 1x. The
+ * window is the rule's own: the fixture certifies the tagged frame equals the composition root, and the 64
+ * dp app bar the band starts below is reserved by the fixture.
  *
  * `@GraphicsMode(GraphicsMode.Mode.NATIVE)` per plan §2.1: without it `Paint.measureText` is stubbed and
  * font scale has no observable effect on layout.
@@ -66,5 +68,10 @@ class NotificationSettingsCardFontScaleTest : NotificationSettingsCardReachabili
         renderAtLargeFont()
 
         assertDeepestActionInsideBandAtTheEndOfTheScroll()
+    }
+
+    @Test
+    fun largeFont_enlargesThePrivacyParagraphThisVariantClaimsToMeasure() {
+        assertPrivacyParagraphGrewUnder { content: @Composable () -> Unit -> WithFontScale(2f) { content() } }
     }
 }

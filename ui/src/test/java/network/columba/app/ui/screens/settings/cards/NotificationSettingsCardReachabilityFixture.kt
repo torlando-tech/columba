@@ -85,61 +85,119 @@ abstract class NotificationSettingsCardReachabilityFixture {
      */
     protected fun renderFullestCard(wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() }) {
         composeRule.setContent {
+            ColumbaTheme { HostBandColumn { wrapper { composeFullestCard() } } }
+        }
+        composeRule.waitForIdle()
+        assertFrameIsWindow()
+    }
+
+    /**
+     * Non-vacuity of the font-scale variant: the paragraph the scaled run measures must actually be
+     * taller than its unscaled twin. Robolectric's legacy renderer stubs `Paint.measureText`, so a
+     * missing [GraphicsMode.Mode.NATIVE] would lay out at 1x while every containment claim kept
+     * passing. Both fullest cards are composed in one host band at the same width; the unscaled one
+     * is the upper card and the scaled wrapper's one is the lower, and the privacy paragraph appears
+     * in both with bounds that can be compared directly.
+     */
+    protected fun assertPrivacyParagraphGrewUnder(scaled: @Composable (@Composable () -> Unit) -> Unit) {
+        composeRule.setContent {
             ColumbaTheme {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .testTag(HARNESS_WINDOW_TAG),
-                ) {
-                    // The host's band, modifier for modifier: `SettingsScreen` lays its cards out in
-                    // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
-                    // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between
-                    // them, and that `paddingValues` is the 64 dp `TopAppBar`. Left out, this rig would
-                    // hand the card a band 64 dp taller than the user's, so a control could pass here and
-                    // be stranded on the real page.
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .padding(top = TOP_BAR_HEIGHT_DP)
-                                .verticalScroll(rememberScrollState())
-                                .padding(SCREEN_PADDING_DP),
-                        verticalArrangement = Arrangement.spacedBy(CARD_SPACING_DP),
-                    ) {
-                        wrapper {
-                            NotificationSettingsCard(
-                                isExpanded = true,
-                                onExpandedChange = {},
-                                notificationsEnabled = true,
-                                onNotificationsEnabledChange = {},
-                                notificationPermissionBlocked = true,
-                                notificationPermissionPermanentlyDenied = false,
-                                onNotificationPermissionAction = {},
-                                privacyLevel = NotificationPrivacyLevel.NAME_ONLY,
-                                onPrivacyLevelChange = {},
-                                receivedMessage = true,
-                                onReceivedMessageToggle = {},
-                                receivedMessageFavorite = true,
-                                onReceivedMessageFavoriteToggle = {},
-                                heardAnnounce = true,
-                                onHeardAnnounceToggle = {},
-                                announceDirectOnly = true,
-                                onAnnounceDirectOnlyToggle = {},
-                                announceExcludeTcp = true,
-                                onAnnounceExcludeTcpToggle = {},
-                                bleConnected = false,
-                                onBleConnectedToggle = {},
-                                bleDisconnected = false,
-                                onBleDisconnectedToggle = {},
-                            )
-                        }
-                    }
+                HostBandColumn {
+                    composeFullestCard()
+                    scaled { composeFullestCard() }
                 }
             }
         }
         composeRule.waitForIdle()
         assertFrameIsWindow()
+
+        val matches = composeRule.onAllNodes(hasText(resText(R.string.message_privacy_body), substring = false))
+        val found = matches.fetchSemanticsNodes().size
+        assertTrue(
+            "expected the unscaled and scaled fullest cards to each expose the privacy paragraph, " +
+                "found $found: the comparison below could otherwise measure one node twice and " +
+                "call it font scale",
+            found == 2,
+        )
+        val rects =
+            matches
+                .fetchSemanticsNodes()
+                .indices
+                .map { matches[it].getUnclippedBoundsInRoot() }
+                .sortedBy { it.top }
+        val unscaled = rects[0]
+        val scaledRect = rects[1]
+        assertTrue(
+            "the scaled card must sit below the unscaled one in the host band " +
+                "(upper card $unscaled, lower card $scaledRect)",
+            scaledRect.top > unscaled.top,
+        )
+        val unscaledHeight = unscaled.bottom - unscaled.top
+        val scaledHeight = scaledRect.bottom - scaledRect.top
+        assertTrue(
+            "the privacy paragraph must grow with font scale: unscaled height $unscaledHeight dp, " +
+                "scaled height $scaledHeight dp at $unscaled / $scaledRect; equal heights mean the " +
+                "scaled wrapper no longer affects this variant's layout",
+            scaledHeight > unscaledHeight,
+        )
+    }
+
+    /** The host's band, modifier for modifier: `SettingsScreen` lays its cards out in ... */
+    @Composable
+    private fun HostBandColumn(content: @Composable () -> Unit) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .testTag(HARNESS_WINDOW_TAG),
+        ) {
+            // `Column(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(...)
+            // .verticalScroll(...).padding(16.dp))` with `Arrangement.spacedBy(16.dp)` between
+            // them, and that `paddingValues` is the 64 dp `TopAppBar`. Left out, this rig would
+            // hand the card a band 64 dp taller than the user's, so a control could pass here and
+            // be stranded on the real page.
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = TOP_BAR_HEIGHT_DP)
+                        .verticalScroll(rememberScrollState())
+                        .padding(SCREEN_PADDING_DP),
+                verticalArrangement = Arrangement.spacedBy(CARD_SPACING_DP),
+            ) {
+                content()
+            }
+        }
+    }
+
+    /** The card at its fullest: every embedded section composed with its conditional content present. */
+    @Composable
+    private fun composeFullestCard() {
+        NotificationSettingsCard(
+            isExpanded = true,
+            onExpandedChange = {},
+            notificationsEnabled = true,
+            onNotificationsEnabledChange = {},
+            notificationPermissionBlocked = true,
+            notificationPermissionPermanentlyDenied = false,
+            onNotificationPermissionAction = {},
+            privacyLevel = NotificationPrivacyLevel.NAME_ONLY,
+            onPrivacyLevelChange = {},
+            receivedMessage = true,
+            onReceivedMessageToggle = {},
+            receivedMessageFavorite = true,
+            onReceivedMessageFavoriteToggle = {},
+            heardAnnounce = true,
+            onHeardAnnounceToggle = {},
+            announceDirectOnly = true,
+            onAnnounceDirectOnlyToggle = {},
+            announceExcludeTcp = true,
+            onAnnounceExcludeTcpToggle = {},
+            bleConnected = false,
+            onBleConnectedToggle = {},
+            bleDisconnected = false,
+            onBleDisconnectedToggle = {},
+        )
     }
 
     /**

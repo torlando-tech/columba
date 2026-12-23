@@ -58,6 +58,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 /**
  * Unit tests for SettingsViewModel shared instance functionality.
@@ -4065,6 +4066,59 @@ class SettingsViewModelTest {
 
             coVerify { settingsRepository.markNotificationPermissionRequested() }
             assertTrue(viewModel.state.value.hasRequestedNotificationPermission)
+        }
+
+    @Test
+    fun `notification preference save failures keep state and do not propagate`() =
+        runTest {
+            val storageFailure = IOException("storage unavailable")
+            coEvery { settingsRepository.saveNotificationsEnabled(any()) } throws storageFailure
+            coEvery { settingsRepository.saveNotificationReceivedMessage(any()) } throws storageFailure
+            coEvery { settingsRepository.saveNotificationReceivedMessageFavorite(any()) } throws storageFailure
+            coEvery { settingsRepository.saveNotificationHeardAnnounce(any()) } throws storageFailure
+            coEvery { settingsRepository.saveNotificationAnnounceDirectOnly(any()) } throws storageFailure
+            coEvery { settingsRepository.saveNotificationAnnounceExcludeTcp(any()) } throws storageFailure
+            coEvery { settingsRepository.saveNotificationBleConnected(any()) } throws storageFailure
+            coEvery { settingsRepository.saveNotificationBleDisconnected(any()) } throws storageFailure
+            coEvery { settingsRepository.markNotificationPermissionRequested() } throws storageFailure
+            viewModel = createViewModel()
+
+            val saves =
+                listOf(
+                    "notificationsEnabled" to { viewModel.setNotificationsEnabled(false) },
+                    "receivedMessage" to { viewModel.setNotificationReceivedMessage(false) },
+                    "receivedMessageFavorite" to { viewModel.setNotificationReceivedMessageFavorite(false) },
+                    "heardAnnounce" to { viewModel.setNotificationHeardAnnounce(true) },
+                    "announceDirectOnly" to { viewModel.setNotificationAnnounceDirectOnly(false) },
+                    "announceExcludeTcp" to { viewModel.setNotificationAnnounceExcludeTcp(false) },
+                    "bleConnected" to { viewModel.setNotificationBleConnected(true) },
+                    "bleDisconnected" to { viewModel.setNotificationBleDisconnected(true) },
+                    "hasRequestedNotificationPermission" to { viewModel.markNotificationPermissionRequested() },
+                )
+            saves.forEach { (name, save) ->
+                assertTrue("$name save failure must not escape the coroutine", runCatching { save() }.isSuccess)
+            }
+
+            coVerify { settingsRepository.saveNotificationsEnabled(false) }
+            coVerify { settingsRepository.saveNotificationReceivedMessage(false) }
+            coVerify { settingsRepository.saveNotificationReceivedMessageFavorite(false) }
+            coVerify { settingsRepository.saveNotificationHeardAnnounce(true) }
+            coVerify { settingsRepository.saveNotificationAnnounceDirectOnly(false) }
+            coVerify { settingsRepository.saveNotificationAnnounceExcludeTcp(false) }
+            coVerify { settingsRepository.saveNotificationBleConnected(true) }
+            coVerify { settingsRepository.saveNotificationBleDisconnected(true) }
+            coVerify { settingsRepository.markNotificationPermissionRequested() }
+
+            val state = viewModel.state.value
+            assertTrue(state.notificationsEnabled)
+            assertTrue(state.notificationReceivedMessage)
+            assertTrue(state.notificationReceivedMessageFavorite)
+            assertFalse(state.notificationHeardAnnounce)
+            assertTrue(state.notificationAnnounceDirectOnly)
+            assertTrue(state.notificationAnnounceExcludeTcp)
+            assertFalse(state.notificationBleConnected)
+            assertFalse(state.notificationBleDisconnected)
+            assertFalse(state.hasRequestedNotificationPermission)
         }
 
     @Test

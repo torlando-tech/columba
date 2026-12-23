@@ -121,9 +121,6 @@ class ColumbaApplication : Application() {
     lateinit var identityRepository: IdentityRepository
 
     @Inject
-    lateinit var database: network.columba.app.data.db.ColumbaDatabase
-
-    @Inject
     lateinit var identityKeyProvider: network.columba.app.data.crypto.IdentityKeyProvider
 
     @Inject

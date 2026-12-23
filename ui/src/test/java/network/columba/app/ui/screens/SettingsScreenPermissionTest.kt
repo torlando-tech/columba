@@ -135,8 +135,7 @@ class SettingsScreenPermissionTest {
 
     private fun grantLabel() = ApplicationProvider.getApplicationContext<Application>().getString(R.string.notif_perm_grant)
 
-    private fun openSettingsLabel() =
-        ApplicationProvider.getApplicationContext<Application>().getString(R.string.notif_perm_open_settings)
+    private fun openSettingsLabel() = ApplicationProvider.getApplicationContext<Application>().getString(R.string.notif_perm_open_settings)
 
     private fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 

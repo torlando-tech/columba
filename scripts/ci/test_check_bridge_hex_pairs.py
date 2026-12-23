@@ -70,7 +70,7 @@ def announce_fixture(payload_expresssions: dict[str, str]) -> str:
         "    public_key = _snapshot_bytes(identity.get_public_key())",
         '    return ("present", identity_hash, public_key, None)',
         "",
-        "def _enqueue_announce(aspect, destination_hash, announced_identity, app_data, packet_hash, flag):",
+        "def _enqueue_announce(generation, aspect, destination_hash, announced_identity, app_data, packet_hash, flag):",
         "    destination_snapshot = _snapshot_bytes(destination_hash)",
         "    app_data_snapshot = _snapshot_bytes(app_data)",
         "    packet_hash_snapshot = _snapshot_bytes(packet_hash)",
@@ -369,6 +369,59 @@ def register_callbacks(rns_transport, lxmf_router, on_announce):
         ]
         bindings = [binding("register_callbacks", 2, "onAnnounce")]
         result = analyze_module(source, consumers, bindings)
+        self.assertEqual([], result.findings, result.findings)
+
+    def test_local_callback_returned_by_locked_helper_resolves_emit(self):
+        payload = {
+            "destination_hash": "destination_hash",
+            "identity_hash": "identity_hash",
+            "public_key": "public_key",
+            "app_data": "app_data",
+            "announce_packet_hash": "announce_packet_hash",
+            "aspect": "aspect",
+            "hops": "hops",
+            "is_path_response": "bool(is_path_response)",
+            "receiving_interface": "recv_iface_name",
+        }
+        source = announce_fixture(payload)
+        source = source.replace(
+            "def _dispatch_announce(",
+            "def _current_announce_callback(generation):\n"
+            "    with lock:\n"
+            "        if generation != 0:\n"
+            "            return None\n"
+            "        return _on_announce\n\n"
+            "def _dispatch_announce(",
+            1,
+        )
+        source = source.replace(
+            "    _emit(_on_announce, payload)",
+            "    callback = _current_announce_callback(generation)\n"
+            "    _emit(callback, payload)",
+            1,
+        )
+        result = analyze_module(source, ANNOUNCE_CONSUMERS, ANNOUNCE_BINDINGS)
+        self.assertEqual([], result.findings, result.findings)
+
+    def test_local_callback_alias_resolves_emit(self):
+        payload = {
+            "destination_hash": "destination_hash",
+            "identity_hash": "identity_hash",
+            "public_key": "public_key",
+            "app_data": "app_data",
+            "announce_packet_hash": "announce_packet_hash",
+            "aspect": "aspect",
+            "hops": "hops",
+            "is_path_response": "bool(is_path_response)",
+            "receiving_interface": "recv_iface_name",
+        }
+        source = announce_fixture(payload).replace(
+            "    _emit(_on_announce, payload)",
+            "    selected = _on_announce\n"
+            "    _emit(selected, payload)",
+            1,
+        )
+        result = analyze_module(source, ANNOUNCE_CONSUMERS, ANNOUNCE_BINDINGS)
         self.assertEqual([], result.findings, result.findings)
 
 

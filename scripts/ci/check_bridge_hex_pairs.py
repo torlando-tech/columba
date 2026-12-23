@@ -566,12 +566,67 @@ def _global_assignments_for_param(fn: ast.FunctionDef, param_name: str) -> set[s
     return targets
 
 
+def _callback_returning_functions(
+    tree: ast.AST,
+    global_to_property: dict[str, str],
+) -> dict[str, str]:
+    """Map helper functions whose single return value is a bound callback.
+
+    A dispatch helper may select the installed callback under a lock and
+    return it; the emitter then invokes the local alias. Scan return statements
+    for direct references to callback globals so the gate follows that shape
+    without hard-coding helper names.
+    """
+    helpers: dict[str, str] = {}
+    for fn_name, fn in _function_defs(tree).items():
+        returned: set[str] = set()
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Return) and isinstance(node.value, ast.Name):
+                mapped = global_to_property.get(node.value.id)
+                if mapped is not None:
+                    returned.add(mapped)
+        if len(returned) == 1:
+            helpers[fn_name] = returned.pop()
+    return helpers
+
+
+def _resolve_local_callback_alias(
+    name: str,
+    local: dict[str, list[tuple[int, ast.AST]]],
+    global_to_property: dict[str, str],
+    helper_to_callback: dict[str, str],
+    seen: set[str],
+) -> str | None:
+    if name in seen:
+        return None
+    seen.add(name)
+    for _, value in reversed(local.get(name, [])):
+        if isinstance(value, ast.Name):
+            if value.id in global_to_property:
+                return global_to_property[value.id]
+            resolved = _resolve_local_callback_alias(
+                value.id,
+                local,
+                global_to_property,
+                helper_to_callback,
+                seen,
+            )
+            if resolved is not None:
+                return resolved
+        elif isinstance(value, ast.Call):
+            helper = _call_name(value)
+            if helper in helper_to_callback:
+                return helper_to_callback[helper]
+    return None
+
+
 def _resolve_emit_callback(
     emit: ast.Call,
     tree: ast.AST,
     parents: dict[ast.AST, ast.AST],
     param_to_property: dict[tuple[str, str], str],
     global_to_property: dict[str, str],
+    helper_to_callback: dict[str, str],
 ) -> str | None:
     if not emit.args:
         return None
@@ -588,7 +643,14 @@ def _resolve_emit_callback(
             return mapped
     if name in global_to_property:
         return global_to_property[name]
-    return None
+    local = _assignments(tree, parents, scope_fns, emit.lineno)
+    return _resolve_local_callback_alias(
+        name,
+        local,
+        global_to_property,
+        helper_to_callback,
+        set(),
+    )
 
 
 def _check_consumer_pair(
@@ -693,6 +755,7 @@ def analyze_module(
             )
 
     annotations = _snapshot_annotations(tree)
+    helper_to_callback = _callback_returning_functions(tree, global_to_property)
     emit_inventory: list[str] = []
 
     for emit in ast.walk(tree):
@@ -700,7 +763,14 @@ def analyze_module(
             continue
         if len(emit.args) != 2:
             continue
-        callback = _resolve_emit_callback(emit, tree, parents, param_to_property, global_to_property)
+        callback = _resolve_emit_callback(
+            emit,
+            tree,
+            parents,
+            param_to_property,
+            global_to_property,
+            helper_to_callback,
+        )
         func_chain = _enclosing_functions(emit, parents)
         payload_expr = emit.args[1]
         fields, raw_payload, raw_kind = _resolve_payload_fields(

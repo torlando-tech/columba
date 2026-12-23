@@ -1,14 +1,21 @@
 package network.columba.app.service
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.location.Location
+import androidx.core.content.ContextCompat
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import java.time.Clock
@@ -37,6 +44,8 @@ import network.columba.app.rns.api.model.NetworkStatus
 import network.columba.app.util.LocationCompat
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -219,6 +228,42 @@ class TelemetryCollectorManagerSchedulingTest {
         unmockkObject(LocationCompat)
         testScope.cancel()
     }
+
+    @Test
+    fun `start registers receiver for device wake and wall clock changes`() =
+        testScope.runTest {
+            mockkStatic(ContextCompat::class)
+            mockkConstructor(IntentFilter::class)
+            var filter: IntentFilter? = null
+            val actions = mutableListOf<String>()
+            try {
+                every { anyConstructed<IntentFilter>().addAction(any()) } answers {
+                    actions += firstArg<String>()
+                    self as IntentFilter
+                }
+                every { ContextCompat.registerReceiver(any(), any(), any(), any()) } answers {
+                    filter = thirdArg<IntentFilter>()
+                    null
+                }
+                manager = createManager()
+                manager.start()
+                runCurrent()
+                assertNotNull(filter)
+                assertEquals(
+                    listOf(
+                        Intent.ACTION_TIME_CHANGED,
+                        Intent.ACTION_TIMEZONE_CHANGED,
+                        Intent.ACTION_SCREEN_ON,
+                        Intent.ACTION_USER_PRESENT,
+                    ),
+                    actions,
+                )
+                manager.stop()
+            } finally {
+                unmockkConstructor(IntentFilter::class)
+                unmockkStatic(ContextCompat::class)
+            }
+        }
 
     @Test
     fun `due offline work parks across many intervals and resumes once on readiness`() =

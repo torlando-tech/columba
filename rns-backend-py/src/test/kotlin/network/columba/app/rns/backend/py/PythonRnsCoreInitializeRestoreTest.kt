@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import network.columba.app.rns.api.model.ReticulumConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -28,72 +29,95 @@ import org.junit.Test
  * unblock/re-block convergence remain covered by on-device verification.
  */
 class PythonRnsCoreInitializeRestoreTest {
-    private val events = mockk<PythonEventBridge>(relaxed = true)
+    private val events = mockk<PythonEventBridge>()
     private val config = ReticulumConfig(storagePath = "", enabledInterfaces = emptyList())
 
-    @Test
-    fun `initialize - reads saved blocked destinations before wiring delivery callbacks`() = runBlocking {
-        val runtime = mockk<PythonRnsRuntime>()
-        val order = mutableListOf<String>()
-        every { runtime.isRunning } returns false
-        every { runtime.start(config) } just Runs
-        every { runtime.lxmRouter } returns checkNotNull(PyObject.getInstance(0x51L))
-        every { runtime.wireEventBridge(any(), any(), any(), any(), any(), any()) } answers {
-            order.add("wire")
-        }
-        val core = PythonRnsCore(
-            runtime,
-            events,
-            blockedDestinationsProvider = {
-                order.add("provider")
-                emptySet()
-            },
-        )
-
-        assertTrue(core.initialize(config).isSuccess)
-        assertEquals(listOf("provider", "wire"), order)
+    @Before
+    fun setup() {
+        // Explicit stubs for the six callbacks wireRunningStack forwards.
+        every { events.onAnnounce } returns PyEventCallback { }
+        every { events.onPacket } returns PyEventCallback { }
+        every { events.onLinkEvent } returns PyEventCallback { }
+        every { events.onLxmfDelivery } returns PyEventCallback { }
+        every { events.onLxmfFailure } returns PyEventCallback { }
+        every { events.onRNodeAvailability } returns PyEventCallback { }
     }
 
     @Test
-    fun `initialize - already running re-applies saved destinations before re-wiring`() = runBlocking {
-        val runtime = mockk<PythonRnsRuntime>()
-        val order = mutableListOf<String>()
-        every { runtime.isRunning } returns true
-        every { runtime.hasAppliedEquivalentTo(config) } returns true
-        every { runtime.lxmRouter } returns checkNotNull(PyObject.getInstance(0x52L))
-        every { runtime.wireEventBridge(any(), any(), any(), any(), any(), any()) } answers {
-            order.add("wire")
-        }
-        val core = PythonRnsCore(
-            runtime,
-            events,
-            blockedDestinationsProvider = {
-                order.add("provider")
-                emptySet()
-            },
-        )
+    fun `initialize - reads saved blocked destinations before wiring delivery callbacks`() =
+        runBlocking {
+            val runtime = mockk<PythonRnsRuntime>()
+            val order = mutableListOf<String>()
+            every { runtime.isRunning } returns false
+            every { runtime.start(config) } just Runs
+            every { runtime.lxmRouter } returns checkNotNull(PyObject.getInstance(0x51L))
+            every {
+                runtime.wireEventBridge(any(), any(), any(), any(), any(), any())
+            } answers {
+                order.add("wire")
+            }
+            val core =
+                PythonRnsCore(
+                    runtime,
+                    events,
+                    blockedDestinationsProvider = {
+                        order.add("provider")
+                        emptySet()
+                    },
+                )
 
-        assertTrue(core.initialize(config).isSuccess)
-        assertEquals(listOf("provider", "wire"), order)
-    }
+            assertTrue(core.initialize(config).isSuccess)
+            assertEquals(listOf("provider", "wire"), order)
+        }
 
     @Test
-    fun `initialize - provider failure is tolerated and delivery wiring still happens`() = runBlocking {
-        val runtime = mockk<PythonRnsRuntime>()
-        var wireCalls = 0
-        every { runtime.isRunning } returns false
-        every { runtime.start(config) } just Runs
-        every { runtime.lxmRouter } returns checkNotNull(PyObject.getInstance(0x53L))
-        every { runtime.wireEventBridge(any(), any(), any(), any(), any(), any()) } answers {
-            wireCalls++
-        }
-        val core = PythonRnsCore(
-            runtime,
-            events,
-            blockedDestinationsProvider = { throw IllegalStateException("DB unavailable") },
-        )
+    fun `initialize - already running re-applies saved destinations before re-wiring`() =
+        runBlocking {
+            val runtime = mockk<PythonRnsRuntime>()
+            val order = mutableListOf<String>()
+            every { runtime.isRunning } returns true
+            every { runtime.hasAppliedEquivalentTo(config) } returns true
+            every { runtime.lxmRouter } returns checkNotNull(PyObject.getInstance(0x52L))
+            every {
+                runtime.wireEventBridge(any(), any(), any(), any(), any(), any())
+            } answers {
+                order.add("wire")
+            }
+            val core =
+                PythonRnsCore(
+                    runtime,
+                    events,
+                    blockedDestinationsProvider = {
+                        order.add("provider")
+                        emptySet()
+                    },
+                )
 
-        assertTrue(core.initialize(config).isSuccess)
-        assertEquals(1, wireCalls)
-    }
+            assertTrue(core.initialize(config).isSuccess)
+            assertEquals(listOf("provider", "wire"), order)
+        }
+
+    @Test
+    fun `initialize - provider failure is tolerated and delivery wiring still happens`() =
+        runBlocking {
+            val runtime = mockk<PythonRnsRuntime>()
+            var wireCalls = 0
+            every { runtime.isRunning } returns false
+            every { runtime.start(config) } just Runs
+            every { runtime.lxmRouter } returns checkNotNull(PyObject.getInstance(0x53L))
+            every {
+                runtime.wireEventBridge(any(), any(), any(), any(), any(), any())
+            } answers {
+                wireCalls++
+            }
+            val core =
+                PythonRnsCore(
+                    runtime,
+                    events,
+                    blockedDestinationsProvider = { throw IllegalStateException("DB unavailable") },
+                )
+
+            assertTrue(core.initialize(config).isSuccess)
+            assertEquals(1, wireCalls)
+        }
 }

@@ -4,7 +4,6 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import network.columba.app.R
-import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.domain.util.HexCodec
 import network.columba.app.repository.SettingsRepository
@@ -119,7 +118,7 @@ class IdentityViewModel
                         _uiState.value = backendError(e.message ?: e.toString())
                     }
                     .collectLatest { (entity, status) ->
-                        renderLoadInput(entity, status)
+                        renderLoadInput(entity?.identityHash, entity?.destinationHash, status)
                     }
             }
         }
@@ -165,13 +164,15 @@ class IdentityViewModel
             }
         }
 
-        private suspend fun renderLoadInput(entity: LocalIdentityEntity?, status: NetworkStatus) {
-            if (entity == null) {
+        // Takes strings, not the Room entity: the UI layer must not import
+        // data.db (ModuleBoundaryArchTest); the repository flow carries the row.
+        private suspend fun renderLoadInput(identityHash: String?, destinationHash: String?, status: NetworkStatus) {
+            if (identityHash == null || destinationHash == null) {
                 handleMissingIdentity()
                 return
             }
             when (status) {
-                is NetworkStatus.READY -> loadIdentity(entity.identityHash, entity.destinationHash)
+                is NetworkStatus.READY -> loadIdentity(identityHash, destinationHash)
                 is NetworkStatus.ERROR -> _uiState.value = backendError(status.message)
                 // INITIALIZING / CONNECTING / SHUTDOWN — the stack is not up yet.
                 else -> _uiState.value = IdentityUiState.Loading

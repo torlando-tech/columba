@@ -9,12 +9,10 @@ import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTransportAdmin
-import network.columba.app.util.IdentityQrCodeUtils
 import network.columba.app.domain.util.HexCodec
 import network.columba.app.util.generateDefaultDisplayName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,7 +63,6 @@ class DebugViewModel
         private val rnsCore: RnsCore,
         private val rnsLxmf: RnsLxmf,
         private val rnsTransportAdmin: RnsTransportAdmin,
-        private val settingsRepository: SettingsRepository,
         private val identityRepository: network.columba.app.data.repository.IdentityRepository,
         private val interfaceConfigManager: network.columba.app.service.InterfaceConfigManager,
         private val interfaceRepository: network.columba.app.repository.InterfaceRepository,
@@ -76,9 +73,8 @@ class DebugViewModel
             private const val DEFAULT_IDENTITY_FILE = "default_identity"
         }
 
-        // Cached identity and destination for test announces - reused across all announces
+        // Cached identity for test announces - reused across all announces
         private var cachedIdentity: network.columba.app.rns.api.model.Identity? = null
-        private var cachedDestination: network.columba.app.rns.api.model.Destination? = null
 
         /**
          * Serialises this process's reads/writes of [SettingsRepository.KEY_IS_USER_SHUTDOWN]
@@ -106,26 +102,12 @@ class DebugViewModel
         private val _networkStatus = MutableStateFlow<String>("")
         val networkStatus: StateFlow<String> = _networkStatus.asStateFlow()
 
-        // Identity data for QR code sharing
-        private val _identityHash = MutableStateFlow<String?>(null)
-        val identityHash: StateFlow<String?> = _identityHash.asStateFlow()
-
-        private val _destinationHash = MutableStateFlow<String?>(null)
-        val destinationHash: StateFlow<String?> = _destinationHash.asStateFlow()
-
-        private val _publicKey = MutableStateFlow<ByteArray?>(null)
-        val publicKey: StateFlow<ByteArray?> = _publicKey.asStateFlow()
-
-        private val _qrCodeData = MutableStateFlow<String?>(null)
-        val qrCodeData: StateFlow<String?> = _qrCodeData.asStateFlow()
-
         private val _isRestarting = MutableStateFlow(false)
         val isRestarting: StateFlow<Boolean> = _isRestarting.asStateFlow()
 
         init {
             observeDebugInfo()
             observeNetworkStatus()
-            loadIdentityData()
         }
 
         /**
@@ -383,11 +365,11 @@ class DebugViewModel
                 try {
                     Log.d(TAG, "Creating test announce...")
 
-                    // Get or create persistent identity and destination
-                    val identity = getOrCreateIdentity()
+                    // Fetch the stack's identity and destination (never fabricate one)
+                    val identity = fetchLxmfIdentity()
                     Log.d(TAG, "Got identity: ${HexCodec.encode(identity.hash, 0, minOf(identity.hash.size, 8))}")
 
-                    val destination = getOrCreateDestination(identity)
+                    val destination = fetchLxmfDestination()
                     Log.d(TAG, "Got destination: ${destination.hexHash}")
 
                     // Get display name from active identity (or use default)
@@ -435,10 +417,14 @@ class DebugViewModel
         }
 
         /**
-         * Get the LXMF identity for test announces.
+         * Fetch the LXMF identity for test announces.
          * This ensures announces use the same identity as LXMF messaging.
+         *
+         * Never fabricates a substitute identity: a failed fetch fails the
+         * announce. The old fallback cached a throwaway identity that did not
+         * match the device's real one, which is what the QR dialog used to show.
          */
-        private suspend fun getOrCreateIdentity(): network.columba.app.rns.api.model.Identity {
+        private suspend fun fetchLxmfIdentity(): network.columba.app.rns.api.model.Identity {
             // Return cached identity if available
             cachedIdentity?.let {
                 Log.d(TAG, "Using cached identity")
@@ -446,125 +432,22 @@ class DebugViewModel
             }
 
             Log.d(TAG, "Fetching LXMF identity from service...")
-
-            // Get LXMF identity from the service (this is the router's identity)
-            try {
-                val lxmfIdentity = rnsLxmf.getLxmfIdentity().getOrThrow()
-                cachedIdentity = lxmfIdentity
-                Log.d(TAG, "Successfully retrieved LXMF identity from service")
-                return lxmfIdentity
-            } catch (e: Exception) {
-                Log.e(TAG, "Error getting LXMF identity: ${e.message}", e)
-            }
-
-            // Fallback: create new identity (shouldn't happen with service-based protocol)
-            Log.w(TAG, "Creating fallback identity (this shouldn't normally happen)")
-            val newIdentity = rnsCore.createIdentity().getOrThrow()
-            cachedIdentity = newIdentity
-            return newIdentity
+            val lxmfIdentity = rnsLxmf.getLxmfIdentity().getOrThrow()
+            cachedIdentity = lxmfIdentity
+            Log.d(TAG, "Successfully retrieved LXMF identity from service")
+            return lxmfIdentity
         }
 
         /**
-         * Get the LXMF delivery destination for test announces.
-         * This reuses the destination already created by the LXMF router.
+         * Fetch the stack's LXMF destination for the test announce. Never
+         * fabricate one — a destination that does not belong to the device's
+         * real identity is worse than no announce.
          */
-        private suspend fun getOrCreateDestination(identity: network.columba.app.rns.api.model.Identity): network.columba.app.rns.api.model.Destination {
-            // Return cached destination if available
-            cachedDestination?.let {
-                Log.d(TAG, "Using cached destination")
-                return it
-            }
-
+        private suspend fun fetchLxmfDestination(): network.columba.app.rns.api.model.Destination {
             Log.d(TAG, "Fetching LXMF destination from service...")
-
-            // Get LXMF destination from service (already registered by router)
-            try {
-                val destination = rnsLxmf.getLxmfDestination().getOrThrow()
-                cachedDestination = destination
-                Log.d(TAG, "Successfully retrieved LXMF destination from service")
-                return destination
-            } catch (e: Exception) {
-                Log.e(TAG, "Error getting LXMF destination: ${e.message}", e)
-            }
-
-            // Fallback: shouldn't happen with service protocol
-            Log.e(TAG, "Failed to get LXMF destination - throwing RuntimeException")
-            throw RuntimeException("Could not get LXMF destination")
-        }
-
-        /**
-         * Refresh identity data for QR code generation.
-         * Call this when entering a screen that needs identity data.
-         * Always reloads to ensure fresh data if identity changed.
-         */
-        fun refreshIdentityData() {
-            loadIdentityData()
-        }
-
-        /**
-         * Load identity data for QR code generation and sharing.
-         * Retries with exponential backoff if the service isn't ready yet.
-         */
-        private fun loadIdentityData() {
-            viewModelScope.launch {
-                var attempt = 0
-                val maxAttempts = 5
-                var delay = 200L // Start with 200ms
-
-                while (attempt < maxAttempts) {
-                    try {
-                        val identity = getOrCreateIdentity()
-                        val destination = getOrCreateDestination(identity)
-
-                        // Convert hashes to hex strings
-                        val identityHashHex = HexCodec.encode(identity.hash)
-                        val destinationHashHex = destination.hexHash
-
-                        // Update state
-                        _identityHash.value = identityHashHex
-                        _destinationHash.value = destinationHashHex
-                        _publicKey.value = identity.publicKey
-
-                        // Generate QR code data
-                        val qrData =
-                            IdentityQrCodeUtils.encodeToQrString(
-                                destinationHash = destination.hash,
-                                publicKey = identity.publicKey,
-                            )
-                        _qrCodeData.value = qrData
-
-                        Log.d(TAG, "Identity data loaded successfully (attempt ${attempt + 1})")
-                        Log.d(TAG, "Identity hash: $identityHashHex")
-                        Log.d(TAG, "Destination hash: $destinationHashHex")
-                        return@launch // Success - exit
-                    } catch (e: Exception) {
-                        attempt++
-                        if (attempt >= maxAttempts) {
-                            Log.e(TAG, "Failed to load identity data after $maxAttempts attempts", e)
-                            return@launch
-                        }
-                        Log.w(TAG, "Error loading identity data (attempt $attempt/$maxAttempts), retrying in ${delay}ms: ${e.message}")
-                        kotlinx.coroutines.delay(delay)
-                        delay *= 2 // Exponential backoff
-                    }
-                }
-            }
-        }
-
-        /**
-         * Generate share text for the current identity.
-         */
-        fun generateShareText(displayName: String): String? {
-            val destHash = _publicKey.value ?: return null
-            val pubKey = _publicKey.value ?: return null
-            val destinationHashBytes =
-                _destinationHash.value?.let { hex -> HexCodec.decodeChunkedPadded(hex) } ?: return null
-
-            return IdentityQrCodeUtils.generateShareText(
-                displayName = displayName,
-                destinationHash = destinationHashBytes,
-                publicKey = pubKey,
-            )
+            val destination = rnsLxmf.getLxmfDestination().getOrThrow()
+            Log.d(TAG, "Successfully retrieved LXMF destination")
+            return destination
         }
 
         fun shutdownService() {

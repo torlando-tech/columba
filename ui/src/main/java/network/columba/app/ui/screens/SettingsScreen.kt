@@ -114,6 +114,12 @@ fun SettingsScreen(
     appLockRelockIntervalMinutes: Int,
     blockedPeerCount: Int,
     qrCodeData: String?,
+    /** True while the identity QR load waits for the stack (dialog open, data not ready). */
+    identityIsLoading: Boolean = false,
+    /** Identity QR load failure; null when healthy. */
+    identityError: UiMessage? = null,
+    /** Re-runs the identity load (dialog Retry button). */
+    onRetryIdentity: () -> Unit = {},
     pendingCrashReport: CrashReport?,
     onGenerateBugReport: suspend (SystemInfo, CrashReport?) -> String,
     onClearPendingCrashReport: () -> Unit,
@@ -792,6 +798,9 @@ fun SettingsScreen(
                 identityHash = state.identityHash,
                 destinationHash = state.destinationHash,
                 qrCodeData = qrCodeData,
+                isLoading = identityIsLoading,
+                error = identityError,
+                onRetry = onRetryIdentity,
                 onDismiss = { onToggleQrDialog(false) },
                 onShareClick = {
                     val shareText = identityShareTextProvider(state.displayName)

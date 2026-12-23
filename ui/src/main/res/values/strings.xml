@@ -364,6 +364,8 @@
     <string name="identity_qr_title">Your Identity</string>
     <string name="identity_qr_close">Close</string>
     <string name="identity_qr_scan_hint">Scan this QR code to add me as a contact</string>
+    <string name="identity_qr_loading">Loading your identity...</string>
+    <string name="identity_qr_retry">Retry</string>
     <string name="search_app_bar_search_placeholder">Search...</string>
     <string name="search_app_bar_close_search">Close search</string>
     <string name="search_app_bar_search">Search</string>

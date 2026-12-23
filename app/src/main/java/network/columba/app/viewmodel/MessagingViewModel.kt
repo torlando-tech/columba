@@ -810,7 +810,8 @@ class MessagingViewModel
                     initialValue = null,
                 )
 
-        // Source identity for sending messages (reuse the same one from DebugViewModel concept)
+        // Source identity for sending messages (the stack's LXMF identity — the
+        // same data IdentityViewModel exposes for QR sharing)
         private var sourceIdentity: Identity? = null
 
         // Image attachment state

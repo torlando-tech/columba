@@ -82,6 +82,7 @@ import network.columba.app.ui.components.QrCodeImage
 import network.columba.app.ui.components.findActivity
 import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.viewmodel.MyIdentityState
+import network.columba.app.viewmodel.UiMessage
 
 /**
  * Consolidated Identity Screen following Material Design 3 best practices.
@@ -101,6 +102,7 @@ fun MyIdentityScreen(
     state: MyIdentityState,
     onSaveDisplayName: (String) -> Unit = {},
     onSaveIconAppearance: (iconName: String?, foregroundColor: String?, backgroundColor: String?) -> Unit = { _, _, _ -> },
+    onRetryIdentityLoad: () -> Unit = {},
 ) {
     val settingsState = state
 
@@ -109,6 +111,8 @@ fun MyIdentityScreen(
     val destinationHash = state.destinationHash
     val publicKey = state.publicKey
     val qrCodeData = state.qrCodeData
+    val identityIsLoading = state.isLoading
+    val identityError = state.error
 
     // Display name state
     var displayNameInput by remember { mutableStateOf(settingsState.displayName) }
@@ -191,6 +195,9 @@ fun MyIdentityScreen(
             QrCodeQuickCard(
                 qrCodeData = qrCodeData,
                 displayName = settingsState.displayName,
+                isLoading = identityIsLoading,
+                error = identityError,
+                onRetry = onRetryIdentityLoad,
                 onViewFullScreen = { showQrDialog = true },
             )
 
@@ -220,6 +227,9 @@ fun MyIdentityScreen(
             identityHash = identityHash,
             destinationHash = destinationHash,
             qrCodeData = qrCodeData,
+            isLoading = identityIsLoading,
+            error = identityError,
+            onRetry = onRetryIdentityLoad,
             onDismiss = { showQrDialog = false },
         )
     }
@@ -532,6 +542,9 @@ internal fun ProfileIconCard(
 private fun QrCodeQuickCard(
     qrCodeData: String?,
     displayName: String,
+    isLoading: Boolean,
+    error: UiMessage?,
+    onRetry: () -> Unit,
     onViewFullScreen: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -571,27 +584,55 @@ private fun QrCodeQuickCard(
             }
 
             // QR Code Display
-            if (qrCodeData != null) {
-                QrCodeImage(
-                    data = qrCodeData,
-                    size = 200.dp,
-                )
+            when {
+                qrCodeData != null -> {
+                    QrCodeImage(
+                        data = qrCodeData,
+                        size = 200.dp,
+                    )
 
-                Text(
-                    text = stringResource(R.string.identity_scan_to_add, displayName),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                // Loading state
-                CircularProgressIndicator(
-                    modifier = Modifier.size(48.dp),
-                )
-                Text(
-                    text = stringResource(R.string.identity_generating_qr),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    Text(
+                        text = stringResource(R.string.identity_scan_to_add, displayName),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                isLoading -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.identity_qr_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                error != null -> {
+                    Text(
+                        text = error.resolve(context),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(
+                        onClick = onRetry,
+                    ) {
+                        Text(stringResource(R.string.identity_qr_retry))
+                    }
+                }
+
+                else -> {
+                    // No identity row and no load in flight — keep the fallback.
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.identity_generating_qr),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             // Action buttons
@@ -893,6 +934,9 @@ private fun IdentityQrCodeDialog(
     identityHash: String?,
     destinationHash: String?,
     qrCodeData: String?,
+    isLoading: Boolean,
+    error: UiMessage?,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -992,24 +1036,51 @@ private fun IdentityQrCodeDialog(
                     )
 
                     // QR Code
-                    if (qrCodeData != null) {
-                        QrCodeImage(
-                            data = qrCodeData,
-                            size = 280.dp,
-                        )
+                    when {
+                        qrCodeData != null -> {
+                            QrCodeImage(
+                                data = qrCodeData,
+                                size = 280.dp,
+                            )
 
-                        Text(
-                            text = stringResource(R.string.identity_qr_scan_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        CircularProgressIndicator()
-                        Text(
-                            text = stringResource(R.string.identity_generating_qr),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                            Text(
+                                text = stringResource(R.string.identity_qr_scan_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        isLoading -> {
+                            CircularProgressIndicator()
+                            Text(
+                                text = stringResource(R.string.identity_qr_loading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        error != null -> {
+                            Text(
+                                text = error.resolve(context),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Button(
+                                onClick = onRetry,
+                            ) {
+                                Text(stringResource(R.string.identity_qr_retry))
+                            }
+                        }
+
+                        else -> {
+                            // No identity row and no load in flight — keep the fallback.
+                            CircularProgressIndicator()
+                            Text(
+                                text = stringResource(R.string.identity_generating_qr),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
 
                     // Copy link button

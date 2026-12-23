@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsError
 import network.columba.app.rns.api.RnsException
@@ -81,6 +83,13 @@ class PythonRnsCore(
      */
     private val blockedIdentities = ConcurrentHashMap.newKeySet<String>()
     private val blackholedIdentities = ConcurrentHashMap.newKeySet<String>()
+
+    // Serializes ignore-list mutations: the dedupe check + append in
+    // blockDestination and the guarded removal in unblockDestination must not
+    // interleave — pyResult hops to Dispatchers.IO, so two concurrent restores
+    // of the same peer could otherwise both observe count 0 and double-append
+    // (upstream `unignore_destination` removes only one occurrence).
+    private val blockStateLock = Mutex()
 
     // ==================== Initialization & lifecycle ====================
 
@@ -1427,7 +1436,9 @@ class PythonRnsCore(
     // (the source of truth the block UI writes) via
     // `BlockedPeerIgnoreRestorer`. Identity-level blocks and blackholes remain
     // app-side sets: they gate the announce/ingest paths in :rns-host, not the
-    // LXMF router.
+    // LXMF router. Destination-list mutations are serialized by
+    // [blockStateLock]: pyResult runs on Dispatchers.IO, and concurrent
+    // restores of the same peer must not interleave their check-and-append.
 
     override suspend fun blockDestination(destinationHashHex: String): Result<Unit> =
         pyResult {
@@ -1440,12 +1451,15 @@ class PythonRnsCore(
             val hashPy = destinationHashHex.hexToBytes().toPyBytes()
             // Upstream `ignore_destination` appends unconditionally. Repeated
             // blocks of the same destination (identity block + explicit peer
-            // block) would leave duplicates that `unignore_destination`'s
-            // `list.remove` (first occurrence only) cannot fully drain, so
-            // check membership against the router's own list first.
-            val ignoredList = router["ignored_list"] ?: error("LXMRouter.ignored_list missing")
-            if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) == 0) {
-                router.callAttr("ignore_destination", hashPy)
+            // block, or two concurrent restores) would leave duplicates that
+            // `unignore_destination`'s `list.remove` (first occurrence only)
+            // cannot fully drain. The check-and-append must be atomic:
+            // pyResult runs on Dispatchers.IO with no shared lock upstream.
+            blockStateLock.withLock {
+                val ignoredList = router["ignored_list"] ?: error("LXMRouter.ignored_list missing")
+                if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) == 0) {
+                    router.callAttr("ignore_destination", hashPy)
+                }
             }
             Unit
         }
@@ -1458,7 +1472,19 @@ class PythonRnsCore(
                         "LXMRouter not initialized — destination $destinationHashHex " +
                             "is not ignored on this router instance",
                     )
-            router.callAttr("unignore_destination", destinationHashHex.hexToBytes().toPyBytes())
+            val hashPy = destinationHashHex.hexToBytes().toPyBytes()
+            // Guarded and locked under the same mutex as blockDestination:
+            // upstream `unignore_destination` is a bare `list.remove` —
+            // ValueError when absent — and removes only one occurrence.
+            // Idempotent success matches the pre-router behavior and keeps
+            // the restore reconcile pass quiet when the user's own unblock
+            // RPC already drained the entry.
+            blockStateLock.withLock {
+                val ignoredList = router["ignored_list"] ?: error("LXMRouter.ignored_list missing")
+                if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) > 0) {
+                    router.callAttr("unignore_destination", hashPy)
+                }
+            }
             Unit
         }
 

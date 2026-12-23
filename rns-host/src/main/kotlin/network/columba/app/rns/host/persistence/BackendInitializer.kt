@@ -127,6 +127,9 @@ class BackendInitializer @Inject constructor(
                     // Rebuild it from blocked_peers — the app process may be
                     // dead here (boot autostart / OOM restart), so this is the
                     // only place that can enforce blocks during self-init.
+                    // initialize() wires delivery before this runs; the
+                    // bounded delivery window and reconcile semantics are
+                    // documented on BlockedPeerIgnoreRestorer.
                     runCatching {
                         BlockedPeerIgnoreRestorer.restore(
                             backend.core,

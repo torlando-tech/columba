@@ -120,6 +120,7 @@ class LocationSharingManager
             ExpiryDeadlineWorker(timeProvider, sessionWakeup, WALL_CLOCK_RECHECK_BOUND_MS)
         private val maintenanceWakeup = WakeupGate()
         private var nextCleanupAtMs = Long.MAX_VALUE
+        private var lastMaintenanceClockMs = Long.MIN_VALUE
         private var wallClockReceiverRegistered = false
         private val wallClockChangeReceiver =
             object : BroadcastReceiver() {
@@ -410,7 +411,7 @@ class LocationSharingManager
                             gmsCallback,
                             context.mainLooper,
                         )
-                    val outcome = awaitGmsRegistration(task)
+                    val outcome = awaitGmsRegistration(task, gmsCallback)
                     if (outcome.isFailure) {
                         reportLocationStartFailure(
                             owner,
@@ -443,10 +444,20 @@ class LocationSharingManager
             }
         }
 
-        private suspend fun awaitGmsRegistration(task: Task<Void>): Result<Unit> =
+        private suspend fun awaitGmsRegistration(
+            task: Task<Void>,
+            callback: LocationCallback,
+        ): Result<Unit> =
             suspendCancellableCoroutine { continuation ->
                 task.addOnCompleteListener { completed ->
-                    if (!continuation.isActive) return@addOnCompleteListener
+                    if (!continuation.isActive) {
+                        // Cancellation removed the callback before the async registration finished;
+                        // remove it again once the task completes so GPS cannot stay registered.
+                        if (completed.isSuccessful) {
+                            fusedLocationClient?.removeLocationUpdates(callback)
+                        }
+                        return@addOnCompleteListener
+                    }
                     if (completed.isSuccessful) {
                         continuation.resume(Result.success(Unit))
                     } else {
@@ -601,20 +612,31 @@ class LocationSharingManager
          * Runs every 5 minutes to remove locations that have expired past the grace period.
          */
         private fun startMaintenanceLoop() {
-            nextCleanupAtMs = timeProvider.millis() + CLEANUP_INTERVAL_MS
+            val initialNowMs = timeProvider.millis()
+            nextCleanupAtMs = initialNowMs + CLEANUP_INTERVAL_MS
+            lastMaintenanceClockMs = initialNowMs
             maintenanceJob =
                 scope.launch {
                     while (isActive) {
                         val observedVersion = maintenanceWakeup.currentVersion
-                        val remainingMs = (nextCleanupAtMs - timeProvider.millis()).coerceAtLeast(1L)
+                        val nowMs = timeProvider.millis()
+                        if (nowMs < lastMaintenanceClockMs) {
+                            nextCleanupAtMs = nowMs + CLEANUP_INTERVAL_MS
+                        }
+                        lastMaintenanceClockMs = nowMs
+                        val remainingMs = (nextCleanupAtMs - nowMs).coerceAtLeast(1L)
                         val waitMs = minOf(remainingMs, CLEANUP_WALL_CLOCK_RECHECK_BOUND_MS)
                         withTimeoutOrNull(waitMs) {
                             maintenanceWakeup.awaitChangeAfter(observedVersion)
                         }
-                        val nowMs = timeProvider.millis()
-                        if (nowMs >= nextCleanupAtMs) {
+                        val afterWaitMs = timeProvider.millis()
+                        if (afterWaitMs < lastMaintenanceClockMs) {
+                            nextCleanupAtMs = afterWaitMs + CLEANUP_INTERVAL_MS
+                        }
+                        lastMaintenanceClockMs = afterWaitMs
+                        if (afterWaitMs >= nextCleanupAtMs) {
                             cleanupExpiredLocations()
-                            nextCleanupAtMs = nowMs + CLEANUP_INTERVAL_MS
+                            nextCleanupAtMs = afterWaitMs + CLEANUP_INTERVAL_MS
                         }
                     }
                 }

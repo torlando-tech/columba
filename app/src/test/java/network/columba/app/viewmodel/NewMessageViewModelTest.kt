@@ -511,7 +511,7 @@ class NewMessageViewModelTest {
         }
 
     @Test
-    fun `searchNetwork_timeoutDuringAnnounceWait_surfacesRetryableFailure`() =
+    fun `searchNetwork_timeoutDuringAnnounceWait_reportsHashNotFound`() =
         runTest {
             coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
             coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
@@ -529,7 +529,32 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NetworkRequestFailed(destinationHash, null),
+                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = true),
+                viewModel.uiState.value.queryState,
+            )
+        }
+
+    @Test
+    fun `searchNetwork_partialPathFailureWithNoAnnounce_reportsHashNotFound`() =
+        runTest {
+            val derivedHash = deliveryDestination(destinationHash)
+            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
+            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { rnsCore.requestPath(LxstDestination.hexToBytes(destinationHash)) } returns Result.success(Unit)
+            coEvery { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) } returns Result.failure(Exception("no route"))
+            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns
+                flow<Announce> { awaitCancellation() }
+
+            viewModel.onQueryChange(destinationHash)
+            advanceUntilIdle()
+            viewModel.searchNetwork(destinationHash)
+            runCurrent()
+
+            advanceTimeBy(20_000L)
+            advanceUntilIdle()
+
+            assertEquals(
+                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = true),
                 viewModel.uiState.value.queryState,
             )
         }

@@ -74,17 +74,21 @@ class NewMessageViewModel
             _uiState.update { it.copy(queryState = NewMessageQueryState.NetworkRequesting) }
             searchJob =
                 viewModelScope.launch {
+                    var completedPathResults: List<Result<Unit>>? = null
                     val outcome =
                         withTimeoutOrNull(NETWORK_SEARCH_TIMEOUT_MS) {
-                            searchNetworkInternal(hash)
-                        } ?: NewMessageQueryState.NetworkRequestFailed(hash, message = null)
+                            searchNetworkInternal(hash) { results -> completedPathResults = results }
+                        } ?: networkSearchTimedOut(hash, completedPathResults)
                     if (isActive && isHashQueryCurrent(hash)) {
                         _uiState.update { it.copy(queryState = outcome) }
                     }
                 }
         }
 
-        private suspend fun searchNetworkInternal(hash: String): NewMessageQueryState {
+        private suspend fun searchNetworkInternal(
+            hash: String,
+            onPathResults: (List<Result<Unit>>) -> Unit,
+        ): NewMessageQueryState {
             val derivedDeliveryHash = LxstDestination.deliveryDestinationHashFromNormalizedIdentity(hash)
             return coroutineScope {
                 val destinations = listOf(hash, derivedDeliveryHash)
@@ -92,7 +96,12 @@ class NewMessageViewModel
                     destinations.map { destination ->
                         async { rnsCore.requestPath(LxstDestination.hexToBytes(destination)) }
                     }
-                val pathResults = async { pathRequests.awaitAll() }
+                val pathResults =
+                    async {
+                        val results = pathRequests.awaitAll()
+                        onPathResults(results)
+                        results
+                    }
                 val allFailed =
                     async {
                         val results = pathResults.await()
@@ -142,6 +151,19 @@ class NewMessageViewModel
                 outcome
             }
         }
+
+        private fun networkSearchTimedOut(
+            hash: String,
+            completedPathResults: List<Result<Unit>>?,
+        ): NewMessageQueryState =
+            when {
+                completedPathResults == null ->
+                    NewMessageQueryState.NetworkRequestFailed(hash, message = null)
+                completedPathResults.any { it.isSuccess } ->
+                    NewMessageQueryState.HashNotFound(hash, networkSearched = true)
+                else ->
+                    NewMessageQueryState.NetworkRequestFailed(hash, failureMessage(completedPathResults))
+            }
 
         private fun failureMessage(results: List<Result<Unit>>): String? =
             results.firstNotNullOfOrNull { result ->

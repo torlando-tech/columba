@@ -219,6 +219,34 @@ class LocationSharingManagerTest {
         every { mockContext.mainLooper } returns mockk<Looper>(relaxed = true)
     }
 
+    @Suppress("NoRelaxedMocks") // Models GMS callback registration completing after cancellation.
+    private fun installGmsClientWithDeferredRegistration(task: ControlledGmsTask): () -> Unit {
+        every { LocationCompat.isPlayServicesAvailable(any()) } returns true
+        val client = mockk<FusedLocationProviderClient>(relaxed = true)
+        mockkStatic(LocationServices::class)
+        locationServicesMocked = true
+        every { LocationServices.getFusedLocationProviderClient(any<Context>()) } returns client
+        var pendingCallback: LocationCallback? = null
+        var registered = false
+        every { client.requestLocationUpdates(any<LocationRequest>(), any<LocationCallback>(), any<Looper>()) } answers {
+            pendingCallback = secondArg()
+            task.task
+        }
+        every { client.removeLocationUpdates(any<LocationCallback>()) } answers {
+            if (registered) {
+                gmsRemovedCallbacks += firstArg<LocationCallback>()
+            }
+            mockk<Task<Void>>(relaxed = true)
+        }
+        every { mockContext.mainLooper } returns mockk<Looper>(relaxed = true)
+        return {
+            val callback = pendingCallback ?: error("expected pending GMS callback")
+            registered = true
+            gmsRequestedCallbacks += callback
+            task.complete()
+        }
+    }
+
     private fun createManager(scope: CoroutineScope): LocationSharingManager =
         LocationSharingManager(
             context = mockContext,
@@ -647,6 +675,22 @@ class LocationSharingManagerTest {
         }
 
     @Test
+    fun `backward clock correction resets maintenance cleanup deadline`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+            assertEquals(0, cleanupCount)
+
+            clock.jumpWallClock(-86_400_000L)
+            manager.signalSessionClockChanged()
+            runCurrent()
+            advanceTimeBy(300_000L)
+            runCurrent()
+            assertEquals(1, cleanupCount)
+        }
+
+    @Test
     fun `wake clock signal runs maintenance cleanup without waiting full interval`() =
         runTest {
             installClock(testScheduler)
@@ -755,6 +799,34 @@ class LocationSharingManagerTest {
             manager.stopSharing(null)
             runCurrent()
             assertEquals(1, gmsRemovedCallbacks.count { it === retryCallback })
+        }
+
+    @Test
+    fun `GMS callback registered after stop cancellation is removed when task completes`() =
+        runTest {
+            installClock(testScheduler)
+            val task = controlledGmsTask(success = true)
+            val finishRegistration = installGmsClientWithDeferredRegistration(task)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.ONE_HOUR,
+            )
+            runCurrent()
+            assertTrue(gmsRequestedCallbacks.isEmpty())
+
+            manager.stopSharing(null)
+            runCurrent()
+            assertTrue(gmsRemovedCallbacks.isEmpty())
+
+            finishRegistration()
+            runCurrent()
+            assertEquals(1, gmsRequestedCallbacks.size)
+            val callback = gmsRequestedCallbacks.single()
+            assertEquals(1, gmsRemovedCallbacks.count { it === callback })
         }
 
     @Test

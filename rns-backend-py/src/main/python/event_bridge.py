@@ -17,8 +17,11 @@ RNS/LXMF directly via PyObject. See this module's CLAUDE.md.
 
 Contract with Kotlin
 --------------------
-`register_callbacks(...)` is invoked once by `PythonRnsRuntime.wireEventBridge`
-after the RNS `Reticulum` instance and `LXMRouter` are live. The `on_*`
+`register_callbacks(...)` is invoked by `PythonRnsRuntime.wireEventBridge`
+after the RNS `Reticulum` instance and `LXMRouter` are live, and may be
+re-entered when a coincident initializer finds the stack already running.
+Re-entry is idempotent: the tracked announce-handler batch is reused and
+re-registered instead of stacking fresh handler instances. The `on_*`
 arguments are Kotlin objects exposing a single `onEvent(payload)` method
 (see `PyEventCallback` on the Kotlin side). Each payload is a `dict` of
 JSON-primitive values, with bytes hex-encoded except `signature_evidence`:
@@ -756,6 +759,14 @@ _on_rnode_availability = None
 _rns_transport = None
 _lxmf_router = None
 _announce_handlers = []
+# Guards announce-handler reconciliation in register_callbacks and teardown in
+# deregister_callbacks. Two concurrent registrations (the :reticulum service
+# self-init racing the UI init) must not both create fresh handlers for an
+# aspect missing from the tracked batch, and a rewire must not install handlers
+# while teardown is fencing the generation. The lock also keeps the teardown
+# drain ordered after handler retirement, so late callback invocations cannot
+# enqueue work against the replacement stack.
+_announce_registration_lock = threading.RLock()
 
 _fallback_queue = queue.Queue(maxsize=64)
 
@@ -843,14 +854,17 @@ def _reset_announce_dispatch():
     """
     global _announce_generation
 
-    _announce_generation += 1
-    while True:
-        try:
-            _announce_queue.get_nowait()
-        except queue.Empty:
-            return
-        else:
-            _announce_queue.task_done()
+    # `deregister_callbacks` already holds this RLock; direct resets (tests /
+    # harness) still coordinate the bump with the worker's final snapshot.
+    with _announce_registration_lock:
+        _announce_generation += 1
+        while True:
+            try:
+                _announce_queue.get_nowait()
+            except queue.Empty:
+                return
+            else:
+                _announce_queue.task_done()
 
 
 threading.Thread(
@@ -861,6 +875,7 @@ threading.Thread(
 
 
 def _enqueue_announce(
+    generation,
     aspect,
     destination_hash,
     announced_identity,
@@ -876,6 +891,10 @@ def _enqueue_announce(
     change a queued announce. Conversion errors are queued as a rejected item
     so the callback thread never receives an exception and FIFO/worker behavior
     stays unchanged.
+
+    `generation` is the handler's immutable creation-time generation. Tagging
+    it here prevents a handler retired mid-snapshot from acquiring the
+    replacement stack's generation after it resumes.
     """
     global _announce_dropped, _announce_drop_logged_at
 
@@ -895,7 +914,7 @@ def _enqueue_announce(
     try:
         _announce_queue.put_nowait(
             (
-                _announce_generation,
+                generation,
                 aspect,
                 destination_snapshot,
                 identity_snapshot,
@@ -1145,6 +1164,16 @@ class _AnnounceHandler:
 
     def __init__(self, aspect):
         self.aspect_filter = aspect
+        # Immutable generation captured at creation. Ordinary running-stack
+        # re-registration reuses the handler object, preserving this value;
+        # teardown creates fresh handlers after `_reset_announce_dispatch`
+        # bumps the module generation.
+        self._generation = _announce_generation
+        # Cleared when the handler is retired by teardown/reconciliation. RNS
+        # dispatch may already hold a snapshot of the old batch, so this early
+        # check avoids starting snapshot work at all; the captured generation
+        # still fences an invocation already past this check.
+        self._active = True
 
     def received_announce(
         self,
@@ -1154,7 +1183,10 @@ class _AnnounceHandler:
         announce_packet_hash=None,
         is_path_response=False,
     ):
+        if not self._active:
+            return
         _enqueue_announce(
+            self._generation,
             self.aspect_filter,
             destination_hash,
             announced_identity,
@@ -1162,6 +1194,21 @@ class _AnnounceHandler:
             announce_packet_hash,
             is_path_response,
         )
+
+
+def _current_announce_callback(generation):
+    """Atomically validate the item generation and capture the announce sink.
+
+    Teardown bumps `_announce_generation` under `_announce_registration_lock`;
+    register_callbacks installs `_on_announce` under the same lock. Validating
+    and selecting in one lock acquisition keeps an in-flight worker from
+    reading the replacement callback after teardown. Callback execution stays
+    outside the lock so Kotlin work never blocks registration or teardown.
+    """
+    with _announce_registration_lock:
+        if generation != _announce_generation:
+            return None
+        return _on_announce
 
 
 def _dispatch_announce(
@@ -1187,7 +1234,14 @@ def _dispatch_announce(
     carries private Python bytes fields directly to Kotlin with no `_hex`
     intermediate. Validation/rejection behavior matches the legacy worker:
     absent/invalid identities and malformed field snapshots are dropped.
+
+    The early generation check only avoids enrichment work on already-stale
+    items; validation is repeated atomically with callback selection before
+    emitting (see `_current_announce_callback`), because hops/interface
+    lookups can outlive a teardown that bumps the generation.
     """
+    # Early reject avoids enrichment for already-stale items; the authoritative
+    # generation check happens with callback selection before emit below.
     if generation != _announce_generation:
         return
     if validation_error is not None:
@@ -1240,7 +1294,10 @@ def _dispatch_announce(
         "aspect": aspect,
         "hops": hops,
     }
-    _emit(_on_announce, payload)
+    callback = _current_announce_callback(generation)
+    if callback is None:
+        return
+    _emit(callback, payload)
 
 
 # Inbound LXMF message-size cap (KB; 0 = unlimited). Set from Kotlin via
@@ -2015,6 +2072,22 @@ def _reset_deferred_callbacks():
             _callback_queue.task_done()
 
 
+def _retire_announce_handlers(handlers, action):
+    """Best-effort retire of announce handlers from RNS.Transport.
+
+    Handlers owned by this module are marked inactive first so an invocation
+    already snapshot by RNS dispatch cannot enqueue after retirement. RNS
+    removal is best-effort, matching the teardown contract; an orphan left in
+    the table remains an inactive no-op instead of a duplicate emitter.
+    """
+    for handler in handlers:
+        setattr(handler, "_active", False)
+        try:
+            RNS.Transport.deregister_announce_handler(handler)
+        except Exception as e:  # noqa: BLE001 — best-effort
+            RNS.log(f"event_bridge: {action} failed: {e}", RNS.LOG_ERROR)
+
+
 def register_callbacks(
     rns_transport,
     lxmf_router,
@@ -2027,14 +2100,14 @@ def register_callbacks(
 ):
     """Wire the Kotlin event sinks into upstream RNS/LXMF.
 
-    Called once at backend init. `rns_transport` is `RNS.Transport` (the
-    class, used statically by RNS) and `lxmf_router` is the live LXMRouter.
+    Called at backend init and re-entered when a coincident initializer finds
+    the stack already running. `rns_transport` is `RNS.Transport` (the class,
+    used statically by RNS) and `lxmf_router` is the live LXMRouter.
     """
     global _on_announce, _on_packet, _on_link_event, _on_lxmf_delivery, _on_lxmf_failure
     global _on_rnode_availability, _rnode_available
     global _rns_transport, _lxmf_router, _announce_handlers
 
-    _on_announce = on_announce
     _on_packet = on_packet
     _on_link_event = on_link_event
     _on_lxmf_delivery = on_lxmf_delivery
@@ -2054,9 +2127,47 @@ def register_callbacks(
     # instead of one fresh OS thread each (COLUMBA-DP / columba#1228).
     _install_pooled_pending_callbacks(getattr(RNS, "Transport", None))
 
-    _announce_handlers = [_AnnounceHandler(aspect) for aspect in _KNOWN_ASPECTS]
-    for handler in _announce_handlers:
-        RNS.Transport.register_announce_handler(handler)
+    # Idempotent re-wiring. A second initialize() against an already-running
+    # stack (the :reticulum service self-init racing the UI init) and a
+    # recreated backend both re-enter register_callbacks against the same
+    # live RNS.Transport. RNS dedupes announce handlers by *instance identity*,
+    # and fresh _AnnounceHandler instances stack per call, so each announce
+    # matched one handler per registration and the bridge emitted it once per
+    # registration — measured as 2x announce receipts per launch on the python
+    # flavor (docs/battery-plans/18-diagnostics-results.md finding F1:
+    # duplicate notification posts + service replay-skips).
+    #
+    # Reuse the existing handler for each tracked aspect rather than replacing
+    # the whole batch: re-registering an existing instance is identity-
+    # idempotent (and repairs a reset/recreated Transport), while removing
+    # live handlers first opens an empty-bucket window where RNS dispatch
+    # silently drops announces. Fresh instances are created only for aspects
+    # absent from the tracked batch, and stale/extra handlers are retired
+    # after the tracked aspects are live. Do NOT fence the dispatch queue —
+    # the stack did not stop, so already-queued announces still belong to
+    # this process. `_on_announce` is installed under the same lock as the
+    # generation fence so the worker validates generation and captures the
+    # sink atomically (see `_current_announce_callback`).
+    with _announce_registration_lock:
+        _on_announce = on_announce
+        existing = {}
+        for handler in _announce_handlers:
+            existing.setdefault(getattr(handler, "aspect_filter", None), handler)
+
+        next_batch = []
+        for aspect in _KNOWN_ASPECTS:
+            handler = existing.get(aspect)
+            if handler is None:
+                handler = _AnnounceHandler(aspect)
+            else:
+                setattr(handler, "_active", True)
+            next_batch.append(handler)
+            RNS.Transport.register_announce_handler(handler)
+
+        stale = [handler for handler in _announce_handlers if handler not in next_batch]
+        if stale:
+            _retire_announce_handlers(stale, "re-register deregister")
+        _announce_handlers = next_batch
 
     if lxmf_router is not None:
         lxmf_router.register_delivery_callback(_lxmf_delivery_callback)
@@ -2073,15 +2184,16 @@ def register_callbacks(
 def deregister_callbacks():
     """Tear-down counterpart to register_callbacks(). Best-effort."""
     global _announce_handlers, _lxmf_router
-    _reset_announce_dispatch()
     _reset_deferred_callbacks()
-    if _rns_transport is not None:
-        for handler in _announce_handlers:
-            try:
-                RNS.Transport.deregister_announce_handler(handler)
-            except Exception as e:  # noqa: BLE001
-                RNS.log(f"event_bridge: deregister failed: {e}", RNS.LOG_ERROR)
-    _announce_handlers = []
+    # Fence and retire under the registration lock so a concurrent re-wire
+    # cannot leave a fresh batch live across teardown. Retire handlers before
+    # bumping/draining the generation: an invocation already past `_active`
+    # still carries the handler's immutable old generation and is dropped by
+    # the final dispatch fence, while items still in the queue are drained.
+    with _announce_registration_lock:
+        _retire_announce_handlers(_announce_handlers, "deregister")
+        _announce_handlers = []
+        _reset_announce_dispatch()
     _lxmf_router = None
 
 

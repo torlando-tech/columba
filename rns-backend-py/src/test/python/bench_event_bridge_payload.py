@@ -113,8 +113,11 @@ def make_callback(arm: str, fifo: deque):
     return types.SimpleNamespace(onEvent=on_event), state
 
 
-def run_arm(module, handler, arm: str, workload, count: int, interval: float):
+def run_arm(module, arm: str, workload, count: int, interval: float):
     module._reset_announce_dispatch()
+    # Handlers capture the generation at creation, so create one after the
+    # per-arm reset rather than reusing a handler from an earlier generation.
+    handler = module._AnnounceHandler("lxmf.delivery")
     module._announce_dropped = 0
     module._announce_queue.maxsize = 1024
     fifo: deque = deque()
@@ -171,12 +174,11 @@ def main() -> int:
     startup_start = time.perf_counter()
     module = load_event_bridge()
     startup_ms = (time.perf_counter() - startup_start) * 1000.0
-    handler = module._AnnounceHandler("lxmf.delivery")
 
     rows = []
     for workload, count, interval in WORKLOADS:
         for arm in ("legacy", "direct"):
-            rows.append(run_arm(module, handler, arm, workload, count, interval))
+            rows.append(run_arm(module, arm, workload, count, interval))
 
     print(f"startup_module_load_ms={startup_ms:.1f}")
     print(

@@ -188,7 +188,9 @@ class PythonEventBridgeHexBoundaryInstrumentedTest {
             destination = bytes((i * 5 + 1) % 256 for i in range(32))
             app_data = bytes((i * 11 + 2) % 256 for i in range(16))
             packet_hash = bytes((i * 13 + 4) % 256 for i in range(32))
+            generation = event_bridge._announce_generation
             event_bridge._enqueue_announce(
+                generation,
                 "lxmf.delivery",
                 destination,
                 _AnnouncedIdentity(),
@@ -215,7 +217,9 @@ class PythonEventBridgeHexBoundaryInstrumentedTest {
             app_data = bytearray((i * 11 + 2) % 256 for i in range(16))
             packet_hash = bytearray((i * 13 + 4) % 256 for i in range(32))
             identity = _AnnouncedIdentity()
+            generation = event_bridge._announce_generation
             event_bridge._enqueue_announce(
+                generation,
                 "lxmf.delivery",
                 destination,
                 identity,
@@ -247,8 +251,10 @@ class PythonEventBridgeHexBoundaryInstrumentedTest {
             app_data = bytes((i * 11 + 2) % 256 for i in range(16))
             packet_hash = bytes((i * 13 + 4) % 256 for i in range(32))
             identity = _AnnouncedIdentity()
-            event_bridge._enqueue_announce("lxmf.delivery", object(), identity, app_data, packet_hash, False)
+            generation = event_bridge._announce_generation
+            event_bridge._enqueue_announce(generation, "lxmf.delivery", object(), identity, app_data, packet_hash, False)
             event_bridge._enqueue_announce(
+                generation,
                 "lxmf.delivery",
                 destination,
                 identity,
@@ -279,11 +285,12 @@ class PythonEventBridgeHexBoundaryInstrumentedTest {
             previous_maxsize = event_bridge._announce_queue.maxsize
             event_bridge._announce_queue.maxsize = 1
             event_bridge._announce_dropped = 0
+            generation = event_bridge._announce_generation
             try:
-                event_bridge._enqueue_announce("lxmf.delivery", destination, identity, app_data, packet_hash, False)
+                event_bridge._enqueue_announce(generation, "lxmf.delivery", destination, identity, app_data, packet_hash, False)
                 time.sleep(0.05)
-                event_bridge._enqueue_announce("lxmf.delivery", destination, identity, app_data, packet_hash, False)
-                event_bridge._enqueue_announce("lxmf.delivery", destination, identity, app_data, packet_hash, False)
+                event_bridge._enqueue_announce(generation, "lxmf.delivery", destination, identity, app_data, packet_hash, False)
+                event_bridge._enqueue_announce(generation, "lxmf.delivery", destination, identity, app_data, packet_hash, False)
                 assert event_bridge._announce_dropped >= 1, "worker saturation did not shed announces"
                 assert event_bridge._flush_announce_queue(5.0), "queue did not drain"
             finally:

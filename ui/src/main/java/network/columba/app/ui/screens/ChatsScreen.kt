@@ -131,6 +131,7 @@ fun ChatsScreen(
     onLocateOnMap: (peerHash: String) -> Unit = {},
     onNavigateToQrScanner: () -> Unit = {},
     onNewCallClick: () -> Unit = {},
+    onNewMessageClick: () -> Unit = {},
     // Dedicated phone-tab mode: renders the Voice view directly, without the
     // Text|Voice segment selector (see NavTab.VOICE / AppDestination.VOICE_CALLS).
     voiceOnly: Boolean = false,
@@ -318,6 +319,12 @@ fun ChatsScreen(
                                 contentDescription = stringResource(R.string.messaging_sync_messages),
                             )
                         }
+                    }
+                    IconButton(onClick = onNewMessageClick) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.new_message_title),
+                        )
                     }
                     } else {
                         // New call button — manual destination entry (Voice subtab only)

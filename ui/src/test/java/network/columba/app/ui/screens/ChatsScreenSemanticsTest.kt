@@ -25,7 +25,7 @@ import java.io.File
  * `ChatsScreenTest` asserts individual nodes exist ("Alice is displayed", "the spinner is
  * showing") but never the tree those assertions live in. This screen is the app's front door,
  * and everything a non-visual user relies on is contributed by four different collaborators:
- * the `SearchableTopAppBar` (title + search/sync/QR actions), `ChatsSegmentSelector`
+ * the `SearchableTopAppBar` (title + search/sync/QR/new-message actions), `ChatsSegmentSelector`
  * (Text|Voice), `SearchFilterSummary` (the chip that keeps a dismissed filter visible) and
  * `ConversationCard` (whose only labels are its texts — every icon inside it passes
  * `contentDescription = null` except the star). A refactor that drops the segment selector,
@@ -180,6 +180,11 @@ class ChatsScreenSemanticsTest {
     ) {
         val file = File(semanticsDir(), "$name.txt")
         val rendered = "# $state\n${tree.trim()}\n"
+        if (recordRequested()) {
+            file.parentFile?.mkdirs()
+            file.writeText(rendered)
+            return
+        }
         if (!file.exists()) {
             file.parentFile?.mkdirs()
             file.writeText(rendered)
@@ -196,6 +201,11 @@ class ChatsScreenSemanticsTest {
         )
     }
 
+    private fun recordRequested(): Boolean {
+        val value = System.getProperty("recordTexts").orEmpty()
+        return value.isNotEmpty() && !value.equals("false", ignoreCase = true)
+    }
+
     private fun semanticsDir(): File {
         var dir = File("").absoluteFile
         while (dir.parentFile != null && !File(dir, "settings.gradle.kts").exists()) {
@@ -208,7 +218,7 @@ class ChatsScreenSemanticsTest {
         /**
          * The whole chrome in one list: the screen title, both cards as the merged `Text` list
          * a screen reader announces (an unread card leads with its badge count, so a card that
-         * loses its preview or whose badge swallows the label drifts here), the top bar's two
+         * loses its preview or whose badge swallows the label drifts here), the top bar's three
          * icon actions, and the segment row with exactly one segment selected.
          */
         val LIST_STRINGS =
@@ -218,6 +228,7 @@ class ChatsScreenSemanticsTest {
                 "Text = '[Bob, See you at the hub, Now]'",
                 "ContentDescription = '[Sync messages]'",
                 "ContentDescription = '[QR Code]'",
+                "ContentDescription = '[New message]'",
                 "Text = '[Voice]'",
                 "Selected = 'true'",
             )

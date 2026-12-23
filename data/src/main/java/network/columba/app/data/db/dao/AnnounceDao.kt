@@ -273,6 +273,15 @@ interface AnnounceDao {
     @Query("SELECT * FROM announces WHERE computedIdentityHash = :identityHash LIMIT 1")
     suspend fun getAnnounceByIdentityHash(identityHash: String): AnnounceEntity?
 
+    @Query(
+        """
+        SELECT * FROM announces
+        WHERE computedIdentityHash = :identityHash AND aspect = 'lxmf.delivery'
+        ORDER BY lastSeenTimestamp DESC LIMIT 1
+        """,
+    )
+    suspend fun getLxmfAnnounceByIdentityHash(identityHash: String): AnnounceEntity?
+
     /**
      * Find all announces sharing the same identity hash, excluding one destination.
      * Used for cross-linking telephony and messaging destinations of the same peer.

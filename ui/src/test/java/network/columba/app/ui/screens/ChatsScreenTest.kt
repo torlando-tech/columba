@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
 import network.columba.app.test.ChatsScreenFixture
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.TestFactories
@@ -22,6 +23,7 @@ import network.columba.app.data.repository.Conversation
 import network.columba.app.ui.model.ChatCardThreadsUi
 import network.columba.app.ui.model.ThreadMainRowUi
 import network.columba.app.ui.model.ThreadRowUi
+import network.columba.app.ui.R
 import network.columba.app.ui.model.ThreadSheetUiState
 import network.columba.app.viewmodel.CallHistoryNavigation
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1131,6 +1133,27 @@ class ChatsScreenTest {
         assertEquals(1, syncs)
     }
 
+    @Test
+    fun chatsScreen_newMessageButton_firesOnNewMessageClick() {
+        var newMessages = 0
+        val fixture =
+            ChatsScreenFixture(
+                conversations = listOf(TestFactories.createConversation()),
+            )
+
+        composeTestRule.setContent {
+            fixture.Render(
+                onNewMessageClick = { newMessages++ },
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription(resText(R.string.new_message_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(resText(R.string.new_message_title)).performClick()
+        fixture.churn(composeTestRule)
+
+        assertEquals(1, newMessages)
+    }
+
     // ========== Star Button Integration Tests ==========
 
     @Test
@@ -1705,4 +1728,5 @@ class ChatsScreenTest {
 
     // ========== Test Helpers ==========
 
+    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 }

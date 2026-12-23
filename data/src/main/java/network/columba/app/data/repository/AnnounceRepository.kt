@@ -270,6 +270,9 @@ class AnnounceRepository
          */
         suspend fun findByIdentityHash(identityHash: String): Announce? = announceDao.getAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
 
+        suspend fun findLxmfByIdentityHash(identityHash: String): Announce? =
+            announceDao.getLxmfAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
+
         suspend fun findTelephonyByIdentityHash(identityHash: String): Announce? =
             announceDao.getTelephonyAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
 

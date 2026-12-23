@@ -93,6 +93,7 @@ import network.columba.app.navigation.callDetailsRoute
 import network.columba.app.navigation.AppDestination
 import network.columba.app.navigation.ConversationNavigation
 import network.columba.app.navigation.ChatsBinding
+import network.columba.app.navigation.NewMessageBinding
 import network.columba.app.navigation.ContactsBinding
 import network.columba.app.navigation.MapBinding
 import network.columba.app.navigation.MessagingBinding
@@ -3463,6 +3464,10 @@ fun ColumbaNavigation(
                                         navController.navigate("voice_call/$encodedHash")
                                     },
                                 )
+                            }
+
+                            appComposable(AppDestination.NEW_MESSAGE) {
+                                NewMessageBinding(navController = navController)
                             }
 
                             // Incoming Call Screen

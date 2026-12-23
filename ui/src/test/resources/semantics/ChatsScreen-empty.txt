@@ -33,7 +33,14 @@ Node
     |     | Actions = [OnClick, RequestFocus]
     |     | MergeDescendants = 'true'
     |     |-Node
-    |       ContentDescription = '[Sync messages]'
+    |     | ContentDescription = '[Sync messages]'
+    |     | Focused = 'false'
+    |     | Role = 'Button'
+    |     | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |     | Actions = [OnClick, RequestFocus]
+    |     | MergeDescendants = 'true'
+    |     |-Node
+    |       ContentDescription = '[New message]'
     |       Focused = 'false'
     |       Role = 'Button'
     |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'

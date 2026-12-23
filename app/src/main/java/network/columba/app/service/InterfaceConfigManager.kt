@@ -34,7 +34,6 @@ import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.host.ReticulumService
 import network.columba.app.rns.host.manager.filterByTransport
-import network.columba.app.rns.host.persistence.BlockedPeerIgnoreRestorer
 import network.columba.app.rns.host.persistence.ReticulumConfigSnapshot
 import network.columba.app.service.manager.InterfaceTransportObserver
 import network.columba.app.startup.IdentityRestorationPolicy
@@ -676,20 +675,9 @@ class InterfaceConfigManager
                         )
                     }
 
-                    // Step 10c: Re-apply blocked-peer ignores to the LXMF router.
-                    // The router was just (re)created with an empty in-memory
-                    // ignored_list; rebuild it from blocked_peers for the active
-                    // identity so blocked senders are dropped at the router
-                    // before either process sees their messages. Best-effort,
-                    // same rule as Steps 10/10b.
-                    try {
-                        val restored = BlockedPeerIgnoreRestorer.restore(rnsCore, database)
-                        Log.d(TAG, "Step 10c: Re-applied $restored blocked destination ignore(s)")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Step 10c: Error re-applying blocked-peer ignores", e)
-                    }
+                    // Blocked-peer ignores were applied inside initialize() by
+                    // the Python backend (before delivery callbacks are wired),
+                    // so no separate restore step is needed here.
                 } catch (e: CancellationException) {
                     cancellation = e
                 }

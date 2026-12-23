@@ -4,6 +4,7 @@ import android.util.Log
 import com.chaquo.python.PyObject
 import network.columba.app.rns.api.util.hexToBytes
 import network.columba.app.rns.api.util.toHex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +50,15 @@ import java.util.concurrent.atomic.AtomicLong
 class PythonRnsCore(
     private val runtime: PythonRnsRuntime,
     private val events: PythonEventBridge,
+    /**
+     * Returns the durable `blocked_peers` destination hashes for the active
+     * identity. Injected by the host (`HostBackendModule`) so this backend
+     * module keeps no compile-time dependency on the database: the durable
+     * block authority lives in host/app, while the router mutation lock lives
+     * here. [initialize] applies the saved ignores inside that lock, before
+     * delivery callbacks are wired.
+     */
+    private val blockedDestinationsProvider: suspend () -> Set<String> = { emptySet() },
 ) : RnsCore {
     private companion object {
         const val TAG = "PythonRnsCore"
@@ -78,17 +88,19 @@ class PythonRnsCore(
     /**
      * Local identity/blackhole sets. Destination blocks are NOT kept here:
      * they are enforced by the LXMF router's own in-memory `ignored_list`
-     * (see [blockDestination]) and rebuilt from the `blocked_peers` table at
-     * backend-ready points by `BlockedPeerIgnoreRestorer`.
+     * (see [blockDestination]). [initialize] rebuilds it from the durable
+     * `blocked_peers` table via [blockedDestinationsProvider] — inside
+     * [blockStateLock], before delivery callbacks are wired.
      */
     private val blockedIdentities = ConcurrentHashMap.newKeySet<String>()
     private val blackholedIdentities = ConcurrentHashMap.newKeySet<String>()
 
     // Serializes ignore-list mutations: the dedupe check + append in
-    // blockDestination and the guarded removal in unblockDestination must not
-    // interleave — pyResult hops to Dispatchers.IO, so two concurrent restores
-    // of the same peer could otherwise both observe count 0 and double-append
-    // (upstream `unignore_destination` removes only one occurrence).
+    // blockDestination, the guarded removal in unblockDestination, and the
+    // initialize-time rebuild must not interleave — pyResult hops to
+    // Dispatchers.IO, so two concurrent block callers of the same peer could
+    // otherwise both observe count 0 and double-append (upstream
+    // `unignore_destination` removes only one occurrence).
     private val blockStateLock = Mutex()
 
     // ==================== Initialization & lifecycle ====================
@@ -104,12 +116,18 @@ class PythonRnsCore(
                     throw RnsException(RnsError.RunningConfigConflict)
                 }
                 Log.i(TAG, "initialize() called while already running with matching interfaces — ignoring")
+                applySavedBlockedDestinations()
                 wireRunningStack()
                 return@pyResult Unit
             }
             _networkStatus.value = NetworkStatus.INITIALIZING
             try {
                 runtime.start(config)
+                // Rebuild the router's in-memory ignored_list from the durable
+                // blocked_peers table BEFORE delivery callbacks are wired:
+                // no message from a blocked peer can reach any consumer during
+                // backend (re)start.
+                applySavedBlockedDestinations()
                 wireRunningStack()
             } catch (e: RnsException) {
                 if (e.error is RnsError.RunningConfigConflict) {
@@ -125,6 +143,59 @@ class PythonRnsCore(
                 throw e
             }
         }
+
+    /**
+     * Re-applies the durable blocked-peer rows (active identity) to the live
+     * router's `ignored_list`, inside [blockStateLock].
+     *
+     * The read and the append share the same critical section every live
+     * block/unblock RPC takes. Block/unblock flows commit the durable row
+     * before calling the lock-serialized RPC, so whichever order the core
+     * section and the user RPC acquire the lock, the final router list
+     * matches the durable table: a stale append of a peer the user just
+     * unblocked is removed by that user's later RPC, and a re-block is
+     * re-applied or already appended. Delivery callbacks are wired only
+     * after this, so blocked messages cannot leak during (re)start.
+     *
+     * Best-effort: provider or per-hash apply failures are logged and
+     * initialization continues without the affected ignores.
+     */
+    private suspend fun applySavedBlockedDestinations() {
+        val router = runtime.lxmRouter
+        if (router == null) {
+            Log.w(TAG, "LXMRouter unavailable at initialize — skipping saved blocked destinations")
+            return
+        }
+        blockStateLock.withLock {
+            val saved =
+                try {
+                    blockedDestinationsProvider()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not read saved blocked destinations at initialize — skipping", e)
+                    return@withLock
+                }
+            if (saved.isEmpty()) return@withLock
+            val ignoredList = router["ignored_list"]
+            if (ignoredList == null) {
+                Log.w(TAG, "LXMRouter.ignored_list missing — skipping saved blocked destinations")
+                return@withLock
+            }
+            saved.forEach { destinationHashHex ->
+                try {
+                    val hashPy = destinationHashHex.hexToBytes().toPyBytes()
+                    if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) == 0) {
+                        router.callAttr("ignore_destination", hashPy)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to restore ignore for ${destinationHashHex.take(16)}… at initialize", e)
+                }
+            }
+        }
+    }
 
     private fun wireRunningStack() {
         // Attach the Kotlin event sinks now that the Reticulum instance +
@@ -1432,13 +1503,14 @@ class PythonRnsCore(
     // the delivery callback, and receipt — a message from an ignored
     // destination never reaches either process, so no collector or notifier
     // can leak it. The list lives only as long as the router instance, so
-    // every backend-ready point rebuilds it from the `blocked_peers` table
-    // (the source of truth the block UI writes) via
-    // `BlockedPeerIgnoreRestorer`. Identity-level blocks and blackholes remain
-    // app-side sets: they gate the announce/ingest paths in :rns-host, not the
-    // LXMF router. Destination-list mutations are serialized by
-    // [blockStateLock]: pyResult runs on Dispatchers.IO, and concurrent
-    // restores of the same peer must not interleave their check-and-append.
+    // every backend (re)start rebuilds it from the `blocked_peers` table (the
+    // source of truth the block UI writes) inside [initialize], before
+    // delivery callbacks are wired (see [applySavedBlockedDestinations]).
+    // Identity-level blocks and blackholes remain app-side sets: they gate
+    // the announce/ingest paths in :rns-host, not the LXMF router. All
+    // destination-list mutations are serialized by [blockStateLock]: pyResult
+    // runs on Dispatchers.IO, and concurrent block callers of the same peer
+    // must not interleave their check-and-append (or the initialize rebuild).
 
     override suspend fun blockDestination(destinationHashHex: String): Result<Unit> =
         pyResult {
@@ -1451,7 +1523,7 @@ class PythonRnsCore(
             val hashPy = destinationHashHex.hexToBytes().toPyBytes()
             // Upstream `ignore_destination` appends unconditionally. Repeated
             // blocks of the same destination (identity block + explicit peer
-            // block, or two concurrent restores) would leave duplicates that
+            // block, or two concurrent block callers) would leave duplicates that
             // `unignore_destination`'s `list.remove` (first occurrence only)
             // cannot fully drain. The check-and-append must be atomic:
             // pyResult runs on Dispatchers.IO with no shared lock upstream.

@@ -17,12 +17,14 @@ import org.jetbrains.kotlin.psi.KtFile
  * (`:detekt-rules:checkBackgroundArchitecture`), which runs the same checker
  * before Detekt applies `@Suppress`, module baselines, or rule config.
  *
- * Reflection-derived names (`simpleName`/`canonicalName` selectors,
- * `getSimpleName`, `getDeclaredField`, `getField`) are unstable under R8.
- * Allowed contexts are shared with the architecture gate: diagnostic message
- * templates, the exact cosmetic `fallbackLabel` helper shape, and the
- * release-verified `NativeRnsBackendImpl.privateFieldValue` probe backed by
- * `REFLECTION_FIELD_KEEPS` in scripts/assert_bridges_kept.py.
+ * Reflection-derived names (`simpleName`/`canonicalName`/`qualifiedName`
+ * selectors, `javaClass.name`, `getSimpleName`, `getDeclaredField`, `getField`,
+ * `getDeclaredMethod`, `getMethod`) are unstable under R8. Allowed contexts are
+ * shared with the architecture gate: diagnostic message templates (including
+ * thrown exceptions), the exact cosmetic `fallbackLabel` helper shape, Android
+ * framework `BluetoothDevice.createBond` lookups, `CrashReportManager` crash
+ * metadata, and the release-verified `NativeRnsBackendImpl.privateFieldValue`
+ * probe backed by `REFLECTION_FIELD_KEEPS` in scripts/assert_bridges_kept.py.
  *
  * Test sources are skipped; flavor source sets are production code.
  */

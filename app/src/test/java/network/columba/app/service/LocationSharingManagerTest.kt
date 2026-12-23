@@ -654,7 +654,22 @@ class LocationSharingManagerTest {
             runCurrent()
             assertEquals(0, cleanupCount)
 
+            clock.jumpWallClock(300_000L)
             manager.signalSessionClockChanged()
+            runCurrent()
+            assertEquals(1, cleanupCount)
+        }
+
+    @Test
+    fun `maintenance cleanup rechecks wall clock after bounded wait without wake broadcast`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+            assertEquals(0, cleanupCount)
+
+            clock.jumpWallClock(300_000L)
+            advanceTimeBy(60_000L)
             runCurrent()
             assertEquals(1, cleanupCount)
         }
@@ -783,6 +798,34 @@ class LocationSharingManagerTest {
             manager.stopSharing(null)
             runCurrent()
             assertEquals(1, gmsRemovedCallbacks.count { it === replacementCallback })
+        }
+
+    @Test
+    fun `bounded wait rechecks wall clock and expires session after sleep without broadcast`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            val events = mutableListOf<SharingEvent>()
+            backgroundScope.launch { manager.sharingEvents.collect { events += it } }
+            runCurrent()
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            val listener = platformRegistrations.single().listener
+
+            clock.jumpWallClock(900_001L)
+            advanceTimeBy(60_000L)
+            runCurrent()
+
+            assertTrue(manager.activeSessions.value.isEmpty())
+            assertEquals(listOf(listener), removedListeners)
+            assertEquals(
+                listOf(1),
+                events.filterIsInstance<SharingEvent.SessionsExpired>().map { it.count },
+            )
         }
 
     @Test

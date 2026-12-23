@@ -9,6 +9,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
+ * Upper bound on one monotonic coroutine wait before wall time is rechecked.
+ *
+ * Android coroutine delays exclude deep sleep, and no app-wide broadcast reports
+ * background wakes with the screen off. Rechecking wall time within one minute
+ * bounds post-sleep deadline drift without polling every 30 seconds.
+ */
+const val WALL_CLOCK_RECHECK_BOUND_MS = 60_000L
+
+/**
  * Inputs for one recurring deadline scheduling decision.
  *
  * [nowMs] is supplied by the worker from its injected [Clock]; callers reading
@@ -128,7 +137,12 @@ class WakeupGate {
 class RecurringDeadlineWorker(
     private val timeProvider: Clock,
     private val wakeup: WakeupGate,
+    private val wallClockRecheckBoundMs: Long = Long.MAX_VALUE,
 ) {
+    init {
+        require(wallClockRecheckBoundMs > 0L) { "wallClockRecheckBoundMs must be positive" }
+    }
+
     suspend fun run(
         readState: () -> DeadlineScheduleState,
         execute: suspend () -> DeadlineExecutionResult,
@@ -150,7 +164,8 @@ class RecurringDeadlineWorker(
 
                 is DeadlineDecision.Delay -> {
                     onDecision(decision)
-                    withTimeoutOrNull(decision.waitMs) {
+                    val waitMs = minOf(decision.waitMs, wallClockRecheckBoundMs)
+                    withTimeoutOrNull(waitMs) {
                         wakeup.awaitChangeAfter(observedVersion)
                     }
                     // Timeout (deadline reached) or wakeup (prerequisites changed):

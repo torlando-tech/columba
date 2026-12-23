@@ -3,10 +3,6 @@ package network.columba.app.viewmodel
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.repository.InterfaceRepository
 import network.columba.app.repository.SettingsRepository
-import network.columba.app.rns.api.model.Destination
-import network.columba.app.rns.api.model.DestinationType
-import network.columba.app.rns.api.model.Direction
-import network.columba.app.rns.api.model.Identity
 import network.columba.app.rns.api.model.NetworkStatus
 import network.columba.app.rns.api.model.FailedInterface
 import network.columba.app.rns.api.RnsCore
@@ -64,7 +60,6 @@ class DebugViewModelEventDrivenTest {
     private lateinit var mockRnsCore: RnsCore
     private lateinit var mockRnsLxmf: RnsLxmf
     private lateinit var mockRnsTransportAdmin: RnsTransportAdmin
-    private lateinit var mockSettingsRepo: SettingsRepository
     private lateinit var mockIdentityRepo: IdentityRepository
     private lateinit var mockInterfaceConfigManager: InterfaceConfigManager
     private lateinit var mockInterfaceRepository: InterfaceRepository
@@ -81,7 +76,6 @@ class DebugViewModelEventDrivenTest {
             rnsCore,
             rnsLxmf,
             rnsTransportAdmin,
-            mockSettingsRepo,
             mockIdentityRepo,
             mockInterfaceConfigManager,
             mockInterfaceRepository,
@@ -96,7 +90,6 @@ class DebugViewModelEventDrivenTest {
         mockRnsCore = mockk(relaxed = true)
         mockRnsLxmf = mockk(relaxed = true)
         mockRnsTransportAdmin = mockk(relaxed = true)
-        mockSettingsRepo = mockk(relaxed = true)
         mockIdentityRepo = mockk(relaxed = true)
         mockInterfaceConfigManager = mockk(relaxed = true)
         mockInterfaceRepository = mockk(relaxed = true)
@@ -123,28 +116,6 @@ class DebugViewModelEventDrivenTest {
 
         // Setup identity repository
         coEvery { mockIdentityRepo.activeIdentity } returns flowOf(null)
-
-        // Setup LXMF identity and destination for loadIdentityData
-        val mockIdentity =
-            Identity(
-                hash = ByteArray(16) { it.toByte() },
-                publicKey = ByteArray(32) { it.toByte() },
-                privateKey = ByteArray(32) { it.toByte() },
-            )
-        val mockDestination =
-            Destination(
-                hash = ByteArray(16) { it.toByte() },
-                hexHash = "000102030405060708090a0b0c0d0e0f",
-                identity = mockIdentity,
-                direction = Direction.IN,
-                type = DestinationType.SINGLE,
-                appName = "lxmf",
-                aspects = listOf("delivery"),
-            )
-        coEvery { mockRnsLxmf.getLxmfIdentity() } returns Result.success(mockIdentity)
-        coEvery { mockRnsLxmf.getLxmfDestination() } returns Result.success(mockDestination)
-        // Also mock createIdentity in case the code falls back to it
-        coEvery { mockRnsCore.createIdentity() } returns Result.success(mockIdentity)
     }
 
     @After
@@ -364,42 +335,6 @@ class DebugViewModelEventDrivenTest {
 
             // Then - isRestarting should be reset to false even after exception
             assertFalse("isRestarting should be false after exception", viewModel.isRestarting.value)
-        }
-
-    // ========== Generate Share Text Tests ==========
-
-    @Test
-    fun `generateShareText returns null when publicKey is null`() =
-        runTest(testDispatcher) {
-            // Given - make identity loading fail so publicKey remains null
-            coEvery { mockRnsLxmf.getLxmfIdentity() } returns Result.failure(RuntimeException("No identity"))
-            coEvery { mockRnsCore.createIdentity() } returns Result.failure(RuntimeException("Cannot create identity"))
-
-            val viewModel = buildViewModel()
-            advanceUntilIdle()
-
-            // When
-            val result = viewModel.generateShareText("TestUser")
-
-            // Then
-            assertNull("Should return null when publicKey is null", result)
-        }
-
-    @Test
-    fun `generateShareText returns null when destinationHash is null`() =
-        runTest(testDispatcher) {
-            // Given - make destination loading fail so destinationHash remains null
-            coEvery { mockRnsLxmf.getLxmfIdentity() } returns Result.failure(RuntimeException("No identity"))
-            coEvery { mockRnsCore.createIdentity() } returns Result.failure(RuntimeException("Cannot create identity"))
-
-            val viewModel = buildViewModel()
-            advanceUntilIdle()
-
-            // When
-            val result = viewModel.generateShareText("TestUser")
-
-            // Then
-            assertNull("Should return null when destinationHash is null", result)
         }
 
     // ========== Shutdown State Reset Tests ==========

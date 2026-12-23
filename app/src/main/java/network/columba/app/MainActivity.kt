@@ -182,6 +182,8 @@ import network.columba.app.util.CrashReport
 import network.columba.app.util.DeviceInfoUtil
 import network.columba.app.util.SystemInfo
 import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.viewmodel.IdentityUiState
+import network.columba.app.viewmodel.IdentityViewModel
 import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.service.LocalHotspotManager
@@ -1459,13 +1461,13 @@ fun ColumbaNavigation(
     // differs, so both entries stay in lockstep automatically.
     @Composable
     fun ChatsDestination(voiceOnly: Boolean) {
-        val debugViewModel: DebugViewModel = hiltViewModel()
+        val identityViewModel: IdentityViewModel = hiltViewModel()
         ChatsBinding(
             voiceOnly = voiceOnly,
             navController = navController,
             mapViewModel = mapViewModel,
             displayName = settingsState.displayName,
-            debugViewModel = debugViewModel,
+            identityViewModel = identityViewModel,
         )
     }
 
@@ -1887,9 +1889,10 @@ fun ColumbaNavigation(
                                 DoubleBackToExitHandler(Screen.Settings.route)
                                 val context = androidx.compose.ui.platform.LocalContext.current
                                 val blockedUsersViewModel: BlockedUsersViewModel = hiltViewModel()
-                                val debugViewModel: DebugViewModel = hiltViewModel()
+                                val identityViewModel: IdentityViewModel = hiltViewModel()
                                 val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsStateWithLifecycle()
-                                val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
+                                val identityUiState by identityViewModel.uiState.collectAsStateWithLifecycle()
+                                val qrCodeData = (identityUiState as? IdentityUiState.Ready)?.qrCodeData
                                 val threadsEnabled by settingsViewModel.threadsEnabled.collectAsStateWithLifecycle()
                                 val appLockSettings by settingsViewModel.appLockSettings.collectAsStateWithLifecycle()
                                 val telemetryCollectorMessages = settingsViewModel.telemetryCollectorMessage
@@ -1937,7 +1940,7 @@ fun ColumbaNavigation(
                                     },
                                     telemetryCollectorMessages = telemetryCollectorMessages,
                                     sharedInstanceAccessEvents = sharedInstanceAccessEvents,
-                                    identityShareTextProvider = { debugViewModel.generateShareText(it) },
+                                    identityShareTextProvider = { identityViewModel.shareText(it) },
                                     crashReportingAvailable = BuildConfig.CRASH_REPORTING_AVAILABLE,
                                     onSetBlockUnknownSenders = settingsViewModel::setBlockUnknownSenders,
                                     onSetAllowCallsFromContactsOnly = settingsViewModel::setAllowCallsFromContactsOnly,
@@ -2952,11 +2955,9 @@ fun ColumbaNavigation(
                             appComposable(AppDestination.MY_IDENTITY) {
                                 // Collect the :app-resident ViewModels and map their
                                 // flows into MyIdentityScreen's state+callbacks seam.
-                                val debugViewModel: DebugViewModel = hiltViewModel()
-                                val identityHash by debugViewModel.identityHash.collectAsStateWithLifecycle()
-                                val destinationHash by debugViewModel.destinationHash.collectAsStateWithLifecycle()
-                                val publicKey by debugViewModel.publicKey.collectAsStateWithLifecycle()
-                                val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
+                                val identityViewModel: IdentityViewModel = hiltViewModel()
+                                val identityUiState by identityViewModel.uiState.collectAsStateWithLifecycle()
+                                val readyIdentity = identityUiState as? IdentityUiState.Ready
                                 val myIdentityState =
                                     MyIdentityState(
                                         displayName = settingsState.displayName,
@@ -2964,10 +2965,10 @@ fun ColumbaNavigation(
                                         iconName = settingsState.iconName,
                                         iconForegroundColor = settingsState.iconForegroundColor,
                                         iconBackgroundColor = settingsState.iconBackgroundColor,
-                                        identityHash = identityHash,
-                                        destinationHash = destinationHash,
-                                        publicKey = publicKey,
-                                        qrCodeData = qrCodeData,
+                                        identityHash = readyIdentity?.identityHash,
+                                        destinationHash = readyIdentity?.destinationHash,
+                                        publicKey = readyIdentity?.publicKey,
+                                        qrCodeData = readyIdentity?.qrCodeData,
                                     )
                                 MyIdentityScreen(
                                     onNavigateBack = { navController.popBackStack() },

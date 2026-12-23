@@ -15,7 +15,8 @@ import network.columba.app.Screen
 import network.columba.app.ui.screens.ChatsScreen
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.viewmodel.ChatsViewModel
-import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.viewmodel.IdentityUiState
+import network.columba.app.viewmodel.IdentityViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.viewmodel.SharedImageViewModel
 import network.columba.app.viewmodel.SharedTextViewModel
@@ -33,7 +34,7 @@ internal fun ChatsBinding(
     navController: NavHostController,
     mapViewModel: MapViewModel,
     displayName: String,
-    debugViewModel: DebugViewModel,
+    identityViewModel: IdentityViewModel,
 ) {
     val context = LocalContext.current
     val chatsViewModel: ChatsViewModel = hiltViewModel()
@@ -148,18 +149,22 @@ internal fun ChatsBinding(
         onAssignSharedText = sharedTextViewModel::assignToDestination,
         onAssignSharedImages = sharedImageViewModel::assignToDestination,
         identityQrDialog = { onDismiss ->
-            val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
-            val identityHash by debugViewModel.identityHash.collectAsStateWithLifecycle()
-            val destinationHash by debugViewModel.destinationHash.collectAsStateWithLifecycle()
-            if (identityHash != null) {
+            val uiState by identityViewModel.uiState.collectAsStateWithLifecycle()
+            val readyIdentity = uiState as? IdentityUiState.Ready
+            // NoIdentity routes to the unlock screen via needsIdentityUnlock;
+            // there is no identity to show here.
+            if (uiState != IdentityUiState.NoIdentity) {
                 IdentityQrCodeDialog(
                     displayName = displayName,
-                    identityHash = identityHash,
-                    destinationHash = destinationHash,
-                    qrCodeData = qrCodeData,
+                    identityHash = readyIdentity?.identityHash,
+                    destinationHash = readyIdentity?.destinationHash,
+                    qrCodeData = readyIdentity?.qrCodeData,
+                    isLoading = uiState is IdentityUiState.Loading,
+                    error = (uiState as? IdentityUiState.Error)?.message,
+                    onRetry = identityViewModel::retry,
                     onDismiss = onDismiss,
                     onShareClick = {
-                        val shareText = debugViewModel.generateShareText(displayName)
+                        val shareText = identityViewModel.shareText(displayName)
                         if (shareText != null) {
                             val sendIntent =
                                 Intent().apply {

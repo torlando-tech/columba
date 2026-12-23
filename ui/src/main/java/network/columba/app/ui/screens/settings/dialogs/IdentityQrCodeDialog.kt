@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
 import network.columba.app.ui.components.HashSection
 import network.columba.app.ui.components.IdentityQrCodeDialogContent
+import network.columba.app.viewmodel.UiMessage
 
 @Composable
 fun IdentityQrCodeDialog(
@@ -28,6 +29,9 @@ fun IdentityQrCodeDialog(
     qrCodeData: String?,
     onDismiss: () -> Unit,
     onShareClick: () -> Unit,
+    isLoading: Boolean = false,
+    error: UiMessage? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
     val clipboardManager = LocalClipboardManager.current
 
@@ -35,10 +39,14 @@ fun IdentityQrCodeDialog(
         displayName = displayName,
         qrCodeData = qrCodeData,
         onDismiss = onDismiss,
+        isLoading = isLoading,
+        error = error,
+        onRetry = onRetry,
     ) {
         // Share Button
         Button(
             onClick = onShareClick,
+            enabled = qrCodeData != null,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(

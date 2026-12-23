@@ -254,6 +254,9 @@
     <string name="identity_unlock_starting_fresh">Starting fresh...</string>
     <string name="identity_unlock_unlocking">Unlocking identity...</string>
     <string name="identity_unlock_save_key_failed">Couldn\'t save identity key: %1$s</string>
+    <string name="identity_qr_error_backend">Couldn\'t load your identity from the network stack: %1$s</string>
+    <string name="identity_qr_error_mismatch">The network stack is running a different identity than the one saved on this device.</string>
+    <string name="identity_qr_error_invalid">This identity\'s saved data is invalid and can\'t be displayed.</string>
     <string name="identity_unlock_couldnt_read_file">Couldn\'t read file</string>
     <string name="identity_unlock_couldnt_open_file">Couldn\'t open file</string>
     <string name="identity_unlock_remove_old_failed">Couldn\'t remove old identity: %1$s</string>

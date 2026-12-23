@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import network.columba.app.ui.R
+import network.columba.app.viewmodel.UiMessage
 
 /**
  * Reusable full-screen dialog for displaying identity QR code and details.
@@ -53,6 +57,9 @@ fun IdentityQrCodeDialogContent(
     qrCodeData: String?,
     onDismiss: () -> Unit,
     title: String = stringResource(R.string.identity_qr_title),
+    isLoading: Boolean = false,
+    error: UiMessage? = null,
+    onRetry: (() -> Unit)? = null,
     actionsContent: @Composable ColumnScope.() -> Unit,
 ) {
     // Capture Activity context before Dialog (inside Dialog, LocalContext is a ContextThemeWrapper)
@@ -122,18 +129,47 @@ fun IdentityQrCodeDialogContent(
                         color = MaterialTheme.colorScheme.primary,
                     )
 
-                    // QR Code
-                    if (qrCodeData != null) {
-                        QrCodeImage(
-                            data = qrCodeData,
-                            size = 280.dp,
-                        )
+                    // QR Code, or an honest loading/error state while it loads
+                    when {
+                        qrCodeData != null -> {
+                            QrCodeImage(
+                                data = qrCodeData,
+                                size = 280.dp,
+                            )
 
-                        Text(
-                            text = stringResource(R.string.identity_qr_scan_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                            Text(
+                                text = stringResource(R.string.identity_qr_scan_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        isLoading -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(48.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+
+                            Text(
+                                text = stringResource(R.string.identity_qr_loading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        error != null -> {
+                            Text(
+                                text = error.resolve(LocalContext.current),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+
+                            if (onRetry != null) {
+                                Button(onClick = onRetry) {
+                                    Text(stringResource(R.string.identity_qr_retry))
+                                }
+                            }
+                        }
                     }
 
                     // Custom actions and content

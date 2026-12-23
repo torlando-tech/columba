@@ -17,12 +17,11 @@ import network.columba.app.Screen
 import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.ui.components.NotificationPrivacyChooser
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
-import network.columba.app.ui.screens.onboarding.OnboardingPage
 import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
-import network.columba.app.ui.screens.onboarding.onboardingPages
 import network.columba.app.util.BatteryOptimizationManager
 import network.columba.app.util.getBlePermissions
-import network.columba.app.viewmodel.DebugViewModel
+import network.columba.app.viewmodel.IdentityUiState
+import network.columba.app.viewmodel.IdentityViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
 
 /**
@@ -36,11 +35,13 @@ internal fun OnboardingBinding(
     navController: NavHostController,
 ) {
     val onboardingViewModel: OnboardingViewModel = hiltViewModel()
-    val debugViewModel: DebugViewModel = hiltViewModel()
+    val identityViewModel: IdentityViewModel = hiltViewModel()
     val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
-    val identityHash by debugViewModel.identityHash.collectAsStateWithLifecycle()
-    val destinationHash by debugViewModel.destinationHash.collectAsStateWithLifecycle()
-    val qrCodeData by debugViewModel.qrCodeData.collectAsStateWithLifecycle()
+    val identityUiState by identityViewModel.uiState.collectAsStateWithLifecycle()
+    val readyIdentity = identityUiState as? IdentityUiState.Ready
+    val identityHash = readyIdentity?.identityHash
+    val destinationHash = readyIdentity?.destinationHash
+    val qrCodeData = readyIdentity?.qrCodeData
     val context = LocalContext.current
     val handleOnboardingComplete = { navigateToRNodeWizard: Boolean ->
         navController.navigate(Screen.Chats.route) {
@@ -85,6 +86,9 @@ internal fun OnboardingBinding(
                 identityHash = identityHash,
                 destinationHash = destinationHash,
                 qrCodeData = qrCodeData,
+                isLoading = identityUiState is IdentityUiState.Loading,
+                error = (identityUiState as? IdentityUiState.Error)?.message,
+                onRetry = identityViewModel::retry,
                 onDismiss = onDismiss,
                 onShareClick = {
                     val shareText = context.getString(
@@ -126,12 +130,6 @@ internal fun OnboardingBinding(
         },
         onCurrentPageChange = { page ->
             onboardingViewModel.setCurrentPage(page)
-            // Refresh identity data when entering the CompletePage
-            if (onboardingPages(BuildConfig.CRASH_REPORTING_AVAILABLE)
-                    .getOrNull(page) == OnboardingPage.COMPLETE
-            ) {
-                debugViewModel.refreshIdentityData()
-            }
         },
         onDisplayNameChange = onboardingViewModel::updateDisplayName,
         onInterfaceToggle = onboardingViewModel::toggleInterface,

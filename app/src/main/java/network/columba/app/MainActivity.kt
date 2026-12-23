@@ -1893,6 +1893,8 @@ fun ColumbaNavigation(
                                 val blockedPeerCount by blockedUsersViewModel.blockedPeerCount.collectAsStateWithLifecycle()
                                 val identityUiState by identityViewModel.uiState.collectAsStateWithLifecycle()
                                 val qrCodeData = (identityUiState as? IdentityUiState.Ready)?.qrCodeData
+                                val identityIsLoading = identityUiState is IdentityUiState.Loading
+                                val identityError = (identityUiState as? IdentityUiState.Error)?.message
                                 val threadsEnabled by settingsViewModel.threadsEnabled.collectAsStateWithLifecycle()
                                 val appLockSettings by settingsViewModel.appLockSettings.collectAsStateWithLifecycle()
                                 val telemetryCollectorMessages = settingsViewModel.telemetryCollectorMessage
@@ -1930,6 +1932,9 @@ fun ColumbaNavigation(
                                     appLockRelockIntervalMinutes = appLockSettings.relockIntervalMinutes,
                                     blockedPeerCount = blockedPeerCount,
                                     qrCodeData = qrCodeData,
+                                    identityIsLoading = identityIsLoading,
+                                    identityError = identityError,
+                                    onRetryIdentity = identityViewModel::retry,
                                     pendingCrashReport = pendingCrashReport,
                                     onGenerateBugReport = { info, report ->
                                         crashReportManager.generateBugReport(info, report)
@@ -2969,12 +2974,15 @@ fun ColumbaNavigation(
                                         destinationHash = readyIdentity?.destinationHash,
                                         publicKey = readyIdentity?.publicKey,
                                         qrCodeData = readyIdentity?.qrCodeData,
+                                        isLoading = identityUiState is IdentityUiState.Loading,
+                                        error = (identityUiState as? IdentityUiState.Error)?.message,
                                     )
                                 MyIdentityScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     state = myIdentityState,
                                     onSaveDisplayName = settingsViewModel::updateDisplayName,
                                     onSaveIconAppearance = settingsViewModel::updateIconAppearance,
+                                    onRetryIdentityLoad = identityViewModel::retry,
                                 )
                             }
 

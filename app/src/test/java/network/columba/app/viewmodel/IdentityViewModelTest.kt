@@ -87,7 +87,6 @@ class IdentityViewModelTest {
         every { mockIdentityRepo.activeIdentity } returns flowOf(entity())
         every { mockSettingsRepo.hasCompletedOnboardingFlow } returns flowOf(true)
         coEvery { mockSettingsRepo.setNeedsIdentityUnlock(any()) } returns Unit
-        coEvery { mockIdentityRepo.getActiveIdentitySync() } returns entity()
     }
 
     @After
@@ -218,16 +217,40 @@ class IdentityViewModelTest {
         }
 
     @Test
-    fun `retry reloads from Room after the stack recovers`() =
+    fun `a later READY recovers from a stack error without user action`() =
         runTest(testDispatcher) {
-            every { mockRnsCore.networkStatus } returns MutableStateFlow(NetworkStatus.ERROR("boom"))
+            val statusFlow = MutableStateFlow<NetworkStatus>(NetworkStatus.ERROR("boom"))
+            every { mockRnsCore.networkStatus } returns statusFlow
 
             val viewModel = buildViewModel()
             advanceUntilIdle()
-            assertTrue(viewModel.uiState.value is IdentityUiState.Error)
+            assertTrue("Expected Error, got ${viewModel.uiState.value}", viewModel.uiState.value is IdentityUiState.Error)
 
-            // Stack recovers; retry re-reads the Room identity and reloads.
-            every { mockRnsCore.networkStatus } returns MutableStateFlow(NetworkStatus.READY)
+            // The stack recovers on its own; the VM keeps watching the status
+            // flow, so the error clears without a retry tap even though the
+            // Room identity row never changed.
+            statusFlow.value = NetworkStatus.READY
+            advanceUntilIdle()
+
+            assertTrue("Expected Ready, got ${viewModel.uiState.value}", viewModel.uiState.value is IdentityUiState.Ready)
+        }
+
+    @Test
+    fun `retry re-runs the load through the same cancellable pipeline`() =
+        runTest(testDispatcher) {
+            coEvery { mockRnsLxmf.getLxmfIdentity() } returnsMany
+                listOf(
+                    Result.failure<Identity>(Exception("binder down")),
+                    Result.success(stackIdentity()),
+                )
+
+            val viewModel = buildViewModel()
+            advanceUntilIdle()
+            assertTrue("Expected Error, got ${viewModel.uiState.value}", viewModel.uiState.value is IdentityUiState.Error)
+
+            // Retry bumps the tick; the combined pipeline re-renders from the
+            // current Room row and stack status — no parallel load, no stale
+            // identity data.
             viewModel.retry()
             advanceUntilIdle()
 

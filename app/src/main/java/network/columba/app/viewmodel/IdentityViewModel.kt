@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import network.columba.app.R
+import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.domain.util.HexCodec
 import network.columba.app.repository.SettingsRepository
@@ -18,7 +19,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -73,8 +76,10 @@ sealed interface IdentityUiState {
  * Replaces the identity flows that used to live in DebugViewModel, which polled
  * the stack on a fixed retry window and fabricated a throwaway identity when the
  * real one was not up yet — the cold-start "Show QR code" did-nothing bug. Here
- * the load is event-driven (Room identity row + stack READY), never fabricates
- * identities, and surfaces an honest loading/error state instead.
+ * the load is event-driven (Room identity row + stack status), never fabricates
+ * identities, and surfaces an honest loading/error state instead. The pipeline
+ * keeps watching the stack status, so a later READY re-renders the load and a
+ * mismatch or backend error recovers on its own instead of stranding the user.
  */
 @HiltViewModel
 class IdentityViewModel
@@ -92,33 +97,36 @@ class IdentityViewModel
         private val _uiState = MutableStateFlow<IdentityUiState>(IdentityUiState.Loading)
         val uiState: StateFlow<IdentityUiState> = _uiState.asStateFlow()
 
+        // Bumped by [retry]; the combined pipeline re-renders from the *current*
+        // Room row and stack status, so a retry can never carry stale identity
+        // data or run as a parallel load that collectLatest cannot cancel.
+        private val retryTick = MutableStateFlow(0)
+
         init {
             viewModelScope.launch {
-                identityRepository.activeIdentity
+                // One cancellable pipeline over the two state sources: any change
+                // to the Room identity row, the stack status, or a retry request
+                // re-renders the UI state. Watching the status flow (instead of
+                // `first { READY || ERROR }`) means a later READY recovers from a
+                // mismatch/backend error even though the Room row never changed.
+                combine(
+                    identityRepository.activeIdentity,
+                    rnsCore.networkStatus,
+                    retryTick,
+                ) { entity, status, _ -> entity to status }
                     .catch { e ->
-                        Log.e(TAG, "Failed to observe active identity", e)
+                        Log.e(TAG, "Failed to observe identity sources", e)
                         _uiState.value = backendError(e.message ?: e.toString())
                     }
-                    .collectLatest { entity ->
-                        if (entity == null) {
-                            handleMissingIdentity()
-                        } else {
-                            loadIdentity(entity.identityHash, entity.destinationHash)
-                        }
+                    .collectLatest { (entity, status) ->
+                        renderLoadInput(entity, status)
                     }
             }
         }
 
-        /** Re-runs the load after a failure (QR dialog retry). */
+        /** Re-runs the load through the same cancellable pipeline (QR dialog retry). */
         fun retry() {
-            viewModelScope.launch {
-                val entity = identityRepository.getActiveIdentitySync()
-                if (entity == null) {
-                    handleMissingIdentity()
-                } else {
-                    loadIdentity(entity.identityHash, entity.destinationHash)
-                }
-            }
+            retryTick.update { it + 1 }
         }
 
         /**
@@ -157,24 +165,30 @@ class IdentityViewModel
             }
         }
 
-        private suspend fun loadIdentity(identityHash: String, destinationHash: String) {
-            _uiState.value = IdentityUiState.Loading
-            _uiState.value = resolveIdentityState(identityHash, destinationHash)
+        private suspend fun renderLoadInput(entity: LocalIdentityEntity?, status: NetworkStatus) {
+            if (entity == null) {
+                handleMissingIdentity()
+                return
+            }
+            when (status) {
+                is NetworkStatus.READY -> loadIdentity(entity.identityHash, entity.destinationHash)
+                is NetworkStatus.ERROR -> _uiState.value = backendError(status.message)
+                // INITIALIZING / CONNECTING / SHUTDOWN — the stack is not up yet.
+                else -> _uiState.value = IdentityUiState.Loading
+            }
         }
 
-        private suspend fun resolveIdentityState(identityHash: String, destinationHash: String): IdentityUiState {
-            // Wait for the stack to finish initializing (event-driven, no retry
-            // window). Both backends emit READY only after the delivery identity
-            // and destination are registered, so one fetch after READY suffices.
-            val status = rnsCore.networkStatus.first { it is NetworkStatus.READY || it is NetworkStatus.ERROR }
-            if (status is NetworkStatus.ERROR) {
-                return backendError(status.message)
-            }
+        private suspend fun loadIdentity(identityHash: String, destinationHash: String) {
+            _uiState.value = IdentityUiState.Loading
+            // READY is guaranteed here: the pipeline only fetches on the READY
+            // status, and both backends emit READY only after the delivery
+            // identity and destination are registered, so one fetch suffices.
             val identity =
                 rnsLxmf.getLxmfIdentity().getOrElse { e ->
-                    return backendError(e.message ?: e.toString())
+                    _uiState.value = backendError(e.message ?: e.toString())
+                    return
                 }
-            return validateIdentity(identityHash, destinationHash, identity)
+            _uiState.value = validateIdentity(identityHash, destinationHash, identity)
         }
 
         private fun validateIdentity(identityHash: String, destinationHash: String, identity: Identity): IdentityUiState {

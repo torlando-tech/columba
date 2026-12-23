@@ -152,35 +152,64 @@ class RegisterCallbacksIdempotentTests(unittest.TestCase):
 
     def test_rewire_leaves_one_handler_per_aspect(self):
         self._register(FakeCallback())
-        first_batch = list(self.module._announce_handlers)
 
         self._register(FakeCallback())
 
-        # Exactly one live handler per tracked aspect — a re-wire must swap
-        # the batch, not stack a second one on top.
+        # Exactly one live handler per tracked aspect — a re-wire must not
+        # stack a second batch on top.
         self.assertEqual(
             {key: 1 for key in (_name_hash(a) for a in self.module._KNOWN_ASPECTS)},
             self._bucket_sizes(),
         )
-        # The live table holds the newest batch; the stale instances are gone.
         self.assertEqual(
             [handler.aspect_filter for handler in self.module._announce_handlers],
             list(self.module._KNOWN_ASPECTS),
         )
-        for stale in first_batch:
-            self.assertNotIn(stale, self.transport.announce_handlers.get(
-                _name_hash(stale.aspect_filter), []))
+        live = {
+            handler
+            for bucket in self.transport.announce_handlers.values()
+            for handler in bucket
+        }
+        self.assertEqual(live, set(self.module._announce_handlers))
 
-    def test_rewire_deregisters_previous_batch(self):
+    def test_rewire_reuses_existing_handlers_without_removal(self):
         self._register(FakeCallback())
         first_batch = list(self.module._announce_handlers)
+        deregistered_before = list(self.transport.deregistered)
 
         self._register(FakeCallback())
 
-        # The fix must actually deregister the stale batch (RNS would keep
-        # dispatching to orphaned handlers for the process lifetime).
-        for stale in first_batch:
-            self.assertIn(stale, self.transport.deregistered)
+        # Re-registering the existing instances is RNS-identity idempotent and
+        # keeps every tracked bucket populated throughout the rewire. Removing
+        # the batch first would open an empty-bucket window where RNS dispatch
+        # can drop an announce.
+        self.assertEqual(len(first_batch), len(self.module._announce_handlers))
+        for live, original in zip(self.module._announce_handlers, first_batch):
+            self.assertIs(live, original)
+        self.assertEqual(deregistered_before, self.transport.deregistered)
+
+    def test_rewire_delivers_announce_arriving_mid_rewire(self):
+        callback = FakeCallback()
+        setattr(self.module, "_on_announce", callback)
+        self._register(callback)
+
+        original_register = self.transport.register_announce_handler
+        injected = {"done": False}
+
+        def register_with_mid_rewire_dispatch(handler):
+            # Simulate an announce arriving after the old code removed every
+            # handler but before it installed the replacement batch.
+            if not injected["done"]:
+                injected["done"] = True
+                self._dispatch_announce_via_table(_LXMF_DELIVERY)
+            original_register(handler)
+
+        self.transport.register_announce_handler = register_with_mid_rewire_dispatch
+        self._register(callback)
+
+        self.assertTrue(self.module._flush_announce_queue(timeout=5.0))
+        self.assertEqual(1, len(callback.payloads))
+        self.assertEqual(_LXMF_DELIVERY, callback.payloads[0]["aspect"])
 
     def test_repeated_rewire_stays_at_one_handler_per_aspect(self):
         for _ in range(3):
@@ -206,43 +235,48 @@ class RegisterCallbacksIdempotentTests(unittest.TestCase):
         self.assertEqual(_LXMF_DELIVERY, callback.payloads[0]["aspect"])
 
     def test_concurrent_registrations_leave_one_handler_per_aspect(self):
-        # The remove-then-register swap must be atomic. Without a lock
-        # around it, two concurrent register_callbacks calls (the service
-        # self-init racing the UI init) can both finish removing the old
-        # batch before either installs its replacement: two fresh batches
-        # stack in RNS — every announce dispatches twice, the very bug this
-        # file pins — and `_announce_handlers` remembers only the last
-        # batch, so teardown orphans the other inside RNS.
+        # The reconcile step must be atomic when a tracked aspect is missing
+        # from the remembered batch: without the lock, two concurrent
+        # register_callbacks calls (the service self-init racing the UI init)
+        # can both see the aspect absent and create/register separate fresh
+        # handlers — stacking two instances in RNS — while `_announce_handlers`
+        # remembers only the last batch, so teardown orphans the other.
         #
-        # The fake Transport synchronizes the two threads: each waits for
-        # the other's removal pass before its first register call, which
-        # forces exactly that interleaving when the swap is unlocked. With
-        # the lock, the second thread cannot start removing until the first
-        # has fully swapped, so the cross-wait degrades to its bounded
-        # timeout and the final table still holds exactly one batch.
-        self._register(FakeCallback())  # seed the stale batch
+        # Seed a batch missing the last tracked aspect, then force both threads
+        # to reach fresh-handler creation together when the lock is absent. With
+        # the lock, the second thread waits and reuses the first thread's fresh
+        # handler, so only one instance is ever created and registered.
+        self._register(FakeCallback())  # seed the batch
+        missing_aspect = self.module._KNOWN_ASPECTS[-1]
+        missing_handler = next(
+            handler for handler in self.module._announce_handlers
+            if handler.aspect_filter == missing_aspect
+        )
+        setattr(
+            self.module,
+            "_announce_handlers",
+            [
+                handler for handler in self.module._announce_handlers
+                if handler.aspect_filter != missing_aspect
+            ],
+        )
+        self.transport.deregister_announce_handler(missing_handler)
 
-        removals_done = {"reg-A": threading.Event(), "reg-B": threading.Event()}
-        waited = {"reg-A": False, "reg-B": False}
-        original_register = self.transport.register_announce_handler
-        original_deregister = self.transport.deregister_announce_handler
+        created_for_missing = []
+        original_handler_cls = self.module._AnnounceHandler
+        creation_barrier = threading.Barrier(2, timeout=1.0)
 
-        def synced_register(handler):
-            name = threading.current_thread().name
-            if waited.get(name) is False:
-                waited[name] = True
-                other = "reg-B" if name == "reg-A" else "reg-A"
-                removals_done[other].wait(timeout=1.0)
-            original_register(handler)
+        def tracked_handler(aspect):
+            handler = original_handler_cls(aspect)
+            if aspect == missing_aspect:
+                created_for_missing.append(handler)
+                try:
+                    creation_barrier.wait()
+                except threading.BrokenBarrierError:
+                    pass
+            return handler
 
-        def synced_deregister(handler):
-            original_deregister(handler)
-            event = removals_done.get(threading.current_thread().name)
-            if event is not None:
-                event.set()
-
-        self.transport.register_announce_handler = synced_register
-        self.transport.deregister_announce_handler = synced_deregister
+        self.module._AnnounceHandler = tracked_handler
 
         start = threading.Barrier(2, timeout=5)
         errors = []
@@ -265,10 +299,16 @@ class RegisterCallbacksIdempotentTests(unittest.TestCase):
             self.assertFalse(thread.is_alive(), f"{thread.name} hung")
         self.assertEqual([], errors)
 
-        # Exactly one live handler per aspect — the swap must not stack.
+        # Exactly one live handler per aspect — the reconcile must not stack.
         self.assertEqual(
             {key: 1 for key in (_name_hash(a) for a in self.module._KNOWN_ASPECTS)},
             self._bucket_sizes(),
+        )
+        self.assertEqual(
+            1,
+            len(created_for_missing),
+            "both registrations created a fresh handler for the missing "
+            "aspect — the reconcile is not protected by the registration lock",
         )
         # The live table must match the module's remembered batch: a
         # forgotten batch is invisible to teardown.
@@ -322,6 +362,30 @@ class RegisterCallbacksIdempotentTests(unittest.TestCase):
         propagated = [p for p in callback.payloads if p["aspect"] == _LXMF_PROPAGATION]
         self.assertEqual(1, len(propagated))  # the blocker dispatched
         self.assertEqual(1, len(delivered))   # the queued announce survived
+
+    def test_teardown_fences_late_handler_invocation(self):
+        # RNS dispatch may snapshot the handler list before teardown removes it
+        # and invoke a handler afterwards. Retirement must make that late call
+        # a no-op, and the generation drain must happen after retirement, so no
+        # stale announce reaches the replacement stack.
+        callback = FakeCallback()
+        setattr(self.module, "_on_announce", callback)
+        self._register(callback)
+        retired = list(self.module._announce_handlers)
+
+        self.module.deregister_callbacks()
+
+        late_handler = next(
+            handler for handler in retired
+            if handler.aspect_filter == _LXMF_DELIVERY
+        )
+        late_handler.received_announce(
+            b"destination", FakeIdentity(), b"app-data", b"packet-hash", False
+        )
+
+        self._register(callback)  # replacement stack
+        self.assertTrue(self.module._flush_announce_queue(timeout=5.0))
+        self.assertEqual([], callback.payloads)
 
 
 if __name__ == "__main__":

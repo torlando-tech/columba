@@ -17,8 +17,11 @@ RNS/LXMF directly via PyObject. See this module's CLAUDE.md.
 
 Contract with Kotlin
 --------------------
-`register_callbacks(...)` is invoked once by `PythonRnsRuntime.wireEventBridge`
-after the RNS `Reticulum` instance and `LXMRouter` are live. The `on_*`
+`register_callbacks(...)` is invoked by `PythonRnsRuntime.wireEventBridge`
+after the RNS `Reticulum` instance and `LXMRouter` are live, and may be
+re-entered when a coincident initializer finds the stack already running.
+Re-entry is idempotent: the tracked announce-handler batch is reused and
+re-registered instead of stacking fresh handler instances. The `on_*`
 arguments are Kotlin objects exposing a single `onEvent(payload)` method
 (see `PyEventCallback` on the Kotlin side). Each payload is a `dict` of
 JSON-primitive values, with bytes hex-encoded except `signature_evidence`:
@@ -756,13 +759,13 @@ _on_rnode_availability = None
 _rns_transport = None
 _lxmf_router = None
 _announce_handlers = []
-# Guards the remove-then-register swap in register_callbacks and the removal
-# in deregister_callbacks. Two concurrent register_callbacks calls (the
-# :reticulum service self-init racing the UI init, a recreated backend) must
-# not both finish removing the old batch before either installs its
-# replacement: that stacks two fresh batches in RNS — every announce
-# dispatches twice — while `_announce_handlers` remembers only the last, so
-# teardown orphans the other inside RNS for the process lifetime.
+# Guards announce-handler reconciliation in register_callbacks and teardown in
+# deregister_callbacks. Two concurrent registrations (the :reticulum service
+# self-init racing the UI init) must not both create fresh handlers for an
+# aspect missing from the tracked batch, and a rewire must not install handlers
+# while teardown is fencing the generation. The lock also keeps the teardown
+# drain ordered after handler retirement, so late callback invocations cannot
+# enqueue work against the replacement stack.
 _announce_registration_lock = threading.RLock()
 
 _fallback_queue = queue.Queue(maxsize=64)
@@ -1153,6 +1156,10 @@ class _AnnounceHandler:
 
     def __init__(self, aspect):
         self.aspect_filter = aspect
+        # Cleared when the handler is retired by teardown/reconciliation. RNS
+        # dispatch may already hold a snapshot of the old batch, so this check
+        # prevents a late callback from enqueueing against a replacement stack.
+        self._active = True
 
     def received_announce(
         self,
@@ -1162,6 +1169,8 @@ class _AnnounceHandler:
         announce_packet_hash=None,
         is_path_response=False,
     ):
+        if not self._active:
+            return
         _enqueue_announce(
             self.aspect_filter,
             destination_hash,
@@ -2023,6 +2032,22 @@ def _reset_deferred_callbacks():
             _callback_queue.task_done()
 
 
+def _retire_announce_handlers(handlers, action):
+    """Best-effort retire of announce handlers from RNS.Transport.
+
+    Handlers owned by this module are marked inactive first so an invocation
+    already snapshot by RNS dispatch cannot enqueue after retirement. RNS
+    removal is best-effort, matching the teardown contract; an orphan left in
+    the table remains an inactive no-op instead of a duplicate emitter.
+    """
+    for handler in handlers:
+        setattr(handler, "_active", False)
+        try:
+            RNS.Transport.deregister_announce_handler(handler)
+        except Exception as e:  # noqa: BLE001 — best-effort
+            RNS.log(f"event_bridge: {action} failed: {e}", RNS.LOG_ERROR)
+
+
 def register_callbacks(
     rns_transport,
     lxmf_router,
@@ -2035,8 +2060,9 @@ def register_callbacks(
 ):
     """Wire the Kotlin event sinks into upstream RNS/LXMF.
 
-    Called once at backend init. `rns_transport` is `RNS.Transport` (the
-    class, used statically by RNS) and `lxmf_router` is the live LXMRouter.
+    Called at backend init and re-entered when a coincident initializer finds
+    the stack already running. `rns_transport` is `RNS.Transport` (the class,
+    used statically by RNS) and `lxmf_router` is the live LXMRouter.
     """
     global _on_announce, _on_packet, _on_link_event, _on_lxmf_delivery, _on_lxmf_failure
     global _on_rnode_availability, _rnode_available
@@ -2065,26 +2091,41 @@ def register_callbacks(
     # Idempotent re-wiring. A second initialize() against an already-running
     # stack (the :reticulum service self-init racing the UI init) and a
     # recreated backend both re-enter register_callbacks against the same
-    # live RNS.Transport. RNS dedupes announce handlers by *instance
-    # identity*, and every call builds fresh _AnnounceHandler instances, so
-    # without removing the previous batch first each announce matches one
-    # handler per registration and the bridge emits it once per registration
-    # — measured as 2x announce receipts per launch on the python flavor
-    # (docs/battery-plans/18-diagnostics-results.md finding F1: duplicate
-    # notification posts + service replay-skips). Deregister the previous
-    # batch; deliberately do NOT fence the dispatch queue — the stack did
-    # not stop, so already-queued announces still belong to this process.
-    # The whole swap holds `_announce_registration_lock` so a concurrent
-    # register_callbacks cannot interleave its removal into this one.
+    # live RNS.Transport. RNS dedupes announce handlers by *instance identity*,
+    # and fresh _AnnounceHandler instances stack per call, so each announce
+    # matched one handler per registration and the bridge emitted it once per
+    # registration — measured as 2x announce receipts per launch on the python
+    # flavor (docs/battery-plans/18-diagnostics-results.md finding F1:
+    # duplicate notification posts + service replay-skips).
+    #
+    # Reuse the existing handler for each tracked aspect rather than replacing
+    # the whole batch: re-registering an existing instance is identity-
+    # idempotent (and repairs a reset/recreated Transport), while removing
+    # live handlers first opens an empty-bucket window where RNS dispatch
+    # silently drops announces. Fresh instances are created only for aspects
+    # absent from the tracked batch, and stale/extra handlers are retired
+    # after the tracked aspects are live. Do NOT fence the dispatch queue —
+    # the stack did not stop, so already-queued announces still belong to
+    # this process.
     with _announce_registration_lock:
+        existing = {}
         for handler in _announce_handlers:
-            try:
-                RNS.Transport.deregister_announce_handler(handler)
-            except Exception as e:  # noqa: BLE001 — best-effort, mirrors deregister_callbacks
-                RNS.log(f"event_bridge: re-register deregister failed: {e}", RNS.LOG_ERROR)
-        _announce_handlers = [_AnnounceHandler(aspect) for aspect in _KNOWN_ASPECTS]
-        for handler in _announce_handlers:
+            existing.setdefault(getattr(handler, "aspect_filter", None), handler)
+
+        next_batch = []
+        for aspect in _KNOWN_ASPECTS:
+            handler = existing.get(aspect)
+            if handler is None:
+                handler = _AnnounceHandler(aspect)
+            else:
+                setattr(handler, "_active", True)
+            next_batch.append(handler)
             RNS.Transport.register_announce_handler(handler)
+
+        stale = [handler for handler in _announce_handlers if handler not in next_batch]
+        if stale:
+            _retire_announce_handlers(stale, "re-register deregister")
+        _announce_handlers = next_batch
 
     if lxmf_router is not None:
         lxmf_router.register_delivery_callback(_lxmf_delivery_callback)
@@ -2101,19 +2142,16 @@ def register_callbacks(
 def deregister_callbacks():
     """Tear-down counterpart to register_callbacks(). Best-effort."""
     global _announce_handlers, _lxmf_router
-    _reset_announce_dispatch()
     _reset_deferred_callbacks()
-    # Same lock as register_callbacks: teardown must not remove a batch a
-    # concurrent re-wire is about to replace, nor clear the list out from
-    # under an in-flight swap.
+    # Fence and retire under the registration lock so a concurrent re-wire
+    # cannot leave a fresh batch live across teardown. Retire handlers before
+    # bumping/draining the generation: handlers refuse late invocations, and
+    # the bump after removal means anything still reaching the queue is
+    # fenced out of the replacement stack.
     with _announce_registration_lock:
-        if _rns_transport is not None:
-            for handler in _announce_handlers:
-                try:
-                    RNS.Transport.deregister_announce_handler(handler)
-                except Exception as e:  # noqa: BLE001
-                    RNS.log(f"event_bridge: deregister failed: {e}", RNS.LOG_ERROR)
+        _retire_announce_handlers(_announce_handlers, "deregister")
         _announce_handlers = []
+        _reset_announce_dispatch()
     _lxmf_router = None
 
 

@@ -2,8 +2,10 @@
 
 Against the real pinned RNS (run via ``run_python_tests.py``), re-wiring a
 running stack must leave exactly one handler per known aspect in
-``RNS.Transport.announce_handlers`` — the table-level invariant whose
-violation produced 2x announce receipts per launch on the python flavor
+``RNS.Transport.announce_handlers`` and reuse the existing tracked instances
+rather than replacing live handlers (which would open an empty-bucket window
+where RNS dispatch drops announces). That invariant violation produced 2x
+announce receipts per launch on the python flavor
 (docs/battery-plans/18-diagnostics-results.md finding F1). The stub sibling
 (``test_event_bridge_register_callbacks_idempotent.py``) mirrors the pinned
 fork's instance-identity dedupe; this file proves the mirror is faithful
@@ -78,10 +80,15 @@ class RegisterCallbacksIdempotentRealRnsTests(unittest.TestCase):
                     "registration (F1)",
                 )
                 self.assertIn(handlers[0], event_bridge._announce_handlers)
-            # The stale batch was deregistered, not orphaned in the table.
+            # Re-wiring reuses the tracked instances; no replacement handler
+            # was stacked alongside them.
             live = {id(h) for handlers in table.values() for h in handlers}
-            for stale in first_batch:
-                self.assertNotIn(id(stale), live)
+            for handler in first_batch:
+                self.assertIn(id(handler), live)
+            self.assertEqual(
+                [id(h) for h in first_batch],
+                [id(h) for h in event_bridge._announce_handlers],
+            )
         finally:
             event_bridge.deregister_callbacks()
 

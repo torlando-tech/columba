@@ -5,7 +5,9 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import network.columba.app.data.db.dao.AnnounceArrivalMarker
 import network.columba.app.data.db.dao.AnnounceDao
 import network.columba.app.data.db.entity.AnnounceEntity
@@ -123,7 +125,9 @@ class AnnounceRepository
     ) {
         companion object {
             const val RECENT_INTERFACE_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
+            private const val LXMF_DELIVERY_ASPECT = "lxmf.delivery"
         }
+
         /**
          * Get all announces as a Flow, sorted by most recently seen.
          * Automatically updates UI when announces are added or updated.
@@ -141,6 +145,18 @@ class AnnounceRepository
          */
         fun searchAnnounces(query: String): Flow<List<Announce>> =
             announceDao.searchEnrichedAnnounces(query).map { enriched ->
+                enriched.map { it.toAnnounce() }
+            }
+
+        /**
+         * Search LXMF delivery announces by peer name or destination hash.
+         * The row cap is applied in SQL and results include icon data from peer_icons.
+         */
+        fun searchLxmfDeliveryAnnounces(
+            query: String,
+            limit: Int,
+        ): Flow<List<Announce>> =
+            announceDao.searchEnrichedLxmfDeliveryAnnounces(query, limit).map { enriched ->
                 enriched.map { it.toAnnounce() }
             }
 
@@ -270,8 +286,17 @@ class AnnounceRepository
          */
         suspend fun findByIdentityHash(identityHash: String): Announce? = announceDao.getAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
 
-        suspend fun findLxmfByIdentityHash(identityHash: String): Announce? =
-            announceDao.getLxmfAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
+        suspend fun findLxmfByIdentityHash(identityHash: String): Announce? {
+            val entity = announceDao.getLxmfAnnounceByIdentityHash(identityHash.lowercase()) ?: return null
+            return announceDao
+                .getEnrichedAnnounceFlow(entity.destinationHash)
+                .firstOrNull()
+                ?.toAnnounce()
+                ?: entity.toAnnounce()
+        }
+
+        suspend fun findLxmfDeliveryByDestinationHash(destinationHash: String): Announce? =
+            getAnnounceFlow(destinationHash.lowercase()).firstOrNull()?.takeIf { it.aspect == LXMF_DELIVERY_ASPECT }
 
         suspend fun findTelephonyByIdentityHash(identityHash: String): Announce? =
             announceDao.getTelephonyAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
@@ -510,6 +535,15 @@ class AnnounceRepository
         fun getAnnounceFlow(destinationHash: String): Flow<Announce?> =
             announceDao.getEnrichedAnnounceFlow(destinationHash).map { enriched ->
                 enriched?.toAnnounce()
+            }
+
+        /**
+         * Emit only the LXMF delivery announce for [destinationHash] as it lands.
+         * Other aspects are ignored because messaging only opens LXMF conversations.
+         */
+        fun getLxmfDeliveryAnnounceFlow(destinationHash: String): Flow<Announce> =
+            getAnnounceFlow(destinationHash.lowercase()).mapNotNull { announce ->
+                announce?.takeIf { it.aspect == LXMF_DELIVERY_ASPECT }
             }
 
         /**

@@ -167,6 +167,28 @@ class NewMessageScreenSemanticsTest {
     }
 
     @Test
+    fun zeroTimestamp_omitsRelativeAge() {
+        val zeroTimestampAnnounce = ANNOUNCE.copy(lastSeenTimestamp = 0L)
+        render(
+            NewMessageUiState(
+                query = IDENTITY_HASH,
+                queryState = NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, zeroTimestampAnnounce),
+            ),
+        )
+        val tree = tree()
+        assertTreeHasContent(
+            tree,
+            zeroTimestampAnnounce.peerName,
+            zeroTimestampAnnounce.destinationHash.take(8),
+        )
+        assertTreeLacksContent(
+            tree,
+            "just now",
+            "ago",
+        )
+    }
+
+    @Test
     fun notFound_matchesSemanticsSnapshot() {
         render(
             NewMessageUiState(

@@ -243,7 +243,6 @@ private fun NewMessagePreviewRow(
     announce: Announce,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     Row(
         modifier =
             Modifier
@@ -268,7 +267,7 @@ private fun NewMessagePreviewRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${announce.destinationHash.take(8)}… · ${formatTimeSince(context, announce.lastSeenTimestamp)}",
+                text = announceSubtitle(announce),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -282,12 +281,22 @@ private fun NewMessagePreviewRow(
 }
 
 @Composable
+private fun announceSubtitle(announce: Announce): String {
+    val context = LocalContext.current
+    val hash = announce.destinationHash.take(8)
+    return if (announce.lastSeenTimestamp > 0L) {
+        "$hash… · ${formatTimeSince(context, announce.lastSeenTimestamp)}"
+    } else {
+        "$hash…"
+    }
+}
+
+@Composable
 private fun NewMessageResolvedCard(
     kind: NewMessageHashKind,
     announce: Announce,
     onStartConversation: () -> Unit,
 ) {
-    val context = LocalContext.current
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -334,7 +343,7 @@ private fun NewMessageResolvedCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${announce.destinationHash.take(8)}… · ${formatTimeSince(context, announce.lastSeenTimestamp)}",
+                        text = announceSubtitle(announce),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

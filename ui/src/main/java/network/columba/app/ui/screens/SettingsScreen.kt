@@ -130,6 +130,14 @@ fun SettingsScreen(
     onSetAppLockEnabled: (Boolean) -> Unit,
     onSetAppLockRelockInterval: (Int) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
+    onSetNotificationReceivedMessage: (Boolean) -> Unit,
+    onSetNotificationReceivedMessageFavorite: (Boolean) -> Unit,
+    onSetNotificationHeardAnnounce: (Boolean) -> Unit,
+    onSetNotificationAnnounceDirectOnly: (Boolean) -> Unit,
+    onSetNotificationAnnounceExcludeTcp: (Boolean) -> Unit,
+    onSetNotificationBleConnected: (Boolean) -> Unit,
+    onSetNotificationBleDisconnected: (Boolean) -> Unit,
+    onMarkNotificationPermissionRequested: () -> Unit,
     onSetAllowVoiceCalls: (Boolean) -> Unit,
     onToggleAutoAnnounce: (Boolean) -> Unit,
     onSetAnnounceInterval: (Int) -> Unit,
@@ -187,7 +195,6 @@ fun SettingsScreen(
     onNavigateToIdentity: () -> Unit = {},
     onNavigateToNetworkStatus: () -> Unit = {},
     onNavigateToIdentityManager: () -> Unit = {},
-    onNavigateToNotifications: () -> Unit = {},
     onNavigateToCustomThemes: () -> Unit = {},
     onNavigateToPropagationNodes: () -> Unit = {},
     onNavigateToMigration: () -> Unit = {},
@@ -232,19 +239,33 @@ fun SettingsScreen(
         ) { granted ->
             hasNotificationPermission = granted
             notificationPermissionRequested = true
-            // Persist enabled=true only once the permission is actually held.
             if (granted) {
+                // Persist enabled=true only once the permission is actually held.
                 onSetNotificationsEnabled(true)
+            } else {
+                // Never leave enabled=true persisted without the permission, and record
+                // the refusal so a later tap on the card's warning routes to system
+                // settings instead of a dialog Android will no longer show.
+                onMarkNotificationPermissionRequested()
+                if (state.notificationsEnabled) {
+                    onSetNotificationsEnabled(false)
+                }
             }
         }
     val notificationPermissionDeniedForever =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !hasNotificationPermission &&
-            notificationPermissionRequested &&
+            (notificationPermissionRequested || state.hasRequestedNotificationPermission) &&
             !ActivityCompat.shouldShowRequestPermissionRationale(
                 context.findActivity(),
                 Manifest.permission.POST_NOTIFICATIONS,
             )
+    // Saved state outruns the runtime permission: notifications are enabled but Android
+    // will not deliver them. Surface the persistent, actionable warning in the card body.
+    val notificationsBlockedByPermission =
+        state.notificationsEnabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !hasNotificationPermission
 
     // Location permission state for telemetry collector
     var showTelemetryPermissionSheet by remember { mutableStateOf(false) }
@@ -480,7 +501,8 @@ fun SettingsScreen(
                     onNotificationsEnabledChange = { enabled ->
                         // Enabling without POST_NOTIFICATIONS would silently produce
                         // nothing, so route the toggle through the permission request
-                        // (TOR-31). On denial nothing is persisted; the setting stays off.
+                        // (TOR-31). On denial the refusal is recorded and the setting
+                        // stays off; enabled=true persists only after a grant.
                         if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
                             if (notificationPermissionDeniedForever) {
                                 // Android no longer shows the dialog; settings is
@@ -493,7 +515,31 @@ fun SettingsScreen(
                             onSetNotificationsEnabled(enabled)
                         }
                     },
-                    onManageClick = onNavigateToNotifications,
+                    notificationPermissionBlocked = notificationsBlockedByPermission,
+                    notificationPermissionPermanentlyDenied = notificationPermissionDeniedForever,
+                    onNotificationPermissionAction = {
+                        if (notificationPermissionDeniedForever) {
+                            openAppSettings(context)
+                        } else {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    privacyLevel = state.notificationPrivacyLevel,
+                    onPrivacyLevelChange = onSetNotificationPrivacyLevel,
+                    receivedMessage = state.notificationReceivedMessage,
+                    onReceivedMessageToggle = onSetNotificationReceivedMessage,
+                    receivedMessageFavorite = state.notificationReceivedMessageFavorite,
+                    onReceivedMessageFavoriteToggle = onSetNotificationReceivedMessageFavorite,
+                    heardAnnounce = state.notificationHeardAnnounce,
+                    onHeardAnnounceToggle = onSetNotificationHeardAnnounce,
+                    announceDirectOnly = state.notificationAnnounceDirectOnly,
+                    onAnnounceDirectOnlyToggle = onSetNotificationAnnounceDirectOnly,
+                    announceExcludeTcp = state.notificationAnnounceExcludeTcp,
+                    onAnnounceExcludeTcpToggle = onSetNotificationAnnounceExcludeTcp,
+                    bleConnected = state.notificationBleConnected,
+                    onBleConnectedToggle = onSetNotificationBleConnected,
+                    bleDisconnected = state.notificationBleDisconnected,
+                    onBleDisconnectedToggle = onSetNotificationBleDisconnected,
                 )
 
                 VoiceCallPermissionsCardBinding(

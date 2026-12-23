@@ -229,6 +229,9 @@ class SettingsViewModelIncomingMessageLimitTest {
         every { settingsRepository.notificationHeardAnnounceFlow } returns MutableStateFlow(false)
         every { settingsRepository.notificationBleConnectedFlow } returns MutableStateFlow(false)
         every { settingsRepository.notificationBleDisconnectedFlow } returns MutableStateFlow(false)
+        every { settingsRepository.notificationAnnounceDirectOnlyFlow } returns MutableStateFlow(true)
+        every { settingsRepository.notificationAnnounceExcludeTcpFlow } returns MutableStateFlow(true)
+        every { settingsRepository.hasRequestedNotificationPermissionFlow } returns MutableStateFlow(false)
 
         // Privacy settings flows
         every { settingsRepository.blockUnknownSendersFlow } returns MutableStateFlow(false)

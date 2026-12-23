@@ -1,4 +1,4 @@
-# collapsed card with notifications on: header title, the master Switch still in ToggleableState On and the expand chevron only — hint and 'Manage Notifications' action uncomposed
+# collapsed card with notifications on: header title, the master Switch still in ToggleableState On and the expand chevron only — privacy and type content uncomposed
 Printing with useUnmergedTree = 'false'
 Node
  |-Node, Tag: 'columba-ui-harness-window'

@@ -540,6 +540,14 @@ class SettingsViewModel
                             // SettingsScreen destination copy.
                             // Preserve notifications state from loadNotificationsSettings()
                             notificationsEnabled = _state.value.notificationsEnabled,
+                            notificationReceivedMessage = _state.value.notificationReceivedMessage,
+                            notificationReceivedMessageFavorite = _state.value.notificationReceivedMessageFavorite,
+                            notificationHeardAnnounce = _state.value.notificationHeardAnnounce,
+                            notificationAnnounceDirectOnly = _state.value.notificationAnnounceDirectOnly,
+                            notificationAnnounceExcludeTcp = _state.value.notificationAnnounceExcludeTcp,
+                            notificationBleConnected = _state.value.notificationBleConnected,
+                            notificationBleDisconnected = _state.value.notificationBleDisconnected,
+                            hasRequestedNotificationPermission = _state.value.hasRequestedNotificationPermission,
                             // Preserve privacy state from loadPrivacySettings()
                             blockUnknownSenders = _state.value.blockUnknownSenders,
                             allowCallsFromContactsOnly = _state.value.allowCallsFromContactsOnly,
@@ -1741,12 +1749,52 @@ class SettingsViewModel
 
         /**
          * Load notifications settings from the repository.
-         * Subscribes to flow updates so the card stays synced with the Notifications page.
+         * Subscribes to flow updates so the embedded notification preferences stay synced.
          */
         private fun loadNotificationsSettings() {
             viewModelScope.launch {
                 settingsRepository.notificationsEnabledFlow.collect { enabled ->
                     _state.update { it.copy(notificationsEnabled = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.notificationReceivedMessageFlow.collect { enabled ->
+                    _state.update { it.copy(notificationReceivedMessage = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.notificationReceivedMessageFavoriteFlow.collect { enabled ->
+                    _state.update { it.copy(notificationReceivedMessageFavorite = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.notificationHeardAnnounceFlow.collect { enabled ->
+                    _state.update { it.copy(notificationHeardAnnounce = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.notificationAnnounceDirectOnlyFlow.collect { enabled ->
+                    _state.update { it.copy(notificationAnnounceDirectOnly = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.notificationAnnounceExcludeTcpFlow.collect { enabled ->
+                    _state.update { it.copy(notificationAnnounceExcludeTcp = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.notificationBleConnectedFlow.collect { enabled ->
+                    _state.update { it.copy(notificationBleConnected = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.notificationBleDisconnectedFlow.collect { enabled ->
+                    _state.update { it.copy(notificationBleDisconnected = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                settingsRepository.hasRequestedNotificationPermissionFlow.collect { requested ->
+                    _state.update { it.copy(hasRequestedNotificationPermission = requested) }
                 }
             }
         }
@@ -1816,6 +1864,97 @@ class SettingsViewModel
                 settingsRepository.saveNotificationsEnabled(enabled)
                 _state.update { it.copy(notificationsEnabled = enabled) }
                 Log.d(TAG, "Notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Set the received-message notification preference.
+         * When disabled, incoming message notifications are suppressed.
+         */
+        fun setNotificationReceivedMessage(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.saveNotificationReceivedMessage(enabled)
+                _state.update { it.copy(notificationReceivedMessage = enabled) }
+                Log.d(TAG, "Received message notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Set the saved-peer (favorite) message notification preference.
+         */
+        fun setNotificationReceivedMessageFavorite(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.saveNotificationReceivedMessageFavorite(enabled)
+                _state.update { it.copy(notificationReceivedMessageFavorite = enabled) }
+                Log.d(TAG, "Favorite message notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Set the heard-announce notification preference.
+         * Enabling reveals the direct-only / exclude-TCP sub-options in the card.
+         */
+        fun setNotificationHeardAnnounce(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.saveNotificationHeardAnnounce(enabled)
+                _state.update { it.copy(notificationHeardAnnounce = enabled) }
+                Log.d(TAG, "Heard announce notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Set the direct-only sub-option for heard-announce notifications.
+         */
+        fun setNotificationAnnounceDirectOnly(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.saveNotificationAnnounceDirectOnly(enabled)
+                _state.update { it.copy(notificationAnnounceDirectOnly = enabled) }
+                Log.d(TAG, "Announce direct-only notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Set the exclude-TCP sub-option for heard-announce notifications.
+         */
+        fun setNotificationAnnounceExcludeTcp(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.saveNotificationAnnounceExcludeTcp(enabled)
+                _state.update { it.copy(notificationAnnounceExcludeTcp = enabled) }
+                Log.d(TAG, "Announce exclude TCP notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Set the BLE connected notification preference.
+         */
+        fun setNotificationBleConnected(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.saveNotificationBleConnected(enabled)
+                _state.update { it.copy(notificationBleConnected = enabled) }
+                Log.d(TAG, "BLE connected notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Set the BLE disconnected notification preference.
+         */
+        fun setNotificationBleDisconnected(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.saveNotificationBleDisconnected(enabled)
+                _state.update { it.copy(notificationBleDisconnected = enabled) }
+                Log.d(TAG, "BLE disconnected notifications ${if (enabled) "enabled" else "disabled"}")
+            }
+        }
+
+        /**
+         * Mark that we've requested notification permission from the user.
+         * This prevents us from asking again on subsequent app launches.
+         */
+        fun markNotificationPermissionRequested() {
+            viewModelScope.launch {
+                settingsRepository.markNotificationPermissionRequested()
+                _state.update { it.copy(hasRequestedNotificationPermission = true) }
+                Log.d(TAG, "Marked notification permission as requested")
             }
         }
 

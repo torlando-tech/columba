@@ -1,4 +1,4 @@
-package network.columba.app.ui.screens
+package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
 import android.content.Context
@@ -15,7 +15,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.R
+import network.columba.app.ui.R
 import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.test.RegisterComponentActivityRule
 import org.junit.Assert.assertEquals
@@ -29,12 +29,12 @@ import org.robolectric.annotation.Config
 /**
  * Layer B for [MessagePrivacyCard] (`.scratch/ui-extraction-harness/plan-harness.md` §1, issue 171).
  *
- * [NotificationPrivacyChooserTest] covers the chooser's own rows; [NotificationSettingsScreenTest] drives
- * this card through the production ViewModel. What is left, and what the screen depends on, is the card's
- * own forwarding and gating: the level a row reports is the level that row renders, in declaration order,
- * exactly once; and `enabled` reaches the chooser, because the screen hands it `state.notificationsEnabled`
- * — a card that ignored it would let a user pick a privacy level while every notification is switched off,
- * and would show an actionable control that the rest of the screen has disabled.
+ * [NotificationPrivacyChooserTest] covers the chooser's own rows; [NotificationSettingsCardTest] drives
+ * this section inside the card. What is left, and what the card depends on, is the section's own
+ * forwarding and gating: the level a row reports is the level that row renders, in declaration order,
+ * exactly once; and `enabled` reaches the chooser, because the card hands it `notificationsEnabled`
+ * — a section that ignored it would let a user pick a privacy level while every notification is switched
+ * off, and would show an actionable control that the rest of the card has disabled.
  *
  * `@Config(qualifiers = "w411dp-h891dp")` renders the card in the 411x835dp viewport (`ComposeUiHarness`)
  * instead of the ~470x320dp default, so the body paragraph plus the three radio rows are laid out and
@@ -138,7 +138,7 @@ class MessagePrivacyCardTest {
 
     /**
      * Role-based matcher. This Compose version dropped the `hasRole` / `hasAnyRole` matcher, so the
-     * harness spells the check out ([NotificationSettingsScreenTest] carries the same helper).
+     * harness spells the check out ([NotificationSettingsCardTest] carries the same helper).
      */
     private fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 

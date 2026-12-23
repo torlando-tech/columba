@@ -7,20 +7,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.ui.R
+import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.test.RegisterComponentActivityRule
+import network.columba.app.ui.R
 import network.columba.app.ui.theme.ColumbaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,32 +40,18 @@ import org.robolectric.annotation.Config
 
 /**
  * Layer B (interaction contract) for [NotificationSettingsCard]: Robolectric over the real production
- * composable, faked only at its seams — recorders for `onExpandedChange`, `onNotificationsEnabledChange`
- * and `onManageClick`, which are the card's whole observable effect (`NotificationSettingsCard.kt:18-24`:
- * no ViewModel, no capability lookup, no navigation host behind them). The host's routing decision — the
- * `POST_NOTIFICATIONS` permission detour the Settings screen wraps around `setNotificationsEnabled`
- * (`SettingsScreen.kt:393-412`) — is deliberately *not* modeled here: it lives in the caller, and pinning
- * that the card hands over the raw requested value exactly once is what keeps a `:ui` extraction from
- * swallowing it.
+ * composable, faked only at its seams — recorders for expansion, the master switch, the permission
+ * action, the privacy chooser and each per-type switch.
  *
- * Covered: the master Switch in both directions (the value it must hand over is the *toggled* one, never
- * the rendered one), that it stays reachable and still toggles while the card is collapsed (it lives in
- * the header, `NotificationSettingsCard.kt:30-35`, not in the animated body), that it follows the
- * `notificationsEnabled` parameter across a live recomposition
- * (`callerFlipsTheFlag_liveCompositionFollowsWithoutFiringAnyCallback`) instead of latching it into its own
- * memory, which of the two hint strings the flag
- * selects (`:38-47`) and that the other is absent rather than merely hidden, that the full-width
- * "Manage Notifications" button fires `onManageClick` once and no other seam, that the chevron reaches
- * `onExpandedChange` and never the notification sink — the two callbacks are one `Row` apart, and crossing
- * them is the cheapest mistake an extraction can make — and the guarded path: collapsed, the body is not
- * composed at all, so the route is absent rather than clipped.
- *
- * Every tap is a real `performClick()` on a node first asserted displayed, so an affordance that had
- * drifted out of frame fails here instead of no-oping the way an injected tap on an off-window node does
- * (finding `robolectric-verticalscroll-scroll-execution.md`).
+ * The card embeds the whole notification preference surface inside its collapsible body: the master
+ * switch stays in the header (reachable while collapsed), while the expanded body holds the permission
+ * warning (conditional), the per-type switches (with the indented announce sub-options conditional on
+ * `heardAnnounce`), and the message privacy chooser. Tests pin that each control reports its own
+ * callback and no other, that the collapsed card composes no body content, and that `masterEnabled`
+ * disables every nested preference control.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp", application = Application::class)
 class NotificationSettingsCardTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
@@ -69,67 +63,83 @@ class NotificationSettingsCardTest {
     private class Recorder {
         val expansionRequests = mutableListOf<Boolean>()
         val notificationToggleRequests = mutableListOf<Boolean>()
-        var manageCalls = 0
+        val permissionActions = mutableListOf<String>()
+        val privacySelections = mutableListOf<NotificationPrivacyLevel>()
+        val typeToggles = mutableListOf<String>()
     }
+
+    /** Which permission state the warning card is driven with. */
+    private enum class PermissionState {
+        Allowed,
+        Blocked,
+        PermanentlyDenied,
+    }
+
+    /** Per-type switch flags; `heardAnnounce` reveals the two indented announce sub-options. */
+    private class TypeFlags(
+        val receivedMessage: Boolean = true,
+        val receivedMessageFavorite: Boolean = true,
+        val heardAnnounce: Boolean = false,
+        val announceDirectOnly: Boolean = true,
+        val announceExcludeTcp: Boolean = true,
+        val bleConnected: Boolean = false,
+        val bleDisconnected: Boolean = false,
+    )
+
+    /** Card flags, defaulting to the expanded-with-notifications-on shape. */
+    private class CardFlags(
+        val notificationsEnabled: Boolean = true,
+        val permission: PermissionState = PermissionState.Allowed,
+        val privacyLevel: NotificationPrivacyLevel = NotificationPrivacyLevel.FULL,
+        val notificationTypes: TypeFlags = TypeFlags(),
+    )
 
     // ========== The master switch ==========
 
-    /**
-     * The card's guarded path is in the caller, so the contract it must keep is the *argument*: a tap on
-     * an off switch hands over `true` exactly once, and opens no route — the Settings screen turns that
-     * single value into either a persisted preference or a permission request.
-     */
     @Test
-    fun disabledCard_switchClickRequestsEnablementOnceAndOpensNoRoute() {
+    fun disabledCard_switchClickRequestsEnablementOnceAndTouchesNothingElse() {
         val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = false, recorder = recorder)
+        renderCard(isExpanded = true, flags = CardFlags(notificationsEnabled = false), recorder = recorder)
 
-        masterSwitch().assertIsDisplayed().performClick()
+        masterSwitch().performScrollTo().assertIsDisplayed().performClick()
 
         assertEquals(listOf(true), recorder.notificationToggleRequests)
-        assertEquals(0, recorder.manageCalls)
         assertEquals(emptyList<Boolean>(), recorder.expansionRequests)
+        assertEquals(emptyList<NotificationPrivacyLevel>(), recorder.privacySelections)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
     }
 
-    /** Turning the master switch off hands over `false`; the rendered state is not the requested one. */
     @Test
     fun enabledCard_switchClickRequestsDisablementAndTouchesNothingElse() {
         val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = true, recorder = recorder)
+        renderCard(isExpanded = true, flags = CardFlags(notificationsEnabled = true), recorder = recorder)
 
-        masterSwitch().assertIsDisplayed().performClick()
+        masterSwitch().performScrollTo().performClick()
 
         assertEquals(listOf(false), recorder.notificationToggleRequests)
-        assertEquals(0, recorder.manageCalls)
         assertEquals(emptyList<Boolean>(), recorder.expansionRequests)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
     }
 
     /**
-     * The switch is a header control (`NotificationSettingsCard.kt:30-35`), so collapsing the card must
-     * not cost the user their master toggle: it is still there, still off, and still raises the sink. The
-     * route below it, by contrast, is gone (`collapsedCard_doesNotComposeTheManageButtonOrTheHintAtAll`).
+     * The switch is a header control, so collapsing the body must not cost the user their master
+     * toggle — it is still there, still off, and still raises the sink.
      */
     @Test
     fun collapsedCard_switchStaysInTheHeaderAndStillRequestsEnablement() {
         val recorder = Recorder()
-        renderCard(isExpanded = false, notificationsEnabled = false, recorder = recorder)
+        renderCard(isExpanded = false, flags = CardFlags(notificationsEnabled = false), recorder = recorder)
 
         masterSwitch().assertIsDisplayed().assertIsOff().performClick()
 
         assertEquals(listOf(true), recorder.notificationToggleRequests)
-        assertEquals(0, recorder.manageCalls)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
     }
 
-    /**
-     * The switch renders the parameter, not its own memory: with the flag on it is `On`, and the collapsed
-     * test above finds it `Off`. The companion test below is what makes this more than a snapshot of one
-     * constant — rendering a fixed value per test would also pass a card that latched the flag into its own
-     * `remember` — and the assertion that nothing was raised keeps this from passing on a click nobody made.
-     */
     @Test
     fun enabledCard_switchRendersOnAndRaisesNothingUntilTapped() {
         val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = true, recorder = recorder)
+        renderCard(isExpanded = true, flags = CardFlags(notificationsEnabled = true), recorder = recorder)
 
         masterSwitch().assertIsOn()
 
@@ -137,181 +147,238 @@ class NotificationSettingsCardTest {
     }
 
     /**
-     * The hole every state-per-test above leaves open, closed on its own: a card that latched
-     * `notificationsEnabled` into a `remember` would pass all of them, because each hands one constant to a
-     * fresh composition. Here the caller's state changes *inside* a live composition — which is what the
-     * Settings screen does when the permission flow, another card, or a repository update moves the flag
-     * (`SettingsScreen.kt:395-412`) — and the card must follow it: the Switch flips, the hint swaps, the old
-     * hint leaves the tree, and no sink fires, because a recomposition is not a user action.
+     * Live recomposition: the caller's flag changes inside one composition, and the card must follow
+     * it — the switch flips and every nested preference control tracks the same flag — without firing
+     * any callback, because a recomposition is not a user action.
      */
     @Test
     fun callerFlipsTheFlag_liveCompositionFollowsWithoutFiringAnyCallback() {
         val recorder = Recorder()
         val notificationsEnabled = mutableStateOf(false)
-        renderCardReadingFlag(isExpanded = true, notificationsEnabled = { notificationsEnabled.value }, recorder = recorder)
+        renderCardReadingFlag(
+            isExpanded = true,
+            notificationsEnabled = { notificationsEnabled.value },
+            flags = CardFlags(notificationsEnabled = false),
+            recorder = recorder,
+        )
 
         masterSwitch().assertIsOff()
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_disabled_hint), substring = false)
-            .assertIsDisplayed()
+        switchAt(SWITCH_RECEIVED_MESSAGE).assertIsNotEnabled()
 
         composeRule.runOnIdle { notificationsEnabled.value = true }
         composeRule.waitForIdle()
 
         masterSwitch().assertIsOn()
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_enabled_hint), substring = false)
-            .assertIsDisplayed()
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_disabled_hint), substring = false)
-            .assertDoesNotExist()
+        switchAt(SWITCH_RECEIVED_MESSAGE).assertIsEnabled()
 
         assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
         assertEquals(emptyList<Boolean>(), recorder.expansionRequests)
-        assertEquals(0, recorder.manageCalls)
+        assertEquals(emptyList<NotificationPrivacyLevel>(), recorder.privacySelections)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
     }
 
-    // ========== Which hint the flag selects ==========
+    // ========== Embedded body content ==========
 
     @Test
-    fun enabledCard_expandedShowsTheEnabledHintAndNotTheDisabledOne() {
+    fun expandedCard_rendersThePrivacyAndTypesSections() {
         val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = true, recorder = recorder)
+        renderCard(
+            isExpanded = true,
+            flags = CardFlags(notificationTypes = TypeFlags(heardAnnounce = true)),
+            recorder = recorder,
+        )
 
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_enabled_hint), substring = false)
-            .assertIsDisplayed()
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_disabled_hint), substring = false)
-            .assertDoesNotExist()
-
-        assertEquals(0, recorder.manageCalls)
+        composeRule.onNodeWithText(resText(R.string.message_privacy_title)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_notification_types_title)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_notification_types_subtitle)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_notif_type_received_message)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_notif_type_ble_disconnected)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(resText(NotificationPrivacyLevel.FULL.displayNameRes)).performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun disabledCard_expandedShowsTheDisabledHintAndNotTheEnabledOne() {
+    fun expandedCard_privacyRowClickReportsTheTappedLevelOnly() {
         val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = false, recorder = recorder)
+        renderCard(isExpanded = true, flags = CardFlags(privacyLevel = NotificationPrivacyLevel.FULL), recorder = recorder)
 
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_disabled_hint), substring = false)
-            .assertIsDisplayed()
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_enabled_hint), substring = false)
-            .assertDoesNotExist()
+        radioAt(LEVEL_NAME_ONLY).performScrollTo().performClick()
 
-        assertEquals(0, recorder.manageCalls)
-    }
-
-    // ========== The route affordance ==========
-
-    /**
-     * One tap on the full-width button opens the notification-settings route once and touches no other
-     * seam: the empty toggle list is part of the claim, because the button sits in the same body as the
-     * hint — an extraction that wrapped the body in the header's `clickable`, or in the switch's row,
-     * would flip the master preference on the way to the screen whose whole job is that preference.
-     */
-    @Test
-    fun expandedCard_manageButtonOpensTheNotificationRouteOnceAndTouchesNothingElse() {
-        val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = true, recorder = recorder)
-
-        manageButton().assertIsDisplayed().performClick()
-
-        assertEquals(1, recorder.manageCalls)
+        assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), recorder.privacySelections)
         assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
-        assertEquals(emptyList<Boolean>(), recorder.expansionRequests)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
+    }
+
+    @Test
+    fun expandedCard_receivedMessageRowClickReportsItsOwnCallbackOnly() {
+        val recorder = Recorder()
+        renderCard(
+            isExpanded = true,
+            flags = CardFlags(notificationTypes = TypeFlags(receivedMessage = true)),
+            recorder = recorder,
+        )
+
+        switchAt(SWITCH_RECEIVED_MESSAGE).performScrollTo().performClick()
+
+        assertEquals(listOf("receivedMessage=false"), recorder.typeToggles)
+        assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
+        assertEquals(emptyList<NotificationPrivacyLevel>(), recorder.privacySelections)
+    }
+
+    @Test
+    fun heardAnnounceOn_revealsSubOptionsAndTheyReportTheirOwnCallbacks() {
+        val recorder = Recorder()
+        renderCard(
+            isExpanded = true,
+            flags = CardFlags(notificationTypes = TypeFlags(heardAnnounce = true)),
+            recorder = recorder,
+        )
+
+        composeRule.onNodeWithText(resText(R.string.settings_notif_type_direct_only)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.settings_notif_type_exclude_tcp)).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(hasRole(Role.Switch)).assertCountEquals(MASTER_PLUS_EXPANDED_ROWS)
+
+        switchAt(SWITCH_DIRECT_ONLY).performScrollTo().performClick()
+        switchAt(SWITCH_EXCLUDE_TCP).performScrollTo().performClick()
+
+        assertEquals(
+            listOf("announceDirectOnly=false", "announceExcludeTcp=false"),
+            recorder.typeToggles,
+        )
+    }
+
+    @Test
+    fun heardAnnounceOff_hidesSubOptionsAndCollapsesRowIndices() {
+        val recorder = Recorder()
+        renderCard(
+            isExpanded = true,
+            flags = CardFlags(notificationTypes = TypeFlags(heardAnnounce = false)),
+            recorder = recorder,
+        )
+
+        composeRule.onNodeWithText(resText(R.string.settings_notif_type_direct_only)).assertDoesNotExist()
+        composeRule.onNodeWithText(resText(R.string.settings_notif_type_exclude_tcp)).assertDoesNotExist()
+        composeRule.onAllNodes(hasRole(Role.Switch)).assertCountEquals(MASTER_PLUS_COLLAPSED_ROWS)
+    }
+
+    @Test
+    fun masterOff_disablesPrivacyChooserAndEveryRowAndReportsNothing() {
+        val recorder = Recorder()
+        renderCard(
+            isExpanded = true,
+            flags =
+                CardFlags(
+                    notificationsEnabled = false,
+                    notificationTypes = TypeFlags(heardAnnounce = true),
+                ),
+            recorder = recorder,
+        )
+
+        composeRule.onAllNodes(hasRole(Role.RadioButton) and isEnabled()).assertCountEquals(0)
+        (0 until LEVEL_COUNT).forEach { radioAt(it).performScrollTo().performClick() }
+        for (index in 1 until MASTER_PLUS_EXPANDED_ROWS) {
+            switchAt(index).performScrollTo().assertIsNotEnabled().performClick()
+        }
+
+        assertEquals(emptyList<NotificationPrivacyLevel>(), recorder.privacySelections)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
+        assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
+    }
+
+    // ========== Permission warning ==========
+
+    @Test
+    fun permissionBlocked_showsGrantActionAndItReportsTheAction() {
+        val recorder = Recorder()
+        renderCard(
+            isExpanded = true,
+            flags = CardFlags(permission = PermissionState.Blocked),
+            recorder = recorder,
+        )
+
+        permissionButton(resText(R.string.notif_perm_grant)).performScrollTo().assertIsDisplayed().performClick()
+
+        assertEquals(listOf("permission"), recorder.permissionActions)
+        assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
+    }
+
+    @Test
+    fun permissionPermanentlyDenied_showsAppSettingsAction() {
+        val recorder = Recorder()
+        renderCard(
+            isExpanded = true,
+            flags = CardFlags(permission = PermissionState.PermanentlyDenied),
+            recorder = recorder,
+        )
+
+        permissionButton(resText(R.string.notif_perm_open_settings)).performScrollTo().assertIsDisplayed().performClick()
+
+        assertEquals(listOf("permission"), recorder.permissionActions)
+    }
+
+    @Test
+    fun permissionNotBlocked_composesNoWarningCard() {
+        val recorder = Recorder()
+        renderCard(isExpanded = true, flags = CardFlags(permission = PermissionState.Allowed), recorder = recorder)
+
+        composeRule.onNodeWithText(resText(R.string.notif_perm_blocked_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(resText(R.string.notif_perm_grant)).assertDoesNotExist()
+        composeRule.onNodeWithText(resText(R.string.notif_perm_open_settings)).assertDoesNotExist()
+    }
+
+    // ========== Guarded path: collapsed ==========
+
+    @Test
+    fun collapsedCard_doesNotComposeThePrivacyOrTypesSectionsOrTheWarning() {
+        val recorder = Recorder()
+        renderCard(
+            isExpanded = false,
+            flags = CardFlags(permission = PermissionState.Blocked),
+            recorder = recorder,
+        )
+
+        composeRule.onNodeWithText(resText(R.string.settings_notif_card_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.message_privacy_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(resText(R.string.settings_notification_types_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(resText(R.string.notif_perm_grant)).assertDoesNotExist()
+        composeRule.onAllNodes(hasRole(Role.Switch)).assertCountEquals(1)
     }
 
     // ========== The two sinks stay separate ==========
 
-    /**
-     * The chevron belongs to `CollapsibleSettingsCard.kt:115-131` and the switch to this card's
-     * `headerAction`, one `Row` apart (`NotificationSettingsCard.kt:30-35`): a collapse request must never
-     * arrive on the notification sink, and must never open the route.
-     */
     @Test
-    fun expandedCard_chevronClickRequestsCollapseAndNeverTogglesNotifications() {
+    fun expandedCard_chevronClickRequestsCollapseAndNeverTouchesOtherSeams() {
         val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = true, recorder = recorder)
+        renderCard(isExpanded = true, flags = CardFlags(), recorder = recorder)
 
         composeRule
             .onNodeWithContentDescription(resText(R.string.collapsible_card_collapse))
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
         assertEquals(listOf(false), recorder.expansionRequests)
         assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
-        assertEquals(0, recorder.manageCalls)
-    }
-
-    /** The hint is a hint: tapping it changes no preference, opens no route, collapses nothing. */
-    @Test
-    fun expandedCard_tappingTheHintFiresNoCallback() {
-        val recorder = Recorder()
-        renderCard(isExpanded = true, notificationsEnabled = true, recorder = recorder)
-
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_enabled_hint), substring = false)
-            .assertIsDisplayed()
-            .performClick()
-
-        assertEquals(emptyList<Boolean>(), recorder.notificationToggleRequests)
-        assertEquals(0, recorder.manageCalls)
-        assertEquals(emptyList<Boolean>(), recorder.expansionRequests)
-    }
-
-    // ========== Guarded path: collapsed ==========
-
-    /**
-     * Collapsed, the body lives in the `AnimatedVisibility` of `CollapsibleSettingsCard.kt:136-145`, which
-     * does not compose its content when hidden — so both the hint and the route are *absent* from the
-     * tree, not clipped or off-screen. Absence is the claim: a paint-time clip would survive an extraction
-     * that made the route tappable through the collapsed card.
-     */
-    @Test
-    fun collapsedCard_doesNotComposeTheManageButtonOrTheHintAtAll() {
-        val recorder = Recorder()
-        renderCard(isExpanded = false, notificationsEnabled = true, recorder = recorder)
-
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_title), substring = false)
-            .assertIsDisplayed()
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_enabled_hint), substring = false)
-            .assertDoesNotExist()
-        composeRule
-            .onNodeWithText(resText(R.string.settings_notif_card_disabled_hint), substring = false)
-            .assertDoesNotExist()
-        manageButton().assertDoesNotExist()
-
-        assertEquals(0, recorder.manageCalls)
+        assertEquals(emptyList<String>(), recorder.typeToggles)
+        assertEquals(emptyList<NotificationPrivacyLevel>(), recorder.privacySelections)
+        assertEquals(emptyList<String>(), recorder.permissionActions)
     }
 
     // ========== Rig ==========
 
-    /**
-     * The card inside the scrolling column `SettingsScreen` hosts its cards in (`SettingsScreen.kt:329-334`:
-     * scroll modifier outermost, the 16 dp padding inside it), so the card gets the width the user gets and
-     * no affordance is measured in a frame the app never gives it.
-     */
     private fun renderCard(
         isExpanded: Boolean,
-        notificationsEnabled: Boolean,
-        recorder: Recorder = Recorder(),
+        flags: CardFlags,
+        recorder: Recorder,
     ) {
-        renderCardReadingFlag(isExpanded, { notificationsEnabled }, recorder)
+        renderCardReadingFlag(isExpanded, { flags.notificationsEnabled }, flags, recorder)
     }
 
-    /**
-     * Same rig, with the flag handed in lazily so a test can pass a snapshot state holder instead of a
-     * constant and drive a recomposition through the live composition — the one transition the
-     * state-per-test renders above cannot express.
-     */
     private fun renderCardReadingFlag(
         isExpanded: Boolean,
         notificationsEnabled: () -> Boolean,
-        recorder: Recorder = Recorder(),
+        flags: CardFlags,
+        recorder: Recorder,
     ) {
         composeRule.setContent {
             ColumbaTheme {
@@ -321,7 +388,25 @@ class NotificationSettingsCardTest {
                         onExpandedChange = { recorder.expansionRequests += it },
                         notificationsEnabled = notificationsEnabled(),
                         onNotificationsEnabledChange = { recorder.notificationToggleRequests += it },
-                        onManageClick = { recorder.manageCalls++ },
+                        notificationPermissionBlocked = flags.permission != PermissionState.Allowed,
+                        notificationPermissionPermanentlyDenied = flags.permission == PermissionState.PermanentlyDenied,
+                        onNotificationPermissionAction = { recorder.permissionActions += "permission" },
+                        privacyLevel = flags.privacyLevel,
+                        onPrivacyLevelChange = { recorder.privacySelections += it },
+                        receivedMessage = flags.notificationTypes.receivedMessage,
+                        onReceivedMessageToggle = { recorder.typeToggles += "receivedMessage=$it" },
+                        receivedMessageFavorite = flags.notificationTypes.receivedMessageFavorite,
+                        onReceivedMessageFavoriteToggle = { recorder.typeToggles += "receivedMessageFavorite=$it" },
+                        heardAnnounce = flags.notificationTypes.heardAnnounce,
+                        onHeardAnnounceToggle = { recorder.typeToggles += "heardAnnounce=$it" },
+                        announceDirectOnly = flags.notificationTypes.announceDirectOnly,
+                        onAnnounceDirectOnlyToggle = { recorder.typeToggles += "announceDirectOnly=$it" },
+                        announceExcludeTcp = flags.notificationTypes.announceExcludeTcp,
+                        onAnnounceExcludeTcpToggle = { recorder.typeToggles += "announceExcludeTcp=$it" },
+                        bleConnected = flags.notificationTypes.bleConnected,
+                        onBleConnectedToggle = { recorder.typeToggles += "bleConnected=$it" },
+                        bleDisconnected = flags.notificationTypes.bleDisconnected,
+                        onBleDisconnectedToggle = { recorder.typeToggles += "bleDisconnected=$it" },
                     )
                 }
             }
@@ -329,21 +414,36 @@ class NotificationSettingsCardTest {
         composeRule.waitForIdle()
     }
 
-    /**
-     * The master Switch: the card's only toggle, so the toggle action alone identifies it — the chevron is
-     * an `onClick`, not a toggle (`CollapsibleSettingsCard.kt:115-131`), and the button likewise.
-     */
-    private fun masterSwitch() = composeRule.onNode(isToggleable())
+    /** The master Switch: the first toggleable node in tree order (header switch, then type rows). */
+    private fun masterSwitch() = composeRule.onAllNodes(hasRole(Role.Switch))[0]
 
-    /**
-     * The card's route affordance: the clickable node whose merged label is "Manage Notifications". Not
-     * `onNodeWithText` alone — the label inside the button is a different, non-clickable node, and tapping
-     * it would prove nothing about the button's own hit box.
-     */
-    private fun manageButton() = composeRule.onNode(hasClickAction() and hasText(resText(R.string.settings_notif_card_manage), substring = false))
+    /** Type-row switches in declaration order, master at index 0. */
+    private fun switchAt(index: Int) = composeRule.onAllNodes(hasRole(Role.Switch))[index]
+
+    /** The privacy chooser rows in declaration order. */
+    private fun radioAt(index: Int) = composeRule.onAllNodes(hasRole(Role.RadioButton) and hasClickAction())[index]
+
+    private fun permissionButton(label: String) = composeRule.onNode(hasClickAction() and hasText(label, substring = false))
+
+    private fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
     private fun resText(id: Int): String =
         ApplicationProvider
             .getApplicationContext<Application>()
             .getString(id)
+
+    private companion object {
+        const val LEVEL_COUNT = 3
+        const val LEVEL_NAME_ONLY = 1
+
+        const val SWITCH_RECEIVED_MESSAGE = 1
+        const val SWITCH_DIRECT_ONLY = 4
+        const val SWITCH_EXCLUDE_TCP = 5
+
+        /** Master switch plus the five base type rows. */
+        const val MASTER_PLUS_COLLAPSED_ROWS = 6
+
+        /** Master switch plus seven type rows (the two indented announce sub-options included). */
+        const val MASTER_PLUS_EXPANDED_ROWS = 8
+    }
 }

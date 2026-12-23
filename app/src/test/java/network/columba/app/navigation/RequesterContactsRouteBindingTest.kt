@@ -334,6 +334,9 @@ class RequesterContactsRouteBindingTest {
         every { settingsRepository.notificationHeardAnnounceFlow } returns MutableStateFlow(false)
         every { settingsRepository.notificationBleConnectedFlow } returns MutableStateFlow(false)
         every { settingsRepository.notificationBleDisconnectedFlow } returns MutableStateFlow(false)
+        every { settingsRepository.notificationAnnounceDirectOnlyFlow } returns MutableStateFlow(true)
+        every { settingsRepository.notificationAnnounceExcludeTcpFlow } returns MutableStateFlow(true)
+        every { settingsRepository.hasRequestedNotificationPermissionFlow } returns MutableStateFlow(false)
         every { settingsRepository.includePrereleaseUpdates } returns MutableStateFlow(false)
         every { settingsRepository.sortMessagesBySentTime } returns flowOf(false)
         every { settingsRepository.tryPropagationOnFailFlow } returns MutableStateFlow(true)
@@ -417,6 +420,14 @@ class RequesterContactsRouteBindingTest {
                                 onSetAppLockEnabled = {},
                                 onSetAppLockRelockInterval = {},
                                 onSetNotificationsEnabled = {},
+                                onSetNotificationReceivedMessage = {},
+                                onSetNotificationReceivedMessageFavorite = {},
+                                onSetNotificationHeardAnnounce = {},
+                                onSetNotificationAnnounceDirectOnly = {},
+                                onSetNotificationAnnounceExcludeTcp = {},
+                                onSetNotificationBleConnected = {},
+                                onSetNotificationBleDisconnected = {},
+                                onMarkNotificationPermissionRequested = {},
                                 onSetAllowVoiceCalls = {},
                                 onToggleAutoAnnounce = {},
                                 onSetAnnounceInterval = {},

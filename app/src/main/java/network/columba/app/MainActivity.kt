@@ -139,7 +139,6 @@ import network.columba.app.ui.screens.NewCallScreen
 import network.columba.app.ui.screens.MyIdentityScreen
 import network.columba.app.ui.screens.NomadNetBrowserScreen
 import network.columba.app.ui.screens.NomadNetHomeScreen
-import network.columba.app.ui.screens.NotificationSettingsScreen
 import network.columba.app.ui.screens.PropagationNodesScreen
 import network.columba.app.ui.screens.QrScannerScreen
 import network.columba.app.ui.screens.SettingsScreen
@@ -194,7 +193,6 @@ import network.columba.app.viewmodel.ManagedIdentity
 import network.columba.app.viewmodel.MigrationViewModel
 import network.columba.app.viewmodel.MyIdentityState
 import network.columba.app.viewmodel.NewCallPickerViewModel
-import network.columba.app.viewmodel.NotificationSettingsViewModel
 import network.columba.app.viewmodel.OfflineMapDownloadActions
 import network.columba.app.viewmodel.OfflineMapDownloadViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
@@ -1945,6 +1943,14 @@ fun ColumbaNavigation(
                                     onSetAppLockEnabled = settingsViewModel::setAppLockEnabled,
                                     onSetAppLockRelockInterval = settingsViewModel::setAppLockRelockInterval,
                                     onSetNotificationsEnabled = settingsViewModel::setNotificationsEnabled,
+                                    onSetNotificationReceivedMessage = settingsViewModel::setNotificationReceivedMessage,
+                                    onSetNotificationReceivedMessageFavorite = settingsViewModel::setNotificationReceivedMessageFavorite,
+                                    onSetNotificationHeardAnnounce = settingsViewModel::setNotificationHeardAnnounce,
+                                    onSetNotificationAnnounceDirectOnly = settingsViewModel::setNotificationAnnounceDirectOnly,
+                                    onSetNotificationAnnounceExcludeTcp = settingsViewModel::setNotificationAnnounceExcludeTcp,
+                                    onSetNotificationBleConnected = settingsViewModel::setNotificationBleConnected,
+                                    onSetNotificationBleDisconnected = settingsViewModel::setNotificationBleDisconnected,
+                                    onMarkNotificationPermissionRequested = settingsViewModel::markNotificationPermissionRequested,
                                     onSetAllowVoiceCalls = settingsViewModel::setAllowVoiceCalls,
                                     onToggleAutoAnnounce = settingsViewModel::toggleAutoAnnounce,
                                     onSetAnnounceInterval = settingsViewModel::setAnnounceInterval,
@@ -2018,9 +2024,6 @@ fun ColumbaNavigation(
                                     },
                                     onNavigateToIdentityManager = {
                                         navController.navigate("identity_manager")
-                                    },
-                                    onNavigateToNotifications = {
-                                        navController.navigate("notification_settings")
                                     },
                                     onNavigateToCustomThemes = {
                                         navController.navigate("theme_management")
@@ -2649,25 +2652,6 @@ fun ColumbaNavigation(
                                     state = interfaceStatsState,
                                     onToggleEnabled = { interfaceStatsVm.toggleEnabled() },
                                     onRequestUsbPermission = { interfaceStatsVm.requestUsbPermission() },
-                                )
-                            }
-
-                            appComposable(AppDestination.NOTIFICATION_SETTINGS) {
-                                val notificationSettingsViewModel: NotificationSettingsViewModel = hiltViewModel()
-                                val notificationSettingsState by notificationSettingsViewModel.state.collectAsStateWithLifecycle()
-                                NotificationSettingsScreen(
-                                    onNavigateBack = { navController.popBackStack() },
-                                    state = notificationSettingsState,
-                                    onToggleNotificationsEnabled = notificationSettingsViewModel::toggleNotificationsEnabled,
-                                    onSetNotificationPrivacyLevel = notificationSettingsViewModel::setNotificationPrivacyLevel,
-                                    onToggleReceivedMessage = notificationSettingsViewModel::toggleReceivedMessage,
-                                    onToggleReceivedMessageFavorite = notificationSettingsViewModel::toggleReceivedMessageFavorite,
-                                    onToggleHeardAnnounce = notificationSettingsViewModel::toggleHeardAnnounce,
-                                    onToggleAnnounceDirectOnly = notificationSettingsViewModel::toggleAnnounceDirectOnly,
-                                    onToggleAnnounceExcludeTcp = notificationSettingsViewModel::toggleAnnounceExcludeTcp,
-                                    onToggleBleConnected = notificationSettingsViewModel::toggleBleConnected,
-                                    onToggleBleDisconnected = notificationSettingsViewModel::toggleBleDisconnected,
-                                    onMarkNotificationPermissionRequested = notificationSettingsViewModel::markNotificationPermissionRequested,
                                 )
                             }
 

@@ -2082,11 +2082,6 @@
     <string name="settings_crash_optin_title">Помочь улучшить Columba?</string>
     <string name="settings_crash_optin_enable">Включить</string>
     <string name="settings_crash_optin_not_now">Не сейчас</string>
-    <string name="settings_notifications_title">Настройки уведомлений</string>
-    <string name="settings_notifications_cd">Уведомления</string>
-    <string name="settings_notifications_enable">Включить уведомления</string>
-    <string name="settings_notifications_enabled_hint">Уведомления будут приходить согласно настройкам ниже</string>
-    <string name="settings_notifications_disabled_hint">Все уведомления отключены</string>
     <string name="settings_notification_types_title">Типы уведомлений</string>
     <string name="settings_notification_types_subtitle">Выберите события, о которых хотите получать уведомления</string>
     <string name="settings_notif_type_received_message">Полученное сообщение</string>
@@ -2179,9 +2174,6 @@
     <string name="about_copy_system_info">Скопировать системную информацию</string>
     <string name="about_report_bug">Сообщить об ошибке</string>
     <string name="settings_notif_card_title">Уведомления</string>
-    <string name="settings_notif_card_enabled_hint">Настройте уведомления о сообщениях, анонсах и событиях Bluetooth.</string>
-    <string name="settings_notif_card_disabled_hint">Все уведомления отключены. Включите их, чтобы получать оповещения о сообщениях и событиях.</string>
-    <string name="settings_notif_card_manage">Управление уведомлениями</string>
     <string name="settings_privacy_title">Конфиденциальность</string>
     <string name="settings_privacy_messages_contacts_only">Сообщения только от контактов</string>
     <string name="settings_privacy_messages_blocked_hint">Писать вам могут только контакты. Сообщения от неизвестных отправителей молча отбрасываются.</string>

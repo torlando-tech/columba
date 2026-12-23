@@ -1,4 +1,4 @@
-package network.columba.app.ui.screens
+package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
 import android.content.Context

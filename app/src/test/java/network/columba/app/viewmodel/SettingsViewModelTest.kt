@@ -253,6 +253,14 @@ class SettingsViewModelTest {
         every { settingsRepository.allowVoiceCallsFlow } returns flowOf(true)
         every { settingsRepository.notificationPrivacyLevelFlow } returns
             flowOf(network.columba.app.data.model.NotificationPrivacyLevel.DEFAULT)
+        every { settingsRepository.notificationReceivedMessageFlow } returns flowOf(true)
+        every { settingsRepository.notificationReceivedMessageFavoriteFlow } returns flowOf(true)
+        every { settingsRepository.notificationHeardAnnounceFlow } returns flowOf(false)
+        every { settingsRepository.notificationAnnounceDirectOnlyFlow } returns flowOf(true)
+        every { settingsRepository.notificationAnnounceExcludeTcpFlow } returns flowOf(true)
+        every { settingsRepository.notificationBleConnectedFlow } returns flowOf(false)
+        every { settingsRepository.notificationBleDisconnectedFlow } returns flowOf(false)
+        every { settingsRepository.hasRequestedNotificationPermissionFlow } returns flowOf(false)
         every { settingsRepository.telemetryCollectorEnabledFlow } returns flowOf(false)
         every { settingsRepository.telemetryCollectorAddressFlow } returns flowOf(null)
         every { settingsRepository.telemetrySendIntervalSecondsFlow } returns flowOf(60)
@@ -290,6 +298,15 @@ class SettingsViewModelTest {
         coEvery { settingsRepository.saveMapMarkerDeclutterEnabled(any()) } just Runs
         coEvery { settingsRepository.getCustomThemeById(any()) } returns null
         coEvery { settingsRepository.saveNotificationsEnabled(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationReceivedMessage(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationReceivedMessageFavorite(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationHeardAnnounce(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationAnnounceDirectOnly(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationAnnounceExcludeTcp(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationBleConnected(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationBleDisconnected(any()) } just Runs
+        coEvery { settingsRepository.saveNotificationPrivacyLevel(any()) } just Runs
+        coEvery { settingsRepository.markNotificationPermissionRequested() } just Runs
         coEvery { settingsRepository.saveBlockUnknownSenders(any()) } just Runs
         coEvery { settingsRepository.saveIncomingMessageSizeLimitKb(any()) } just Runs
 
@@ -3957,6 +3974,129 @@ class SettingsViewModelTest {
             )
         assertFalse(state.announceFilterPending)
     }
+
+    // endregion
+
+    // region Notification Preference Tests
+
+    @Test
+    fun `setNotificationReceivedMessage persists and flips state`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.setNotificationReceivedMessage(false)
+
+            coVerify { settingsRepository.saveNotificationReceivedMessage(false) }
+            assertFalse(viewModel.state.value.notificationReceivedMessage)
+        }
+
+    @Test
+    fun `setNotificationReceivedMessageFavorite persists and flips state`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.setNotificationReceivedMessageFavorite(false)
+
+            coVerify { settingsRepository.saveNotificationReceivedMessageFavorite(false) }
+            assertFalse(viewModel.state.value.notificationReceivedMessageFavorite)
+        }
+
+    @Test
+    fun `setNotificationHeardAnnounce persists and flips state`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.setNotificationHeardAnnounce(true)
+
+            coVerify { settingsRepository.saveNotificationHeardAnnounce(true) }
+            assertTrue(viewModel.state.value.notificationHeardAnnounce)
+        }
+
+    @Test
+    fun `setNotificationAnnounceDirectOnly persists and flips state`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.setNotificationAnnounceDirectOnly(false)
+
+            coVerify { settingsRepository.saveNotificationAnnounceDirectOnly(false) }
+            assertFalse(viewModel.state.value.notificationAnnounceDirectOnly)
+        }
+
+    @Test
+    fun `setNotificationAnnounceExcludeTcp persists and flips state`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.setNotificationAnnounceExcludeTcp(false)
+
+            coVerify { settingsRepository.saveNotificationAnnounceExcludeTcp(false) }
+            assertFalse(viewModel.state.value.notificationAnnounceExcludeTcp)
+        }
+
+    @Test
+    fun `setNotificationBleConnected persists and flips state`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.setNotificationBleConnected(true)
+
+            coVerify { settingsRepository.saveNotificationBleConnected(true) }
+            assertTrue(viewModel.state.value.notificationBleConnected)
+        }
+
+    @Test
+    fun `setNotificationBleDisconnected persists and flips state`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.setNotificationBleDisconnected(true)
+
+            coVerify { settingsRepository.saveNotificationBleDisconnected(true) }
+            assertTrue(viewModel.state.value.notificationBleDisconnected)
+        }
+
+    @Test
+    fun `markNotificationPermissionRequested persists and records the refusal`() =
+        runTest {
+            viewModel = createViewModel()
+
+            viewModel.markNotificationPermissionRequested()
+
+            coVerify { settingsRepository.markNotificationPermissionRequested() }
+            assertTrue(viewModel.state.value.hasRequestedNotificationPermission)
+        }
+
+    @Test
+    fun `notification type flows mirror repository updates into state`() =
+        runTest {
+            val receivedMessageFlow = MutableStateFlow(true)
+            val heardAnnounceFlow = MutableStateFlow(false)
+            val announceDirectOnlyFlow = MutableStateFlow(true)
+            val bleDisconnectedFlow = MutableStateFlow(false)
+            every { settingsRepository.notificationReceivedMessageFlow } returns receivedMessageFlow
+            every { settingsRepository.notificationHeardAnnounceFlow } returns heardAnnounceFlow
+            every { settingsRepository.notificationAnnounceDirectOnlyFlow } returns announceDirectOnlyFlow
+            every { settingsRepository.notificationBleDisconnectedFlow } returns bleDisconnectedFlow
+
+            viewModel = createViewModel()
+
+            assertEquals(true, viewModel.state.value.notificationReceivedMessage)
+            assertEquals(false, viewModel.state.value.notificationHeardAnnounce)
+            assertEquals(true, viewModel.state.value.notificationAnnounceDirectOnly)
+            assertEquals(false, viewModel.state.value.notificationBleDisconnected)
+
+            receivedMessageFlow.value = false
+            heardAnnounceFlow.value = true
+            announceDirectOnlyFlow.value = false
+            bleDisconnectedFlow.value = true
+
+            val state = viewModel.state.value
+            assertEquals(false, state.notificationReceivedMessage)
+            assertEquals(true, state.notificationHeardAnnounce)
+            assertEquals(false, state.notificationAnnounceDirectOnly)
+            assertEquals(true, state.notificationBleDisconnected)
+        }
 
     // endregion
 }

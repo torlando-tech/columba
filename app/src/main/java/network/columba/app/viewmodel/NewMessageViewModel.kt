@@ -46,6 +46,7 @@ class NewMessageViewModel
         val uiState: StateFlow<NewMessageUiState> = _uiState.asStateFlow()
 
         private var searchJob: Job? = null
+        private var connectedInterfacesJob: Job? = null
 
         init {
             viewModelScope.launch {
@@ -55,10 +56,23 @@ class NewMessageViewModel
                     .debounce(QUERY_DEBOUNCE_MS)
                     .collectLatest { raw -> route(raw) }
             }
+            viewModelScope.launch {
+                merge(
+                    transportAdmin.interfaceStatusFlow.map { Unit },
+                    transportAdmin.interfaceStatusSnapshotFlow.map { Unit },
+                    transportAdmin.interfaceStatusChanged,
+                ).debounce(INTERFACE_STATUS_REFRESH_DEBOUNCE_MS)
+                    .collect {
+                        if (_uiState.value.queryState.showsReachabilityHelp()) {
+                            refreshConnectedInterfaces()
+                        }
+                    }
+            }
         }
 
         fun onQueryChange(query: String) {
             searchJob?.cancel()
+            connectedInterfacesJob?.cancel()
             _uiState.update {
                 it.copy(
                     query = query,
@@ -75,7 +89,13 @@ class NewMessageViewModel
         fun searchNetwork(hash: String) {
             if (!isHashQueryCurrent(hash)) return
             searchJob?.cancel()
-            _uiState.update { it.copy(queryState = NewMessageQueryState.NetworkRequesting) }
+            connectedInterfacesJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    queryState = NewMessageQueryState.NetworkRequesting,
+                    connectedInterfaces = null,
+                )
+            }
             searchJob =
                 viewModelScope.launch {
                     var completedPathResults: List<Result<Unit>>? = null
@@ -84,21 +104,7 @@ class NewMessageViewModel
                             searchNetworkInternal(hash) { results -> completedPathResults = results }
                         } ?: networkSearchTimedOut(hash, completedPathResults)
                     if (!isActive || !isHashQueryCurrent(hash)) return@launch
-                    val connectedInterfaces =
-                        when (outcome) {
-                            is NewMessageQueryState.HashNotFound,
-                            is NewMessageQueryState.NetworkRequestFailed,
-                            -> loadConnectedInterfaces()
-                            else -> null
-                        }
-                    if (isActive && isHashQueryCurrent(hash)) {
-                        _uiState.update {
-                            it.copy(
-                                queryState = outcome,
-                                connectedInterfaces = connectedInterfaces,
-                            )
-                        }
-                    }
+                    publishQueryState(outcome)
                 }
         }
 
@@ -198,7 +204,7 @@ class NewMessageViewModel
                 trimmed.length >= MIN_NAME_QUERY_LENGTH -> previewByName(trimmed)
                 else -> {
                     if (isIdleQueryCurrent()) {
-                        _uiState.update { it.copy(queryState = NewMessageQueryState.Idle) }
+                        publishQueryState(NewMessageQueryState.Idle)
                     }
                 }
             }
@@ -218,20 +224,7 @@ class NewMessageViewModel
                     }
                 }
             if (!isHashQueryCurrent(normalized)) return
-            val connectedInterfaces =
-                if (queryState is NewMessageQueryState.HashNotFound) {
-                    loadConnectedInterfaces()
-                } else {
-                    null
-                }
-            if (isHashQueryCurrent(normalized)) {
-                _uiState.update {
-                    it.copy(
-                        queryState = queryState,
-                        connectedInterfaces = connectedInterfaces,
-                    )
-                }
-            }
+            publishQueryState(queryState)
         }
 
         private suspend fun previewByName(query: String) {
@@ -239,23 +232,53 @@ class NewMessageViewModel
                 .searchLxmfDeliveryAnnounces(query, MAX_PREVIEW_ROWS)
                 .collect { announces ->
                     if (isCurrentNameQuery(query)) {
-                        val connectedInterfaces =
-                            if (announces.isEmpty()) {
-                                loadConnectedInterfaces()
-                            } else {
-                                null
-                            }
-                        if (isCurrentNameQuery(query)) {
-                            _uiState.update {
-                                it.copy(
-                                    queryState = NewMessageQueryState.NameMatches(announces),
-                                    connectedInterfaces = connectedInterfaces,
-                                )
-                            }
+                        publishQueryState(NewMessageQueryState.NameMatches(announces))
+                    }
+                }
+        }
+
+        private fun publishQueryState(state: NewMessageQueryState) {
+            val helpVisible = state.showsReachabilityHelp()
+            if (!helpVisible) {
+                connectedInterfacesJob?.cancel()
+            }
+            _uiState.update { current ->
+                current.copy(
+                    queryState = state,
+                    connectedInterfaces = if (helpVisible) current.connectedInterfaces else null,
+                )
+            }
+            if (helpVisible) {
+                refreshConnectedInterfaces()
+            }
+        }
+
+        private fun refreshConnectedInterfaces() {
+            connectedInterfacesJob?.cancel()
+            connectedInterfacesJob =
+                viewModelScope.launch {
+                    val interfaces = loadConnectedInterfaces()
+                    _uiState.update { current ->
+                        if (current.queryState.showsReachabilityHelp()) {
+                            current.copy(connectedInterfaces = interfaces)
+                        } else {
+                            current
                         }
                     }
                 }
         }
+
+        private fun NewMessageQueryState.showsReachabilityHelp(): Boolean =
+            when (this) {
+                is NewMessageQueryState.NameMatches -> announces.isEmpty()
+                is NewMessageQueryState.HashNotFound,
+                is NewMessageQueryState.NetworkRequestFailed,
+                -> true
+                NewMessageQueryState.Idle,
+                NewMessageQueryState.NetworkRequesting,
+                is NewMessageQueryState.HashResolved,
+                -> false
+            }
 
         private fun isHashQueryCurrent(hash: String): Boolean = LxstDestination.normalizeHash(_uiState.value.query) == hash
 
@@ -269,10 +292,13 @@ class NewMessageViewModel
             return trimmed.length < MIN_NAME_QUERY_LENGTH && LxstDestination.normalizeHash(trimmed) == null
         }
 
-        private suspend fun loadConnectedInterfaces(): List<NewMessageConnectedInterface>? =
-            try {
-                transportAdmin
-                    .getInterfaceStatusSnapshot()
+        private suspend fun loadConnectedInterfaces(): List<NewMessageConnectedInterface>? {
+            return try {
+                val snapshot =
+                    withTimeoutOrNull(INTERFACE_SNAPSHOT_TIMEOUT_MS) {
+                        transportAdmin.getInterfaceStatusSnapshot()
+                    } ?: return null
+                snapshot
                     .filter { iface ->
                         iface["online"] == true &&
                             (iface["parent_name"] as? String).isNullOrBlank()
@@ -292,6 +318,7 @@ class NewMessageViewModel
                 Log.w(TAG, "Connected interface snapshot unavailable", e)
                 null
             }
+        }
 
         private companion object {
             const val TAG = "NewMessageViewModel"
@@ -299,5 +326,7 @@ class NewMessageViewModel
             const val MIN_NAME_QUERY_LENGTH = 2
             const val MAX_PREVIEW_ROWS = 8
             const val NETWORK_SEARCH_TIMEOUT_MS = 20_000L
+            const val INTERFACE_SNAPSHOT_TIMEOUT_MS = 2_000L
+            const val INTERFACE_STATUS_REFRESH_DEBOUNCE_MS = 200L
         }
     }

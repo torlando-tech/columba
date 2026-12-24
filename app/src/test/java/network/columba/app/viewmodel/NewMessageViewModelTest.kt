@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -46,6 +48,9 @@ class NewMessageViewModelTest {
     private lateinit var rnsCore: RnsCore
     private lateinit var transportAdmin: RnsTransportAdmin
     private lateinit var viewModel: NewMessageViewModel
+    private val interfaceStatusFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val interfaceStatusSnapshotFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val interfaceStatusChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
     private val identityHash = "ab".repeat(16)
     private val destinationHash = "cd".repeat(16)
@@ -56,6 +61,9 @@ class NewMessageViewModelTest {
         announceRepository = mockk()
         rnsCore = mockk()
         transportAdmin = mockk()
+        every { transportAdmin.interfaceStatusFlow } returns interfaceStatusFlow.asSharedFlow()
+        every { transportAdmin.interfaceStatusSnapshotFlow } returns interfaceStatusSnapshotFlow.asSharedFlow()
+        every { transportAdmin.interfaceStatusChanged } returns interfaceStatusChanged.asSharedFlow()
         coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns emptyList()
         viewModel = NewMessageViewModel(announceRepository, rnsCore, transportAdmin)
     }
@@ -206,6 +214,116 @@ class NewMessageViewModelTest {
                 viewModel.uiState.value.queryState,
             )
             assertNull(viewModel.uiState.value.connectedInterfaces)
+        }
+
+    @Test
+    fun `noResults_publishesResultBeforeInterfaceSnapshotCompletes`() =
+        runTest {
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
+
+            viewModel.onQueryChange("golden")
+            runCurrent()
+            advanceTimeBy(200L)
+            runCurrent()
+
+            assertEquals(
+                NewMessageQueryState.NameMatches(emptyList()),
+                viewModel.uiState.value.queryState,
+            )
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+        }
+
+    @Test
+    fun `searchNetworkTimeout_publishesFailureBeforeInterfaceSnapshotCompletes`() =
+        runTest {
+            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
+            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { rnsCore.requestPath(any()) } coAnswers { awaitCancellation() }
+            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
+
+            viewModel.onQueryChange(destinationHash)
+            advanceUntilIdle()
+
+            viewModel.searchNetwork(destinationHash)
+            runCurrent()
+            advanceTimeBy(20_001L)
+            runCurrent()
+
+            assertEquals(
+                NewMessageQueryState.NetworkRequestFailed(destinationHash, null),
+                viewModel.uiState.value.queryState,
+            )
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+        }
+
+    @Test
+    fun `noResults_refreshesConnectedInterfacesWhenInterfaceStatusChanges`() =
+        runTest {
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            val snapshots =
+                mutableListOf(
+                    listOf(
+                        mapOf(
+                            "name" to "Local",
+                            "interface_class" to "AutoInterface",
+                            "online" to true,
+                        ),
+                    ),
+                    listOf(
+                        mapOf(
+                            "name" to "Pixel",
+                            "interface_class" to "AndroidBLEInterface",
+                            "online" to true,
+                        ),
+                    ),
+                )
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers {
+                snapshots.removeAt(0)
+            }
+
+            viewModel.onQueryChange("golden")
+            advanceUntilIdle()
+            assertEquals(
+                listOf(NewMessageConnectedInterface("Local", "AutoInterface")),
+                viewModel.uiState.value.connectedInterfaces,
+            )
+
+            interfaceStatusSnapshotFlow.emit("{}")
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(NewMessageConnectedInterface("Pixel", "AndroidBLEInterface")),
+                viewModel.uiState.value.connectedInterfaces,
+            )
+            coVerify(exactly = 2) { transportAdmin.getInterfaceStatusSnapshot() }
+        }
+
+    @Test
+    fun `resolvedResults_doNotRefreshConnectedInterfacesOnStatusChanges`() =
+        runTest {
+            val expected = listOf(announce("01".repeat(16), "Peer"))
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns
+                flowOf(expected)
+
+            viewModel.onQueryChange("golden")
+            advanceUntilIdle()
+            assertEquals(NewMessageQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+
+            interfaceStatusSnapshotFlow.emit("{}")
+            advanceUntilIdle()
+
+            assertEquals(NewMessageQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+            coVerify(exactly = 0) { transportAdmin.getInterfaceStatusSnapshot() }
         }
 
     @Test

@@ -42,7 +42,7 @@ Node
     |     | Text = '[Relay Alpha]'
     |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |     |-Node
-    |     | Text = '[00aded1f… · just now]'
+    |     | Text = '[abababab… · just now]'
     |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |     |-Node
     |       Focused = 'false'

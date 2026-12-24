@@ -1,4 +1,4 @@
-# call flow idle state: call copy, recent chip, no QR action
+# call flow idle state: call copy, recent row, no QR action
 Printing with useUnmergedTree = 'false'
 Node
  |-Node
@@ -9,16 +9,6 @@ Node
     | Shape = 'androidx.compose.foundation.VerticalScrollableClipShape@<id>'
     | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
     | Actions = [ScrollBy, ScrollByOffset]
-    |  |-Node
-    |  | Text = '[Recent]'
-    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-    |  |-Node
-    |  | Focused = 'false'
-    |  | Role = 'Button'
-    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
-    |  | Text = '[Relay Alpha]'
-    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
-    |  | MergeDescendants = 'true'
     |  |-Node
     |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
     |  | EditableText = ''
@@ -32,8 +22,16 @@ Node
     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
     |  | MergeDescendants = 'true'
     |  |-Node
-    |    Text = '[Type a name to filter announces, or paste a 32-character hex hash.]'
-    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  | Text = '[Type a name to filter announces, or paste a 32-character hex hash.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Recent]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    Focused = 'false'
+    |    Text = '[Relay Alpha]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |    MergeDescendants = 'true'
     |-Node
       IsTraversalGroup = 'true'
        |-Node

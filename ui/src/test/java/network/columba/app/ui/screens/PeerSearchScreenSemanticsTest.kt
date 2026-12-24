@@ -9,7 +9,7 @@ import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.ui.R
-import network.columba.app.ui.components.RecentCallChips
+import network.columba.app.ui.components.RecentCallRows
 import network.columba.app.viewmodel.NewCallRecentDestination
 import network.columba.app.viewmodel.PeerSearchConnectedInterface
 import network.columba.app.viewmodel.PeerSearchHashKind
@@ -130,7 +130,12 @@ class PeerSearchScreenSemanticsTest {
         render(
             PeerSearchUiState(
                 query = IDENTITY_HASH,
-                queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, ANNOUNCE),
+                queryState =
+                    PeerSearchQueryState.HashResolved(
+                        kind = PeerSearchHashKind.IDENTITY_HASH,
+                        announce = ANNOUNCE,
+                        identityHash = IDENTITY_HASH,
+                    ),
             ),
         )
         val tree = tree()
@@ -138,7 +143,7 @@ class PeerSearchScreenSemanticsTest {
             tree,
             resText(R.string.new_message_badge_identity),
             ANNOUNCE.peerName,
-            ANNOUNCE.destinationHash.take(8),
+            IDENTITY_HASH.take(8) + "…",
             resText(R.string.new_message_start_conversation),
         )
         assertTreeLacksContent(
@@ -146,6 +151,9 @@ class PeerSearchScreenSemanticsTest {
             resText(R.string.new_message_badge_destination),
             resText(R.string.new_message_not_found),
             resText(R.string.new_message_reachability_help),
+            // The card presents the searched identity hash, never the announce's destination
+            // hash — showing a different hash under the Identity badge confused users.
+            ANNOUNCE.destinationHash.take(8),
         )
         assertSnapshot(
             name = "PeerSearchScreen-resolvedIdentity",
@@ -183,19 +191,69 @@ class PeerSearchScreenSemanticsTest {
     }
 
     @Test
+    fun resolvedIdentity_prefersLxmfPresentationForCallFlow() {
+        composeRule.setContent {
+            MaterialTheme {
+                PeerSearchScreen(
+                    uiState =
+                        PeerSearchUiState(
+                            query = IDENTITY_HASH,
+                            queryState =
+                                PeerSearchQueryState.HashResolved(
+                                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                                    announce = LXST_ANNOUNCE,
+                                    identityHash = IDENTITY_HASH,
+                                    lxmfAnnounce = LXMF_ANNOUNCE,
+                                ),
+                        ),
+                    strings = PEER_SEARCH_CALL_STRINGS,
+                    onBackClick = { },
+                    onQueryChange = { },
+                    onPeerSelected = { },
+                    onSearchNetwork = { },
+                    onScanQrClick = null,
+                )
+            }
+        }
+        val tree = tree()
+        assertTreeHasContent(
+            tree,
+            resText(R.string.new_call_badge_identity),
+            LXMF_ANNOUNCE.peerName,
+            IDENTITY_HASH.take(8) + "…",
+            resText(R.string.new_call_start_call),
+        )
+        assertTreeLacksContent(
+            tree,
+            LXST_ANNOUNCE.destinationHash.take(8),
+            resText(R.string.call_peer_fallback, LXST_ANNOUNCE.destinationHash.take(8).uppercase(Locale.ROOT)),
+        )
+        assertSnapshot(
+            name = "PeerSearchScreen-resolvedIdentityLxmf",
+            state = "identity hash resolved with an LXMF representative: LXMF name, identity-hash subtitle, Start call",
+            tree = tree,
+        )
+    }
+
+    @Test
     fun zeroTimestamp_omitsRelativeAge() {
         val zeroTimestampAnnounce = ANNOUNCE.copy(lastSeenTimestamp = 0L)
         render(
             PeerSearchUiState(
                 query = IDENTITY_HASH,
-                queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, zeroTimestampAnnounce),
+                queryState =
+                    PeerSearchQueryState.HashResolved(
+                        kind = PeerSearchHashKind.IDENTITY_HASH,
+                        announce = zeroTimestampAnnounce,
+                        identityHash = IDENTITY_HASH,
+                    ),
             ),
         )
         val tree = tree()
         assertTreeHasContent(
             tree,
             zeroTimestampAnnounce.peerName,
-            zeroTimestampAnnounce.destinationHash.take(8),
+            IDENTITY_HASH.take(8),
         )
         assertTreeLacksContent(
             tree,
@@ -335,7 +393,7 @@ class PeerSearchScreenSemanticsTest {
     }
 
     @Test
-    fun callVariant_showsRecentChipsAndCallCopyWithoutQr() {
+    fun callVariant_showsRecentRowsAndCallCopyWithoutQr() {
         composeRule.setContent {
             MaterialTheme {
                 PeerSearchScreen(
@@ -347,7 +405,7 @@ class PeerSearchScreenSemanticsTest {
                     onSearchNetwork = { },
                     onScanQrClick = null,
                     recentsSlot = {
-                        RecentCallChips(
+                        RecentCallRows(
                             destinations = listOf(NewCallRecentDestination(PEER_SEARCH_ANNOUNCE.destinationHash, "Relay Alpha")),
                             onSelect = { },
                         )
@@ -370,8 +428,43 @@ class PeerSearchScreenSemanticsTest {
         )
         assertSnapshot(
             name = "PeerSearchScreen-callVariant",
-            state = "call flow idle state: call copy, recent chip, no QR action",
+            state = "call flow idle state: call copy, recent row, no QR action",
             tree = tree,
+        )
+    }
+
+    @Test
+    fun callVariant_recentsHiddenWhileQueryActive() {
+        composeRule.setContent {
+            MaterialTheme {
+                PeerSearchScreen(
+                    uiState = PeerSearchUiState(query = "relay"),
+                    strings = PEER_SEARCH_CALL_STRINGS,
+                    onBackClick = { },
+                    onQueryChange = { },
+                    onPeerSelected = { },
+                    onSearchNetwork = { },
+                    onScanQrClick = null,
+                    recentsSlot = {
+                        RecentCallRows(
+                            destinations = listOf(NewCallRecentDestination(PEER_SEARCH_ANNOUNCE.destinationHash, "Relay Alpha")),
+                            onSelect = { },
+                        )
+                    },
+                )
+            }
+        }
+        val tree = tree()
+        // Typing replaces the redial list with results: the Recent header and
+        // every recent row leave the tree while the query is non-empty.
+        assertTreeLacksContent(
+            tree,
+            resText(R.string.new_call_recent),
+            "Relay Alpha",
+        )
+        assertTreeHasContent(
+            tree,
+            resText(PEER_SEARCH_CALL_STRINGS.fieldHint),
         )
     }
 
@@ -560,6 +653,30 @@ class PeerSearchScreenSemanticsTest {
                 hops = 2,
                 lastSeenTimestamp = System.currentTimeMillis(),
                 nodeType = "node",
+                aspect = "lxmf.delivery",
+            )
+
+        val LXST_ANNOUNCE =
+            Announce(
+                destinationHash = "ed9e46caf00dbeef001234567890abcd",
+                peerName = "",
+                publicKey = ByteArray(16),
+                appData = null,
+                hops = 1,
+                lastSeenTimestamp = System.currentTimeMillis(),
+                nodeType = "phone",
+                aspect = "lxst.telephony",
+            )
+
+        val LXMF_ANNOUNCE =
+            Announce(
+                destinationHash = "11aa22bb33cc44dd55ee66ff77001122",
+                peerName = "Torlando - Columba",
+                publicKey = ByteArray(16),
+                appData = null,
+                hops = 2,
+                lastSeenTimestamp = System.currentTimeMillis(),
+                nodeType = "peer",
                 aspect = "lxmf.delivery",
             )
 

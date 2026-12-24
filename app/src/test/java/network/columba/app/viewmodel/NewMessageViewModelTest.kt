@@ -521,7 +521,11 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
             coVerify { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") }
@@ -643,7 +647,11 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
             coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) }
@@ -740,7 +748,11 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
             coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) }

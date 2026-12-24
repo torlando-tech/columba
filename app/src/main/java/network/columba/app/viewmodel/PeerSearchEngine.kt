@@ -24,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
@@ -151,11 +152,7 @@ class PeerSearchEngine(
                                         PeerSearchHashKind.DESTINATION_HASH,
                                         arrived,
                                     )
-                                else ->
-                                    PeerSearchQueryState.HashResolved(
-                                        PeerSearchHashKind.IDENTITY_HASH,
-                                        arrived,
-                                    )
+                                else -> identityResolution(hash, arrived)
                             }
                         } else {
                             val results = pathResults.await()
@@ -223,13 +220,36 @@ class PeerSearchEngine(
                 val byIdentity =
                     announceRepository.findAnnounceByIdentityHash(normalized, target.resolutionAspect)
                 if (byIdentity != null) {
-                    PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, byIdentity)
+                    identityResolution(normalized, byIdentity)
                 } else {
                     PeerSearchQueryState.HashNotFound(normalized, networkSearched = false)
                 }
             }
         if (!isHashQueryCurrent(normalized)) return
         publishQueryState(queryState)
+    }
+
+    /**
+     * Identity-resolved query state: the searched identity hash, plus the identity's LXMF
+     * delivery announce when it differs from the resolved announce, so the card can present the
+     * identity's icon and name — LXMF is where peers announce them.
+     */
+    private suspend fun identityResolution(
+        identityHash: String,
+        resolved: Announce,
+    ): PeerSearchQueryState.HashResolved {
+        val lxmfAnnounce =
+            if (resolved.aspect == PeerSearchTarget.LXMF_DELIVERY_ASPECT) {
+                null
+            } else {
+                announceRepository.findAnnounceByIdentityHash(identityHash, PeerSearchTarget.LXMF_DELIVERY_ASPECT)
+            }
+        return PeerSearchQueryState.HashResolved(
+            kind = PeerSearchHashKind.IDENTITY_HASH,
+            announce = resolved,
+            identityHash = identityHash,
+            lxmfAnnounce = lxmfAnnounce,
+        )
     }
 
     private suspend fun previewByName(query: String) {

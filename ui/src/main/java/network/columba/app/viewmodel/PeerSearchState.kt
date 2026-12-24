@@ -21,6 +21,15 @@ sealed interface PeerSearchQueryState {
     data class HashResolved(
         val kind: PeerSearchHashKind,
         val announce: Announce,
+        /** The searched identity hash; only set when [kind] is [PeerSearchHashKind.IDENTITY_HASH]. */
+        val identityHash: String? = null,
+        /**
+         * The identity's lxmf.delivery announce when it differs from [announce]. Peer icons and
+         * display names are usually announced on the LXMF announce, so identity cards take icon
+         * and name from here; null when [announce] is already the LXMF representative or the
+         * identity has not announced LXMF.
+         */
+        val lxmfAnnounce: Announce? = null,
     ) : PeerSearchQueryState
 
     /** A 32-char hex input with no local announce. */

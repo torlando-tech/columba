@@ -103,12 +103,17 @@ class NewCallViewModelTest {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns announce
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -139,6 +144,7 @@ class NewCallViewModelTest {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
             every { announceRepository.getAnnounceFlowByAspect(identityHash, "lxst.telephony") } returns
                 emptyFlow<Announce>()
@@ -150,10 +156,42 @@ class NewCallViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
             coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) }
+        }
+
+    @Test
+    fun `identity resolution pulls the lxmf delivery announce for presentation`() =
+        runTest {
+            val derivedHash = telephonyDestination(identityHash)
+            val telephonyAnnounce = announce(derivedHash)
+            val lxmfAnnounce =
+                announce("11223344556677889900aabbccddeeff", peerName = "Torlando - Columba", aspect = "lxmf.delivery")
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns telephonyAnnounce
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns lxmfAnnounce
+
+            viewModel.onQueryChange(identityHash)
+            advanceUntilIdle()
+
+            assertEquals(
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = telephonyAnnounce,
+                    identityHash = identityHash,
+                    lxmfAnnounce = lxmfAnnounce,
+                ),
+                viewModel.uiState.value.queryState,
+            )
+            coVerify { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") }
         }
 
     @Test

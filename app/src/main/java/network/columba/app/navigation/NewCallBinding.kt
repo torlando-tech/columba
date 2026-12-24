@@ -7,7 +7,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import network.columba.app.ui.R
-import network.columba.app.ui.components.RecentCallChips
+import network.columba.app.ui.components.RecentCallRows
 import network.columba.app.ui.screens.PeerSearchScreen
 import network.columba.app.ui.screens.PeerSearchStrings
 import network.columba.app.viewmodel.NewCallPickerViewModel
@@ -59,7 +59,7 @@ internal fun NewCallBinding(navController: NavHostController) {
         // call-aware yet, so New Call omits the action.
         onScanQrClick = null,
         recentsSlot = {
-            RecentCallChips(
+            RecentCallRows(
                 destinations = recentDestinations,
                 onSelect = { recent -> viewModel.onQueryChange(recent.hash) },
             )

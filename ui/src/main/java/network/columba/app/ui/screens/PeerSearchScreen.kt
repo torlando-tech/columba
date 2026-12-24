@@ -50,9 +50,10 @@ import java.util.Locale
 
 /**
  * Shared peer-search screen behind "New message" and "New call": a smart field
- * resolving names and 32-char hex hashes, with recents above it and a bounded
- * network search as the fallback. [recentsSlot] renders flow-specific recents
- * (empty by default); [onScanQrClick] is null when the flow has no QR action;
+ * resolving names and 32-char hex hashes, with flow-specific recents below it
+ * (hidden while the field has a query) and a bounded network search as the
+ * fallback. [recentsSlot] renders the recents (empty by default);
+ * [onScanQrClick] is null when the flow has no QR action;
  * [onMatchSelected] intercepts name-match taps (the call flow confirms instead
  * of navigating); [onCallAnyway] adds the not-found card's call-anyway action.
  */
@@ -121,8 +122,6 @@ fun PeerSearchScreen(
                     .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            recentsSlot()
-
             OutlinedTextField(
                 value = uiState.query,
                 onValueChange = onQueryChange,
@@ -148,6 +147,12 @@ fun PeerSearchScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // Recents sit below the field and vanish once the query is non-empty,
+            // so typing reveals results without the redial list competing.
+            if (uiState.query.isEmpty()) {
+                recentsSlot()
             }
 
             when (val state = queryState) {
@@ -189,6 +194,8 @@ fun PeerSearchScreen(
                     PeerSearchResolvedCard(
                         kind = state.kind,
                         announce = state.announce,
+                        identityHash = state.identityHash,
+                        lxmfAnnounce = state.lxmfAnnounce,
                         strings = strings,
                         onPrimaryAction = { onPeerSelected(state.announce) },
                     )
@@ -286,6 +293,32 @@ private fun PeerSearchPreviewRow(
     announce: Announce,
     onClick: () -> Unit,
 ) {
+    PeerSearchResultRow(
+        iconName = announce.iconName,
+        iconForegroundColor = announce.iconForegroundColor,
+        iconBackgroundColor = announce.iconBackgroundColor,
+        fallbackHash = announce.publicKey,
+        title = announce.peerName.ifBlank { announce.destinationHash.take(8) },
+        subtitle = announceSubtitle(announce),
+        onClick = onClick,
+    )
+}
+
+/**
+ * Result-styled row shared by peer-search matches and the New Call recents:
+ * an identicon-backed avatar, a one-line name, an optional hash/time subtitle
+ * and a trailing chevron, so both lists read alike.
+ */
+@Composable
+internal fun PeerSearchResultRow(
+    iconName: String?,
+    iconForegroundColor: String?,
+    iconBackgroundColor: String?,
+    fallbackHash: ByteArray,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+) {
     Row(
         modifier =
             Modifier
@@ -296,24 +329,26 @@ private fun PeerSearchPreviewRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ProfileIcon(
-            iconName = announce.iconName,
-            foregroundColor = announce.iconForegroundColor,
-            backgroundColor = announce.iconBackgroundColor,
+            iconName = iconName,
+            foregroundColor = iconForegroundColor,
+            backgroundColor = iconBackgroundColor,
             size = 40.dp,
-            fallbackHash = announce.publicKey,
+            fallbackHash = fallbackHash,
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = announce.peerName.ifBlank { announce.destinationHash.take(8) },
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = announceSubtitle(announce),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -324,9 +359,12 @@ private fun PeerSearchPreviewRow(
 }
 
 @Composable
-private fun announceSubtitle(announce: Announce): String {
+private fun announceSubtitle(
+    announce: Announce,
+    hashOverride: String? = null,
+): String {
     val context = LocalContext.current
-    val hash = announce.destinationHash.take(8)
+    val hash = (hashOverride ?: announce.destinationHash).take(8)
     return if (announce.lastSeenTimestamp > 0L) {
         "$hash… · ${formatTimeSince(context, announce.lastSeenTimestamp)}"
     } else {
@@ -370,9 +408,18 @@ private fun PeerSearchReachabilityHelp(
 private fun PeerSearchResolvedCard(
     kind: PeerSearchHashKind,
     announce: Announce,
+    identityHash: String?,
+    lxmfAnnounce: Announce?,
     strings: PeerSearchStrings,
     onPrimaryAction: () -> Unit,
 ) {
+    val isIdentity = kind == PeerSearchHashKind.IDENTITY_HASH
+    // Identity cards present the identity's LXMF announce — peer icons and display names are
+    // usually announced there — falling back to the resolved announce's own icon triple.
+    val iconSource =
+        lxmfAnnounce
+            ?.takeIf { it.iconName != null && it.iconForegroundColor != null && it.iconBackgroundColor != null }
+            ?: announce
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -405,21 +452,26 @@ private fun PeerSearchResolvedCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ProfileIcon(
-                    iconName = announce.iconName,
-                    foregroundColor = announce.iconForegroundColor,
-                    backgroundColor = announce.iconBackgroundColor,
+                    iconName = iconSource.iconName,
+                    foregroundColor = iconSource.iconForegroundColor,
+                    backgroundColor = iconSource.iconBackgroundColor,
                     size = 56.dp,
-                    fallbackHash = announce.publicKey,
+                    fallbackHash =
+                        if (isIdentity && identityHash != null) {
+                            identityHash.callHistoryIdenticonBytes()
+                        } else {
+                            announce.publicKey
+                        },
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = resolvedPeerName(announce, strings),
+                        text = resolvedPeerName(lxmfAnnounce ?: announce, announce, identityHash, strings),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = announceSubtitle(announce),
+                        text = announceSubtitle(announce, hashOverride = if (isIdentity) identityHash else null),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -434,11 +486,20 @@ private fun PeerSearchResolvedCard(
 
 @Composable
 private fun resolvedPeerName(
+    presentation: Announce,
     announce: Announce,
+    identityHash: String?,
     strings: PeerSearchStrings,
 ): String {
-    if (announce.peerName.isNotBlank()) return announce.peerName
-    val excerpt = announce.destinationHash.take(8)
-    val fallbackFormat = strings.peerNameFallback ?: return excerpt
-    return stringResource(fallbackFormat, excerpt.uppercase(Locale.ROOT))
+    // Name priority: the LXMF representative first, then the resolved announce, then a hash
+    // excerpt — the identity hash for identity cards, so the card matches its badge and query.
+    val named = presentation.peerName.ifBlank { announce.peerName }
+    if (named.isNotBlank()) return named
+    val excerpt = (identityHash ?: announce.destinationHash).take(8)
+    val fallbackFormat = strings.peerNameFallback
+    return if (fallbackFormat != null) {
+        stringResource(fallbackFormat, excerpt.uppercase(Locale.ROOT))
+    } else {
+        excerpt
+    }
 }

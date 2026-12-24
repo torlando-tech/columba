@@ -320,12 +320,6 @@ fun ChatsScreen(
                             )
                         }
                     }
-                    IconButton(onClick = onNewMessageClick) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.new_message_title),
-                        )
-                    }
                     } else {
                         // New call button — manual destination entry (Voice subtab only)
                         IconButton(onClick = onNewCallClick) {
@@ -391,11 +385,12 @@ fun ChatsScreen(
             }
         },
     ) { paddingValues ->
-        if (effectiveSegment == ChatsSegment.VOICE) {
-            // The Scaffold FAB slot misplaces the FAB in this nested-nav
-            // layout (the Contacts FAB lands in the top bar too), so overlay
-            // it manually in the bottom corner, clear of the bottom bar.
-            Box(modifier = Modifier.fillMaxSize()) {
+        val isVoiceSegment = effectiveSegment == ChatsSegment.VOICE
+        // The Scaffold FAB slot misplaces the FAB in this nested-nav
+        // layout (the Contacts FAB lands in the top bar too), so overlay
+        // it manually in the bottom corner, clear of the bottom bar.
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (isVoiceSegment) {
                 VoiceHistoryContent(
                     state = voiceHistoryState,
                     onRecordClick = onRecordClick,
@@ -408,23 +403,7 @@ fun ChatsScreen(
                             .padding(paddingValues)
                             .consumeWindowInsets(paddingValues)
                 )
-                FloatingActionButton(
-                    onClick = onNewCallClick,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(paddingValues)
-                            // FAB clearance only: the NavHost inset ends at the
-                            // bottom bar's top edge.
-                            .padding(end = 16.dp, bottom = 16.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(R.string.new_call_title),
-                    )
-                }
-            }
-        } else {
+            } else {
         // Only show loading spinner when loading AND list is empty
         // This prevents flickering when data updates while content is displayed
         when {
@@ -629,6 +608,26 @@ fun ChatsScreen(
                 }
             }
         }
+        }
+
+            FloatingActionButton(
+                onClick = if (isVoiceSegment) onNewCallClick else onNewMessageClick,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(paddingValues)
+                        // FAB clearance only: the NavHost inset ends at the
+                        // bottom bar's top edge.
+                        .padding(end = 16.dp, bottom = 16.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription =
+                        stringResource(
+                            if (isVoiceSegment) R.string.new_call_title else R.string.new_message_title,
+                        ),
+                )
+            }
         }
 
         if (showClearCallHistoryDialog) {

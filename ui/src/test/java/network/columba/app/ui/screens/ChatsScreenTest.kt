@@ -1147,6 +1147,7 @@ class ChatsScreenTest {
             )
         }
 
+        composeTestRule.onAllNodesWithContentDescription(resText(R.string.new_message_title)).assertCountEquals(1)
         composeTestRule.onNodeWithContentDescription(resText(R.string.new_message_title)).assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription(resText(R.string.new_message_title)).performClick()
         fixture.churn(composeTestRule)

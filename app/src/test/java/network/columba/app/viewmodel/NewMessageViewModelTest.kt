@@ -138,7 +138,7 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_recordsOnlineTopLevelConnectedInterfaces`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns
                 listOf(
                     mapOf(
@@ -203,7 +203,7 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_marksConnectedInterfacesUnavailableWhenSnapshotFails`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } throws IllegalStateException("binder unavailable")
 
             viewModel.onQueryChange("golden")
@@ -219,7 +219,7 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_publishesResultBeforeInterfaceSnapshotCompletes`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
 
             viewModel.onQueryChange("golden")
@@ -240,10 +240,10 @@ class NewMessageViewModelTest {
     @Test
     fun `searchNetworkTimeout_publishesFailureBeforeInterfaceSnapshotCompletes`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } coAnswers { awaitCancellation() }
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns emptyFlow<Announce>()
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
 
             viewModel.onQueryChange(destinationHash)
@@ -267,7 +267,7 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_refreshesConnectedInterfacesWhenInterfaceStatusChanges`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             val snapshots =
                 mutableListOf(
                     listOf(
@@ -310,7 +310,7 @@ class NewMessageViewModelTest {
     fun `resolvedResults_doNotRefreshConnectedInterfacesOnStatusChanges`() =
         runTest {
             val expected = listOf(announce("01".repeat(16), "Peer"))
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns
                 flowOf(expected)
 
             viewModel.onQueryChange("golden")
@@ -329,8 +329,8 @@ class NewMessageViewModelTest {
     @Test
     fun `hexNoMatch_recordsConnectedInterfaces`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns
                 listOf(
                     mapOf(

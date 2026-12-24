@@ -11,6 +11,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -58,9 +60,9 @@ class NewCallViewModelTest {
         rnsCore = mockk()
         transportAdmin =
             mockk {
-                every { interfaceStatusFlow } returns emptyFlow()
-                every { interfaceStatusSnapshotFlow } returns emptyFlow()
-                every { interfaceStatusChanged } returns emptyFlow()
+                every { interfaceStatusFlow } returns MutableSharedFlow<String>().asSharedFlow()
+                every { interfaceStatusSnapshotFlow } returns MutableSharedFlow<String>().asSharedFlow()
+                every { interfaceStatusChanged } returns MutableSharedFlow<Unit>().asSharedFlow()
             }
         coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns emptyList()
         viewModel = NewCallViewModel(announceRepository, rnsCore, transportAdmin)
@@ -298,6 +300,5 @@ class NewCallViewModelTest {
         aspect = aspect,
     )
 
-    private fun telephonyDestination(identityHashHex: String): String =
-        LxstDestination.telephonyDestinationHashFromNormalizedIdentity(identityHashHex)
+    private fun telephonyDestination(identityHashHex: String): String = LxstDestination.telephonyDestinationHashFromNormalizedIdentity(identityHashHex)
 }

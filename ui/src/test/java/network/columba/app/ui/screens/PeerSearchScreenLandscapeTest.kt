@@ -87,5 +87,8 @@ class PeerSearchScreenLandscapeTest {
         harness.release()
     }
 
-    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+    private fun resText(
+        id: Int,
+        vararg args: Any,
+    ): String = ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 }

@@ -15,10 +15,10 @@ import androidx.test.core.app.ApplicationProvider
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.R
-import network.columba.app.viewmodel.NewMessageConnectedInterface
-import network.columba.app.viewmodel.NewMessageHashKind
-import network.columba.app.viewmodel.NewMessageQueryState
-import network.columba.app.viewmodel.NewMessageUiState
+import network.columba.app.viewmodel.PeerSearchConnectedInterface
+import network.columba.app.viewmodel.PeerSearchHashKind
+import network.columba.app.viewmodel.PeerSearchQueryState
+import network.columba.app.viewmodel.PeerSearchUiState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class NewMessageScreenTest {
+class PeerSearchScreenTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -56,42 +56,42 @@ class NewMessageScreenTest {
 
     @Test
     fun backArrow_firesOnBackClickOnceAndNothingElse() {
-        val calls = renderAndRecord(NewMessageUiState())
+        val calls = renderAndRecord(PeerSearchUiState())
         composeRule.onNodeWithContentDescription(resText(R.string.back)).performClick()
         assertCalls(listOf(Callback.Back), calls)
     }
 
     @Test
     fun qrAction_firesOnScanQrClickOnceAndNothingElse() {
-        val calls = renderAndRecord(NewMessageUiState())
+        val calls = renderAndRecord(PeerSearchUiState())
         composeRule.onNodeWithContentDescription(resText(R.string.chats_qr_code)).performClick()
         assertCalls(listOf(Callback.ScanQr), calls)
     }
 
     @Test
     fun typing_firesOnQueryChangeWithExactText() {
-        val calls = renderAndRecord(NewMessageUiState())
+        val calls = renderAndRecord(PeerSearchUiState())
         composeRule.onNode(hasSetTextAction()).performTextReplacement(TYPED_QUERY)
         assertCalls(listOf(Callback.QueryChanged(TYPED_QUERY)), calls)
     }
 
     @Test
     fun clearIcon_firesOnQueryChangeWithEmptyText() {
-        val calls = renderAndRecord(NewMessageUiState(query = TYPED_QUERY))
+        val calls = renderAndRecord(PeerSearchUiState(query = TYPED_QUERY))
         composeRule.onNodeWithContentDescription(resText(R.string.search_app_bar_clear_search)).performClick()
         assertCalls(listOf(Callback.QueryChanged("")), calls)
     }
 
     @Test
     fun firstPreviewRow_selectsTheFirstRowNotTheSecond() {
-        val calls = renderAndRecord(NewMessageUiState(query = "peer", queryState = NewMessageQueryState.NameMatches(listOf(firstPeer, secondPeer))))
+        val calls = renderAndRecord(PeerSearchUiState(query = "peer", queryState = PeerSearchQueryState.NameMatches(listOf(firstPeer, secondPeer))))
         composeRule.onNodeWithText(firstPeer.peerName).performClick()
         assertCalls(listOf(Callback.PeerSelected(firstPeer)), calls)
     }
 
     @Test
     fun secondPreviewRow_selectsExactlyThatRow() {
-        val calls = renderAndRecord(NewMessageUiState(query = "peer", queryState = NewMessageQueryState.NameMatches(listOf(firstPeer, secondPeer))))
+        val calls = renderAndRecord(PeerSearchUiState(query = "peer", queryState = PeerSearchQueryState.NameMatches(listOf(firstPeer, secondPeer))))
         composeRule.onNodeWithText(secondPeer.peerName).performClick()
         assertCalls(listOf(Callback.PeerSelected(secondPeer)), calls)
     }
@@ -100,9 +100,9 @@ class NewMessageScreenTest {
     fun resolvedCard_startConversationFiresPeerSelectedWithExactAnnounce() {
         val calls =
             renderAndRecord(
-                NewMessageUiState(
+                PeerSearchUiState(
                     query = firstPeer.destinationHash,
-                    queryState = NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, firstPeer),
+                    queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, firstPeer),
                 ),
             )
         composeRule.onNodeWithText(resText(R.string.new_message_start_conversation)).performClick()
@@ -113,9 +113,9 @@ class NewMessageScreenTest {
     fun hashNotFound_searchNetworkFiresOnSearchNetworkWithHash() {
         val calls =
             renderAndRecord(
-                NewMessageUiState(
+                PeerSearchUiState(
                     query = UNKNOWN_HASH,
-                    queryState = NewMessageQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
+                    queryState = PeerSearchQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
                 ),
             )
         composeRule.onNodeWithText(resText(R.string.new_message_search_network)).performClick()
@@ -126,9 +126,9 @@ class NewMessageScreenTest {
     fun networkFailed_tryAgainFiresOnSearchNetworkWithHash() {
         val calls =
             renderAndRecord(
-                NewMessageUiState(
+                PeerSearchUiState(
                     query = UNKNOWN_HASH,
-                    queryState = NewMessageQueryState.NetworkRequestFailed(UNKNOWN_HASH, "Path request failed: no route"),
+                    queryState = PeerSearchQueryState.NetworkRequestFailed(UNKNOWN_HASH, "Path request failed: no route"),
                 ),
             )
         composeRule.onNodeWithText(resText(R.string.new_message_try_again)).performClick()
@@ -137,7 +137,7 @@ class NewMessageScreenTest {
 
     @Test
     fun idle_showsFieldAndHintWithoutRows() {
-        renderAndRecord(NewMessageUiState())
+        renderAndRecord(PeerSearchUiState())
         composeRule.onNodeWithText(resText(R.string.new_message_field_placeholder)).assertIsDisplayed()
         composeRule.onNodeWithText(resText(R.string.new_message_field_hint)).assertIsDisplayed()
         composeRule.onNodeWithText(firstPeer.peerName).assertDoesNotExist()
@@ -145,7 +145,7 @@ class NewMessageScreenTest {
 
     @Test
     fun emptyNameMatches_showsNoResultsStateAndClearActionFiresOnQueryChange() {
-        val calls = renderAndRecord(NewMessageUiState(query = "golden", queryState = NewMessageQueryState.NameMatches(emptyList())))
+        val calls = renderAndRecord(PeerSearchUiState(query = "golden", queryState = PeerSearchQueryState.NameMatches(emptyList())))
         composeRule.onNodeWithText(resText(R.string.new_message_no_announces)).assertIsDisplayed()
         composeRule.onNodeWithText(resText(R.string.search_no_results_clear)).performClick()
         assertCalls(listOf(Callback.QueryChanged("")), calls)
@@ -153,7 +153,7 @@ class NewMessageScreenTest {
 
     @Test
     fun idle_omitsReachabilityHelpAndConnectedInterfaces() {
-        renderAndRecord(NewMessageUiState(connectedInterfaces = CONNECTED_INTERFACES))
+        renderAndRecord(PeerSearchUiState(connectedInterfaces = CONNECTED_INTERFACES))
         composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertDoesNotExist()
         composeRule.onNodeWithText(resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL)).assertDoesNotExist()
     }
@@ -162,9 +162,9 @@ class NewMessageScreenTest {
     fun emptyNameMatches_showsReachabilityHelpAndConnectedInterfaces() {
         val calls =
             renderAndRecord(
-                NewMessageUiState(
+                PeerSearchUiState(
                     query = "golden",
-                    queryState = NewMessageQueryState.NameMatches(emptyList()),
+                    queryState = PeerSearchQueryState.NameMatches(emptyList()),
                     connectedInterfaces = CONNECTED_INTERFACES,
                 ),
             )
@@ -176,9 +176,9 @@ class NewMessageScreenTest {
     @Test
     fun emptyNameMatches_withoutConnectedInterfaces_showsNoConnectedMessage() {
         renderAndRecord(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = "golden",
-                queryState = NewMessageQueryState.NameMatches(emptyList()),
+                queryState = PeerSearchQueryState.NameMatches(emptyList()),
                 connectedInterfaces = emptyList(),
             ),
         )
@@ -190,9 +190,9 @@ class NewMessageScreenTest {
     @Test
     fun emptyNameMatches_withUnavailableConnectedInterfaces_showsUnavailableMessage() {
         renderAndRecord(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = "golden",
-                queryState = NewMessageQueryState.NameMatches(emptyList()),
+                queryState = PeerSearchQueryState.NameMatches(emptyList()),
                 connectedInterfaces = null,
             ),
         )
@@ -204,10 +204,10 @@ class NewMessageScreenTest {
     @Test
     fun hashNotFound_showsReachabilityHelpAndConnectedInterfaces() {
         renderAndRecord(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = UNKNOWN_HASH,
-                queryState = NewMessageQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
-                connectedInterfaces = listOf(NewMessageConnectedInterface("Local", "AutoInterface")),
+                queryState = PeerSearchQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
+                connectedInterfaces = listOf(PeerSearchConnectedInterface("Local", "AutoInterface")),
             ),
         )
         composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertExists()
@@ -220,9 +220,9 @@ class NewMessageScreenTest {
     @Test
     fun networkFailed_showsReachabilityHelpAndNoConnectedMessage() {
         renderAndRecord(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = UNKNOWN_HASH,
-                queryState = NewMessageQueryState.NetworkRequestFailed(UNKNOWN_HASH, "Path request failed: no route"),
+                queryState = PeerSearchQueryState.NetworkRequestFailed(UNKNOWN_HASH, "Path request failed: no route"),
                 connectedInterfaces = emptyList(),
             ),
         )
@@ -233,9 +233,9 @@ class NewMessageScreenTest {
     @Test
     fun nameMatchesWithRows_omitReachabilityHelpAndConnectedInterfaces() {
         renderAndRecord(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = "peer",
-                queryState = NewMessageQueryState.NameMatches(listOf(firstPeer)),
+                queryState = PeerSearchQueryState.NameMatches(listOf(firstPeer)),
                 connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
@@ -246,9 +246,9 @@ class NewMessageScreenTest {
     @Test
     fun networkRequesting_showsProgressIndicatorAndSearchingText() {
         renderAndRecord(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = UNKNOWN_HASH,
-                queryState = NewMessageQueryState.NetworkRequesting,
+                queryState = PeerSearchQueryState.NetworkRequesting,
             ),
         )
         composeRule.onNodeWithText(resText(R.string.new_message_searching_network)).assertIsDisplayed()
@@ -256,12 +256,13 @@ class NewMessageScreenTest {
         composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertDoesNotExist()
     }
 
-    private fun renderAndRecord(uiState: NewMessageUiState): MutableList<Callback> {
+    private fun renderAndRecord(uiState: PeerSearchUiState): MutableList<Callback> {
         val calls = mutableListOf<Callback>()
         composeRule.setContent {
             MaterialTheme {
-                NewMessageScreen(
+                PeerSearchScreen(
                     uiState = uiState,
+                    strings = PEER_SEARCH_MESSAGE_STRINGS,
                     onBackClick = { calls += Callback.Back },
                     onQueryChange = { calls += Callback.QueryChanged(it) },
                     onPeerSelected = { calls += Callback.PeerSelected(it) },
@@ -295,11 +296,11 @@ class NewMessageScreenTest {
 
         val CONNECTED_INTERFACES =
             listOf(
-                NewMessageConnectedInterface("Local", "AutoInterface"),
-                NewMessageConnectedInterface("Pixel", "AndroidBLEInterface"),
-                NewMessageConnectedInterface("Radio", "ColumbaRNodeInterface"),
-                NewMessageConnectedInterface("Home", "TCPClientInterface"),
-                NewMessageConnectedInterface("Core", "BackboneInterface"),
+                PeerSearchConnectedInterface("Local", "AutoInterface"),
+                PeerSearchConnectedInterface("Pixel", "AndroidBLEInterface"),
+                PeerSearchConnectedInterface("Radio", "ColumbaRNodeInterface"),
+                PeerSearchConnectedInterface("Home", "TCPClientInterface"),
+                PeerSearchConnectedInterface("Core", "BackboneInterface"),
             )
 
         val firstPeer =

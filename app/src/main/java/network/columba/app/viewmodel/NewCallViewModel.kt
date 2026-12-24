@@ -3,144 +3,54 @@ package network.columba.app.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.CallHistoryRepository
 import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
 import javax.inject.Inject
 
-
 /**
- * Backing state for the "New call" destination-entry screens.
- *
- * Takes a raw hash string, either uses it directly (LXST destination mode) or
- * derives the `lxst.telephony` destination from an identity hash, then looks
- * the destination up in the local announce database. When no local announce
- * exists the UI offers a "Search Network" action that dispatches a Reticulum path
- * request and waits (bounded) for the announce to land.
+ * Backs the "New call" unified field: name type-ahead plus direct hex-hash resolution,
+ * run by the shared [PeerSearchEngine] against the LXST telephony aspect.
  */
 @HiltViewModel
 class NewCallViewModel
     @Inject
     constructor(
-        private val announceRepository: AnnounceRepository,
-        private val rnsCore: RnsCore,
+        announceRepository: AnnounceRepository,
+        rnsCore: RnsCore,
+        transportAdmin: RnsTransportAdmin,
     ) : ViewModel() {
-        private val _state = MutableStateFlow<NewCallLookupState>(NewCallLookupState.Idle)
-        val state: StateFlow<NewCallLookupState> = _state.asStateFlow()
+        private val engine =
+            PeerSearchEngine(
+                viewModelScope,
+                announceRepository,
+                rnsCore,
+                transportAdmin,
+                PeerSearchTarget.LXST_TELEPHONY,
+            )
 
-        /** In-flight lookup; cancelled when a newer submit or search supersedes it. */
-        private var activeJob: Job? = null
+        val uiState: StateFlow<PeerSearchUiState> = engine.uiState
 
-        /**
-         * Validate the raw input for [mode] and search the local announce database
-         * for an announce whose destination hash matches the resolved
-         * lxst.telephony destination.
-         */
-        fun submit(
-            rawHash: String,
-            mode: NewCallInputMode,
-        ) {
-            // Supersede any in-flight lookup/search first: an invalid new
-            // submission must not leave an older job alive to overwrite the
-            // error state when it completes.
-            activeJob?.cancel()
+        fun onQueryChange(query: String) = engine.onQueryChange(query)
 
-            val normalized = LxstDestination.normalizeHash(rawHash)
-            if (normalized == null) {
-                _state.value =
-                    NewCallLookupState.InvalidInput(
-                        if (mode == NewCallInputMode.LXST_DESTINATION_HASH) {
-                            NewCallInvalidReason.INVALID_DESTINATION_HASH
-                        } else {
-                            NewCallInvalidReason.INVALID_IDENTITY_HASH
-                        },
-                    )
-                return
-            }
-
-            val telephonyHash: String =
-                when (mode) {
-                    NewCallInputMode.LXST_DESTINATION_HASH -> normalized
-                    NewCallInputMode.IDENTITY_HASH ->
-                        LxstDestination.telephonyDestinationHashFromNormalizedIdentity(normalized)
-                }
-
-            activeJob?.cancel()
-            _state.value = NewCallLookupState.Searching
-            activeJob = viewModelScope.launch {
-                val announce = announceRepository.getAnnounce(telephonyHash)
-                _state.value = NewCallLookupState.Resolved(telephonyHash, announce)
-            }
-        }
-
-        /**
-         * Dispatch a path request for the resolved destination and wait (bounded)
-         * for the announce to land on the announce stream before resolving.
-         */
-        fun searchNetwork(telephonyDestinationHash: String) {
-            activeJob?.cancel()
-            _state.value = NewCallLookupState.RequestingNetwork(telephonyDestinationHash)
-            activeJob = viewModelScope.launch {
-                val telephonyBytes = LxstDestination.hexToBytes(telephonyDestinationHash)
-                rnsCore
-                    .requestPath(telephonyBytes)
-                    .onSuccess {
-                        // request_path only dispatches the request; the announce that makes the
-                        // destination callable (identity + hop info) can land seconds later on the
-                        // announce stream. Wait for it, bounded, then resolve with whatever the
-                        // local database has.
-                        val announce =
-                            withTimeoutOrNull(ANNOUNCE_WAIT_MS) {
-                                announceRepository
-                                    .getAnnounceFlow(telephonyDestinationHash)
-                                    .filterNotNull()
-                                    .firstOrNull()
-                            } ?: announceRepository.getAnnounce(telephonyDestinationHash)
-                        _state.value = NewCallLookupState.Resolved(telephonyDestinationHash, announce)
-                    }.onFailure { error ->
-                        // ClientRnsCore.requestPath converts cancellation into a
-                        // failed Result; a superseded job must not publish its
-                        // error over the newer lookup's state.
-                        if (isActive) {
-                            _state.value =
-                                NewCallLookupState.NetworkRequestFailed(
-                                    telephonyDestinationHash,
-                                    error.message,
-                                )
-                        }
-                    }
-            }
-        }
-
-        private companion object {
-            /** Upper bound on waiting for an announce to land after dispatching a path request. */
-            const val ANNOUNCE_WAIT_MS = 20_000L
-        }
+        fun searchNetwork(hash: String) = engine.searchNetwork(hash)
     }
 
 /**
- * Backs the "New call" mode picker: surfaces the most recently called
+ * Backs the "New call" recents: surfaces the most recently called
  * destinations so redialing does not require re-entering a hash.
  *
  * Note the history column `remoteIdentityHash` carries the dialed
  * destination hash for outgoing attempts (lxmf.delivery when dialed from a
  * contact, lxst.telephony from the new-call flow) but the caller's identity
- * hash for incoming ones, so the chip's input [NewCallRecentDestination.mode]
- * is derived from the record direction, and rows are deduplicated per peer by
- * mapping derivable destination hashes back to the incoming identity.
+ * hash for incoming ones, so rows are deduplicated per peer by mapping
+ * derivable destination hashes back to the incoming identity.
  */
 @HiltViewModel
 class NewCallPickerViewModel
@@ -187,12 +97,6 @@ class NewCallPickerViewModel
                                 }
                             NewCallRecentDestination(
                                 hash = newest.remoteIdentityHash,
-                                mode =
-                                    if (newest.direction.equals("OUTGOING", ignoreCase = true)) {
-                                        NewCallInputMode.LXST_DESTINATION_HASH
-                                    } else {
-                                        NewCallInputMode.IDENTITY_HASH
-                                    },
                                 label =
                                     newest.displayName
                                         ?: newest.peerDisplayNameSnapshot

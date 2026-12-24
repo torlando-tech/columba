@@ -42,20 +42,28 @@ import network.columba.app.ui.R
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.SearchNoResultsState
 import network.columba.app.util.formatTimeSince
-import network.columba.app.viewmodel.NewMessageConnectedInterface
-import network.columba.app.viewmodel.NewMessageHashKind
-import network.columba.app.viewmodel.NewMessageQueryState
-import network.columba.app.viewmodel.NewMessageUiState
+import network.columba.app.viewmodel.PeerSearchConnectedInterface
+import network.columba.app.viewmodel.PeerSearchHashKind
+import network.columba.app.viewmodel.PeerSearchQueryState
+import network.columba.app.viewmodel.PeerSearchUiState
 
+/**
+ * Shared peer-search screen behind "New message" and "New call": a smart field
+ * resolving names and 32-char hex hashes, with recents above it and a bounded
+ * network search as the fallback. [recentsSlot] renders flow-specific recents
+ * (empty by default); [onScanQrClick] is null when the flow has no QR action.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewMessageScreen(
-    uiState: NewMessageUiState,
+fun PeerSearchScreen(
+    uiState: PeerSearchUiState,
+    strings: PeerSearchStrings,
     onBackClick: () -> Unit,
     onQueryChange: (String) -> Unit,
     onPeerSelected: (Announce) -> Unit,
     onSearchNetwork: (String) -> Unit,
-    onScanQrClick: () -> Unit,
+    onScanQrClick: (() -> Unit)? = null,
+    recentsSlot: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -64,7 +72,7 @@ fun NewMessageScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = stringResource(R.string.new_message_title),
+                        text = stringResource(strings.title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -78,11 +86,13 @@ fun NewMessageScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onScanQrClick) {
-                        Icon(
-                            imageVector = Icons.Default.QrCode2,
-                            contentDescription = stringResource(R.string.chats_qr_code),
-                        )
+                    onScanQrClick?.let { onScanQr ->
+                        IconButton(onClick = onScanQr) {
+                            Icon(
+                                imageVector = Icons.Default.QrCode2,
+                                contentDescription = stringResource(R.string.chats_qr_code),
+                            )
+                        }
                     }
                 },
                 colors =
@@ -96,7 +106,7 @@ fun NewMessageScreen(
         },
     ) { paddingValues ->
         val queryState = uiState.queryState
-        val isNoMatches = queryState is NewMessageQueryState.NameMatches && queryState.announces.isEmpty()
+        val isNoMatches = queryState is PeerSearchQueryState.NameMatches && queryState.announces.isEmpty()
         Column(
             modifier =
                 Modifier
@@ -106,11 +116,13 @@ fun NewMessageScreen(
                     .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            recentsSlot()
+
             OutlinedTextField(
                 value = uiState.query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.new_message_field_placeholder)) },
+                placeholder = { Text(stringResource(strings.fieldPlaceholder)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (uiState.query.isNotEmpty()) {
@@ -125,40 +137,41 @@ fun NewMessageScreen(
                 singleLine = true,
             )
 
-            if (queryState is NewMessageQueryState.Idle) {
+            if (queryState is PeerSearchQueryState.Idle) {
                 Text(
-                    text = stringResource(R.string.new_message_field_hint),
+                    text = stringResource(strings.fieldHint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
             when (val state = queryState) {
-                NewMessageQueryState.Idle -> Unit
+                PeerSearchQueryState.Idle -> Unit
 
-                is NewMessageQueryState.NameMatches -> {
+                is PeerSearchQueryState.NameMatches -> {
                     if (state.announces.isEmpty()) {
                         SearchNoResultsState(
-                            titleRes = R.string.new_message_no_announces,
+                            titleRes = strings.noMatchesTitle,
                             query = uiState.query,
                             onClearSearch = { onQueryChange("") },
                             modifier = Modifier.weight(1f),
                             footer = {
-                                NewMessageReachabilityHelp(
+                                PeerSearchReachabilityHelp(
                                     connectedInterfaces = uiState.connectedInterfaces,
+                                    strings = strings,
                                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
                                 )
                             },
                         )
                     } else {
                         Text(
-                            text = stringResource(R.string.new_message_announces_matches, state.announces.size),
+                            text = stringResource(strings.matchesLabel, state.announces.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             state.announces.forEach { announce ->
-                                NewMessagePreviewRow(
+                                PeerSearchPreviewRow(
                                     announce = announce,
                                     onClick = { onPeerSelected(announce) },
                                 )
@@ -167,15 +180,16 @@ fun NewMessageScreen(
                     }
                 }
 
-                is NewMessageQueryState.HashResolved -> {
-                    NewMessageResolvedCard(
+                is PeerSearchQueryState.HashResolved -> {
+                    PeerSearchResolvedCard(
                         kind = state.kind,
                         announce = state.announce,
-                        onStartConversation = { onPeerSelected(state.announce) },
+                        strings = strings,
+                        onPrimaryAction = { onPeerSelected(state.announce) },
                     )
                 }
 
-                is NewMessageQueryState.HashNotFound -> {
+                is PeerSearchQueryState.HashNotFound -> {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -185,10 +199,10 @@ fun NewMessageScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(stringResource(R.string.new_message_not_found))
+                            Text(stringResource(strings.notFoundTitle))
                             if (state.networkSearched) {
                                 Text(
-                                    text = stringResource(R.string.new_message_not_found_network),
+                                    text = stringResource(strings.notFoundAfterNetwork),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -197,24 +211,27 @@ fun NewMessageScreen(
                                 onClick = { onSearchNetwork(state.hash) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(stringResource(R.string.new_message_search_network))
+                                Text(stringResource(strings.searchNetwork))
                             }
                         }
                     }
-                    NewMessageReachabilityHelp(connectedInterfaces = uiState.connectedInterfaces)
+                    PeerSearchReachabilityHelp(
+                        connectedInterfaces = uiState.connectedInterfaces,
+                        strings = strings,
+                    )
                 }
 
-                NewMessageQueryState.NetworkRequesting -> {
+                PeerSearchQueryState.NetworkRequesting -> {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.new_message_searching_network))
+                        Text(stringResource(strings.searchingNetwork))
                     }
                 }
 
-                is NewMessageQueryState.NetworkRequestFailed -> {
+                is PeerSearchQueryState.NetworkRequestFailed -> {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -224,7 +241,7 @@ fun NewMessageScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(stringResource(R.string.new_message_network_failed))
+                            Text(stringResource(strings.networkFailedTitle))
                             state.message?.let {
                                 Text(
                                     text = it,
@@ -236,11 +253,14 @@ fun NewMessageScreen(
                                 onClick = { onSearchNetwork(state.hash) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(stringResource(R.string.new_message_try_again))
+                                Text(stringResource(strings.tryAgain))
                             }
                         }
                     }
-                    NewMessageReachabilityHelp(connectedInterfaces = uiState.connectedInterfaces)
+                    PeerSearchReachabilityHelp(
+                        connectedInterfaces = uiState.connectedInterfaces,
+                        strings = strings,
+                    )
                 }
             }
         }
@@ -248,7 +268,7 @@ fun NewMessageScreen(
 }
 
 @Composable
-private fun NewMessagePreviewRow(
+private fun PeerSearchPreviewRow(
     announce: Announce,
     onClick: () -> Unit,
 ) {
@@ -301,17 +321,18 @@ private fun announceSubtitle(announce: Announce): String {
 }
 
 @Composable
-private fun NewMessageReachabilityHelp(
-    connectedInterfaces: List<NewMessageConnectedInterface>?,
+private fun PeerSearchReachabilityHelp(
+    connectedInterfaces: List<PeerSearchConnectedInterface>?,
+    strings: PeerSearchStrings,
     modifier: Modifier = Modifier,
 ) {
     val connectedText =
         when {
-            connectedInterfaces == null -> stringResource(R.string.new_message_connected_interfaces_unavailable)
-            connectedInterfaces.isEmpty() -> stringResource(R.string.new_message_no_connected_interfaces)
+            connectedInterfaces == null -> stringResource(strings.connectedInterfacesUnavailable)
+            connectedInterfaces.isEmpty() -> stringResource(strings.noConnectedInterfaces)
             else -> {
                 val labels = connectedInterfaces.map { "${it.name} (${it.type})" }.distinct()
-                stringResource(R.string.new_message_connected_interfaces, labels.joinToString(", "))
+                stringResource(strings.connectedInterfaces, labels.joinToString(", "))
             }
         }
     Column(
@@ -319,7 +340,7 @@ private fun NewMessageReachabilityHelp(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = stringResource(R.string.new_message_reachability_help),
+            text = stringResource(strings.reachabilityHelp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -332,10 +353,11 @@ private fun NewMessageReachabilityHelp(
 }
 
 @Composable
-private fun NewMessageResolvedCard(
-    kind: NewMessageHashKind,
+private fun PeerSearchResolvedCard(
+    kind: PeerSearchHashKind,
     announce: Announce,
-    onStartConversation: () -> Unit,
+    strings: PeerSearchStrings,
+    onPrimaryAction: () -> Unit,
 ) {
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -353,10 +375,10 @@ private fun NewMessageResolvedCard(
                 Text(
                     text =
                         stringResource(
-                            if (kind == NewMessageHashKind.IDENTITY_HASH) {
-                                R.string.new_message_badge_identity
+                            if (kind == PeerSearchHashKind.IDENTITY_HASH) {
+                                strings.badgeIdentity
                             } else {
-                                R.string.new_message_badge_destination
+                                strings.badgeDestination
                             },
                         ),
                     style = MaterialTheme.typography.labelMedium,
@@ -389,8 +411,8 @@ private fun NewMessageResolvedCard(
                     )
                 }
             }
-            Button(onClick = onStartConversation, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.new_message_start_conversation))
+            Button(onClick = onPrimaryAction, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(strings.primaryAction))
             }
         }
     }

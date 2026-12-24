@@ -3,34 +3,34 @@ package network.columba.app.viewmodel
 import network.columba.app.data.repository.Announce
 
 /** Which lookup resolved a 32-char hex input. */
-enum class NewMessageHashKind {
+enum class PeerSearchHashKind {
     IDENTITY_HASH,
     DESTINATION_HASH,
 }
 
 /** What the smart field currently resolves to. */
-sealed interface NewMessageQueryState {
-    data object Idle : NewMessageQueryState
+sealed interface PeerSearchQueryState {
+    data object Idle : PeerSearchQueryState
 
     /** Type-ahead preview rows for a name query; empty list means no matches. */
     data class NameMatches(
         val announces: List<Announce>,
-    ) : NewMessageQueryState
+    ) : PeerSearchQueryState
 
     /** A 32-char hex input resolved against the local announce database. */
     data class HashResolved(
-        val kind: NewMessageHashKind,
+        val kind: PeerSearchHashKind,
         val announce: Announce,
-    ) : NewMessageQueryState
+    ) : PeerSearchQueryState
 
     /** A 32-char hex input with no local announce. */
     data class HashNotFound(
         val hash: String,
         val networkSearched: Boolean,
-    ) : NewMessageQueryState
+    ) : PeerSearchQueryState
 
     /** Bounded network path request in flight. */
-    data object NetworkRequesting : NewMessageQueryState
+    data object NetworkRequesting : PeerSearchQueryState
 
     /**
      * Network path request failed.
@@ -40,18 +40,18 @@ sealed interface NewMessageQueryState {
     data class NetworkRequestFailed(
         val hash: String,
         val message: String?,
-    ) : NewMessageQueryState
+    ) : PeerSearchQueryState
 }
 
 /** A connected transport interface reported by Reticulum. */
-data class NewMessageConnectedInterface(
+data class PeerSearchConnectedInterface(
     val name: String,
     val type: String,
 )
 
-/** Rendering state of the New message screen; connected interfaces are null when unavailable. */
-data class NewMessageUiState(
+/** Rendering state of the peer-search screen (New message / New call); connected interfaces are null when unavailable. */
+data class PeerSearchUiState(
     val query: String = "",
-    val queryState: NewMessageQueryState = NewMessageQueryState.Idle,
-    val connectedInterfaces: List<NewMessageConnectedInterface>? = null,
+    val queryState: PeerSearchQueryState = PeerSearchQueryState.Idle,
+    val connectedInterfaces: List<PeerSearchConnectedInterface>? = null,
 )

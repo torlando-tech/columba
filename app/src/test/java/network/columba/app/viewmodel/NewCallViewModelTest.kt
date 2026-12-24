@@ -3,35 +3,39 @@
 package network.columba.app.viewmodel
 
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
-import app.cash.turbine.test
+import androidx.lifecycle.viewModelScope
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
+/**
+ * Verifies the call flow drives the shared [PeerSearchEngine] against the LXST
+ * telephony aspect: destination-first resolution, identity derivation, the
+ * bounded network race, and telephony-only name type-ahead. The engine state
+ * machine itself is covered by NewMessageViewModelTest through the same
+ * pipeline.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NewCallViewModelTest {
     @get:Rule
@@ -40,6 +44,7 @@ class NewCallViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var announceRepository: AnnounceRepository
     private lateinit var rnsCore: RnsCore
+    private lateinit var transportAdmin: RnsTransportAdmin
     private lateinit var viewModel: NewCallViewModel
 
     private val identityHash = "ab".repeat(16)
@@ -50,193 +55,135 @@ class NewCallViewModelTest {
         Dispatchers.setMain(testDispatcher)
         announceRepository = mockk()
         rnsCore = mockk()
-        viewModel = NewCallViewModel(announceRepository, rnsCore)
+        transportAdmin =
+            mockk {
+                every { interfaceStatusFlow } returns emptyFlow()
+                every { interfaceStatusSnapshotFlow } returns emptyFlow()
+                every { interfaceStatusChanged } returns emptyFlow()
+            }
+        coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns emptyList()
+        viewModel = NewCallViewModel(announceRepository, rnsCore, transportAdmin)
     }
 
     @After
     fun tearDown() {
+        if (::viewModel.isInitialized) {
+            viewModel.viewModelScope.cancel()
+        }
         Dispatchers.resetMain()
     }
 
-    private fun sampleAnnounce(destHash: String) =
-        mockk<Announce> {
-            every { peerName } returns "Test Phone"
-            every { destinationHash } returns destHash
+    @Test
+    fun `raw telephony destination resolves against the telephony aspect`() =
+        runTest {
+            val announce = announce(telephonyHash)
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(telephonyHash, "lxst.telephony")
+            } returns announce
+
+            viewModel.onQueryChange(telephonyHash)
+            advanceUntilIdle()
+
+            assertEquals(
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, announce),
+                viewModel.uiState.value.queryState,
+            )
+            coVerify(exactly = 0) { announceRepository.findAnnounceByIdentityHash(any(), any()) }
         }
 
     @Test
-    fun `invalid input produces InvalidInput with mode-specific reason`() =
+    fun `identity hash resolves through the telephony identity lookup`() =
         runTest {
-            viewModel.submit("nope", NewCallInputMode.IDENTITY_HASH)
-            viewModel.state.test {
-                val state = awaitItem() as NewCallLookupState.InvalidInput
-                assertEquals(NewCallInvalidReason.INVALID_IDENTITY_HASH, state.reason)
-            }
+            val derivedHash = telephonyDestination(identityHash)
+            val announce = announce(derivedHash)
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns announce
 
-            viewModel.submit("nope", NewCallInputMode.LXST_DESTINATION_HASH)
-            viewModel.state.test {
-                val state = awaitItem() as NewCallLookupState.InvalidInput
-                assertEquals(NewCallInvalidReason.INVALID_DESTINATION_HASH, state.reason)
-            }
+            viewModel.onQueryChange(identityHash)
+            advanceUntilIdle()
+
+            assertEquals(
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, announce),
+                viewModel.uiState.value.queryState,
+            )
         }
 
     @Test
-    fun `identity hash mode derives telephony hash and finds announce`() =
+    fun `unknown hash reports not found without a network search`() =
         runTest {
-            val announce = sampleAnnounce(telephonyHash)
-            coEvery { announceRepository.getAnnounce(telephonyHash) } returns announce
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
 
-            viewModel.submit(identityHash, NewCallInputMode.IDENTITY_HASH)
-            viewModel.state.test {
-                skipItems(1) // Searching
-                val state = awaitItem() as NewCallLookupState.Resolved
-                assertEquals(telephonyHash, state.telephonyDestinationHash)
-                assertEquals(announce, state.announce)
-            }
-            coVerify { announceRepository.getAnnounce(telephonyHash) }
+            viewModel.onQueryChange(identityHash)
+            advanceUntilIdle()
+
+            assertEquals(
+                PeerSearchQueryState.HashNotFound(identityHash, networkSearched = false),
+                viewModel.uiState.value.queryState,
+            )
         }
 
     @Test
-    fun `lxst destination mode uses hash directly`() =
+    fun `searchNetwork races the identity hash and its derived telephony destination`() =
         runTest {
-            coEvery { announceRepository.getAnnounce(telephonyHash) } returns null
-
-            viewModel.submit(telephonyHash, NewCallInputMode.LXST_DESTINATION_HASH)
-            viewModel.state.test {
-                skipItems(1) // Searching
-                val state = awaitItem() as NewCallLookupState.Resolved
-                assertEquals(telephonyHash, state.telephonyDestinationHash)
-                assertNull(state.announce)
-            }
-        }
-
-    @Test
-    fun `search network falls back to db check when announce flow is empty`() =
-        runTest {
-            val announce = sampleAnnounce(telephonyHash)
+            val derivedHash = telephonyDestination(identityHash)
+            val announce = announce(derivedHash)
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
-            every { announceRepository.getAnnounceFlow(telephonyHash) } returns flowOf()
-            coEvery { announceRepository.getAnnounce(telephonyHash) } returns announce
+            every { announceRepository.getAnnounceFlowByAspect(identityHash, "lxst.telephony") } returns
+                emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(derivedHash, "lxst.telephony") } returns flowOf(announce)
 
-            viewModel.searchNetwork(telephonyHash)
-            viewModel.state.test {
-                val requesting = awaitItem() as NewCallLookupState.RequestingNetwork
-                assertEquals(telephonyHash, requesting.telephonyDestinationHash)
-                val resolved = awaitItem() as NewCallLookupState.Resolved
-                assertEquals(announce, resolved.announce)
-            }
-            coVerify {
-                rnsCore.requestPath(LxstDestination.hexToBytes(telephonyHash))
-            }
-        }
-
-    @Test
-    fun `search network failure surfaces error message`() =
-        runTest {
-            coEvery { rnsCore.requestPath(any()) } returns Result.failure(Exception("no route"))
-
-            viewModel.searchNetwork(telephonyHash)
-            viewModel.state.test {
-                skipItems(1) // RequestingNetwork
-                val failed = awaitItem() as NewCallLookupState.NetworkRequestFailed
-                assertEquals(telephonyHash, failed.telephonyDestinationHash)
-                assertEquals("no route", failed.message)
-            }
-        }
-
-    @Test
-    fun `search network resolves when announce lands after path request`() =
-        runTest {
-            val announce = sampleAnnounce(telephonyHash)
-            coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
-            every { announceRepository.getAnnounceFlow(telephonyHash) } returns flowOf(null, announce)
-
-            viewModel.searchNetwork(telephonyHash)
-            viewModel.state.test {
-                skipItems(1) // RequestingNetwork
-                val resolved = awaitItem() as NewCallLookupState.Resolved
-                assertEquals(telephonyHash, resolved.telephonyDestinationHash)
-                assertEquals(announce, resolved.announce)
-            }
-        }
-
-    @Test
-    fun `search network resolves not-found when no announce arrives`() =
-        runTest {
-            coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
-            every { announceRepository.getAnnounceFlow(telephonyHash) } returns
-                flow<Announce?> { awaitCancellation() }
-            coEvery { announceRepository.getAnnounce(telephonyHash) } returns null
-
-            viewModel.searchNetwork(telephonyHash)
-            viewModel.state.test {
-                skipItems(1) // RequestingNetwork
-                val resolved = awaitItem() as NewCallLookupState.Resolved
-                assertNull(resolved.announce)
-            }
-        }
-
-    @Test
-    fun `submit cancels in-flight network search`() =
-        runTest {
-            val gate = CompletableDeferred<Unit>()
-            coEvery { rnsCore.requestPath(any()) } coAnswers {
-                gate.await()
-                Result.success(Unit)
-            }
-            val otherHash = "cd".repeat(16)
-            coEvery { announceRepository.getAnnounce(otherHash) } returns null
-
-            viewModel.searchNetwork(telephonyHash)
-            runCurrent()
-
-            viewModel.submit(otherHash, NewCallInputMode.LXST_DESTINATION_HASH)
+            viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
-            viewModel.state.test {
-                val state = awaitItem()
-                assert(state is NewCallLookupState.Resolved)
-                assertEquals(otherHash, (state as NewCallLookupState.Resolved).telephonyDestinationHash)
-            }
-
-            // The superseded path request completing late must not clobber the new result.
-            gate.complete(Unit)
+            viewModel.searchNetwork(identityHash)
             advanceUntilIdle()
-            viewModel.state.test {
-                val state = awaitItem()
-                assert(state is NewCallLookupState.Resolved)
-                assertEquals(otherHash, (state as NewCallLookupState.Resolved).telephonyDestinationHash)
-            }
+
+            assertEquals(
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, announce),
+                viewModel.uiState.value.queryState,
+            )
+            coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) }
         }
 
     @Test
-    fun `invalid submit cancels in-flight search so its late failure cannot replace the error`() =
+    fun `name query searches only the telephony aspect`() =
         runTest {
-            val gate = CompletableDeferred<Unit>()
-            // Mirrors ClientRnsCore.requestPath, which converts cancellation
-            // of its internal wait into a failed Result instead of throwing.
-            coEvery { rnsCore.requestPath(any()) } coAnswers {
-                try {
-                    gate.await()
-                } catch (_: CancellationException) {
-                    // swallowed by the core's runCatching wrapper
-                }
-                Result.failure(Exception("cancelled"))
-            }
+            val announce = announce(telephonyHash)
+            every {
+                announceRepository.searchAnnouncesByAspects("alice", listOf("lxst.telephony"), 8)
+            } returns flowOf(listOf(announce))
 
-            viewModel.searchNetwork(telephonyHash)
-            runCurrent()
-
-            viewModel.submit("not-a-hash", NewCallInputMode.LXST_DESTINATION_HASH)
+            viewModel.onQueryChange("alice")
             advanceUntilIdle()
-            viewModel.state.test {
-                assert(awaitItem() is NewCallLookupState.InvalidInput)
-            }
 
-            // The superseded request completing late must not clobber InvalidInput.
-            gate.complete(Unit)
-            advanceUntilIdle()
-            viewModel.state.test {
-                assert(awaitItem() is NewCallLookupState.InvalidInput)
-            }
+            assertEquals(
+                PeerSearchQueryState.NameMatches(listOf(announce)),
+                viewModel.uiState.value.queryState,
+            )
         }
+
+    private fun announce(
+        hash: String,
+        peerName: String = "Peer",
+    ) = Announce(
+        destinationHash = hash,
+        peerName = peerName,
+        publicKey = ByteArray(16),
+        appData = null,
+        hops = 1,
+        lastSeenTimestamp = 1_700_000_000_000L,
+        nodeType = "PEER",
+        aspect = "lxst.telephony",
+    )
+
+    private fun telephonyDestination(identityHashHex: String): String =
+        LxstDestination.telephonyDestinationHashFromNormalizedIdentity(identityHashHex)
 }

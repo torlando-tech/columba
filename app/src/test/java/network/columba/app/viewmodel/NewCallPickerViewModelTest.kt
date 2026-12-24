@@ -74,7 +74,7 @@ class NewCallPickerViewModelTest {
     )
 
     @Test
-    fun `recent destinations map direction to input mode and order newest first`() =
+    fun `recent destinations order newest first`() =
         runTest {
             every { callHistoryRepository.observeHistory() } returns
                 flowOf(
@@ -92,9 +92,9 @@ class NewCallPickerViewModelTest {
                 val recent = awaitItem()
                 assertEquals(
                     listOf(
-                        NewCallRecentDestination(identityHash, NewCallInputMode.LXST_DESTINATION_HASH, "Alice"),
-                        NewCallRecentDestination("ee".repeat(16), NewCallInputMode.LXST_DESTINATION_HASH, "Bob"),
-                        NewCallRecentDestination(telephonyHash, NewCallInputMode.IDENTITY_HASH, "Old Caller"),
+                        NewCallRecentDestination(identityHash, "Alice"),
+                        NewCallRecentDestination("ee".repeat(16), "Bob"),
+                        NewCallRecentDestination(telephonyHash, "Old Caller"),
                     ),
                     recent,
                 )
@@ -140,7 +140,7 @@ class NewCallPickerViewModelTest {
                 skipItems(1) // initial empty state
                 val recent = awaitItem()
                 assertEquals(
-                    listOf(NewCallRecentDestination(identityHash, NewCallInputMode.IDENTITY_HASH, "Peer")),
+                    listOf(NewCallRecentDestination(identityHash, "Peer")),
                     recent,
                 )
             }
@@ -165,11 +165,7 @@ class NewCallPickerViewModelTest {
                 val recent = awaitItem()
                 assertEquals(
                     listOf(
-                        NewCallRecentDestination(
-                            dialedTelephony,
-                            NewCallInputMode.LXST_DESTINATION_HASH,
-                            "Peer",
-                        ),
+                        NewCallRecentDestination(dialedTelephony, "Peer"),
                     ),
                     recent,
                 )
@@ -250,7 +246,6 @@ class NewCallPickerViewModelTest {
                     listOf(
                         NewCallRecentDestination(
                             dialedDelivery,
-                            NewCallInputMode.LXST_DESTINATION_HASH,
                             "Peer",
                             iconName = "star",
                             iconForegroundColor = "FFFFFF",

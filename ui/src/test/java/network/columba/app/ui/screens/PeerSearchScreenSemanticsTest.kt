@@ -9,10 +9,12 @@ import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.ui.R
-import network.columba.app.viewmodel.NewMessageConnectedInterface
-import network.columba.app.viewmodel.NewMessageHashKind
-import network.columba.app.viewmodel.NewMessageQueryState
-import network.columba.app.viewmodel.NewMessageUiState
+import network.columba.app.ui.components.RecentCallChips
+import network.columba.app.viewmodel.NewCallRecentDestination
+import network.columba.app.viewmodel.PeerSearchConnectedInterface
+import network.columba.app.viewmodel.PeerSearchHashKind
+import network.columba.app.viewmodel.PeerSearchQueryState
+import network.columba.app.viewmodel.PeerSearchUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,7 +27,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class NewMessageScreenSemanticsTest {
+class PeerSearchScreenSemanticsTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
@@ -34,7 +36,7 @@ class NewMessageScreenSemanticsTest {
 
     @Test
     fun idle_matchesSemanticsSnapshot() {
-        render(NewMessageUiState())
+        render(PeerSearchUiState())
         val tree = tree()
         assertTreeHasContent(
             tree,
@@ -51,7 +53,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_connected_interfaces_unavailable),
         )
         assertSnapshot(
-            name = "NewMessageScreen-idle",
+            name = "PeerSearchScreen-idle",
             state = "empty field: title, placeholder, hint, QR and back actions",
             tree = tree,
         )
@@ -60,9 +62,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun nameMatches_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = "peer",
-                queryState = NewMessageQueryState.NameMatches(listOf(ANNOUNCE, SECOND_ANNOUNCE)),
+                queryState = PeerSearchQueryState.NameMatches(listOf(ANNOUNCE, SECOND_ANNOUNCE)),
                 connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
@@ -83,7 +85,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertSnapshot(
-            name = "NewMessageScreen-nameMatches",
+            name = "PeerSearchScreen-nameMatches",
             state = "name query \"peer\": live preview header and two rows",
             tree = tree,
         )
@@ -92,9 +94,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun noMatches_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = "golden",
-                queryState = NewMessageQueryState.NameMatches(emptyList()),
+                queryState = PeerSearchQueryState.NameMatches(emptyList()),
                 connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
@@ -116,7 +118,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
-            name = "NewMessageScreen-noMatches",
+            name = "PeerSearchScreen-noMatches",
             state = "name query \"golden\" with no matches: no-results state with clear action and reachability helper",
             tree = tree,
         )
@@ -125,9 +127,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun resolvedIdentity_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = IDENTITY_HASH,
-                queryState = NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, ANNOUNCE),
+                queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, ANNOUNCE),
             ),
         )
         val tree = tree()
@@ -145,7 +147,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_reachability_help),
         )
         assertSnapshot(
-            name = "NewMessageScreen-resolvedIdentity",
+            name = "PeerSearchScreen-resolvedIdentity",
             state = "identity hash resolved to LXMF announce: Identity hash badge, peer row, Start conversation",
             tree = tree,
         )
@@ -154,9 +156,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun resolvedDestination_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = ANNOUNCE.destinationHash,
-                queryState = NewMessageQueryState.HashResolved(NewMessageHashKind.DESTINATION_HASH, ANNOUNCE),
+                queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, ANNOUNCE),
             ),
         )
         val tree = tree()
@@ -173,7 +175,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_reachability_help),
         )
         assertSnapshot(
-            name = "NewMessageScreen-resolvedDestination",
+            name = "PeerSearchScreen-resolvedDestination",
             state = "destination hash resolved: LXMF destination badge, peer row, Start conversation",
             tree = tree,
         )
@@ -183,9 +185,9 @@ class NewMessageScreenSemanticsTest {
     fun zeroTimestamp_omitsRelativeAge() {
         val zeroTimestampAnnounce = ANNOUNCE.copy(lastSeenTimestamp = 0L)
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = IDENTITY_HASH,
-                queryState = NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, zeroTimestampAnnounce),
+                queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.IDENTITY_HASH, zeroTimestampAnnounce),
             ),
         )
         val tree = tree()
@@ -204,9 +206,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun notFound_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = UNKNOWN_HASH,
-                queryState = NewMessageQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
+                queryState = PeerSearchQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
                 connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
@@ -228,7 +230,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
-            name = "NewMessageScreen-notFound",
+            name = "PeerSearchScreen-notFound",
             state = "unknown hash, local lookup missed: not-found card with Search Network and reachability helper",
             tree = tree,
         )
@@ -237,9 +239,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun notFoundAfterNetwork_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = UNKNOWN_HASH,
-                queryState = NewMessageQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = true),
+                queryState = PeerSearchQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = true),
                 connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
@@ -261,7 +263,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
-            name = "NewMessageScreen-notFoundAfterNetwork",
+            name = "PeerSearchScreen-notFoundAfterNetwork",
             state = "unknown hash, network search also missed: not-found card with network note, Search Network and reachability helper",
             tree = tree,
         )
@@ -270,9 +272,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun networkRequesting_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = UNKNOWN_HASH,
-                queryState = NewMessageQueryState.NetworkRequesting,
+                queryState = PeerSearchQueryState.NetworkRequesting,
                 connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
@@ -291,7 +293,7 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertSnapshot(
-            name = "NewMessageScreen-networkRequesting",
+            name = "PeerSearchScreen-networkRequesting",
             state = "bounded path request in flight: progress row and Searching network…",
             tree = tree,
         )
@@ -300,9 +302,9 @@ class NewMessageScreenSemanticsTest {
     @Test
     fun networkFailed_matchesSemanticsSnapshot() {
         render(
-            NewMessageUiState(
+            PeerSearchUiState(
                 query = UNKNOWN_HASH,
-                queryState = NewMessageQueryState.NetworkRequestFailed(UNKNOWN_HASH, TRANSPORT_MESSAGE),
+                queryState = PeerSearchQueryState.NetworkRequestFailed(UNKNOWN_HASH, TRANSPORT_MESSAGE),
                 connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
@@ -324,17 +326,59 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
-            name = "NewMessageScreen-networkFailed",
+            name = "PeerSearchScreen-networkFailed",
             state = "path request failed with transport message: error card, Try Again and reachability helper",
             tree = tree,
         )
     }
 
-    private fun render(uiState: NewMessageUiState) {
+    @Test
+    fun callVariant_showsRecentChipsAndCallCopyWithoutQr() {
         composeRule.setContent {
             MaterialTheme {
-                NewMessageScreen(
+                PeerSearchScreen(
+                    uiState = PeerSearchUiState(),
+                    strings = PEER_SEARCH_CALL_STRINGS,
+                    onBackClick = { },
+                    onQueryChange = { },
+                    onPeerSelected = { },
+                    onSearchNetwork = { },
+                    onScanQrClick = null,
+                    recentsSlot = {
+                        RecentCallChips(
+                            destinations = listOf(NewCallRecentDestination(PEER_SEARCH_ANNOUNCE.destinationHash, "Relay Alpha")),
+                            onSelect = { },
+                        )
+                    },
+                )
+            }
+        }
+        val tree = tree()
+        assertTreeHasContent(
+            tree,
+            resText(R.string.new_call_title),
+            resText(R.string.new_call_recent),
+            "Relay Alpha",
+            resText(R.string.new_call_field_placeholder),
+        )
+        assertTreeLacksContent(
+            tree,
+            resText(R.string.chats_qr_code),
+            resText(R.string.new_message_title),
+        )
+        assertSnapshot(
+            name = "PeerSearchScreen-callVariant",
+            state = "call flow idle state: call copy, recent chip, no QR action",
+            tree = tree,
+        )
+    }
+
+    private fun render(uiState: PeerSearchUiState) {
+        composeRule.setContent {
+            MaterialTheme {
+                PeerSearchScreen(
                     uiState = uiState,
+                    strings = PEER_SEARCH_MESSAGE_STRINGS,
                     onBackClick = { },
                     onQueryChange = { },
                     onPeerSelected = { },
@@ -429,8 +473,8 @@ class NewMessageScreenSemanticsTest {
 
         val CONNECTED_INTERFACES =
             listOf(
-                NewMessageConnectedInterface("Local", "AutoInterface"),
-                NewMessageConnectedInterface("Pixel", "AndroidBLEInterface"),
+                PeerSearchConnectedInterface("Local", "AutoInterface"),
+                PeerSearchConnectedInterface("Pixel", "AndroidBLEInterface"),
             )
 
         val ANNOUNCE =

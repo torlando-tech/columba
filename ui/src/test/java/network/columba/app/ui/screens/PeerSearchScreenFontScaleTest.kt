@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.test.core.app.ApplicationProvider
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.ui.R
@@ -26,14 +27,14 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], application = Application::class)
-class NewMessageScreenFontScaleTest {
+class PeerSearchScreenFontScaleTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val harness = NewMessageScreenHarness(composeRule)
+    private val harness = PeerSearchScreenHarness(composeRule)
 
     @Test
     fun doubleFontScaleKeepsFieldWithinWindow() {
@@ -66,11 +67,13 @@ class NewMessageScreenFontScaleTest {
         startConversation.assertIsDisplayed()
         assertWithinWindow(startConversation)
         startConversation.performClick()
-        assertEquals(listOf(NEW_MESSAGE_ANNOUNCE), harness.peerSelections)
+        assertEquals(listOf(PEER_SEARCH_ANNOUNCE), harness.peerSelections)
     }
 
     @After
     fun releaseMocks() {
         harness.release()
     }
+
+    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
 }

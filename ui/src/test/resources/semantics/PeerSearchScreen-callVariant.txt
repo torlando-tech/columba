@@ -1,4 +1,4 @@
-# identity-hash mode, empty field: title, field, disabled Derive & look up, nothing else
+# call flow idle state: call copy, recent chip, no QR action
 Printing with useUnmergedTree = 'false'
 Node
  |-Node
@@ -10,6 +10,16 @@ Node
     | VerticalScrollAxisRange = 'ScrollAxisRange(value=0.0, maxValue=0.0, reverseScrolling=false)'
     | Actions = [ScrollBy, ScrollByOffset]
     |  |-Node
+    |  | Text = '[Recent]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Focused = 'false'
+    |  | Role = 'Button'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
+    |  | Text = '[Relay Alpha]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |  | MergeDescendants = 'true'
+    |  |-Node
     |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
     |  | EditableText = ''
     |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
@@ -17,17 +27,13 @@ Node
     |  | ImeAction = 'Default'
     |  | InputText = ''
     |  | IsEditable = 'true'
-    |  | Text = '[Identity hash]'
+    |  | Text = '[Name or 32-character hash]'
     |  | TextSelectionRange = 'TextRange(0, 0)'
     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
     |  | MergeDescendants = 'true'
     |  |-Node
-    |    Role = 'Button'
-    |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-    |    Text = '[Derive & look up]'
-    |    [Disabled]
-    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
-    |    MergeDescendants = 'true'
+    |    Text = '[Type a name to filter announces, or paste a 32-character hex hash.]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |-Node
       IsTraversalGroup = 'true'
        |-Node

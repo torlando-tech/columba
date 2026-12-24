@@ -12,6 +12,7 @@ import network.columba.app.rns.backend.py.ChaquopyRnsBackend
 import network.columba.app.rns.backend.py.PythonRnsTransportAdmin
 import network.columba.app.rns.host.ble.bridge.KotlinBLEBridge
 import network.columba.app.rns.host.di.LocalBackend
+import network.columba.app.rns.host.di.ServiceDatabaseProvider
 import network.columba.app.rns.host.persistence.CallsFromContactsGate
 import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
 import network.columba.app.rns.host.rnode.KotlinRNodeBridge
@@ -61,7 +62,23 @@ object HostBackendModule {
         @ApplicationContext context: Context,
         callCoordinator: CallCoordinator,
     ): ChaquopyRnsBackend =
-        ChaquopyRnsBackend(appContext = context, callCoordinator = callCoordinator).also {
+        ChaquopyRnsBackend(
+            appContext = context,
+            callCoordinator = callCoordinator,
+            // Durable block authority -> LXMF router. PythonRnsCore.initialize
+            // reads this inside its block-state lock and applies the ignores
+            // before delivery callbacks are wired. The lambda executes only in
+            // the :reticulum process (this module is never resolved in UI),
+            // where ServiceDatabaseProvider is the shared DB handle.
+            blockedDestinationsProvider = {
+                val database = ServiceDatabaseProvider.getDatabase(context)
+                val activeIdentityHash =
+                    database.localIdentityDao().getActiveIdentitySync()?.identityHash
+                activeIdentityHash?.let {
+                    database.blockedPeerDao().getBlockedPeerHashes(it).toSet()
+                } ?: emptySet<String>()
+            },
+        ).also {
             // The bundled AndroidBLE custom interface (deployed by
             // event_bridge.deploy_bundled_interfaces) reaches into Kotlin via
             // event_bridge.get_ble_bridge() at driver-start time. Stash the

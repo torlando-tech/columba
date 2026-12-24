@@ -39,6 +39,7 @@ import tech.torlando.lxst.core.CallCoordinator
 class ChaquopyRnsBackend(
     appContext: Context,
     callCoordinator: CallCoordinator,
+    blockedDestinationsProvider: suspend () -> Set<String> = { emptySet() },
 ) : RnsBackend {
     init {
         // Defense-in-depth A.10 assertion: this constructor MUST only run in
@@ -72,7 +73,7 @@ class ChaquopyRnsBackend(
     /** Shared upstream-callback → SharedFlow translation layer. */
     val events: PythonEventBridge = PythonEventBridge()
 
-    private val coreImpl = PythonRnsCore(runtime, events)
+    private val coreImpl = PythonRnsCore(runtime, events, blockedDestinationsProvider)
     private val lxmfImpl = PythonRnsLxmf(runtime, events)
 
     /** Concrete telephony impl — exposed so PythonCallManager can install its profile-aware hook. */

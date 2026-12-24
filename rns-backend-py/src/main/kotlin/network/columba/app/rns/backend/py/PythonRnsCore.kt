@@ -4,10 +4,13 @@ import android.util.Log
 import com.chaquo.python.PyObject
 import network.columba.app.rns.api.util.hexToBytes
 import network.columba.app.rns.api.util.toHex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsError
 import network.columba.app.rns.api.RnsException
@@ -47,6 +50,15 @@ import java.util.concurrent.atomic.AtomicLong
 class PythonRnsCore(
     private val runtime: PythonRnsRuntime,
     private val events: PythonEventBridge,
+    /**
+     * Returns the durable `blocked_peers` destination hashes for the active
+     * identity. Injected by the host (`HostBackendModule`) so this backend
+     * module keeps no compile-time dependency on the database: the durable
+     * block authority lives in host/app, while the router mutation lock lives
+     * here. [initialize] applies the saved ignores inside that lock, before
+     * delivery callbacks are wired.
+     */
+    private val blockedDestinationsProvider: suspend () -> Set<String> = { emptySet() },
 ) : RnsCore {
     private companion object {
         const val TAG = "PythonRnsCore"
@@ -73,10 +85,23 @@ class PythonRnsCore(
     /** Monotonic handle ids for live `RNS.Link` objects (mirrors `:rns-ipc` HandleRegistry). */
     private val linkHandleSeq = AtomicLong(1)
 
-    /** Local block/blackhole sets. Enforcement is shared app-logic in `:rns-host`. */
-    private val blockedDestinations = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * Local identity/blackhole sets. Destination blocks are NOT kept here:
+     * they are enforced by the LXMF router's own in-memory `ignored_list`
+     * (see [blockDestination]). [initialize] rebuilds it from the durable
+     * `blocked_peers` table via [blockedDestinationsProvider] — inside
+     * [blockStateLock], before delivery callbacks are wired.
+     */
     private val blockedIdentities = ConcurrentHashMap.newKeySet<String>()
     private val blackholedIdentities = ConcurrentHashMap.newKeySet<String>()
+
+    // Serializes ignore-list mutations: the dedupe check + append in
+    // blockDestination, the guarded removal in unblockDestination, and the
+    // initialize-time rebuild must not interleave — pyResult hops to
+    // Dispatchers.IO, so two concurrent block callers of the same peer could
+    // otherwise both observe count 0 and double-append (upstream
+    // `unignore_destination` removes only one occurrence).
+    private val blockStateLock = Mutex()
 
     // ==================== Initialization & lifecycle ====================
 
@@ -91,12 +116,18 @@ class PythonRnsCore(
                     throw RnsException(RnsError.RunningConfigConflict)
                 }
                 Log.i(TAG, "initialize() called while already running with matching interfaces — ignoring")
+                applySavedBlockedDestinations()
                 wireRunningStack()
                 return@pyResult Unit
             }
             _networkStatus.value = NetworkStatus.INITIALIZING
             try {
                 runtime.start(config)
+                // Rebuild the router's in-memory ignored_list from the durable
+                // blocked_peers table BEFORE delivery callbacks are wired:
+                // no message from a blocked peer can reach any consumer during
+                // backend (re)start.
+                applySavedBlockedDestinations()
                 wireRunningStack()
             } catch (e: RnsException) {
                 if (e.error is RnsError.RunningConfigConflict) {
@@ -112,6 +143,59 @@ class PythonRnsCore(
                 throw e
             }
         }
+
+    /**
+     * Re-applies the durable blocked-peer rows (active identity) to the live
+     * router's `ignored_list`, inside [blockStateLock].
+     *
+     * The read and the append share the same critical section every live
+     * block/unblock RPC takes. Block/unblock flows commit the durable row
+     * before calling the lock-serialized RPC, so whichever order the core
+     * section and the user RPC acquire the lock, the final router list
+     * matches the durable table: a stale append of a peer the user just
+     * unblocked is removed by that user's later RPC, and a re-block is
+     * re-applied or already appended. Delivery callbacks are wired only
+     * after this, so blocked messages cannot leak during (re)start.
+     *
+     * Best-effort: provider or per-hash apply failures are logged and
+     * initialization continues without the affected ignores.
+     */
+    private suspend fun applySavedBlockedDestinations() {
+        val router = runtime.lxmRouter
+        if (router == null) {
+            Log.w(TAG, "LXMRouter unavailable at initialize — skipping saved blocked destinations")
+            return
+        }
+        blockStateLock.withLock {
+            val saved =
+                try {
+                    blockedDestinationsProvider()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not read saved blocked destinations at initialize — skipping", e)
+                    return@withLock
+                }
+            if (saved.isEmpty()) return@withLock
+            val ignoredList = router["ignored_list"]
+            if (ignoredList == null) {
+                Log.w(TAG, "LXMRouter.ignored_list missing — skipping saved blocked destinations")
+                return@withLock
+            }
+            saved.forEach { destinationHashHex ->
+                try {
+                    val hashPy = destinationHashHex.hexToBytes().toPyBytes()
+                    if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) == 0) {
+                        router.callAttr("ignore_destination", hashPy)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to restore ignore for ${destinationHashHex.take(16)}… at initialize", e)
+                }
+            }
+        }
+    }
 
     private fun wireRunningStack() {
         // Attach the Kotlin event sinks now that the Reticulum instance +
@@ -1414,15 +1498,67 @@ class PythonRnsCore(
         }
 
     // ==================== Peer Blocking & Blackhole ====================
-    // Enforcement is shared Kotlin app-logic in :rns-host (it filters the
-    // observeMessages/observeAnnounces streams). These methods just maintain
-    // the backend-side set so a restart re-applies it.
+    // Destination blocks are enforced by the LXMF router itself: upstream keeps
+    // an in-memory `ignored_list` that `lxmf_delivery()` checks before dedupe,
+    // the delivery callback, and receipt — a message from an ignored
+    // destination never reaches either process, so no collector or notifier
+    // can leak it. The list lives only as long as the router instance, so
+    // every backend (re)start rebuilds it from the `blocked_peers` table (the
+    // source of truth the block UI writes) inside [initialize], before
+    // delivery callbacks are wired (see [applySavedBlockedDestinations]).
+    // Identity-level blocks and blackholes remain app-side sets: they gate
+    // the announce/ingest paths in :rns-host, not the LXMF router. All
+    // destination-list mutations are serialized by [blockStateLock]: pyResult
+    // runs on Dispatchers.IO, and concurrent block callers of the same peer
+    // must not interleave their check-and-append (or the initialize rebuild).
 
     override suspend fun blockDestination(destinationHashHex: String): Result<Unit> =
-        pyResult { blockedDestinations.add(destinationHashHex); Unit }
+        pyResult {
+            val router =
+                runtime.lxmRouter
+                    ?: error(
+                        "LXMRouter not initialized — destination $destinationHashHex " +
+                            "will be re-applied from blocked_peers at the next backend start",
+                    )
+            val hashPy = destinationHashHex.hexToBytes().toPyBytes()
+            // Upstream `ignore_destination` appends unconditionally. Repeated
+            // blocks of the same destination (identity block + explicit peer
+            // block, or two concurrent block callers) would leave duplicates that
+            // `unignore_destination`'s `list.remove` (first occurrence only)
+            // cannot fully drain. The check-and-append must be atomic:
+            // pyResult runs on Dispatchers.IO with no shared lock upstream.
+            blockStateLock.withLock {
+                val ignoredList = router["ignored_list"] ?: error("LXMRouter.ignored_list missing")
+                if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) == 0) {
+                    router.callAttr("ignore_destination", hashPy)
+                }
+            }
+            Unit
+        }
 
     override suspend fun unblockDestination(destinationHashHex: String): Result<Unit> =
-        pyResult { blockedDestinations.remove(destinationHashHex); Unit }
+        pyResult {
+            val router =
+                runtime.lxmRouter
+                    ?: error(
+                        "LXMRouter not initialized — destination $destinationHashHex " +
+                            "is not ignored on this router instance",
+                    )
+            val hashPy = destinationHashHex.hexToBytes().toPyBytes()
+            // Guarded and locked under the same mutex as blockDestination:
+            // upstream `unignore_destination` is a bare `list.remove` —
+            // ValueError when absent — and removes only one occurrence.
+            // Idempotent success matches the pre-router behavior and keeps
+            // the restore reconcile pass quiet when the user's own unblock
+            // RPC already drained the entry.
+            blockStateLock.withLock {
+                val ignoredList = router["ignored_list"] ?: error("LXMRouter.ignored_list missing")
+                if (ignoredList.callAttr("count", hashPy).toJava(Int::class.java) > 0) {
+                    router.callAttr("unignore_destination", hashPy)
+                }
+            }
+            Unit
+        }
 
     override suspend fun blockIdentity(identityHashHex: String): Result<Unit> =
         pyResult { blockedIdentities.add(identityHashHex.lowercase()); Unit }

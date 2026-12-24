@@ -121,6 +121,11 @@ class BackendInitializer @Inject constructor(
             backend.core.initialize(resolvedConfig).fold(
                 onSuccess = {
                     Log.i(TAG, "Self-init completed — backend ready")
+                    // Saved blocked destinations were applied inside
+                    // initialize() (host-provided provider, under the router's
+                    // block-state lock) before delivery callbacks were wired —
+                    // this path needs no separate restore even when the app
+                    // process is dead (boot autostart / OOM restart).
                     InitOutcome.INITIALIZED
                 },
                 onFailure = { error ->

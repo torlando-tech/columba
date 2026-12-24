@@ -674,6 +674,10 @@ class InterfaceConfigManager
                             "Step 10b: Skipping announce identity restoration (RNS_IMPL=${identityRestorationPolicy.rnsImpl})",
                         )
                     }
+
+                    // Blocked-peer ignores were applied inside initialize() by
+                    // the Python backend (before delivery callbacks are wired),
+                    // so no separate restore step is needed here.
                 } catch (e: CancellationException) {
                     cancellation = e
                 }

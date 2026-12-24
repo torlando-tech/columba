@@ -1,4 +1,4 @@
-# unknown hash, local lookup missed: not-found card with Search Network
+# unknown hash, local lookup missed: not-found card with Search Network and reachability helper
 Printing with useUnmergedTree = 'false'
 Node
  |-Node
@@ -28,18 +28,24 @@ Node
     |  |    Actions = [OnClick, RequestFocus]
     |  |    MergeDescendants = 'true'
     |  |-Node
-    |    IsContainer = 'true'
-    |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 16.0.dp), topEnd = CornerSize(size = 16.0.dp), bottomEnd = CornerSize(size = 16.0.dp), bottomStart = CornerSize(size = 16.0.dp))'
-    |     |-Node
-    |     | Text = '[No announce found for this hash]'
-    |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-    |     |-Node
-    |       Focused = 'false'
-    |       Role = 'Button'
-    |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-    |       Text = '[Search Network]'
-    |       Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
-    |       MergeDescendants = 'true'
+    |  | IsContainer = 'true'
+    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 16.0.dp), topEnd = CornerSize(size = 16.0.dp), bottomEnd = CornerSize(size = 16.0.dp), bottomStart = CornerSize(size = 16.0.dp))'
+    |  |  |-Node
+    |  |  | Text = '[No announce found for this hash]'
+    |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |  |-Node
+    |  |    Focused = 'false'
+    |  |    Role = 'Button'
+    |  |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  |    Text = '[Search Network]'
+    |  |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+    |  |    MergeDescendants = 'true'
+    |  |-Node
+    |  | Text = '[Make sure the other person has announced on a network you are also connected to.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    Text = '[Connected interfaces: Local (AutoInterface), Pixel (AndroidBLEInterface)]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |-Node
       IsTraversalGroup = 'true'
        |-Node

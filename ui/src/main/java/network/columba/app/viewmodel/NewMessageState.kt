@@ -43,8 +43,15 @@ sealed interface NewMessageQueryState {
     ) : NewMessageQueryState
 }
 
-/** Rendering state of the New message screen. */
+/** A connected transport interface reported by Reticulum. */
+data class NewMessageConnectedInterface(
+    val name: String,
+    val type: String,
+)
+
+/** Rendering state of the New message screen; connected interfaces are null when unavailable. */
 data class NewMessageUiState(
     val query: String = "",
     val queryState: NewMessageQueryState = NewMessageQueryState.Idle,
+    val connectedInterfaces: List<NewMessageConnectedInterface>? = null,
 )

@@ -109,6 +109,7 @@ fun SearchFilterSummary(
  *   so the noun stays translatable instead of smuggled in as a String.
  * @param query The live search query that matched nothing
  * @param onClearSearch Removes the filter (blanks the query)
+ * @param footer Optional content rendered below the recovery action.
  */
 @Composable
 fun SearchNoResultsState(
@@ -116,6 +117,7 @@ fun SearchNoResultsState(
     query: String,
     onClearSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    footer: @Composable () -> Unit = {},
 ) {
     Column(
         // Scrollable so the recovery action stays reachable when the content
@@ -152,6 +154,7 @@ fun SearchNoResultsState(
         TextButton(onClick = onClearSearch) {
             Text(stringResource(R.string.search_no_results_clear))
         }
+        footer()
         // No trailing clearance: MainActivity's NavHost owns the bottom-bar
         // inset, so the content viewport already ends above the bar.
     }

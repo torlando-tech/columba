@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.ui.R
+import network.columba.app.viewmodel.NewMessageConnectedInterface
 import network.columba.app.viewmodel.NewMessageHashKind
 import network.columba.app.viewmodel.NewMessageQueryState
 import network.columba.app.viewmodel.NewMessageUiState
@@ -151,6 +152,98 @@ class NewMessageScreenTest {
     }
 
     @Test
+    fun idle_omitsReachabilityHelpAndConnectedInterfaces() {
+        renderAndRecord(NewMessageUiState(connectedInterfaces = CONNECTED_INTERFACES))
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertDoesNotExist()
+        composeRule.onNodeWithText(resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL)).assertDoesNotExist()
+    }
+
+    @Test
+    fun emptyNameMatches_showsReachabilityHelpAndConnectedInterfaces() {
+        val calls =
+            renderAndRecord(
+                NewMessageUiState(
+                    query = "golden",
+                    queryState = NewMessageQueryState.NameMatches(emptyList()),
+                    connectedInterfaces = CONNECTED_INTERFACES,
+                ),
+            )
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL)).assertExists()
+        assertCalls(emptyList(), calls)
+    }
+
+    @Test
+    fun emptyNameMatches_withoutConnectedInterfaces_showsNoConnectedMessage() {
+        renderAndRecord(
+            NewMessageUiState(
+                query = "golden",
+                queryState = NewMessageQueryState.NameMatches(emptyList()),
+                connectedInterfaces = emptyList(),
+            ),
+        )
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_no_connected_interfaces)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_connected_interfaces_unavailable)).assertDoesNotExist()
+    }
+
+    @Test
+    fun emptyNameMatches_withUnavailableConnectedInterfaces_showsUnavailableMessage() {
+        renderAndRecord(
+            NewMessageUiState(
+                query = "golden",
+                queryState = NewMessageQueryState.NameMatches(emptyList()),
+                connectedInterfaces = null,
+            ),
+        )
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_connected_interfaces_unavailable)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_no_connected_interfaces)).assertDoesNotExist()
+    }
+
+    @Test
+    fun hashNotFound_showsReachabilityHelpAndConnectedInterfaces() {
+        renderAndRecord(
+            NewMessageUiState(
+                query = UNKNOWN_HASH,
+                queryState = NewMessageQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
+                connectedInterfaces = listOf(NewMessageConnectedInterface("Local", "AutoInterface")),
+            ),
+        )
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertExists()
+        composeRule
+            .onNodeWithText(
+                resText(R.string.new_message_connected_interfaces, "Local (AutoInterface)"),
+            ).assertExists()
+    }
+
+    @Test
+    fun networkFailed_showsReachabilityHelpAndNoConnectedMessage() {
+        renderAndRecord(
+            NewMessageUiState(
+                query = UNKNOWN_HASH,
+                queryState = NewMessageQueryState.NetworkRequestFailed(UNKNOWN_HASH, "Path request failed: no route"),
+                connectedInterfaces = emptyList(),
+            ),
+        )
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_no_connected_interfaces)).assertExists()
+    }
+
+    @Test
+    fun nameMatchesWithRows_omitReachabilityHelpAndConnectedInterfaces() {
+        renderAndRecord(
+            NewMessageUiState(
+                query = "peer",
+                queryState = NewMessageQueryState.NameMatches(listOf(firstPeer)),
+                connectedInterfaces = CONNECTED_INTERFACES,
+            ),
+        )
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertDoesNotExist()
+        composeRule.onNodeWithText(resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL)).assertDoesNotExist()
+    }
+
+    @Test
     fun networkRequesting_showsProgressIndicatorAndSearchingText() {
         renderAndRecord(
             NewMessageUiState(
@@ -160,6 +253,7 @@ class NewMessageScreenTest {
         )
         composeRule.onNodeWithText(resText(R.string.new_message_searching_network)).assertIsDisplayed()
         composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertDoesNotExist()
     }
 
     private fun renderAndRecord(uiState: NewMessageUiState): MutableList<Callback> {
@@ -187,11 +281,26 @@ class NewMessageScreenTest {
         assertTrue("expected the callbacks $expected, got $calls", calls == expected)
     }
 
-    private fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+    private fun resText(
+        id: Int,
+        vararg args: Any,
+    ): String = ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 
     private companion object {
         const val TYPED_QUERY = "golden"
         const val UNKNOWN_HASH = "ffffffffffffffffffffffffffffffff"
+        const val CONNECTED_LABEL =
+            "Local (AutoInterface), Pixel (AndroidBLEInterface), Radio (ColumbaRNodeInterface), " +
+                "Home (TCPClientInterface), Core (BackboneInterface)"
+
+        val CONNECTED_INTERFACES =
+            listOf(
+                NewMessageConnectedInterface("Local", "AutoInterface"),
+                NewMessageConnectedInterface("Pixel", "AndroidBLEInterface"),
+                NewMessageConnectedInterface("Radio", "ColumbaRNodeInterface"),
+                NewMessageConnectedInterface("Home", "TCPClientInterface"),
+                NewMessageConnectedInterface("Core", "BackboneInterface"),
+            )
 
         val firstPeer =
             Announce(

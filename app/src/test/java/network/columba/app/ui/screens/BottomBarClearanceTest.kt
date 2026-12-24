@@ -1,6 +1,7 @@
 package network.columba.app.ui.screens
 
 import android.app.Application
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -10,10 +11,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.publishRootWindowInsets
 import network.columba.app.test.readRootNavigationInset
@@ -119,6 +124,41 @@ class BottomBarClearanceTest {
             "consuming the insets on the Compose side must not shrink the clearance",
             125.dp,
             measureClearance(density = 3f, consumeComposeInsets = true),
+        )
+    }
+
+    @Test
+    fun clearance_recomposesWhenComposeNavigationInsetsArrive() {
+        publishInsets(navigationBarsPx = 0)
+        var measured: Dp = Dp.Unspecified
+        var composeView: View? = null
+        composeRule.setContent {
+            composeView = LocalView.current
+            CompositionLocalProvider(LocalDensity provides Density(3f)) {
+                measured = bottomBarClearance()
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(
+            "before navigation insets arrive the clearance is the bar height alone",
+            80.dp,
+            measured,
+        )
+        val insets =
+            WindowInsetsCompat
+                .Builder()
+                .setInsets(
+                    WindowInsetsCompat.Type.navigationBars(),
+                    Insets.of(0, 0, 0, NAVIGATION_INSET_PX),
+                ).build()
+        composeRule.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(requireNotNull(composeView), insets)
+        }
+        composeRule.waitForIdle()
+        assertEquals(
+            "navigation insets arriving after first composition must lift the clearance without a tap",
+            125.dp,
+            measured,
         )
     }
 

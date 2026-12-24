@@ -1,5 +1,6 @@
 package network.columba.app.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +28,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
 import javax.inject.Inject
 
@@ -38,6 +40,7 @@ class NewMessageViewModel
     constructor(
         private val announceRepository: AnnounceRepository,
         private val rnsCore: RnsCore,
+        private val transportAdmin: RnsTransportAdmin,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(NewMessageUiState())
         val uiState: StateFlow<NewMessageUiState> = _uiState.asStateFlow()
@@ -60,6 +63,7 @@ class NewMessageViewModel
                 it.copy(
                     query = query,
                     queryState = NewMessageQueryState.Idle,
+                    connectedInterfaces = null,
                 )
             }
         }
@@ -79,8 +83,21 @@ class NewMessageViewModel
                         withTimeoutOrNull(NETWORK_SEARCH_TIMEOUT_MS) {
                             searchNetworkInternal(hash) { results -> completedPathResults = results }
                         } ?: networkSearchTimedOut(hash, completedPathResults)
+                    if (!isActive || !isHashQueryCurrent(hash)) return@launch
+                    val connectedInterfaces =
+                        when (outcome) {
+                            is NewMessageQueryState.HashNotFound,
+                            is NewMessageQueryState.NetworkRequestFailed,
+                            -> loadConnectedInterfaces()
+                            else -> null
+                        }
                     if (isActive && isHashQueryCurrent(hash)) {
-                        _uiState.update { it.copy(queryState = outcome) }
+                        _uiState.update {
+                            it.copy(
+                                queryState = outcome,
+                                connectedInterfaces = connectedInterfaces,
+                            )
+                        }
                     }
                 }
         }
@@ -200,8 +217,20 @@ class NewMessageViewModel
                         NewMessageQueryState.HashNotFound(normalized, networkSearched = false)
                     }
                 }
+            if (!isHashQueryCurrent(normalized)) return
+            val connectedInterfaces =
+                if (queryState is NewMessageQueryState.HashNotFound) {
+                    loadConnectedInterfaces()
+                } else {
+                    null
+                }
             if (isHashQueryCurrent(normalized)) {
-                _uiState.update { it.copy(queryState = queryState) }
+                _uiState.update {
+                    it.copy(
+                        queryState = queryState,
+                        connectedInterfaces = connectedInterfaces,
+                    )
+                }
             }
         }
 
@@ -210,7 +239,20 @@ class NewMessageViewModel
                 .searchLxmfDeliveryAnnounces(query, MAX_PREVIEW_ROWS)
                 .collect { announces ->
                     if (isCurrentNameQuery(query)) {
-                        _uiState.update { it.copy(queryState = NewMessageQueryState.NameMatches(announces)) }
+                        val connectedInterfaces =
+                            if (announces.isEmpty()) {
+                                loadConnectedInterfaces()
+                            } else {
+                                null
+                            }
+                        if (isCurrentNameQuery(query)) {
+                            _uiState.update {
+                                it.copy(
+                                    queryState = NewMessageQueryState.NameMatches(announces),
+                                    connectedInterfaces = connectedInterfaces,
+                                )
+                            }
+                        }
                     }
                 }
         }
@@ -227,7 +269,32 @@ class NewMessageViewModel
             return trimmed.length < MIN_NAME_QUERY_LENGTH && LxstDestination.normalizeHash(trimmed) == null
         }
 
+        private suspend fun loadConnectedInterfaces(): List<NewMessageConnectedInterface>? =
+            try {
+                transportAdmin
+                    .getInterfaceStatusSnapshot()
+                    .filter { iface ->
+                        iface["online"] == true &&
+                            (iface["parent_name"] as? String).isNullOrBlank()
+                    }.mapNotNull { iface ->
+                        val name =
+                            (iface["name"] as? String)?.takeIf { it.isNotBlank() }
+                                ?: return@mapNotNull null
+                        val type =
+                            (iface["interface_class"] as? String)?.takeIf { it.isNotBlank() }
+                                ?: (iface["type"] as? String)?.takeIf { it.isNotBlank() }
+                                ?: name.substringBefore("[").trim().ifBlank { name }
+                        NewMessageConnectedInterface(name, type)
+                    }.distinct()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Connected interface snapshot unavailable", e)
+                null
+            }
+
         private companion object {
+            const val TAG = "NewMessageViewModel"
             const val QUERY_DEBOUNCE_MS = 200L
             const val MIN_NAME_QUERY_LENGTH = 2
             const val MAX_PREVIEW_ROWS = 8

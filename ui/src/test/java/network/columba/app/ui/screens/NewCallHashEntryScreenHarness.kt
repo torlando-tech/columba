@@ -65,7 +65,10 @@ internal val ANNOUNCE =
         aspect = "lxst.telephony",
     )
 
-internal fun resText(id: Int): String = ApplicationProvider.getApplicationContext<Application>().getString(id)
+internal fun resText(
+    id: Int,
+    vararg args: Any,
+): String = ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 
 /**
  * Drag gestures for the reachability classes. A `verticalScroll` column exposes no

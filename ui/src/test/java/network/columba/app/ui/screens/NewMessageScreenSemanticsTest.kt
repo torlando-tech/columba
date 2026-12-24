@@ -9,6 +9,7 @@ import network.columba.app.data.repository.Announce
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
 import network.columba.app.ui.R
+import network.columba.app.viewmodel.NewMessageConnectedInterface
 import network.columba.app.viewmodel.NewMessageHashKind
 import network.columba.app.viewmodel.NewMessageQueryState
 import network.columba.app.viewmodel.NewMessageUiState
@@ -46,6 +47,8 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_start_conversation),
             resText(R.string.new_message_not_found),
             resText(R.string.new_message_no_announces),
+            resText(R.string.new_message_reachability_help),
+            resText(R.string.new_message_connected_interfaces_unavailable),
         )
         assertSnapshot(
             name = "NewMessageScreen-idle",
@@ -60,6 +63,7 @@ class NewMessageScreenSemanticsTest {
             NewMessageUiState(
                 query = "peer",
                 queryState = NewMessageQueryState.NameMatches(listOf(ANNOUNCE, SECOND_ANNOUNCE)),
+                connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
         val tree = tree()
@@ -75,6 +79,8 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_field_hint),
             resText(R.string.new_message_start_conversation),
             resText(R.string.new_message_no_announces),
+            resText(R.string.new_message_reachability_help),
+            resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertSnapshot(
             name = "NewMessageScreen-nameMatches",
@@ -89,6 +95,7 @@ class NewMessageScreenSemanticsTest {
             NewMessageUiState(
                 query = "golden",
                 queryState = NewMessageQueryState.NameMatches(emptyList()),
+                connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
         val tree = tree()
@@ -97,16 +104,20 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_no_announces),
             resText(R.string.search_no_results_clear),
             "golden",
+            resText(R.string.new_message_reachability_help),
+            resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertTreeLacksContent(
             tree,
             ANNOUNCE.peerName,
             resText(R.string.new_message_field_hint),
             resText(R.string.new_message_start_conversation),
+            resText(R.string.new_message_connected_interfaces_unavailable),
+            resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
             name = "NewMessageScreen-noMatches",
-            state = "name query \"golden\" with no matches: no-results state with clear action",
+            state = "name query \"golden\" with no matches: no-results state with clear action and reachability helper",
             tree = tree,
         )
     }
@@ -131,6 +142,7 @@ class NewMessageScreenSemanticsTest {
             tree,
             resText(R.string.new_message_badge_destination),
             resText(R.string.new_message_not_found),
+            resText(R.string.new_message_reachability_help),
         )
         assertSnapshot(
             name = "NewMessageScreen-resolvedIdentity",
@@ -158,6 +170,7 @@ class NewMessageScreenSemanticsTest {
             tree,
             resText(R.string.new_message_badge_identity),
             resText(R.string.new_message_not_found),
+            resText(R.string.new_message_reachability_help),
         )
         assertSnapshot(
             name = "NewMessageScreen-resolvedDestination",
@@ -194,6 +207,7 @@ class NewMessageScreenSemanticsTest {
             NewMessageUiState(
                 query = UNKNOWN_HASH,
                 queryState = NewMessageQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
+                connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
         val tree = tree()
@@ -202,16 +216,20 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_not_found),
             resText(R.string.new_message_search_network),
             UNKNOWN_HASH,
+            resText(R.string.new_message_reachability_help),
+            resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertTreeLacksContent(
             tree,
             resText(R.string.new_message_not_found_network),
             resText(R.string.new_message_searching_network),
             resText(R.string.new_message_start_conversation),
+            resText(R.string.new_message_connected_interfaces_unavailable),
+            resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
             name = "NewMessageScreen-notFound",
-            state = "unknown hash, local lookup missed: not-found card with Search Network",
+            state = "unknown hash, local lookup missed: not-found card with Search Network and reachability helper",
             tree = tree,
         )
     }
@@ -222,6 +240,7 @@ class NewMessageScreenSemanticsTest {
             NewMessageUiState(
                 query = UNKNOWN_HASH,
                 queryState = NewMessageQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = true),
+                connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
         val tree = tree()
@@ -230,16 +249,20 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_not_found),
             resText(R.string.new_message_not_found_network),
             resText(R.string.new_message_search_network),
+            resText(R.string.new_message_reachability_help),
+            resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertTreeLacksContent(
             tree,
             resText(R.string.new_message_searching_network),
             resText(R.string.new_message_try_again),
             resText(R.string.new_message_start_conversation),
+            resText(R.string.new_message_connected_interfaces_unavailable),
+            resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
             name = "NewMessageScreen-notFoundAfterNetwork",
-            state = "unknown hash, network search also missed: not-found card with network note and Search Network",
+            state = "unknown hash, network search also missed: not-found card with network note, Search Network and reachability helper",
             tree = tree,
         )
     }
@@ -250,6 +273,7 @@ class NewMessageScreenSemanticsTest {
             NewMessageUiState(
                 query = UNKNOWN_HASH,
                 queryState = NewMessageQueryState.NetworkRequesting,
+                connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
         val tree = tree()
@@ -263,6 +287,8 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_not_found),
             resText(R.string.new_message_search_network),
             resText(R.string.new_message_try_again),
+            resText(R.string.new_message_reachability_help),
+            resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertSnapshot(
             name = "NewMessageScreen-networkRequesting",
@@ -277,6 +303,7 @@ class NewMessageScreenSemanticsTest {
             NewMessageUiState(
                 query = UNKNOWN_HASH,
                 queryState = NewMessageQueryState.NetworkRequestFailed(UNKNOWN_HASH, TRANSPORT_MESSAGE),
+                connectedInterfaces = CONNECTED_INTERFACES,
             ),
         )
         val tree = tree()
@@ -285,16 +312,20 @@ class NewMessageScreenSemanticsTest {
             resText(R.string.new_message_network_failed),
             TRANSPORT_MESSAGE,
             resText(R.string.new_message_try_again),
+            resText(R.string.new_message_reachability_help),
+            resText(R.string.new_message_connected_interfaces, CONNECTED_LABEL),
         )
         assertTreeLacksContent(
             tree,
             resText(R.string.new_message_not_found),
             resText(R.string.new_message_searching_network),
             resText(R.string.new_message_start_conversation),
+            resText(R.string.new_message_connected_interfaces_unavailable),
+            resText(R.string.new_message_no_connected_interfaces),
         )
         assertSnapshot(
             name = "NewMessageScreen-networkFailed",
-            state = "path request failed with transport message: error card and Try Again",
+            state = "path request failed with transport message: error card, Try Again and reachability helper",
             tree = tree,
         )
     }
@@ -394,6 +425,13 @@ class NewMessageScreenSemanticsTest {
         const val UNKNOWN_HASH = "ffffffffffffffffffffffffffffffff"
         const val IDENTITY_HASH = "abababababababababababababababab"
         const val TRANSPORT_MESSAGE = "Path request failed: no route to destination"
+        const val CONNECTED_LABEL = "Local (AutoInterface), Pixel (AndroidBLEInterface)"
+
+        val CONNECTED_INTERFACES =
+            listOf(
+                NewMessageConnectedInterface("Local", "AutoInterface"),
+                NewMessageConnectedInterface("Pixel", "AndroidBLEInterface"),
+            )
 
         val ANNOUNCE =
             Announce(

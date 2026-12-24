@@ -745,6 +745,10 @@
     <string name="new_message_searching_network">Searching network…</string>
     <string name="new_message_network_failed">Network search failed</string>
     <string name="new_message_try_again">Try Again</string>
+    <string name="new_message_reachability_help">Make sure the other person has announced on a network you are also connected to.</string>
+    <string name="new_message_connected_interfaces">Connected interfaces: %1$s</string>
+    <string name="new_message_no_connected_interfaces">No interfaces are connected right now.</string>
+    <string name="new_message_connected_interfaces_unavailable">Connected interfaces are unavailable.</string>
     <string name="crash_reporting_title">Crash Reports</string>
     <string name="crash_reporting_privacy_description">With your permission, Columba sends crash types, code locations, app versions and coarse memory diagnostics to Sentry. Message contents, contacts, keys and peer identifiers are excluded. Sentry receives your network IP when reports are uploaded. Off by default; change this anytime in Settings → Advanced.</string>
     <string name="interface_paste_config">Paste configuration</string>

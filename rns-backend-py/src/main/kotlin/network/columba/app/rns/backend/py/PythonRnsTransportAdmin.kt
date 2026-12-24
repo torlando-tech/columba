@@ -703,6 +703,7 @@ class PythonRnsTransportAdmin(
                     linkedMapOf<String, Any>(
                         "name" to uiName,
                         "type" to uiType,
+                        "interface_class" to pyClassName,
                         "is_rnode" to pyClassName.endsWith("RNodeInterface"),
                         "online" to (iface["online"]?.toJava(Boolean::class.javaObjectType) ?: false),
                         "parent_name" to (parentName ?: ""),

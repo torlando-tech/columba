@@ -11,6 +11,13 @@ Node
     | Text = '[Messages from peers will appear here]'
     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |-Node
+    | ContentDescription = '[New message]'
+    | Focused = 'false'
+    | Role = 'Button'
+    | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 16.0.dp), topEnd = CornerSize(size = 16.0.dp), bottomEnd = CornerSize(size = 16.0.dp), bottomStart = CornerSize(size = 16.0.dp))'
+    | Actions = [OnClick, RequestFocus]
+    | MergeDescendants = 'true'
+    |-Node
     | IsTraversalGroup = 'true'
     |  |-Node
     |    Shape = 'RectangleShape'
@@ -33,14 +40,7 @@ Node
     |     | Actions = [OnClick, RequestFocus]
     |     | MergeDescendants = 'true'
     |     |-Node
-    |     | ContentDescription = '[Sync messages]'
-    |     | Focused = 'false'
-    |     | Role = 'Button'
-    |     | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-    |     | Actions = [OnClick, RequestFocus]
-    |     | MergeDescendants = 'true'
-    |     |-Node
-    |       ContentDescription = '[New message]'
+    |       ContentDescription = '[Sync messages]'
     |       Focused = 'false'
     |       Role = 'Button'
     |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'

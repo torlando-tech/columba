@@ -722,6 +722,7 @@
     <string name="new_call_not_found_network">Not found on the network either</string>
     <string name="new_call_recent">Recent</string>
     <string name="new_call_try_again">Try Again</string>
+    <string name="new_call_call_anyway">Call anyway</string>
     <string name="new_call_network_request_failed">Network path request failed</string>
     <string name="new_message_title">New message</string>
     <string name="new_message_field_placeholder">Name or 32-character hash</string>

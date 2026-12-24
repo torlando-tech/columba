@@ -25,4 +25,14 @@ data class PeerSearchStrings(
     @StringRes val connectedInterfaces: Int,
     @StringRes val noConnectedInterfaces: Int,
     @StringRes val connectedInterfacesUnavailable: Int,
+
+    /**
+     * Format string applied to the hash excerpt when an announce carries no display
+     * name on the resolved card (the call flow uses the call-history peer fallback
+     * convention); null keeps the bare hash excerpt.
+     */
+    @StringRes val peerNameFallback: Int? = null,
+
+    /** Label of the not-found card's call-anyway action; null renders no such action. */
+    @StringRes val callAnyway: Int? = null,
 )

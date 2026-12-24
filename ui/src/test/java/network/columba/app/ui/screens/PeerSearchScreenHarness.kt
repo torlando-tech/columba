@@ -46,6 +46,32 @@ internal class PeerSearchScreenHarness(
         }
     }
 
+    fun renderCallNotFound(windowHeightDp: Int) {
+        val uiState =
+            PeerSearchUiState(
+                query = PEER_SEARCH_HASH,
+                queryState = PeerSearchQueryState.HashNotFound(PEER_SEARCH_HASH, networkSearched = false),
+            )
+        composeRule.setContent {
+            MaterialTheme {
+                WithFontScale(2f) {
+                    withWindowHeightDp(windowHeightDp) {
+                        PeerSearchScreen(
+                            uiState = uiState,
+                            strings = PEER_SEARCH_CALL_STRINGS,
+                            onBackClick = { },
+                            onQueryChange = { },
+                            onPeerSelected = { },
+                            onSearchNetwork = { },
+                            onScanQrClick = null,
+                            onCallAnyway = { },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun renderResolved(windowHeightDp: Int) {
         val uiState =
             PeerSearchUiState(
@@ -134,4 +160,6 @@ internal val PEER_SEARCH_CALL_STRINGS =
         connectedInterfaces = R.string.new_message_connected_interfaces,
         noConnectedInterfaces = R.string.new_message_no_connected_interfaces,
         connectedInterfacesUnavailable = R.string.new_message_connected_interfaces_unavailable,
+        peerNameFallback = R.string.call_peer_fallback,
+        callAnyway = R.string.new_call_call_anyway,
     )

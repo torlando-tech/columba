@@ -70,6 +70,18 @@ class PeerSearchScreenFontScaleTest {
         assertEquals(listOf(PEER_SEARCH_ANNOUNCE), harness.peerSelections)
     }
 
+    @Test
+    fun doubleFontScaleKeepsCallAnywayReachableByScrolling() {
+        harness.renderCallNotFound(windowHeightDp = 360)
+        val callAnywayText = resText(R.string.new_call_call_anyway)
+        composeRule
+            .onNode(hasScrollAction() and hasAnyDescendant(hasSetTextAction()))
+            .performScrollToNode(hasText(callAnywayText))
+        val callAnyway = composeRule.onNodeWithText(callAnywayText)
+        callAnyway.assertIsDisplayed()
+        assertWithinWindow(callAnyway)
+    }
+
     @After
     fun releaseMocks() {
         harness.release()

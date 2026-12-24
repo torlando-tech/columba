@@ -30,11 +30,16 @@ data class PeerSearchTarget(
                 deriveDestinationFromIdentity = LxstDestination::deliveryDestinationHashFromNormalizedIdentity,
             )
 
-        /** Call flow: resolve LXST telephony announces and derive their destinations. */
+        /**
+         * Call flow: resolve LXST telephony announces and derive their destinations.
+         * Name type-ahead spans both aspects — many LXST announces carry no display
+         * name, so the call side groups matches per identity instead (see
+         * NewCallViewModel).
+         */
         val LXST_TELEPHONY =
             PeerSearchTarget(
                 resolutionAspect = LXST_TELEPHONY_ASPECT,
-                nameSearchAspects = listOf(LXST_TELEPHONY_ASPECT),
+                nameSearchAspects = listOf(LXMF_DELIVERY_ASPECT, LXST_TELEPHONY_ASPECT),
                 deriveDestinationFromIdentity = LxstDestination::telephonyDestinationHashFromNormalizedIdentity,
             )
     }

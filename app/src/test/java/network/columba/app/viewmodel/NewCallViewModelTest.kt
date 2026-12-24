@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
+import network.columba.app.data.util.HashUtils
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
@@ -32,9 +33,9 @@ import org.junit.Test
 /**
  * Verifies the call flow drives the shared [PeerSearchEngine] against the LXST
  * telephony aspect: destination-first resolution, identity derivation, the
- * bounded network race, and telephony-only name type-ahead. The engine state
- * machine itself is covered by NewMessageViewModelTest through the same
- * pipeline.
+ * bounded network race, both-aspect name type-ahead grouped per identity, and
+ * the confirmation card gating every dial path. The engine state machine
+ * itself is covered by NewMessageViewModelTest through the same pipeline.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NewCallViewModelTest {
@@ -154,11 +155,11 @@ class NewCallViewModelTest {
         }
 
     @Test
-    fun `name query searches only the telephony aspect`() =
+    fun `name query spans lxmf delivery and telephony aspects`() =
         runTest {
             val announce = announce(telephonyHash)
             every {
-                announceRepository.searchAnnouncesByAspects("alice", listOf("lxst.telephony"), 8)
+                announceRepository.searchAnnouncesByAspects("alice", listOf("lxmf.delivery", "lxst.telephony"), 8)
             } returns flowOf(listOf(announce))
 
             viewModel.onQueryChange("alice")
@@ -170,18 +171,131 @@ class NewCallViewModelTest {
             )
         }
 
+    @Test
+    fun `name query groups both aspects of one peer into a single row`() =
+        runTest {
+            val publicKey = "cd".repeat(16).toByteArray()
+            val delivery =
+                announce(
+                    "1111111111111111",
+                    peerName = "Relay Alpha",
+                    aspect = "lxmf.delivery",
+                    publicKey = publicKey,
+                )
+            val telephony =
+                announce(
+                    "2222222222222222",
+                    peerName = "",
+                    aspect = "lxst.telephony",
+                    publicKey = publicKey,
+                )
+            every {
+                announceRepository.searchAnnouncesByAspects("relay", listOf("lxmf.delivery", "lxst.telephony"), 8)
+            } returns flowOf(listOf(telephony, delivery))
+
+            viewModel.onQueryChange("relay")
+            advanceUntilIdle()
+
+            assertEquals(PeerSearchQueryState.NameMatches(listOf(delivery)), viewModel.uiState.value.queryState)
+        }
+
+    @Test
+    fun `named peers rank above unnamed peers`() =
+        runTest {
+            val unnamed = announce("3333333333333333", peerName = "", publicKey = "33".repeat(16).toByteArray())
+            val named = announce("4444444444444444", peerName = "GoldenBbsNode", publicKey = "44".repeat(16).toByteArray())
+            every {
+                announceRepository.searchAnnouncesByAspects("node", listOf("lxmf.delivery", "lxst.telephony"), 8)
+            } returns flowOf(listOf(unnamed, named))
+
+            viewModel.onQueryChange("node")
+            advanceUntilIdle()
+
+            assertEquals(PeerSearchQueryState.NameMatches(listOf(named, unnamed)), viewModel.uiState.value.queryState)
+        }
+
+    @Test
+    fun `confirming a peer shows the resolved card over the matches`() =
+        runTest {
+            val announce = announce(telephonyHash, peerName = "Relay Alpha")
+            every {
+                announceRepository.searchAnnouncesByAspects("relay", listOf("lxmf.delivery", "lxst.telephony"), 8)
+            } returns flowOf(listOf(announce))
+
+            viewModel.onQueryChange("relay")
+            advanceUntilIdle()
+            viewModel.confirmPeer(announce)
+            advanceUntilIdle()
+
+            assertEquals(
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, announce),
+                viewModel.uiState.value.queryState,
+            )
+        }
+
+    @Test
+    fun `editing the query clears the confirmation`() =
+        runTest {
+            viewModel.confirmPeer(announce(telephonyHash))
+            viewModel.onQueryChange("r")
+            advanceUntilIdle()
+
+            assertEquals(PeerSearchQueryState.Idle, viewModel.uiState.value.queryState)
+        }
+
+    @Test
+    fun `call anyway confirms the derived telephony destination`() =
+        runTest {
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+
+            viewModel.onQueryChange(identityHash)
+            advanceUntilIdle()
+            viewModel.callAnyway()
+            advanceUntilIdle()
+
+            val confirmed = viewModel.uiState.value.queryState as PeerSearchQueryState.HashResolved
+            assertEquals(PeerSearchHashKind.DESTINATION_HASH, confirmed.kind)
+            assertEquals(telephonyDestination(identityHash), confirmed.announce.destinationHash)
+            assertEquals("", confirmed.announce.peerName)
+            assertEquals("lxst.telephony", confirmed.announce.aspect)
+            assertEquals(0L, confirmed.announce.lastSeenTimestamp)
+        }
+
+    @Test
+    fun `telephonyDestinationFor derives from identity for delivery announces`() =
+        runTest {
+            val publicKey = "cd".repeat(16).toByteArray()
+            val delivery = announce("5555555555555555", aspect = "lxmf.delivery", publicKey = publicKey)
+
+            assertEquals(
+                telephonyDestination(HashUtils.computeIdentityHash(publicKey)),
+                viewModel.telephonyDestinationFor(delivery),
+            )
+        }
+
+    @Test
+    fun `telephonyDestinationFor keeps the destination hash of telephony announces`() =
+        runTest {
+            assertEquals(telephonyHash, viewModel.telephonyDestinationFor(announce(telephonyHash)))
+        }
+
     private fun announce(
         hash: String,
         peerName: String = "Peer",
+        aspect: String = "lxst.telephony",
+        publicKey: ByteArray = ByteArray(16),
     ) = Announce(
         destinationHash = hash,
         peerName = peerName,
-        publicKey = ByteArray(16),
+        publicKey = publicKey,
         appData = null,
         hops = 1,
         lastSeenTimestamp = 1_700_000_000_000L,
         nodeType = "PEER",
-        aspect = "lxst.telephony",
+        aspect = aspect,
     )
 
     private fun telephonyDestination(identityHashHex: String): String =

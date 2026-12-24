@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -228,6 +229,7 @@ class PeerSearchScreenSemanticsTest {
             resText(R.string.new_message_start_conversation),
             resText(R.string.new_message_connected_interfaces_unavailable),
             resText(R.string.new_message_no_connected_interfaces),
+            resText(R.string.new_call_call_anyway),
         )
         assertSnapshot(
             name = "PeerSearchScreen-notFound",
@@ -369,6 +371,78 @@ class PeerSearchScreenSemanticsTest {
         assertSnapshot(
             name = "PeerSearchScreen-callVariant",
             state = "call flow idle state: call copy, recent chip, no QR action",
+            tree = tree,
+        )
+    }
+
+    @Test
+    fun callVariant_notFoundOffersCallAnyway() {
+        composeRule.setContent {
+            MaterialTheme {
+                PeerSearchScreen(
+                    uiState =
+                        PeerSearchUiState(
+                            query = UNKNOWN_HASH,
+                            queryState = PeerSearchQueryState.HashNotFound(UNKNOWN_HASH, networkSearched = false),
+                        ),
+                    strings = PEER_SEARCH_CALL_STRINGS,
+                    onBackClick = { },
+                    onQueryChange = { },
+                    onPeerSelected = { },
+                    onSearchNetwork = { },
+                    onScanQrClick = null,
+                    onCallAnyway = { },
+                )
+            }
+        }
+        val tree = tree()
+        assertTreeHasContent(
+            tree,
+            resText(R.string.new_call_announce_not_found),
+            resText(R.string.new_call_search_network),
+            resText(R.string.new_call_call_anyway),
+        )
+        assertTreeLacksContent(
+            tree,
+            resText(R.string.new_message_start_conversation),
+        )
+        assertSnapshot(
+            name = "PeerSearchScreen-callVariantNotFound",
+            state = "call flow not-found card: Search Network plus Call anyway",
+            tree = tree,
+        )
+    }
+
+    @Test
+    fun callVariant_unnamedPeerFallsBackToPeerFallbackName() {
+        val unnamed = ANNOUNCE.copy(peerName = "")
+        composeRule.setContent {
+            MaterialTheme {
+                PeerSearchScreen(
+                    uiState =
+                        PeerSearchUiState(
+                            query = UNKNOWN_HASH,
+                            queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, unnamed),
+                        ),
+                    strings = PEER_SEARCH_CALL_STRINGS,
+                    onBackClick = { },
+                    onQueryChange = { },
+                    onPeerSelected = { },
+                    onSearchNetwork = { },
+                    onScanQrClick = null,
+                )
+            }
+        }
+        val tree = tree()
+        assertTreeHasContent(
+            tree,
+            resText(R.string.new_call_badge_destination),
+            resText(R.string.call_peer_fallback, ANNOUNCE.destinationHash.take(8).uppercase(Locale.ROOT)),
+            resText(R.string.new_call_start_call),
+        )
+        assertSnapshot(
+            name = "PeerSearchScreen-callVariantResolvedFallback",
+            state = "call confirmation card for an unnamed peer: Peer fallback name and Start call",
             tree = tree,
         )
     }

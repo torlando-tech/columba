@@ -3,12 +3,18 @@ package network.columba.app.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.CallHistoryRepository
+import network.columba.app.data.util.HashUtils
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
@@ -17,6 +23,11 @@ import javax.inject.Inject
 /**
  * Backs the "New call" unified field: name type-ahead plus direct hex-hash resolution,
  * run by the shared [PeerSearchEngine] against the LXST telephony aspect.
+ *
+ * Call-side deltas over the message flow: name matches are grouped per identity so a
+ * peer announcing both aspects appears once, and a call is only placed from the
+ * confirmation card — tapping a result confirms the peer, and the not-found card can
+ * [callAnyway] through the derived telephony destination.
  */
 @HiltViewModel
 class NewCallViewModel
@@ -35,11 +46,93 @@ class NewCallViewModel
                 PeerSearchTarget.LXST_TELEPHONY,
             )
 
-        val uiState: StateFlow<PeerSearchUiState> = engine.uiState
+        private val confirmation = MutableStateFlow<Announce?>(null)
 
-        fun onQueryChange(query: String) = engine.onQueryChange(query)
+        private val _uiState = MutableStateFlow(PeerSearchUiState())
+        val uiState: StateFlow<PeerSearchUiState> = _uiState.asStateFlow()
+
+        init {
+            viewModelScope.launch {
+                combine(engine.uiState, confirmation) { engineState, confirmed ->
+                    val queryState =
+                        confirmed
+                            ?.let { PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, it) }
+                            ?: groupedQueryState(engineState.queryState)
+                    engineState.copy(queryState = queryState)
+                }.collect { _uiState.value = it }
+            }
+        }
+
+        fun onQueryChange(query: String) {
+            confirmation.value = null
+            engine.onQueryChange(query)
+        }
 
         fun searchNetwork(hash: String) = engine.searchNetwork(hash)
+
+        /** Shows the confirmation card for a tapped name match; dialing still needs `Start call`. */
+        fun confirmPeer(announce: Announce) {
+            confirmation.value = announce
+        }
+
+        /**
+         * Confirms the telephony destination derived from the entered identity hash so
+         * an unheard peer can still be called — the confirmation card is populated from
+         * the derivation, with no heard icon or name.
+         */
+        fun callAnyway() {
+            val identity = LxstDestination.normalizeHash(engine.uiState.value.query) ?: return
+            confirmation.value =
+                Announce(
+                    destinationHash = LxstDestination.telephonyDestinationHashFromNormalizedIdentity(identity),
+                    peerName = "",
+                    publicKey = LxstDestination.hexToBytes(identity),
+                    appData = null,
+                    hops = 0,
+                    lastSeenTimestamp = 0L,
+                    nodeType = "",
+                    aspect = PeerSearchTarget.LXST_TELEPHONY_ASPECT,
+                )
+        }
+
+        /**
+         * Dial target for [announce]: heard LXST announces dial by their destination
+         * hash; an lxmf.delivery representative from name search dials the telephony
+         * destination derived from its identity.
+         */
+        fun telephonyDestinationFor(announce: Announce): String =
+            if (announce.aspect == PeerSearchTarget.LXST_TELEPHONY_ASPECT) {
+                announce.destinationHash
+            } else {
+                LxstDestination.telephonyDestinationHashFromNormalizedIdentity(
+                    HashUtils.computeIdentityHash(announce.publicKey),
+                )
+            }
+
+        private fun groupedQueryState(queryState: PeerSearchQueryState): PeerSearchQueryState =
+            when (queryState) {
+                is PeerSearchQueryState.NameMatches ->
+                    PeerSearchQueryState.NameMatches(groupPeers(queryState.announces))
+                else -> queryState
+            }
+
+        /**
+         * One row per identity: the representative announce wins by display name
+         * (LXMF `peerName` first), then aspect, then recency; named peers rank above
+         * unnamed ones.
+         */
+        private fun groupPeers(announces: List<Announce>): List<Announce> =
+            announces
+                .groupBy { HashUtils.computeIdentityHash(it.publicKey) }
+                .values
+                .map { peers -> peers.minWithOrNull(peerRepresentative) }
+                .filterNotNull()
+                .sortedByDescending { it.peerName.isNotBlank() }
+
+        private val peerRepresentative: Comparator<Announce> =
+            compareByDescending<Announce> { it.peerName.isNotBlank() }
+                .thenByDescending { it.aspect == PeerSearchTarget.LXMF_DELIVERY_ASPECT }
+                .thenByDescending { it.lastSeenTimestamp }
     }
 
 /**

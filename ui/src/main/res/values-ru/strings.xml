@@ -324,6 +324,7 @@
     <string name="new_call_not_found_network">В сети тоже не найден</string>
     <string name="new_call_recent">Недавние</string>
     <string name="new_call_try_again">Повторить</string>
+    <string name="new_call_call_anyway">Всё равно позвонить</string>
     <string name="new_call_network_request_failed">Не удалось выполнить запрос пути в сети</string>
     <string name="new_message_title">Новое сообщение</string>
     <string name="new_message_field_placeholder">Имя или 32-символьный хеш</string>

@@ -42,15 +42,19 @@ internal fun NewCallBinding(navController: NavHostController) {
                 connectedInterfaces = R.string.new_message_connected_interfaces,
                 noConnectedInterfaces = R.string.new_message_no_connected_interfaces,
                 connectedInterfacesUnavailable = R.string.new_message_connected_interfaces_unavailable,
+                peerNameFallback = R.string.call_peer_fallback,
+                callAnyway = R.string.new_call_call_anyway,
             ),
         onBackClick = { navController.popBackStack() },
         onQueryChange = viewModel::onQueryChange,
         onPeerSelected = { announce ->
-            // Resolution covers only lxst.telephony announces, so the
-            // announce's destination hash is already the dial target.
-            navController.navigate("voice_call/${Uri.encode(announce.destinationHash)}")
+            // Name search spans both aspects, so a delivery representative dials
+            // through its identity-derived telephony destination.
+            navController.navigate("voice_call/${Uri.encode(viewModel.telephonyDestinationFor(announce))}")
         },
         onSearchNetwork = viewModel::searchNetwork,
+        onMatchSelected = viewModel::confirmPeer,
+        onCallAnyway = viewModel::callAnyway,
         // The QR scanner adds contacts and opens conversations; it is not
         // call-aware yet, so New Call omits the action.
         onScanQrClick = null,

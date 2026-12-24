@@ -46,12 +46,15 @@ import network.columba.app.viewmodel.PeerSearchConnectedInterface
 import network.columba.app.viewmodel.PeerSearchHashKind
 import network.columba.app.viewmodel.PeerSearchQueryState
 import network.columba.app.viewmodel.PeerSearchUiState
+import java.util.Locale
 
 /**
  * Shared peer-search screen behind "New message" and "New call": a smart field
  * resolving names and 32-char hex hashes, with recents above it and a bounded
  * network search as the fallback. [recentsSlot] renders flow-specific recents
- * (empty by default); [onScanQrClick] is null when the flow has no QR action.
+ * (empty by default); [onScanQrClick] is null when the flow has no QR action;
+ * [onMatchSelected] intercepts name-match taps (the call flow confirms instead
+ * of navigating); [onCallAnyway] adds the not-found card's call-anyway action.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +66,8 @@ fun PeerSearchScreen(
     onPeerSelected: (Announce) -> Unit,
     onSearchNetwork: (String) -> Unit,
     onScanQrClick: (() -> Unit)? = null,
+    onMatchSelected: ((Announce) -> Unit)? = null,
+    onCallAnyway: (() -> Unit)? = null,
     recentsSlot: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -173,7 +178,7 @@ fun PeerSearchScreen(
                             state.announces.forEach { announce ->
                                 PeerSearchPreviewRow(
                                     announce = announce,
-                                    onClick = { onPeerSelected(announce) },
+                                    onClick = { onMatchSelected?.invoke(announce) ?: onPeerSelected(announce) },
                                 )
                             }
                         }
@@ -212,6 +217,15 @@ fun PeerSearchScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(stringResource(strings.searchNetwork))
+                            }
+                            val callAnywayLabel = strings.callAnyway
+                            if (onCallAnyway != null && callAnywayLabel != null) {
+                                OutlinedButton(
+                                    onClick = onCallAnyway,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(callAnywayLabel))
+                                }
                             }
                         }
                     }
@@ -399,7 +413,7 @@ private fun PeerSearchResolvedCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = announce.peerName.ifBlank { announce.destinationHash.take(8) },
+                        text = resolvedPeerName(announce, strings),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -416,4 +430,15 @@ private fun PeerSearchResolvedCard(
             }
         }
     }
+}
+
+@Composable
+private fun resolvedPeerName(
+    announce: Announce,
+    strings: PeerSearchStrings,
+): String {
+    if (announce.peerName.isNotBlank()) return announce.peerName
+    val excerpt = announce.destinationHash.take(8)
+    val fallbackFormat = strings.peerNameFallback ?: return excerpt
+    return stringResource(fallbackFormat, excerpt.uppercase(Locale.ROOT))
 }

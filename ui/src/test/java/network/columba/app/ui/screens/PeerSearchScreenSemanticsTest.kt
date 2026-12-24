@@ -43,7 +43,7 @@ class PeerSearchScreenSemanticsTest {
             tree,
             resText(R.string.new_message_title),
             resText(R.string.new_message_field_placeholder),
-            resText(R.string.new_message_field_hint),
+            resText(R.string.peer_search_field_hint),
         )
         assertTreeLacksContent(
             tree,
@@ -79,7 +79,7 @@ class PeerSearchScreenSemanticsTest {
         )
         assertTreeLacksContent(
             tree,
-            resText(R.string.new_message_field_hint),
+            resText(R.string.peer_search_field_hint),
             resText(R.string.new_message_start_conversation),
             resText(R.string.new_message_no_announces),
             resText(R.string.new_message_reachability_help),
@@ -113,7 +113,7 @@ class PeerSearchScreenSemanticsTest {
         assertTreeLacksContent(
             tree,
             ANNOUNCE.peerName,
-            resText(R.string.new_message_field_hint),
+            resText(R.string.peer_search_field_hint),
             resText(R.string.new_message_start_conversation),
             resText(R.string.new_message_connected_interfaces_unavailable),
             resText(R.string.new_message_no_connected_interfaces),

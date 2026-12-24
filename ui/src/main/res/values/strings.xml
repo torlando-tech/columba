@@ -708,9 +708,10 @@
     <string name="nomadnet_back_cd">Back</string>
     <string name="nomadnet_menu_cd">Menu</string>
     <string name="back">Back</string>
+    <!-- Shared idle hint for both peer-search flows (New call + New message). -->
+    <string name="peer_search_field_hint">Type a name to filter announces, or paste a 32-character hex hash.</string>
     <string name="new_call_title">New call</string>
     <string name="new_call_field_placeholder">Name or 32-character hash</string>
-    <string name="new_call_field_hint">Type a name to filter announces, or paste a 32-character hex hash.</string>
     <string name="new_call_announces_matches">Announces · %1$d</string>
     <string name="new_call_no_announces">No announces match</string>
     <string name="new_call_badge_identity">Identity hash</string>
@@ -726,7 +727,6 @@
     <string name="new_call_network_request_failed">Network path request failed</string>
     <string name="new_message_title">New message</string>
     <string name="new_message_field_placeholder">Name or 32-character hash</string>
-    <string name="new_message_field_hint">Type a name to filter announces, or paste a 32-character hex hash.</string>
     <string name="new_message_announces_matches">Announces · %1$d</string>
     <string name="new_message_no_announces">No announces match</string>
     <string name="new_message_badge_identity">Identity hash</string>

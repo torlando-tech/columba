@@ -122,7 +122,7 @@ internal val PEER_SEARCH_MESSAGE_STRINGS =
     PeerSearchStrings(
         title = R.string.new_message_title,
         fieldPlaceholder = R.string.new_message_field_placeholder,
-        fieldHint = R.string.new_message_field_hint,
+        fieldHint = R.string.peer_search_field_hint,
         matchesLabel = R.string.new_message_announces_matches,
         noMatchesTitle = R.string.new_message_no_announces,
         badgeIdentity = R.string.new_message_badge_identity,
@@ -144,7 +144,7 @@ internal val PEER_SEARCH_CALL_STRINGS =
     PeerSearchStrings(
         title = R.string.new_call_title,
         fieldPlaceholder = R.string.new_call_field_placeholder,
-        fieldHint = R.string.new_call_field_hint,
+        fieldHint = R.string.peer_search_field_hint,
         matchesLabel = R.string.new_call_announces_matches,
         noMatchesTitle = R.string.new_call_no_announces,
         badgeIdentity = R.string.new_call_badge_identity,

@@ -310,9 +310,10 @@
     <string name="nomadnet_back_cd">Назад</string>
     <string name="nomadnet_menu_cd">Меню</string>
     <string name="back">Назад</string>
+    <!-- Shared idle hint for both peer-search flows (New call + New message). -->
+    <string name="peer_search_field_hint">Введите имя для поиска или вставьте 32-символьный hex-хеш.</string>
     <string name="new_call_title">Новый звонок</string>
     <string name="new_call_field_placeholder">Имя или 32-символьный хеш</string>
-    <string name="new_call_field_hint">Введите имя для поиска или вставьте 32-символьный hex-хеш.</string>
     <string name="new_call_announces_matches">Анонсы · %1$d</string>
     <string name="new_call_no_announces">Нет подходящих анонсов</string>
     <string name="new_call_badge_identity">Хеш идентичности</string>
@@ -328,7 +329,6 @@
     <string name="new_call_network_request_failed">Не удалось выполнить запрос пути в сети</string>
     <string name="new_message_title">Новое сообщение</string>
     <string name="new_message_field_placeholder">Имя или 32-символьный хеш</string>
-    <string name="new_message_field_hint">Введите имя для поиска или вставьте 32-символьный hex-хеш.</string>
     <string name="new_message_announces_matches">Анонсы · %1$d</string>
     <string name="new_message_no_announces">Нет подходящих анонсов</string>
     <string name="new_message_badge_identity">Хеш идентичности</string>

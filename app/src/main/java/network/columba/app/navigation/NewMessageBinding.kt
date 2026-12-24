@@ -22,7 +22,7 @@ internal fun NewMessageBinding(navController: NavHostController) {
             PeerSearchStrings(
                 title = R.string.new_message_title,
                 fieldPlaceholder = R.string.new_message_field_placeholder,
-                fieldHint = R.string.new_message_field_hint,
+                fieldHint = R.string.peer_search_field_hint,
                 matchesLabel = R.string.new_message_announces_matches,
                 noMatchesTitle = R.string.new_message_no_announces,
                 badgeIdentity = R.string.new_message_badge_identity,

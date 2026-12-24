@@ -139,7 +139,7 @@ class PeerSearchScreenTest {
     fun idle_showsFieldAndHintWithoutRows() {
         renderAndRecord(PeerSearchUiState())
         composeRule.onNodeWithText(resText(R.string.new_message_field_placeholder)).assertIsDisplayed()
-        composeRule.onNodeWithText(resText(R.string.new_message_field_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.peer_search_field_hint)).assertIsDisplayed()
         composeRule.onNodeWithText(firstPeer.peerName).assertDoesNotExist()
     }
 

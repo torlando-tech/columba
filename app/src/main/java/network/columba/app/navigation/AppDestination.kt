@@ -145,6 +145,7 @@ enum class AppDestination(
         "new_call/entry/{mode}?initialHash={initialHash}",
         "new_call/entry/identity",
     ),
+    NEW_MESSAGE("new_message"),
     INCOMING_CALL("incoming_call/{identityHash}", "incoming_call/0123456789abcdef"),
 }
 

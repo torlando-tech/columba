@@ -100,6 +100,9 @@ internal fun ChatsBinding(
         onNewCallClick = {
             navController.navigate("new_call")
         },
+        onNewMessageClick = {
+            navController.navigate("new_message")
+        },
         voiceOnly = voiceOnly,
         chatsState = chatsState,
         searchQuery = searchQuery,

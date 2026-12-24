@@ -11,10 +11,12 @@ import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.entity.AnnounceEntity
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.data.db.entity.PeerIconEntity
 import network.columba.app.data.model.EnrichedAnnounce
 import network.columba.app.data.model.InterfaceType
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -533,6 +535,167 @@ class AnnounceRepositoryTest {
                     ).first()
             assertEquals("Same-timestamp row with a smaller hash sorts above", 1, count)
         }
+
+    @Test
+    fun findLxmfByIdentityHash_returnsLxmfAnnounceAmongOtherAspects() =
+        runTest {
+            val identityHash = "0123456789abcdef0123456789abcdef"
+            val otherIdentityHash = "fedcba9876543210fedcba9876543210"
+            val dao = database.announceDao()
+            dao.insertAnnounces(
+                listOf(
+                    identityAnnounceEntity("11111111111111111111111111111111", identityHash, "lxmf.delivery", 1_000L, "Lxmf peer"),
+                    identityAnnounceEntity("22222222222222222222222222222222", identityHash, "lxst.telephony", 2_000L, "Telephony peer"),
+                    identityAnnounceEntity("33333333333333333333333333333333", otherIdentityHash, "lxmf.delivery", 3_000L, "Other peer"),
+                ),
+            )
+
+            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash))
+
+            assertEquals("11111111111111111111111111111111", announce.destinationHash)
+            assertEquals("Lxmf peer", announce.peerName)
+        }
+
+    @Test
+    fun findLxmfByIdentityHash_picksMostRecentByLastSeen() =
+        runTest {
+            val identityHash = "00112233445566778899aabbccddeeff"
+            val dao = database.announceDao()
+            dao.insertAnnounces(
+                listOf(
+                    identityAnnounceEntity("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", identityHash, "lxmf.delivery", 100L, "Older peer"),
+                    identityAnnounceEntity("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", identityHash, "lxmf.delivery", 200L, "Newer peer"),
+                ),
+            )
+
+            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash))
+
+            assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", announce.destinationHash)
+        }
+
+    @Test
+    fun findLxmfByIdentityHash_lowercasesInput() =
+        runTest {
+            val identityHash = "0123456789abcdef0123456789abcdef"
+            val dao = database.announceDao()
+            dao.insertAnnounces(
+                listOf(
+                    identityAnnounceEntity("cccccccccccccccccccccccccccccccc", identityHash, "lxmf.delivery", 100L, "Uppercase peer"),
+                ),
+            )
+
+            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash.uppercase()))
+
+            assertEquals("cccccccccccccccccccccccccccccccc", announce.destinationHash)
+        }
+
+    @Test
+    fun findLxmfByIdentityHash_returnsEnrichedIconAppearance() =
+        runTest {
+            val identityHash = "0123456789abcdef0123456789abcdef"
+            val destinationHash = "dddddddddddddddddddddddddddddddd"
+            database.announceDao().insertAnnounces(
+                listOf(
+                    identityAnnounceEntity(destinationHash, identityHash, "lxmf.delivery", 100L, "Icon peer"),
+                ),
+            )
+            database.peerIconDao().upsertIcon(
+                PeerIconEntity(
+                    destinationHash = destinationHash,
+                    iconName = "star",
+                    foregroundColor = "FFFFFF",
+                    backgroundColor = "123456",
+                    updatedTimestamp = 1L,
+                ),
+            )
+
+            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash))
+
+            assertEquals("star", announce.iconName)
+            assertEquals("FFFFFF", announce.iconForegroundColor)
+            assertEquals("123456", announce.iconBackgroundColor)
+        }
+
+    @Test
+    fun findLxmfDeliveryByDestinationHash_rejectsOtherAspectsAndCarriesIcon() =
+        runTest {
+            val lxmfHash = "11111111111111111111111111111111"
+            val telephonyHash = "22222222222222222222222222222222"
+            database.announceDao().insertAnnounces(
+                listOf(
+                    identityAnnounceEntity(lxmfHash, "0123456789abcdef0123456789abcdef", "lxmf.delivery", 100L, "Lxmf peer"),
+                    identityAnnounceEntity(telephonyHash, "0123456789abcdef0123456789abcdef", "lxst.telephony", 200L, "Call peer"),
+                ),
+            )
+            database.peerIconDao().upsertIcon(
+                PeerIconEntity(
+                    destinationHash = lxmfHash,
+                    iconName = "star",
+                    foregroundColor = "FFFFFF",
+                    backgroundColor = "123456",
+                    updatedTimestamp = 1L,
+                ),
+            )
+
+            val announce = requireNotNull(repository.findLxmfDeliveryByDestinationHash(lxmfHash))
+
+            assertEquals("star", announce.iconName)
+            assertEquals("FFFFFF", announce.iconForegroundColor)
+            assertEquals("123456", announce.iconBackgroundColor)
+            assertNull(repository.findLxmfDeliveryByDestinationHash(telephonyHash))
+        }
+
+    @Test
+    fun searchLxmfDeliveryAnnounces_filtersAspectAndLimitsRowsInSql() =
+        runTest {
+            val identityHash = "0123456789abcdef0123456789abcdef"
+            val otherIdentityHash = "fedcba9876543210fedcba9876543210"
+            database.announceDao().insertAnnounces(
+                listOf(
+                    identityAnnounceEntity("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", identityHash, "lxmf.delivery", 1_000L, "Peer One"),
+                    identityAnnounceEntity("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", identityHash, "lxmf.delivery", 2_000L, "Peer Two"),
+                    identityAnnounceEntity("cccccccccccccccccccccccccccccccc", identityHash, "lxmf.delivery", 3_000L, "Peer Three"),
+                    identityAnnounceEntity("dddddddddddddddddddddddddddddddd", otherIdentityHash, "lxst.telephony", 4_000L, "Peer Telephony"),
+                ),
+            )
+            database.peerIconDao().upsertIcon(
+                PeerIconEntity(
+                    destinationHash = "cccccccccccccccccccccccccccccccc",
+                    iconName = "star",
+                    foregroundColor = "FFFFFF",
+                    backgroundColor = "123456",
+                    updatedTimestamp = 1L,
+                ),
+            )
+
+            val rows = repository.searchLxmfDeliveryAnnounces("Peer", limit = 2).first()
+
+            assertEquals(
+                listOf("cccccccccccccccccccccccccccccccc", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+                rows.map { it.destinationHash },
+            )
+            assertEquals("star", rows.first().iconName)
+            assertTrue(rows.none { it.aspect != "lxmf.delivery" })
+        }
+
+    private fun identityAnnounceEntity(
+        destinationHash: String,
+        computedIdentityHash: String,
+        aspect: String,
+        timestamp: Long,
+        peerName: String,
+    ) = AnnounceEntity(
+        destinationHash = destinationHash,
+        peerName = peerName,
+        publicKey = ByteArray(32) { it.toByte() },
+        appData = null,
+        hops = 2,
+        lastSeenTimestamp = timestamp,
+        nodeType = "PEER",
+        receivingInterface = "TCPClientInterface[Test]",
+        aspect = aspect,
+        computedIdentityHash = computedIdentityHash,
+    )
 
     private fun String.hash32(): String = "%032x".format(java.util.zip.CRC32().apply { update(toByteArray()) }.value)
 

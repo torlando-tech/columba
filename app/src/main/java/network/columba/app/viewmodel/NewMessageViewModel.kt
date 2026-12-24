@@ -1,0 +1,236 @@
+package network.columba.app.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import network.columba.app.data.repository.AnnounceRepository
+import network.columba.app.rns.api.RnsCore
+import network.columba.app.util.LxstDestination
+import javax.inject.Inject
+
+/** Backs the "New message" smart field: name type-ahead plus direct hex-hash resolution. */
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class NewMessageViewModel
+    @Inject
+    constructor(
+        private val announceRepository: AnnounceRepository,
+        private val rnsCore: RnsCore,
+    ) : ViewModel() {
+        private val _uiState = MutableStateFlow(NewMessageUiState())
+        val uiState: StateFlow<NewMessageUiState> = _uiState.asStateFlow()
+
+        private var searchJob: Job? = null
+
+        init {
+            viewModelScope.launch {
+                uiState
+                    .map { it.query }
+                    .distinctUntilChanged()
+                    .debounce(QUERY_DEBOUNCE_MS)
+                    .collectLatest { raw -> route(raw) }
+            }
+        }
+
+        fun onQueryChange(query: String) {
+            searchJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    query = query,
+                    queryState = NewMessageQueryState.Idle,
+                )
+            }
+        }
+
+        /**
+         * Dispatch bounded path requests for the destination hash and its identity-derived
+         * LXMF delivery destination, then wait for whichever announce lands.
+         */
+        fun searchNetwork(hash: String) {
+            if (!isHashQueryCurrent(hash)) return
+            searchJob?.cancel()
+            _uiState.update { it.copy(queryState = NewMessageQueryState.NetworkRequesting) }
+            searchJob =
+                viewModelScope.launch {
+                    var completedPathResults: List<Result<Unit>>? = null
+                    val outcome =
+                        withTimeoutOrNull(NETWORK_SEARCH_TIMEOUT_MS) {
+                            searchNetworkInternal(hash) { results -> completedPathResults = results }
+                        } ?: networkSearchTimedOut(hash, completedPathResults)
+                    if (isActive && isHashQueryCurrent(hash)) {
+                        _uiState.update { it.copy(queryState = outcome) }
+                    }
+                }
+        }
+
+        private suspend fun searchNetworkInternal(
+            hash: String,
+            onPathResults: (List<Result<Unit>>) -> Unit,
+        ): NewMessageQueryState {
+            val derivedDeliveryHash = LxstDestination.deliveryDestinationHashFromNormalizedIdentity(hash)
+            return coroutineScope {
+                val destinations = listOf(hash, derivedDeliveryHash)
+                val pathRequests =
+                    destinations.map { destination ->
+                        async { rnsCore.requestPath(LxstDestination.hexToBytes(destination)) }
+                    }
+                val pathResults =
+                    async {
+                        val results = pathRequests.awaitAll()
+                        onPathResults(results)
+                        results
+                    }
+                val allFailed =
+                    async {
+                        val results = pathResults.await()
+                        if (results.all { it.isFailure }) results else awaitCancellation()
+                    }
+                val announce =
+                    async {
+                        destinations
+                            .map { destination ->
+                                announceRepository.getLxmfDeliveryAnnounceFlow(destination)
+                            }.merge()
+                            .firstOrNull()
+                    }
+                val outcome =
+                    select<NewMessageQueryState> {
+                        announce.onAwait { arrived ->
+                            if (arrived != null) {
+                                when {
+                                    arrived.destinationHash == hash ->
+                                        NewMessageQueryState.HashResolved(
+                                            NewMessageHashKind.DESTINATION_HASH,
+                                            arrived,
+                                        )
+                                    else ->
+                                        NewMessageQueryState.HashResolved(
+                                            NewMessageHashKind.IDENTITY_HASH,
+                                            arrived,
+                                        )
+                                }
+                            } else {
+                                val results = pathResults.await()
+                                if (results.all { it.isFailure }) {
+                                    NewMessageQueryState.NetworkRequestFailed(hash, failureMessage(results))
+                                } else {
+                                    NewMessageQueryState.HashNotFound(hash, networkSearched = true)
+                                }
+                            }
+                        }
+                        allFailed.onAwait { results ->
+                            NewMessageQueryState.NetworkRequestFailed(hash, failureMessage(results))
+                        }
+                    }
+                announce.cancel()
+                allFailed.cancel()
+                pathResults.cancel()
+                pathRequests.forEach { it.cancel() }
+                outcome
+            }
+        }
+
+        private fun networkSearchTimedOut(
+            hash: String,
+            completedPathResults: List<Result<Unit>>?,
+        ): NewMessageQueryState =
+            when {
+                completedPathResults == null ->
+                    NewMessageQueryState.NetworkRequestFailed(hash, message = null)
+                completedPathResults.any { it.isSuccess } ->
+                    NewMessageQueryState.HashNotFound(hash, networkSearched = true)
+                else ->
+                    NewMessageQueryState.NetworkRequestFailed(hash, failureMessage(completedPathResults))
+            }
+
+        private fun failureMessage(results: List<Result<Unit>>): String? =
+            results.firstNotNullOfOrNull { result ->
+                result
+                    .exceptionOrNull()
+                    ?.takeUnless { it is CancellationException }
+                    ?.message
+            }
+
+        private suspend fun route(raw: String) {
+            val trimmed = raw.trim()
+            val normalized = LxstDestination.normalizeHash(trimmed)
+            when {
+                normalized != null -> resolveHash(normalized)
+                trimmed.length >= MIN_NAME_QUERY_LENGTH -> previewByName(trimmed)
+                else -> {
+                    if (isIdleQueryCurrent()) {
+                        _uiState.update { it.copy(queryState = NewMessageQueryState.Idle) }
+                    }
+                }
+            }
+        }
+
+        private suspend fun resolveHash(normalized: String) {
+            val byDestination = announceRepository.findLxmfDeliveryByDestinationHash(normalized)
+            val queryState =
+                if (byDestination != null) {
+                    NewMessageQueryState.HashResolved(NewMessageHashKind.DESTINATION_HASH, byDestination)
+                } else {
+                    val byIdentity = announceRepository.findLxmfByIdentityHash(normalized)
+                    if (byIdentity != null) {
+                        NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, byIdentity)
+                    } else {
+                        NewMessageQueryState.HashNotFound(normalized, networkSearched = false)
+                    }
+                }
+            if (isHashQueryCurrent(normalized)) {
+                _uiState.update { it.copy(queryState = queryState) }
+            }
+        }
+
+        private suspend fun previewByName(query: String) {
+            announceRepository
+                .searchLxmfDeliveryAnnounces(query, MAX_PREVIEW_ROWS)
+                .collect { announces ->
+                    if (isCurrentNameQuery(query)) {
+                        _uiState.update { it.copy(queryState = NewMessageQueryState.NameMatches(announces)) }
+                    }
+                }
+        }
+
+        private fun isHashQueryCurrent(hash: String): Boolean = LxstDestination.normalizeHash(_uiState.value.query) == hash
+
+        private fun isCurrentNameQuery(query: String): Boolean {
+            val current = _uiState.value.query.trim()
+            return current == query && LxstDestination.normalizeHash(current) == null
+        }
+
+        private fun isIdleQueryCurrent(): Boolean {
+            val trimmed = _uiState.value.query.trim()
+            return trimmed.length < MIN_NAME_QUERY_LENGTH && LxstDestination.normalizeHash(trimmed) == null
+        }
+
+        private companion object {
+            const val QUERY_DEBOUNCE_MS = 200L
+            const val MIN_NAME_QUERY_LENGTH = 2
+            const val MAX_PREVIEW_ROWS = 8
+            const val NETWORK_SEARCH_TIMEOUT_MS = 20_000L
+        }
+    }

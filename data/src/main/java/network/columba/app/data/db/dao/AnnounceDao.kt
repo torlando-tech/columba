@@ -273,6 +273,15 @@ interface AnnounceDao {
     @Query("SELECT * FROM announces WHERE computedIdentityHash = :identityHash LIMIT 1")
     suspend fun getAnnounceByIdentityHash(identityHash: String): AnnounceEntity?
 
+    @Query(
+        """
+        SELECT * FROM announces
+        WHERE computedIdentityHash = :identityHash AND aspect = 'lxmf.delivery'
+        ORDER BY lastSeenTimestamp DESC LIMIT 1
+        """,
+    )
+    suspend fun getLxmfAnnounceByIdentityHash(identityHash: String): AnnounceEntity?
+
     /**
      * Find all announces sharing the same identity hash, excluding one destination.
      * Used for cross-linking telephony and messaging destinations of the same peer.
@@ -533,6 +542,51 @@ interface AnnounceDao {
         """,
     )
     fun searchEnrichedAnnounces(query: String): Flow<List<EnrichedAnnounce>>
+
+    /**
+     * Search only LXMF delivery announces by peer name or destination hash,
+     * with icon data and the row cap applied in SQL.
+     */
+    @Query(
+        """
+        SELECT
+            a.destinationHash,
+            a.peerName,
+            a.publicKey,
+            a.appData,
+            a.hops,
+            a.lastSeenTimestamp,
+            a.nodeType,
+            a.receivingInterface,
+            a.receivingInterfaceType,
+            a.aspect,
+            a.isFavorite,
+            a.favoritedTimestamp,
+            a.stampCost,
+            a.stampCostFlexibility,
+            a.peeringCost,
+            a.propagationTransferLimitKb,
+            (
+                SELECT GROUP_CONCAT(DISTINCT s.interfaceType)
+                FROM announce_interface_sightings s
+                WHERE s.destinationHash = a.destinationHash
+                AND s.lastSeenTimestamp >= (CAST(strftime('%s', 'now') AS INTEGER) * 1000 - 2592000000)
+            ) AS recentInterfaceTypes,
+            pi.iconName as iconName,
+            pi.foregroundColor as iconForegroundColor,
+            pi.backgroundColor as iconBackgroundColor
+        FROM announces a
+        LEFT JOIN peer_icons pi ON a.destinationHash = pi.destinationHash
+        WHERE a.aspect = 'lxmf.delivery'
+          AND (a.peerName LIKE '%' || :query || '%' OR a.destinationHash LIKE '%' || :query || '%')
+        ORDER BY a.lastSeenTimestamp DESC, a.destinationHash ASC
+        LIMIT :limit
+        """,
+    )
+    fun searchEnrichedLxmfDeliveryAnnounces(
+        query: String,
+        limit: Int,
+    ): Flow<List<EnrichedAnnounce>>
 
     /**
      * Get announces filtered by node types with icon data.

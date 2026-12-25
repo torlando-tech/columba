@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -94,7 +95,7 @@ class AutoAnnounceManager
                                     intervalHours,
                                     activeIdentity?.let { it.identityHash to it.displayName },
                                 )
-                            }.collect { (enabled, intervalHours, namePair) ->
+                            }.collectLatest { (enabled, intervalHours, namePair) ->
                                 val displayName = namePair?.second
                                 val identityHash = namePair?.first
                                 Log.d(TAG, "Settings changed: enabled=$enabled, interval=${intervalHours}h")

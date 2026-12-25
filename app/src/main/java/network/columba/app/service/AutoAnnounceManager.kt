@@ -45,6 +45,7 @@ class AutoAnnounceManager
         private var autoAnnounceJob: Job? = null
         private var networkChangeObserverJob: Job? = null
         private val resetTimerSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        private val lifecycleLock = Any()
 
         /**
          * Reset the announce timer. Call this when a network topology change
@@ -60,53 +61,55 @@ class AutoAnnounceManager
          * Call this when the app starts or when the Reticulum service becomes ready.
          */
         fun start() {
-            // Guard against multiple starts - jobs are already running
-            if (autoAnnounceJob != null || networkChangeObserverJob != null) {
-                Log.d(TAG, "AutoAnnounceManager already started, skipping")
-                return
+            synchronized(lifecycleLock) {
+                // Guard against multiple starts - jobs are already running
+                if (autoAnnounceJob != null || networkChangeObserverJob != null) {
+                    Log.d(TAG, "AutoAnnounceManager already started, skipping")
+                } else {
+                    Log.d(TAG, "Starting AutoAnnounceManager")
+
+                    // Observe network change announces from the service process (cross-process via DataStore)
+                    // When the service triggers an announce due to network topology change, it saves a timestamp
+                    // which we observe here to reset our periodic timer
+                    networkChangeObserverJob =
+                        scope.launch {
+                            settingsRepository.networkChangeAnnounceTimeFlow.collect { timestamp ->
+                                if (timestamp != null) {
+                                    Log.d(TAG, "Network change announce detected from service, resetting timer")
+                                    resetTimer()
+                                }
+                            }
+                        }
+
+                    // Observe settings changes
+                    autoAnnounceJob =
+                        scope.launch {
+                            combine(
+                                settingsRepository.autoAnnounceEnabledFlow,
+                                settingsRepository.autoAnnounceIntervalHoursFlow,
+                                identityRepository.activeIdentity,
+                            ) { enabled, intervalHours, activeIdentity ->
+                                Triple(
+                                    enabled,
+                                    intervalHours,
+                                    activeIdentity?.let { it.identityHash to it.displayName },
+                                )
+                            }.collect { (enabled, intervalHours, namePair) ->
+                                val displayName = namePair?.second
+                                val identityHash = namePair?.first
+                                Log.d(TAG, "Settings changed: enabled=$enabled, interval=${intervalHours}h")
+
+                                if (enabled) {
+                                    startAnnounceLoop(intervalHours, displayName, identityHash)
+                                } else {
+                                    Log.d(TAG, "Auto-announce disabled, stopping loop")
+                                    // Clear the next announce time when disabled
+                                    settingsRepository.saveNextAutoAnnounceTime(null)
+                                }
+                            }
+                        }
+                }
             }
-            Log.d(TAG, "Starting AutoAnnounceManager")
-
-            // Observe network change announces from the service process (cross-process via DataStore)
-            // When the service triggers an announce due to network topology change, it saves a timestamp
-            // which we observe here to reset our periodic timer
-            networkChangeObserverJob =
-                scope.launch {
-                    settingsRepository.networkChangeAnnounceTimeFlow.collect { timestamp ->
-                        if (timestamp != null) {
-                            Log.d(TAG, "Network change announce detected from service, resetting timer")
-                            resetTimer()
-                        }
-                    }
-                }
-
-            // Observe settings changes
-            autoAnnounceJob =
-                scope.launch {
-                    combine(
-                        settingsRepository.autoAnnounceEnabledFlow,
-                        settingsRepository.autoAnnounceIntervalHoursFlow,
-                        identityRepository.activeIdentity,
-                    ) { enabled, intervalHours, activeIdentity ->
-                        Triple(
-                            enabled,
-                            intervalHours,
-                            activeIdentity?.let { it.identityHash to it.displayName },
-                        )
-                    }.collect { (enabled, intervalHours, namePair) ->
-                        val displayName = namePair?.second
-                        val identityHash = namePair?.first
-                        Log.d(TAG, "Settings changed: enabled=$enabled, interval=${intervalHours}h")
-
-                        if (enabled) {
-                            startAnnounceLoop(intervalHours, displayName, identityHash)
-                        } else {
-                            Log.d(TAG, "Auto-announce disabled, stopping loop")
-                            // Clear the next announce time when disabled
-                            settingsRepository.saveNextAutoAnnounceTime(null)
-                        }
-                    }
-                }
         }
 
         /**
@@ -114,11 +117,13 @@ class AutoAnnounceManager
          * Call this when the app is shutting down.
          */
         fun stop() {
-            Log.d(TAG, "Stopping AutoAnnounceManager")
-            networkChangeObserverJob?.cancel()
-            networkChangeObserverJob = null
-            autoAnnounceJob?.cancel()
-            autoAnnounceJob = null
+            synchronized(lifecycleLock) {
+                Log.d(TAG, "Stopping AutoAnnounceManager")
+                networkChangeObserverJob?.cancel()
+                networkChangeObserverJob = null
+                autoAnnounceJob?.cancel()
+                autoAnnounceJob = null
+            }
         }
 
         /**

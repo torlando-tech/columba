@@ -11,8 +11,11 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -31,8 +34,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Unit tests for AutoAnnounceManager.
@@ -292,6 +299,77 @@ class AutoAnnounceManagerTest {
             1,
             announcedNames.size,
         )
+    }
+
+    @Test
+    fun concurrentStarts_doNotDuplicateAnnounceLoop() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        // Hold the first start between its idempotency check and its job
+        // assignments so a second start enters concurrently with null job fields.
+        val firstDispatchBlocked = CountDownLatch(1)
+        val releaseFirstDispatch = CountDownLatch(1)
+        val secondStartReturned = CountDownLatch(1)
+        val dispatchCount = AtomicInteger(0)
+        val gatedDispatcher =
+            object : CoroutineDispatcher() {
+                override fun dispatch(
+                    context: CoroutineContext,
+                    block: Runnable,
+                ) {
+                    if (dispatchCount.incrementAndGet() == 1) {
+                        firstDispatchBlocked.countDown()
+                        check(releaseFirstDispatch.await(5, TimeUnit.SECONDS)) {
+                            "Timed out waiting to release first start dispatch"
+                        }
+                    }
+                    testDispatcher.dispatch(context, block)
+                }
+            }
+        val scope = CoroutineScope(gatedDispatcher + SupervisorJob())
+        val localManager =
+            AutoAnnounceManager(
+                mockSettingsRepository,
+                mockIdentityRepository,
+                mockRnsCore,
+                scope,
+            )
+
+        val firstStart = Thread { localManager.start() }
+        val secondStart =
+            Thread {
+                localManager.start()
+                secondStartReturned.countDown()
+            }
+        firstStart.start()
+        assertTrue("First start must reach its first launch", firstDispatchBlocked.await(5, TimeUnit.SECONDS))
+        secondStart.start()
+        secondStartReturned.await(200, TimeUnit.MILLISECONDS)
+        releaseFirstDispatch.countDown()
+        firstStart.join(5000)
+        secondStart.join(5000)
+
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Concurrent start() calls must not create a second announce loop",
+            1,
+            announcedNames.size,
+        )
+
+        localManager.stop()
+        scope.cancel()
     }
 
     // ========== Network Change Observer Tests ==========

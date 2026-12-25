@@ -26,6 +26,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
+import network.columba.app.data.util.HashUtils
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
@@ -222,12 +223,56 @@ class PeerSearchEngine(
                 if (byIdentity != null) {
                     identityResolution(normalized, byIdentity)
                 } else {
-                    PeerSearchQueryState.HashNotFound(normalized, networkSearched = false)
+                    deliveryDestinationResolution(normalized)
+                        ?: PeerSearchQueryState.HashNotFound(normalized, networkSearched = false)
                 }
             }
         if (!isHashQueryCurrent(normalized)) return
         publishQueryState(queryState)
     }
+
+    /**
+     * Fallback for telephony searches: conversation recents and hashes pasted from a peer
+     * that announced via LXMF carry the peer's lxmf.delivery destination hash, which the
+     * telephony-only lookups above reject. Resolve such a delivery destination to the peer's
+     * identity so the peer can be redialed; null when the hash is not a known delivery
+     * destination (or the target is not telephony).
+     */
+    private suspend fun deliveryDestinationResolution(normalized: String): PeerSearchQueryState? {
+        if (target.resolutionAspect != PeerSearchTarget.LXST_TELEPHONY_ASPECT) return null
+        val delivery =
+            announceRepository.findAnnounceByDestinationHashAndAspect(
+                normalized,
+                PeerSearchTarget.LXMF_DELIVERY_ASPECT,
+            ) ?: return null
+        val identity = HashUtils.computeIdentityHash(delivery.publicKey)
+        val telephony =
+            announceRepository.findAnnounceByIdentityHash(identity, PeerSearchTarget.LXST_TELEPHONY_ASPECT)
+        return telephony?.let { identityResolution(identity, it) } ?: synthesizedTelephonyResolution(identity, delivery)
+    }
+
+    /**
+     * Telephony resolution for a peer whose delivery announce is known but who has no stored
+     * lxst.telephony announce: the dial target is the telephony destination derived from the
+     * peer's identity, mirroring how a non-telephony announce dials.
+     */
+    private fun synthesizedTelephonyResolution(identity: String, delivery: Announce) =
+        PeerSearchQueryState.HashResolved(
+            kind = PeerSearchHashKind.IDENTITY_HASH,
+            announce =
+                Announce(
+                    destinationHash = LxstDestination.telephonyDestinationHashFromNormalizedIdentity(identity),
+                    peerName = "",
+                    publicKey = delivery.publicKey,
+                    appData = null,
+                    hops = 0,
+                    lastSeenTimestamp = 0L,
+                    nodeType = "",
+                    aspect = PeerSearchTarget.LXST_TELEPHONY_ASPECT,
+                ),
+            identityHash = identity,
+            lxmfAnnounce = delivery,
+        )
 
     /**
      * Identity-resolved query state: the searched identity hash, plus the identity's LXMF

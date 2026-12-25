@@ -28,6 +28,7 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -125,6 +126,9 @@ class NewCallViewModelTest {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
+            } returns null
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
@@ -145,6 +149,9 @@ class NewCallViewModelTest {
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
+            } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
             every { announceRepository.getAnnounceFlowByAspect(identityHash, "lxst.telephony") } returns
                 emptyFlow<Announce>()
@@ -284,16 +291,44 @@ class NewCallViewModelTest {
         }
 
     @Test
-    fun `call anyway confirms the derived telephony destination`() =
+    fun `call anyway asks which hash kind before dialing an unknown hash`() =
         runTest {
             coEvery {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
+            } returns null
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
             viewModel.callAnyway()
+            advanceUntilIdle()
+
+            assertTrue(viewModel.callAnywayPrompt.value)
+            assertEquals(
+                PeerSearchQueryState.HashNotFound(identityHash, networkSearched = false),
+                viewModel.uiState.value.queryState,
+            )
+        }
+
+    @Test
+    fun `call anyway as identity confirms the derived telephony destination`() =
+        runTest {
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
+            } returns null
+
+            viewModel.onQueryChange(identityHash)
+            advanceUntilIdle()
+            viewModel.callAnyway()
+            advanceUntilIdle()
+            viewModel.callAnywayAsIdentity()
             advanceUntilIdle()
 
             val confirmed = viewModel.uiState.value.queryState as PeerSearchQueryState.HashResolved
@@ -302,6 +337,29 @@ class NewCallViewModelTest {
             assertEquals("", confirmed.announce.peerName)
             assertEquals("lxst.telephony", confirmed.announce.aspect)
             assertEquals(0L, confirmed.announce.lastSeenTimestamp)
+        }
+
+    @Test
+    fun `call anyway as destination dials the pasted hash unchanged`() =
+        runTest {
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
+            } returns null
+
+            viewModel.onQueryChange(identityHash)
+            advanceUntilIdle()
+            viewModel.callAnyway()
+            advanceUntilIdle()
+            viewModel.callAnywayAsDestination()
+            advanceUntilIdle()
+
+            val confirmed = viewModel.uiState.value.queryState as PeerSearchQueryState.HashResolved
+            assertEquals(PeerSearchHashKind.DESTINATION_HASH, confirmed.kind)
+            assertEquals(identityHash, confirmed.announce.destinationHash)
         }
 
     @Test

@@ -26,8 +26,8 @@ import javax.inject.Inject
  *
  * Call-side deltas over the message flow: name matches are grouped per identity so a
  * peer announcing both aspects appears once, and a call is only placed from the
- * confirmation card — tapping a result confirms the peer, and the not-found card can
- * [callAnyway] through the derived telephony destination.
+ * confirmation card — tapping a result confirms the peer, and the not-found card's
+ * [callAnyway] asks whether the entered hash is an identity or an LXST destination.
  */
 @HiltViewModel
 class NewCallViewModel
@@ -47,6 +47,9 @@ class NewCallViewModel
             )
 
         private val confirmation = MutableStateFlow<Announce?>(null)
+
+        private val _callAnywayPrompt = MutableStateFlow(false)
+        val callAnywayPrompt: StateFlow<Boolean> = _callAnywayPrompt.asStateFlow()
 
         private val _uiState = MutableStateFlow(PeerSearchUiState())
         val uiState: StateFlow<PeerSearchUiState> = _uiState.asStateFlow()
@@ -76,11 +79,19 @@ class NewCallViewModel
         }
 
         /**
-         * Confirms the telephony destination derived from the entered identity hash so
-         * an unheard peer can still be called — the confirmation card is populated from
-         * the derivation, with no heard icon or name.
+         * Opens the identity/destination disambiguation for an unresolvable hash. A bare
+         * hash can be either a peer identity (dial the telephony destination derived from
+         * it) or an LXST destination (dial it directly), and the two are indistinguishable
+         * locally, so dialing must not guess between them.
          */
         fun callAnyway() {
+            if (LxstDestination.normalizeHash(engine.uiState.value.query) == null) return
+            _callAnywayPrompt.value = true
+        }
+
+        /** Confirms the query as a peer identity: dials the telephony destination derived from it. */
+        fun callAnywayAsIdentity() {
+            _callAnywayPrompt.value = false
             val identity = LxstDestination.normalizeHash(engine.uiState.value.query) ?: return
             confirmation.value =
                 Announce(
@@ -93,6 +104,28 @@ class NewCallViewModel
                     nodeType = "",
                     aspect = PeerSearchTarget.LXST_TELEPHONY_ASPECT,
                 )
+        }
+
+        /** Confirms the query as an LXST destination: dials the hash directly, with no derivation. */
+        fun callAnywayAsDestination() {
+            _callAnywayPrompt.value = false
+            val hash = LxstDestination.normalizeHash(engine.uiState.value.query) ?: return
+            confirmation.value =
+                Announce(
+                    destinationHash = hash,
+                    peerName = "",
+                    publicKey = LxstDestination.hexToBytes(hash),
+                    appData = null,
+                    hops = 0,
+                    lastSeenTimestamp = 0L,
+                    nodeType = "",
+                    aspect = PeerSearchTarget.LXST_TELEPHONY_ASPECT,
+                )
+        }
+
+        /** Dismisses the identity/destination disambiguation without dialing. */
+        fun dismissCallAnywayPrompt() {
+            _callAnywayPrompt.value = false
         }
 
         /**

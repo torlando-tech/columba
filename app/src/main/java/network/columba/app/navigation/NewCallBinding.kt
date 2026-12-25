@@ -1,8 +1,12 @@
 package network.columba.app.navigation
 
 import android.net.Uri
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -20,6 +24,7 @@ internal fun NewCallBinding(navController: NavHostController) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pickerViewModel: NewCallPickerViewModel = hiltViewModel()
     val recentDestinations by pickerViewModel.recentDestinations.collectAsStateWithLifecycle()
+    val callAnywayPrompt by viewModel.callAnywayPrompt.collectAsStateWithLifecycle()
     PeerSearchScreen(
         uiState = uiState,
         strings =
@@ -65,4 +70,20 @@ internal fun NewCallBinding(navController: NavHostController) {
             )
         },
     )
+    if (callAnywayPrompt) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissCallAnywayPrompt,
+            title = { Text(stringResource(R.string.new_call_call_anyway)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::callAnywayAsIdentity) {
+                    Text(stringResource(R.string.new_call_badge_identity))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::callAnywayAsDestination) {
+                    Text(stringResource(R.string.new_call_badge_destination))
+                }
+            },
+        )
+    }
 }

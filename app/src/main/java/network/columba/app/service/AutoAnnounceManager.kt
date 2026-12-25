@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -85,28 +86,31 @@ class AutoAnnounceManager
                     // Observe settings changes
                     autoAnnounceJob =
                         scope.launch {
+                            // Restart only on settings changes. Identity changes (and
+                            // Room invalidations for edits to inactive identities) must
+                            // not restart the active loop while the old service is still
+                            // bound to the previous identity; the service restart stops
+                            // and restarts this manager instead.
                             combine(
                                 settingsRepository.autoAnnounceEnabledFlow,
                                 settingsRepository.autoAnnounceIntervalHoursFlow,
-                                identityRepository.activeIdentity,
-                            ) { enabled, intervalHours, activeIdentity ->
-                                Triple(
-                                    enabled,
-                                    intervalHours,
-                                    activeIdentity?.let { it.identityHash to it.displayName },
-                                )
-                            }.collectLatest { (enabled, intervalHours, namePair) ->
-                                val displayName = namePair?.second
-                                val identityHash = namePair?.first
-                                Log.d(TAG, "Settings changed: enabled=$enabled, interval=${intervalHours}h")
+                            ) { enabled, intervalHours -> enabled to intervalHours }
+                                .distinctUntilChanged()
+                                .collectLatest { (enabled, intervalHours) ->
+                                    Log.d(TAG, "Settings changed: enabled=$enabled, interval=${intervalHours}h")
 
-                                if (enabled) {
-                                    startAnnounceLoop(intervalHours, displayName, identityHash)
-                                } else {
-                                    Log.d(TAG, "Auto-announce disabled, stopping loop")
-                                    // Clear the next announce time when disabled
-                                    settingsRepository.saveNextAutoAnnounceTime(null)
-                                }
+                                    if (enabled) {
+                                        val activeIdentity = identityRepository.activeIdentity.first()
+                                        startAnnounceLoop(
+                                            intervalHours,
+                                            activeIdentity?.displayName,
+                                            activeIdentity?.identityHash,
+                                        )
+                                    } else {
+                                        Log.d(TAG, "Auto-announce disabled, stopping loop")
+                                        // Clear the next announce time when disabled
+                                        settingsRepository.saveNextAutoAnnounceTime(null)
+                                    }
                             }
                         }
                 }

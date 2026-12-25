@@ -2,6 +2,7 @@ package network.columba.app.service
 
 import android.app.Application
 import app.cash.turbine.test
+import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsCore
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -370,6 +372,76 @@ class AutoAnnounceManagerTest {
 
         localManager.stop()
         scope.cancel()
+    }
+
+    @Test
+    fun identitySwitchWhileEnabled_doesNotAnnounceNewPersonaThroughOldService() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(identity("Old Name", "oldHash"))
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
+        coEvery { mockIdentityRepository.getIdentity("oldHash") } returns identity("Old Name", "oldHash")
+        coEvery { mockIdentityRepository.getIdentity("newHash") } returns identity("New Persona", "newHash")
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals("Enabled auto-announce should announce the bound identity", listOf("Old Name"), announcedNames)
+
+        // performSwitch flips the active row before the service restart stops
+        // this loop; the old service still holds the old identity.
+        activeIdentityFlow.value = identity("New Persona", "newHash")
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Identity switch must not announce the new persona through the old service",
+            listOf("Old Name"),
+            announcedNames,
+        )
+    }
+
+    @Test
+    fun identityRowEditWithUnchangedActiveIdentity_doesNotRestartLoop() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val activeIdentityFlow = MutableSharedFlow<LocalIdentityEntity?>(replay = 1)
+        activeIdentityFlow.tryEmit(identity("Old Name", "oldHash"))
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
+        coEvery { mockIdentityRepository.getIdentity("oldHash") } returns identity("Old Name", "oldHash")
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(1, announcedNames.size)
+
+        // An inactive identity edit invalidates Room's activeIdentity query even
+        // though the active hash/name pair did not change.
+        activeIdentityFlow.tryEmit(identity("Old Name", "oldHash"))
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "An unchanged active identity must not restart the announce loop",
+            listOf("Old Name"),
+            announcedNames,
+        )
     }
 
     // ========== Network Change Observer Tests ==========

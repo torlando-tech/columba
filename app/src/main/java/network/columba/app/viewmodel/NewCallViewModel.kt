@@ -1,5 +1,6 @@
 package network.columba.app.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +21,8 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
 import javax.inject.Inject
 
+internal const val NEW_CALL_QUERY_STATE_KEY = "newCallQuery"
+
 /**
  * Backs the "New call" unified field: name type-ahead plus direct hex-hash resolution,
  * run by the shared [PeerSearchEngine] against the LXST telephony aspect.
@@ -33,6 +36,7 @@ import javax.inject.Inject
 class NewCallViewModel
     @Inject
     constructor(
+        private val savedStateHandle: SavedStateHandle,
         announceRepository: AnnounceRepository,
         rnsCore: RnsCore,
         transportAdmin: RnsTransportAdmin,
@@ -59,21 +63,27 @@ class NewCallViewModel
                 combine(engine.uiState, confirmation) { engineState, confirmed ->
                     val queryState =
                         confirmed
-                            ?.let { PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, it) }
+                            ?.let { confirmedQueryState(it) }
                             ?: groupedQueryState(engineState.queryState)
                     engineState.copy(queryState = queryState)
                 }.collect { _uiState.value = it }
             }
+            savedStateHandle.get<String>(NEW_CALL_QUERY_STATE_KEY)?.let { onQueryChange(it) }
         }
 
         fun onQueryChange(query: String) {
+            savedStateHandle[NEW_CALL_QUERY_STATE_KEY] = query
             confirmation.value = null
             engine.onQueryChange(query)
         }
 
         fun searchNetwork(hash: String) = engine.searchNetwork(hash)
 
-        /** Shows the confirmation card for a tapped name match; dialing still needs `Start call`. */
+        /**
+         * Shows the confirmation card for a tapped name match: LXST telephony announces as
+         * destination cards, LXMF delivery representatives as identity cards. Dialing still
+         * needs `Start call`.
+         */
         fun confirmPeer(announce: Announce) {
             confirmation.value = announce
         }
@@ -142,10 +152,23 @@ class NewCallViewModel
                 )
             }
 
+        private fun confirmedQueryState(announce: Announce): PeerSearchQueryState =
+            if (announce.aspect == PeerSearchTarget.LXST_TELEPHONY_ASPECT) {
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, announce)
+            } else {
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = HashUtils.computeIdentityHash(announce.publicKey),
+                )
+            }
+
         private fun groupedQueryState(queryState: PeerSearchQueryState): PeerSearchQueryState =
             when (queryState) {
                 is PeerSearchQueryState.NameMatches ->
-                    PeerSearchQueryState.NameMatches(groupPeers(queryState.announces))
+                    PeerSearchQueryState.NameMatches(
+                        groupPeers(queryState.announces).take(PeerSearchEngine.MAX_PREVIEW_ROWS),
+                    )
                 else -> queryState
             }
 

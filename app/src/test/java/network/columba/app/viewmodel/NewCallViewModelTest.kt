@@ -3,6 +3,7 @@
 package network.columba.app.viewmodel
 
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -49,6 +50,7 @@ class NewCallViewModelTest {
     private lateinit var announceRepository: AnnounceRepository
     private lateinit var rnsCore: RnsCore
     private lateinit var transportAdmin: RnsTransportAdmin
+    private lateinit var savedStateHandle: SavedStateHandle
     private lateinit var viewModel: NewCallViewModel
 
     private val identityHash = "ab".repeat(16)
@@ -66,7 +68,8 @@ class NewCallViewModelTest {
                 every { interfaceStatusChanged } returns MutableSharedFlow<Unit>().asSharedFlow()
             }
         coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns emptyList()
-        viewModel = NewCallViewModel(announceRepository, rnsCore, transportAdmin)
+        savedStateHandle = SavedStateHandle()
+        viewModel = NewCallViewModel(savedStateHandle, announceRepository, rnsCore, transportAdmin)
     }
 
     @After
@@ -206,7 +209,7 @@ class NewCallViewModelTest {
         runTest {
             val announce = announce(telephonyHash)
             every {
-                announceRepository.searchAnnouncesByAspects("alice", listOf("lxmf.delivery", "lxst.telephony"), 8)
+                announceRepository.searchAnnouncesByAspects("alice", listOf("lxmf.delivery", "lxst.telephony"), 16)
             } returns flowOf(listOf(announce))
 
             viewModel.onQueryChange("alice")
@@ -237,7 +240,7 @@ class NewCallViewModelTest {
                     publicKey = publicKey,
                 )
             every {
-                announceRepository.searchAnnouncesByAspects("relay", listOf("lxmf.delivery", "lxst.telephony"), 8)
+                announceRepository.searchAnnouncesByAspects("relay", listOf("lxmf.delivery", "lxst.telephony"), 16)
             } returns flowOf(listOf(telephony, delivery))
 
             viewModel.onQueryChange("relay")
@@ -252,7 +255,7 @@ class NewCallViewModelTest {
             val unnamed = announce("3333333333333333", peerName = "", publicKey = "33".repeat(16).toByteArray())
             val named = announce("4444444444444444", peerName = "GoldenBbsNode", publicKey = "44".repeat(16).toByteArray())
             every {
-                announceRepository.searchAnnouncesByAspects("node", listOf("lxmf.delivery", "lxst.telephony"), 8)
+                announceRepository.searchAnnouncesByAspects("node", listOf("lxmf.delivery", "lxst.telephony"), 16)
             } returns flowOf(listOf(unnamed, named))
 
             viewModel.onQueryChange("node")
@@ -262,11 +265,67 @@ class NewCallViewModelTest {
         }
 
     @Test
+    fun `name preview groups duplicate aspects without hiding peers`() =
+        runTest {
+            val rawRows =
+                (1..5).flatMap { index ->
+                    val publicKey = ByteArray(16) { index.toByte() }
+                    listOf(
+                        announce(
+                            "delivery-$index",
+                            peerName = "Peer $index",
+                            aspect = "lxmf.delivery",
+                            publicKey = publicKey,
+                        ),
+                        announce(
+                            "telephony-$index",
+                            peerName = "",
+                            aspect = "lxst.telephony",
+                            publicKey = publicKey,
+                        ),
+                    )
+                }
+            every {
+                announceRepository.searchAnnouncesByAspects("peer", listOf("lxmf.delivery", "lxst.telephony"), 16)
+            } returns flowOf(rawRows)
+
+            viewModel.onQueryChange("peer")
+            advanceUntilIdle()
+
+            val matches = (viewModel.uiState.value.queryState as PeerSearchQueryState.NameMatches).announces
+            assertEquals(10, rawRows.size)
+            assertEquals(listOf("Peer 1", "Peer 2", "Peer 3", "Peer 4", "Peer 5"), matches.map { it.peerName })
+        }
+
+    @Test
+    fun `name preview caps distinct peers at eight`() =
+        runTest {
+            val deliveries =
+                (1..10).map { index ->
+                    announce(
+                        "delivery-$index",
+                        peerName = "Peer $index",
+                        aspect = "lxmf.delivery",
+                        publicKey = ByteArray(16) { index.toByte() },
+                    )
+                }
+            every {
+                announceRepository.searchAnnouncesByAspects("peer", listOf("lxmf.delivery", "lxst.telephony"), 16)
+            } returns flowOf(deliveries)
+
+            viewModel.onQueryChange("peer")
+            advanceUntilIdle()
+
+            val matches = (viewModel.uiState.value.queryState as PeerSearchQueryState.NameMatches).announces
+            assertEquals(8, matches.size)
+        }
+
+    @Test
     fun `confirming a peer shows the resolved card over the matches`() =
         runTest {
             val announce = announce(telephonyHash, peerName = "Relay Alpha")
             every {
-                announceRepository.searchAnnouncesByAspects("relay", listOf("lxmf.delivery", "lxst.telephony"), 8)
+                announceRepository.searchAnnouncesByAspects("relay", listOf("lxmf.delivery", "lxst.telephony"), 16)
             } returns flowOf(listOf(announce))
 
             viewModel.onQueryChange("relay")
@@ -281,6 +340,36 @@ class NewCallViewModelTest {
         }
 
     @Test
+    fun `confirming a delivery representative shows an identity card`() =
+        runTest {
+            val publicKey = "cd".repeat(16).toByteArray()
+            val delivery =
+                announce(
+                    "1111111111111111",
+                    peerName = "Relay Alpha",
+                    aspect = "lxmf.delivery",
+                    publicKey = publicKey,
+                )
+            every {
+                announceRepository.searchAnnouncesByAspects("relay", listOf("lxmf.delivery", "lxst.telephony"), 16)
+            } returns flowOf(listOf(delivery))
+
+            viewModel.onQueryChange("relay")
+            advanceUntilIdle()
+            viewModel.confirmPeer(delivery)
+            advanceUntilIdle()
+
+            assertEquals(
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = delivery,
+                    identityHash = HashUtils.computeIdentityHash(publicKey),
+                ),
+                viewModel.uiState.value.queryState,
+            )
+        }
+
+    @Test
     fun `editing the query clears the confirmation`() =
         runTest {
             viewModel.confirmPeer(announce(telephonyHash))
@@ -288,6 +377,33 @@ class NewCallViewModelTest {
             advanceUntilIdle()
 
             assertEquals(PeerSearchQueryState.Idle, viewModel.uiState.value.queryState)
+        }
+
+    @Test
+    fun `editing the query persists it to the saved state handle`() {
+        viewModel.onQueryChange(identityHash)
+
+        assertEquals(identityHash, savedStateHandle[NEW_CALL_QUERY_STATE_KEY])
+    }
+
+    @Test
+    fun `restored query re-resolves after recreation`() =
+        runTest {
+            val announce = announce(telephonyHash)
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(telephonyHash, "lxst.telephony")
+            } returns announce
+            savedStateHandle[NEW_CALL_QUERY_STATE_KEY] = telephonyHash
+            viewModel.viewModelScope.cancel()
+            viewModel = NewCallViewModel(savedStateHandle, announceRepository, rnsCore, transportAdmin)
+
+            advanceUntilIdle()
+
+            assertEquals(telephonyHash, viewModel.uiState.value.query)
+            assertEquals(
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, announce),
+                viewModel.uiState.value.queryState,
+            )
         }
 
     @Test

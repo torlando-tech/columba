@@ -298,8 +298,11 @@ class PeerSearchEngine(
     }
 
     private suspend fun previewByName(query: String) {
+        // Fetch up to one row per matching aspect per peer so grouping on the call flow
+        // cannot let duplicate aspects consume the distinct-peer preview cap.
+        val fetchLimit = MAX_PREVIEW_ROWS * target.nameSearchAspects.size
         announceRepository
-            .searchAnnouncesByAspects(query, target.nameSearchAspects, MAX_PREVIEW_ROWS)
+            .searchAnnouncesByAspects(query, target.nameSearchAspects, fetchLimit)
             .collect { announces ->
                 if (isCurrentNameQuery(query)) {
                     publishQueryState(PeerSearchQueryState.NameMatches(announces))
@@ -390,13 +393,14 @@ class PeerSearchEngine(
         }
     }
 
-    private companion object {
-        const val TAG = "PeerSearchEngine"
-        const val QUERY_DEBOUNCE_MS = 200L
-        const val MIN_NAME_QUERY_LENGTH = 2
+    internal companion object {
         const val MAX_PREVIEW_ROWS = 8
-        const val NETWORK_SEARCH_TIMEOUT_MS = 20_000L
-        const val INTERFACE_SNAPSHOT_TIMEOUT_MS = 2_000L
-        const val INTERFACE_STATUS_REFRESH_DEBOUNCE_MS = 200L
+
+        private const val TAG = "PeerSearchEngine"
+        private const val QUERY_DEBOUNCE_MS = 200L
+        private const val MIN_NAME_QUERY_LENGTH = 2
+        private const val NETWORK_SEARCH_TIMEOUT_MS = 20_000L
+        private const val INTERFACE_SNAPSHOT_TIMEOUT_MS = 2_000L
+        private const val INTERFACE_STATUS_REFRESH_DEBOUNCE_MS = 200L
     }
 }

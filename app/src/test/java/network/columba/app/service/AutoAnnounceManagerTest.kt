@@ -268,6 +268,32 @@ class AutoAnnounceManagerTest {
             manager.stop()
         }
 
+    @Test
+    fun startTwice_doesNotDuplicateAnnounceLoop() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Calling start() twice must not create a second announce loop",
+            1,
+            announcedNames.size,
+        )
+    }
+
     // ========== Network Change Observer Tests ==========
 
     // TODO: This test is flaky due to SharedFlow timing issues with TestDispatcher.

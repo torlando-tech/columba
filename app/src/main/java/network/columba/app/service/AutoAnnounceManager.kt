@@ -60,6 +60,11 @@ class AutoAnnounceManager
          * Call this when the app starts or when the Reticulum service becomes ready.
          */
         fun start() {
+            // Guard against multiple starts - jobs are already running
+            if (autoAnnounceJob != null || networkChangeObserverJob != null) {
+                Log.d(TAG, "AutoAnnounceManager already started, skipping")
+                return
+            }
             Log.d(TAG, "Starting AutoAnnounceManager")
 
             // Observe network change announces from the service process (cross-process via DataStore)

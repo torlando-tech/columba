@@ -61,8 +61,25 @@ import network.columba.app.rns.api.util.toHex
 import network.columba.app.rns.backend.kt.BuildConfig
 import network.reticulum.Reticulum
 import network.reticulum.common.DestinationDirection
+import network.reticulum.interfaces.Interface
+import network.reticulum.interfaces.auto.AutoInterface
+import network.reticulum.interfaces.auto.AutoInterfacePeer
+import network.reticulum.interfaces.ble.BLEInterface
+import network.reticulum.interfaces.ble.BLEPeerInterface
+import network.reticulum.interfaces.local.LocalClientInterface
+import network.reticulum.interfaces.local.LocalServerInterface
+import network.reticulum.interfaces.nearby.NearbyInterface
+import network.reticulum.interfaces.nearby.NearbyPeerInterface
+import network.reticulum.interfaces.pipe.PipeInterface
+import network.reticulum.interfaces.rnode.RNodeInterface
+import network.reticulum.interfaces.spp.SppInterface
+import network.reticulum.interfaces.tcp.TCPClientInterface
+import network.reticulum.interfaces.tcp.TCPServerClientInterface
+import network.reticulum.interfaces.tcp.TCPServerInterface
+import network.reticulum.interfaces.udp.UDPInterface
 import network.reticulum.lxmf.LXMRouter
 import network.reticulum.lxmf.LXMessage
+import network.reticulum.transport.InterfaceRef
 import network.reticulum.transport.Transport
 import org.json.JSONObject
 import org.msgpack.core.MessagePack
@@ -2076,11 +2093,13 @@ class NativeRnsBackendImpl(
             collectInterfaceRows()
         }
 
-    private fun collectInterfaceRows(): List<Map<String, Any>> =
-        Transport.getInterfaces().map { iface ->
+    private fun collectInterfaceRows(): List<Map<String, Any>> {
+        val classNamesByParent = configuredInterfaceClassNames()
+        return Transport.getInterfaces().map { iface ->
             mapOf(
                 "name" to iface.name,
                 "type" to iface.name.substringBefore("[").trim(),
+                "interface_class" to configuredInterfaceClassName(iface, classNamesByParent),
                 "is_rnode" to iface.discoveryInterfaceType.contains("RNode", ignoreCase = true),
                 "online" to iface.online,
                 "parent_name" to (iface.parentInterface?.name ?: ""),
@@ -2089,6 +2108,7 @@ class NativeRnsBackendImpl(
                 "tx_bytes" to iface.txBytes,
             )
         }
+    }
 
     override suspend fun getDebugInfo(): Map<String, Any> {
         val isReady = _networkStatus.value is NetworkStatus.READY
@@ -2623,4 +2643,57 @@ class NativeRnsBackendImpl(
 
     /** Shared-instance hosting and its access configuration are unsupported here. */
     override suspend fun getSharedInstanceAccessConfig(): String? = null
+}
+
+private val INTERFACE_CLASS_NAMES =
+    mapOf(
+        AutoInterface::class.java to "AutoInterface",
+        AutoInterfacePeer::class.java to "AutoInterfacePeer",
+        BLEInterface::class.java to "BLEInterface",
+        BLEPeerInterface::class.java to "BLEPeerInterface",
+        LocalClientInterface::class.java to "LocalClientInterface",
+        LocalServerInterface::class.java to "LocalServerInterface",
+        NearbyInterface::class.java to "NearbyInterface",
+        NearbyPeerInterface::class.java to "NearbyPeerInterface",
+        PipeInterface::class.java to "PipeInterface",
+        RNodeInterface::class.java to "RNodeInterface",
+        SppInterface::class.java to "SppInterface",
+        TCPClientInterface::class.java to "TCPClientInterface",
+        TCPServerClientInterface::class.java to "TCPServerClientInterface",
+        TCPServerInterface::class.java to "TCPServerInterface",
+        UDPInterface::class.java to "UDPInterface",
+    )
+
+private fun configuredInterfaceClassNames(): Map<String, Map<String, String>> {
+    val namesByParent = mutableMapOf<String, Map<String, String>>()
+    for (iface in NativeInterfaceFactory.currentInterfaces) {
+        val classes = mutableMapOf<String, String>()
+        classes[iface.name] = interfaceClassName(iface)
+        for (child in iface.spawnedInterfaces.orEmpty()) {
+            classes[child.name] = interfaceClassName(child)
+        }
+        namesByParent[iface.name] = classes
+    }
+    return namesByParent
+}
+
+private fun interfaceClassName(iface: Interface): String =
+    INTERFACE_CLASS_NAMES.entries.firstOrNull { it.key.isInstance(iface) }?.value
+        ?: iface.discoveryInterfaceType.takeIf { it.isNotBlank() && it != "Interface" }
+        ?: iface.name.substringBefore("[").trim()
+
+private fun configuredInterfaceClassName(
+    ref: InterfaceRef,
+    classNamesByParent: Map<String, Map<String, String>>,
+): String {
+    val parentName = ref.parentInterface?.name.orEmpty()
+    val factoryClass = (classNamesByParent[parentName] ?: classNamesByParent[ref.name])?.get(ref.name)
+    return factoryClass
+        ?: when {
+            ref.isLocalSharedInstance -> "LocalServerInterface"
+            ref.isConnectedToSharedInstance -> "LocalClientInterface"
+            ref.discoveryInterfaceType.isNotBlank() && ref.discoveryInterfaceType != "Interface" ->
+                ref.discoveryInterfaceType
+            else -> ref.name.substringBefore("[").trim()
+        }
 }

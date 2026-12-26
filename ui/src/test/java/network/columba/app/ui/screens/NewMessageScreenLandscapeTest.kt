@@ -42,6 +42,20 @@ class NewMessageScreenLandscapeTest {
     }
 
     @Test
+    fun shortLandscapeKeepsNoMatchesHelpReachableByScrolling() {
+        harness.renderNoMatches(windowHeightDp = 320)
+        val helpText = resText(R.string.new_message_reachability_help)
+        val connectedText =
+            resText(R.string.new_message_connected_interfaces, "Local (AutoInterface), Pixel (AndroidBLEInterface)")
+        composeRule
+            .onNode(hasScrollAction() and hasAnyDescendant(hasText(helpText)))
+            .performScrollToNode(hasText(connectedText))
+        val connected = composeRule.onNodeWithText(connectedText)
+        connected.assertIsDisplayed()
+        assertWithinWindow(connected)
+    }
+
+    @Test
     fun shortLandscapeKeepsStartConversationReachableByScrolling() {
         harness.renderResolved(windowHeightDp = 320)
         val startConversationText = resText(R.string.new_message_start_conversation)

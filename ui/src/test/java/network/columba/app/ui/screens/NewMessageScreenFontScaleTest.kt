@@ -42,6 +42,20 @@ class NewMessageScreenFontScaleTest {
     }
 
     @Test
+    fun doubleFontScaleKeepsNoMatchesHelpReachableByScrolling() {
+        harness.renderNoMatches(windowHeightDp = 360)
+        val helpText = resText(R.string.new_message_reachability_help)
+        val connectedText =
+            resText(R.string.new_message_connected_interfaces, "Local (AutoInterface), Pixel (AndroidBLEInterface)")
+        composeRule
+            .onNode(hasScrollAction() and hasAnyDescendant(hasText(helpText)))
+            .performScrollToNode(hasText(connectedText))
+        val connected = composeRule.onNodeWithText(connectedText)
+        connected.assertIsDisplayed()
+        assertWithinWindow(connected)
+    }
+
+    @Test
     fun doubleFontScaleKeepsStartConversationReachableByScrolling() {
         harness.renderResolved(windowHeightDp = 360)
         val startConversationText = resText(R.string.new_message_start_conversation)

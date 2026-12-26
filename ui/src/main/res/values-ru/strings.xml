@@ -342,6 +342,10 @@
     <string name="new_message_searching_network">Поиск в сети…</string>
     <string name="new_message_network_failed">Сетевой поиск не удался</string>
     <string name="new_message_try_again">Повторить</string>
+    <string name="new_message_reachability_help">Убедитесь, что собеседник объявил себя в сети, к которой подключены и вы.</string>
+    <string name="new_message_connected_interfaces">Подключённые интерфейсы: %1$s</string>
+    <string name="new_message_no_connected_interfaces">Сейчас нет подключённых интерфейсов.</string>
+    <string name="new_message_connected_interfaces_unavailable">Состояние подключённых интерфейсов недоступно.</string>
     <string name="crash_reporting_title">Отчеты о сбоях</string>
     <string name="crash_reporting_privacy_description">С вашего разрешения Columba отправляет в Sentry типы сбоев, места в коде, версии приложения и приблизительную диагностику памяти. Содержимое сообщений, контакты, ключи и идентификаторы собеседников не передаются. При загрузке отчетов Sentry получает IP-адрес вашей сети. По умолчанию отключено; изменить можно в любое время в разделе «Настройки» → «Дополнительно».</string>
     <string name="interface_paste_config">Вставить конфигурацию</string>

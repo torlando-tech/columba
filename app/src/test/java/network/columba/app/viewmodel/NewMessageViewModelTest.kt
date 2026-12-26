@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -27,9 +29,11 @@ import kotlinx.coroutines.test.setMain
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.rns.api.RnsCore
+import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,7 +46,11 @@ class NewMessageViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var announceRepository: AnnounceRepository
     private lateinit var rnsCore: RnsCore
+    private lateinit var transportAdmin: RnsTransportAdmin
     private lateinit var viewModel: NewMessageViewModel
+    private val interfaceStatusFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val interfaceStatusSnapshotFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val interfaceStatusChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
     private val identityHash = "ab".repeat(16)
     private val destinationHash = "cd".repeat(16)
@@ -52,7 +60,12 @@ class NewMessageViewModelTest {
         Dispatchers.setMain(testDispatcher)
         announceRepository = mockk()
         rnsCore = mockk()
-        viewModel = NewMessageViewModel(announceRepository, rnsCore)
+        transportAdmin = mockk()
+        every { transportAdmin.interfaceStatusFlow } returns interfaceStatusFlow.asSharedFlow()
+        every { transportAdmin.interfaceStatusSnapshotFlow } returns interfaceStatusSnapshotFlow.asSharedFlow()
+        every { transportAdmin.interfaceStatusChanged } returns interfaceStatusChanged.asSharedFlow()
+        coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns emptyList()
+        viewModel = NewMessageViewModel(announceRepository, rnsCore, transportAdmin)
     }
 
     @After
@@ -119,6 +132,225 @@ class NewMessageViewModelTest {
             assertEquals(
                 NewMessageQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
+            )
+        }
+
+    @Test
+    fun `noResults_recordsOnlineTopLevelConnectedInterfaces`() =
+        runTest {
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns
+                listOf(
+                    mapOf(
+                        "name" to "Local",
+                        "type" to "Local",
+                        "interface_class" to "AutoInterface",
+                        "online" to true,
+                        "parent_name" to "",
+                    ),
+                    mapOf(
+                        "name" to "wlan0/fe80::1",
+                        "type" to "AutoInterfacePeer",
+                        "interface_class" to "AutoInterfacePeer",
+                        "online" to true,
+                        "parent_name" to "Local",
+                    ),
+                    mapOf(
+                        "name" to "Pixel",
+                        "type" to "Pixel",
+                        "interface_class" to "AndroidBLEInterface",
+                        "online" to true,
+                    ),
+                    mapOf(
+                        "name" to "Home",
+                        "type" to "Home",
+                        "interface_class" to "TCPClientInterface",
+                        "online" to false,
+                    ),
+                    mapOf(
+                        "name" to "Radio",
+                        "type" to "Radio",
+                        "interface_class" to "ColumbaRNodeInterface",
+                        "online" to true,
+                        "parent_name" to "",
+                    ),
+                    mapOf(
+                        "name" to "Local",
+                        "type" to "Local",
+                        "interface_class" to "AutoInterface",
+                        "online" to true,
+                        "parent_name" to "",
+                    ),
+                )
+
+            viewModel.onQueryChange("golden")
+            advanceUntilIdle()
+
+            assertEquals(
+                NewMessageQueryState.NameMatches(emptyList()),
+                viewModel.uiState.value.queryState,
+            )
+            assertEquals(
+                listOf(
+                    NewMessageConnectedInterface("Local", "AutoInterface"),
+                    NewMessageConnectedInterface("Pixel", "AndroidBLEInterface"),
+                    NewMessageConnectedInterface("Radio", "ColumbaRNodeInterface"),
+                ),
+                viewModel.uiState.value.connectedInterfaces,
+            )
+        }
+
+    @Test
+    fun `noResults_marksConnectedInterfacesUnavailableWhenSnapshotFails`() =
+        runTest {
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } throws IllegalStateException("binder unavailable")
+
+            viewModel.onQueryChange("golden")
+            advanceUntilIdle()
+
+            assertEquals(
+                NewMessageQueryState.NameMatches(emptyList()),
+                viewModel.uiState.value.queryState,
+            )
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+        }
+
+    @Test
+    fun `noResults_publishesResultBeforeInterfaceSnapshotCompletes`() =
+        runTest {
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
+
+            viewModel.onQueryChange("golden")
+            runCurrent()
+            advanceTimeBy(200L)
+            runCurrent()
+
+            assertEquals(
+                NewMessageQueryState.NameMatches(emptyList()),
+                viewModel.uiState.value.queryState,
+            )
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+        }
+
+    @Test
+    fun `searchNetworkTimeout_publishesFailureBeforeInterfaceSnapshotCompletes`() =
+        runTest {
+            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
+            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { rnsCore.requestPath(any()) } coAnswers { awaitCancellation() }
+            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
+
+            viewModel.onQueryChange(destinationHash)
+            advanceUntilIdle()
+
+            viewModel.searchNetwork(destinationHash)
+            runCurrent()
+            advanceTimeBy(20_001L)
+            runCurrent()
+
+            assertEquals(
+                NewMessageQueryState.NetworkRequestFailed(destinationHash, null),
+                viewModel.uiState.value.queryState,
+            )
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+        }
+
+    @Test
+    fun `noResults_refreshesConnectedInterfacesWhenInterfaceStatusChanges`() =
+        runTest {
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            val snapshots =
+                mutableListOf(
+                    listOf(
+                        mapOf(
+                            "name" to "Local",
+                            "interface_class" to "AutoInterface",
+                            "online" to true,
+                        ),
+                    ),
+                    listOf(
+                        mapOf(
+                            "name" to "Pixel",
+                            "interface_class" to "AndroidBLEInterface",
+                            "online" to true,
+                        ),
+                    ),
+                )
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers {
+                snapshots.removeAt(0)
+            }
+
+            viewModel.onQueryChange("golden")
+            advanceUntilIdle()
+            assertEquals(
+                listOf(NewMessageConnectedInterface("Local", "AutoInterface")),
+                viewModel.uiState.value.connectedInterfaces,
+            )
+
+            interfaceStatusSnapshotFlow.emit("{}")
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(NewMessageConnectedInterface("Pixel", "AndroidBLEInterface")),
+                viewModel.uiState.value.connectedInterfaces,
+            )
+            coVerify(exactly = 2) { transportAdmin.getInterfaceStatusSnapshot() }
+        }
+
+    @Test
+    fun `resolvedResults_doNotRefreshConnectedInterfacesOnStatusChanges`() =
+        runTest {
+            val expected = listOf(announce("01".repeat(16), "Peer"))
+            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns
+                flowOf(expected)
+
+            viewModel.onQueryChange("golden")
+            advanceUntilIdle()
+            assertEquals(NewMessageQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+
+            interfaceStatusSnapshotFlow.emit("{}")
+            advanceUntilIdle()
+
+            assertEquals(NewMessageQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
+            assertNull(viewModel.uiState.value.connectedInterfaces)
+            coVerify(exactly = 0) { transportAdmin.getInterfaceStatusSnapshot() }
+        }
+
+    @Test
+    fun `hexNoMatch_recordsConnectedInterfaces`() =
+        runTest {
+            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
+            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns
+                listOf(
+                    mapOf(
+                        "name" to "Local",
+                        "type" to "Local",
+                        "interface_class" to "AutoInterface",
+                        "online" to true,
+                    ),
+                )
+
+            viewModel.onQueryChange(destinationHash)
+            advanceUntilIdle()
+
+            assertEquals(
+                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = false),
+                viewModel.uiState.value.queryState,
+            )
+            assertEquals(
+                listOf(NewMessageConnectedInterface("Local", "AutoInterface")),
+                viewModel.uiState.value.connectedInterfaces,
             )
         }
 
@@ -456,6 +688,10 @@ class NewMessageViewModelTest {
             assertEquals(
                 NewMessageQueryState.NetworkRequestFailed(destinationHash, "no route"),
                 viewModel.uiState.value.queryState,
+            )
+            assertEquals(
+                emptyList<NewMessageConnectedInterface>(),
+                viewModel.uiState.value.connectedInterfaces,
             )
         }
 

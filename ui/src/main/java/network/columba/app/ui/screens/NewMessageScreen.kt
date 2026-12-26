@@ -42,6 +42,7 @@ import network.columba.app.ui.R
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.SearchNoResultsState
 import network.columba.app.util.formatTimeSince
+import network.columba.app.viewmodel.NewMessageConnectedInterface
 import network.columba.app.viewmodel.NewMessageHashKind
 import network.columba.app.viewmodel.NewMessageQueryState
 import network.columba.app.viewmodel.NewMessageUiState
@@ -142,6 +143,12 @@ fun NewMessageScreen(
                             query = uiState.query,
                             onClearSearch = { onQueryChange("") },
                             modifier = Modifier.weight(1f),
+                            footer = {
+                                NewMessageReachabilityHelp(
+                                    connectedInterfaces = uiState.connectedInterfaces,
+                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                                )
+                            },
                         )
                     } else {
                         Text(
@@ -194,6 +201,7 @@ fun NewMessageScreen(
                             }
                         }
                     }
+                    NewMessageReachabilityHelp(connectedInterfaces = uiState.connectedInterfaces)
                 }
 
                 NewMessageQueryState.NetworkRequesting -> {
@@ -232,6 +240,7 @@ fun NewMessageScreen(
                             }
                         }
                     }
+                    NewMessageReachabilityHelp(connectedInterfaces = uiState.connectedInterfaces)
                 }
             }
         }
@@ -288,6 +297,37 @@ private fun announceSubtitle(announce: Announce): String {
         "$hash… · ${formatTimeSince(context, announce.lastSeenTimestamp)}"
     } else {
         "$hash…"
+    }
+}
+
+@Composable
+private fun NewMessageReachabilityHelp(
+    connectedInterfaces: List<NewMessageConnectedInterface>?,
+    modifier: Modifier = Modifier,
+) {
+    val connectedText =
+        when {
+            connectedInterfaces == null -> stringResource(R.string.new_message_connected_interfaces_unavailable)
+            connectedInterfaces.isEmpty() -> stringResource(R.string.new_message_no_connected_interfaces)
+            else -> {
+                val labels = connectedInterfaces.map { "${it.name} (${it.type})" }.distinct()
+                stringResource(R.string.new_message_connected_interfaces, labels.joinToString(", "))
+            }
+        }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.new_message_reachability_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = connectedText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

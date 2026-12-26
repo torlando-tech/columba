@@ -42,20 +42,34 @@ import network.columba.app.ui.R
 import network.columba.app.ui.components.ProfileIcon
 import network.columba.app.ui.components.SearchNoResultsState
 import network.columba.app.util.formatTimeSince
-import network.columba.app.viewmodel.NewMessageConnectedInterface
-import network.columba.app.viewmodel.NewMessageHashKind
-import network.columba.app.viewmodel.NewMessageQueryState
-import network.columba.app.viewmodel.NewMessageUiState
+import network.columba.app.viewmodel.PeerSearchConnectedInterface
+import network.columba.app.viewmodel.PeerSearchHashKind
+import network.columba.app.viewmodel.PeerSearchQueryState
+import network.columba.app.viewmodel.PeerSearchUiState
+import java.util.Locale
 
+/**
+ * Shared peer-search screen behind "New message" and "New call": a smart field
+ * resolving names and 32-char hex hashes, with flow-specific recents below it
+ * (hidden while the field has a query) and a bounded network search as the
+ * fallback. [recentsSlot] renders the recents (empty by default);
+ * [onScanQrClick] is null when the flow has no QR action;
+ * [onMatchSelected] intercepts name-match taps (the call flow confirms instead
+ * of navigating); [onCallAnyway] adds the not-found card's call-anyway action.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewMessageScreen(
-    uiState: NewMessageUiState,
+fun PeerSearchScreen(
+    uiState: PeerSearchUiState,
+    strings: PeerSearchStrings,
     onBackClick: () -> Unit,
     onQueryChange: (String) -> Unit,
     onPeerSelected: (Announce) -> Unit,
     onSearchNetwork: (String) -> Unit,
-    onScanQrClick: () -> Unit,
+    onScanQrClick: (() -> Unit)? = null,
+    onMatchSelected: ((Announce) -> Unit)? = null,
+    onCallAnyway: (() -> Unit)? = null,
+    recentsSlot: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -64,7 +78,7 @@ fun NewMessageScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = stringResource(R.string.new_message_title),
+                        text = stringResource(strings.title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -78,11 +92,13 @@ fun NewMessageScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onScanQrClick) {
-                        Icon(
-                            imageVector = Icons.Default.QrCode2,
-                            contentDescription = stringResource(R.string.chats_qr_code),
-                        )
+                    onScanQrClick?.let { onScanQr ->
+                        IconButton(onClick = onScanQr) {
+                            Icon(
+                                imageVector = Icons.Default.QrCode2,
+                                contentDescription = stringResource(R.string.chats_qr_code),
+                            )
+                        }
                     }
                 },
                 colors =
@@ -96,7 +112,7 @@ fun NewMessageScreen(
         },
     ) { paddingValues ->
         val queryState = uiState.queryState
-        val isNoMatches = queryState is NewMessageQueryState.NameMatches && queryState.announces.isEmpty()
+        val isNoMatches = queryState is PeerSearchQueryState.NameMatches && queryState.announces.isEmpty()
         Column(
             modifier =
                 Modifier
@@ -110,7 +126,7 @@ fun NewMessageScreen(
                 value = uiState.query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.new_message_field_placeholder)) },
+                placeholder = { Text(stringResource(strings.fieldPlaceholder)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (uiState.query.isNotEmpty()) {
@@ -125,57 +141,67 @@ fun NewMessageScreen(
                 singleLine = true,
             )
 
-            if (queryState is NewMessageQueryState.Idle) {
+            if (queryState is PeerSearchQueryState.Idle) {
                 Text(
-                    text = stringResource(R.string.new_message_field_hint),
+                    text = stringResource(strings.fieldHint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            when (val state = queryState) {
-                NewMessageQueryState.Idle -> Unit
+            // Recents sit below the field and vanish once the query is non-empty,
+            // so typing reveals results without the redial list competing.
+            if (uiState.query.isEmpty()) {
+                recentsSlot()
+            }
 
-                is NewMessageQueryState.NameMatches -> {
+            when (val state = queryState) {
+                PeerSearchQueryState.Idle -> Unit
+
+                is PeerSearchQueryState.NameMatches -> {
                     if (state.announces.isEmpty()) {
                         SearchNoResultsState(
-                            titleRes = R.string.new_message_no_announces,
+                            titleRes = strings.noMatchesTitle,
                             query = uiState.query,
                             onClearSearch = { onQueryChange("") },
                             modifier = Modifier.weight(1f),
                             footer = {
-                                NewMessageReachabilityHelp(
+                                PeerSearchReachabilityHelp(
                                     connectedInterfaces = uiState.connectedInterfaces,
+                                    strings = strings,
                                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
                                 )
                             },
                         )
                     } else {
                         Text(
-                            text = stringResource(R.string.new_message_announces_matches, state.announces.size),
+                            text = stringResource(strings.matchesLabel, state.announces.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             state.announces.forEach { announce ->
-                                NewMessagePreviewRow(
+                                PeerSearchPreviewRow(
                                     announce = announce,
-                                    onClick = { onPeerSelected(announce) },
+                                    onClick = { onMatchSelected?.invoke(announce) ?: onPeerSelected(announce) },
                                 )
                             }
                         }
                     }
                 }
 
-                is NewMessageQueryState.HashResolved -> {
-                    NewMessageResolvedCard(
+                is PeerSearchQueryState.HashResolved -> {
+                    PeerSearchResolvedCard(
                         kind = state.kind,
                         announce = state.announce,
-                        onStartConversation = { onPeerSelected(state.announce) },
+                        identityHash = state.identityHash,
+                        lxmfAnnounce = state.lxmfAnnounce,
+                        strings = strings,
+                        onPrimaryAction = { onPeerSelected(state.announce) },
                     )
                 }
 
-                is NewMessageQueryState.HashNotFound -> {
+                is PeerSearchQueryState.HashNotFound -> {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -185,10 +211,10 @@ fun NewMessageScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(stringResource(R.string.new_message_not_found))
+                            Text(stringResource(strings.notFoundTitle))
                             if (state.networkSearched) {
                                 Text(
-                                    text = stringResource(R.string.new_message_not_found_network),
+                                    text = stringResource(strings.notFoundAfterNetwork),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -197,24 +223,36 @@ fun NewMessageScreen(
                                 onClick = { onSearchNetwork(state.hash) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(stringResource(R.string.new_message_search_network))
+                                Text(stringResource(strings.searchNetwork))
+                            }
+                            val callAnywayLabel = strings.callAnyway
+                            if (onCallAnyway != null && callAnywayLabel != null) {
+                                OutlinedButton(
+                                    onClick = onCallAnyway,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(callAnywayLabel))
+                                }
                             }
                         }
                     }
-                    NewMessageReachabilityHelp(connectedInterfaces = uiState.connectedInterfaces)
+                    PeerSearchReachabilityHelp(
+                        connectedInterfaces = uiState.connectedInterfaces,
+                        strings = strings,
+                    )
                 }
 
-                NewMessageQueryState.NetworkRequesting -> {
+                PeerSearchQueryState.NetworkRequesting -> {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.new_message_searching_network))
+                        Text(stringResource(strings.searchingNetwork))
                     }
                 }
 
-                is NewMessageQueryState.NetworkRequestFailed -> {
+                is PeerSearchQueryState.NetworkRequestFailed -> {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -224,7 +262,7 @@ fun NewMessageScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(stringResource(R.string.new_message_network_failed))
+                            Text(stringResource(strings.networkFailedTitle))
                             state.message?.let {
                                 Text(
                                     text = it,
@@ -236,11 +274,14 @@ fun NewMessageScreen(
                                 onClick = { onSearchNetwork(state.hash) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(stringResource(R.string.new_message_try_again))
+                                Text(stringResource(strings.tryAgain))
                             }
                         }
                     }
-                    NewMessageReachabilityHelp(connectedInterfaces = uiState.connectedInterfaces)
+                    PeerSearchReachabilityHelp(
+                        connectedInterfaces = uiState.connectedInterfaces,
+                        strings = strings,
+                    )
                 }
             }
         }
@@ -248,8 +289,34 @@ fun NewMessageScreen(
 }
 
 @Composable
-private fun NewMessagePreviewRow(
+private fun PeerSearchPreviewRow(
     announce: Announce,
+    onClick: () -> Unit,
+) {
+    PeerSearchResultRow(
+        iconName = announce.iconName,
+        iconForegroundColor = announce.iconForegroundColor,
+        iconBackgroundColor = announce.iconBackgroundColor,
+        fallbackHash = announce.publicKey,
+        title = announce.peerName.ifBlank { announce.destinationHash.take(8) },
+        subtitle = announceSubtitle(announce),
+        onClick = onClick,
+    )
+}
+
+/**
+ * Result-styled row shared by peer-search matches and the New Call recents:
+ * an identicon-backed avatar, a one-line name, an optional hash/time subtitle
+ * and a trailing chevron, so both lists read alike.
+ */
+@Composable
+internal fun PeerSearchResultRow(
+    iconName: String?,
+    iconForegroundColor: String?,
+    iconBackgroundColor: String?,
+    fallbackHash: ByteArray,
+    title: String,
+    subtitle: String?,
     onClick: () -> Unit,
 ) {
     Row(
@@ -262,24 +329,26 @@ private fun NewMessagePreviewRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ProfileIcon(
-            iconName = announce.iconName,
-            foregroundColor = announce.iconForegroundColor,
-            backgroundColor = announce.iconBackgroundColor,
+            iconName = iconName,
+            foregroundColor = iconForegroundColor,
+            backgroundColor = iconBackgroundColor,
             size = 40.dp,
-            fallbackHash = announce.publicKey,
+            fallbackHash = fallbackHash,
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = announce.peerName.ifBlank { announce.destinationHash.take(8) },
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = announceSubtitle(announce),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -290,9 +359,12 @@ private fun NewMessagePreviewRow(
 }
 
 @Composable
-private fun announceSubtitle(announce: Announce): String {
+private fun announceSubtitle(
+    announce: Announce,
+    hashOverride: String? = null,
+): String {
     val context = LocalContext.current
-    val hash = announce.destinationHash.take(8)
+    val hash = (hashOverride ?: announce.destinationHash).take(8)
     return if (announce.lastSeenTimestamp > 0L) {
         "$hash… · ${formatTimeSince(context, announce.lastSeenTimestamp)}"
     } else {
@@ -301,17 +373,18 @@ private fun announceSubtitle(announce: Announce): String {
 }
 
 @Composable
-private fun NewMessageReachabilityHelp(
-    connectedInterfaces: List<NewMessageConnectedInterface>?,
+private fun PeerSearchReachabilityHelp(
+    connectedInterfaces: List<PeerSearchConnectedInterface>?,
+    strings: PeerSearchStrings,
     modifier: Modifier = Modifier,
 ) {
     val connectedText =
         when {
-            connectedInterfaces == null -> stringResource(R.string.new_message_connected_interfaces_unavailable)
-            connectedInterfaces.isEmpty() -> stringResource(R.string.new_message_no_connected_interfaces)
+            connectedInterfaces == null -> stringResource(strings.connectedInterfacesUnavailable)
+            connectedInterfaces.isEmpty() -> stringResource(strings.noConnectedInterfaces)
             else -> {
                 val labels = connectedInterfaces.map { "${it.name} (${it.type})" }.distinct()
-                stringResource(R.string.new_message_connected_interfaces, labels.joinToString(", "))
+                stringResource(strings.connectedInterfaces, labels.joinToString(", "))
             }
         }
     Column(
@@ -319,7 +392,7 @@ private fun NewMessageReachabilityHelp(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = stringResource(R.string.new_message_reachability_help),
+            text = stringResource(strings.reachabilityHelp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -332,11 +405,21 @@ private fun NewMessageReachabilityHelp(
 }
 
 @Composable
-private fun NewMessageResolvedCard(
-    kind: NewMessageHashKind,
+private fun PeerSearchResolvedCard(
+    kind: PeerSearchHashKind,
     announce: Announce,
-    onStartConversation: () -> Unit,
+    identityHash: String?,
+    lxmfAnnounce: Announce?,
+    strings: PeerSearchStrings,
+    onPrimaryAction: () -> Unit,
 ) {
+    val isIdentity = kind == PeerSearchHashKind.IDENTITY_HASH
+    // Identity cards present the identity's LXMF announce — peer icons and display names are
+    // usually announced there — falling back to the resolved announce's own icon triple.
+    val iconSource =
+        lxmfAnnounce
+            ?.takeIf { it.iconName != null && it.iconForegroundColor != null && it.iconBackgroundColor != null }
+            ?: announce
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -353,10 +436,10 @@ private fun NewMessageResolvedCard(
                 Text(
                     text =
                         stringResource(
-                            if (kind == NewMessageHashKind.IDENTITY_HASH) {
-                                R.string.new_message_badge_identity
+                            if (kind == PeerSearchHashKind.IDENTITY_HASH) {
+                                strings.badgeIdentity
                             } else {
-                                R.string.new_message_badge_destination
+                                strings.badgeDestination
                             },
                         ),
                     style = MaterialTheme.typography.labelMedium,
@@ -369,29 +452,54 @@ private fun NewMessageResolvedCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ProfileIcon(
-                    iconName = announce.iconName,
-                    foregroundColor = announce.iconForegroundColor,
-                    backgroundColor = announce.iconBackgroundColor,
+                    iconName = iconSource.iconName,
+                    foregroundColor = iconSource.iconForegroundColor,
+                    backgroundColor = iconSource.iconBackgroundColor,
                     size = 56.dp,
-                    fallbackHash = announce.publicKey,
+                    fallbackHash =
+                        if (isIdentity && identityHash != null) {
+                            identityHash.callHistoryIdenticonBytes()
+                        } else {
+                            announce.publicKey
+                        },
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = announce.peerName.ifBlank { announce.destinationHash.take(8) },
+                        text = resolvedPeerName(lxmfAnnounce ?: announce, announce, identityHash, strings),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = announceSubtitle(announce),
+                        text = announceSubtitle(announce, hashOverride = if (isIdentity) identityHash else null),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Button(onClick = onStartConversation, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.new_message_start_conversation))
+            Button(onClick = onPrimaryAction, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(strings.primaryAction))
             }
         }
+    }
+}
+
+@Composable
+private fun resolvedPeerName(
+    presentation: Announce,
+    announce: Announce,
+    identityHash: String?,
+    strings: PeerSearchStrings,
+): String {
+    // Name priority: the LXMF representative first, then the resolved announce, then a hash
+    // excerpt — the identity hash for identity cards, so the card matches its badge and query.
+    val named = presentation.peerName.ifBlank { announce.peerName }
+    if (named.isNotBlank()) return named
+    val excerpt = (identityHash ?: announce.destinationHash).take(8)
+    val fallbackFormat = strings.peerNameFallback
+    return if (fallbackFormat != null) {
+        stringResource(fallbackFormat, excerpt.uppercase(Locale.ROOT))
+    } else {
+        excerpt
     }
 }

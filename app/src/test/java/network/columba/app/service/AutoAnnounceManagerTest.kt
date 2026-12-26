@@ -2,6 +2,7 @@ package network.columba.app.service
 
 import android.app.Application
 import app.cash.turbine.test
+import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsCore
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -370,6 +372,288 @@ class AutoAnnounceManagerTest {
 
         localManager.stop()
         scope.cancel()
+    }
+
+    @Test
+    fun disablingAutoAnnounce_stopsActiveLoop() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals("Enabled auto-announce should announce immediately", 1, announcedNames.size)
+
+        enabledFlow.value = false
+        testDispatcher.scheduler.runCurrent()
+
+        testDispatcher.scheduler.advanceTimeBy(5 * 60 * 60 * 1000L)
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Disabling auto-announce must cancel the active announce loop",
+            1,
+            announcedNames.size,
+        )
+    }
+
+    @Test
+    fun changingIntervalWhileEnabled_reschedulesWithoutImmediateAnnounce() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val announcedNames = mutableListOf<String>()
+        val scheduledNextTimes = mutableListOf<Long>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } answers {
+            scheduledNextTimes.add(firstArg<Long>())
+        }
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals("Enabled auto-announce should announce immediately", listOf("Anonymous Peer"), announcedNames)
+        assertEquals("Initial schedule must be recorded", 1, scheduledNextTimes.size)
+
+        intervalFlow.value = 12
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Changing the interval must reschedule without announcing immediately",
+            listOf("Anonymous Peer"),
+            announcedNames,
+        )
+        assertEquals("Changing interval must reschedule the next announce", 2, scheduledNextTimes.size)
+        val delayMillis = scheduledNextTimes.last() - System.currentTimeMillis()
+        assertTrue(
+            "A 12h interval must schedule 11-12h ahead, got ${delayMillis}ms",
+            delayMillis in
+                (11 * 60 * 60 * 1000L - 60_000L)..(12 * 60 * 60 * 1000L + 60_000L),
+        )
+    }
+
+    @Test
+    fun reenablingAutoAnnounce_announcesImmediately() {
+        val enabledFlow = MutableStateFlow(false)
+        val intervalFlow = MutableStateFlow(3)
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertTrue("Disabled auto-announce must not announce", announcedNames.isEmpty())
+
+        enabledFlow.value = true
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Enabling auto-announce should announce immediately",
+            listOf("Anonymous Peer"),
+            announcedNames,
+        )
+    }
+
+    @Test
+    fun identitySwitchThenIntervalChangeBeforeRestart_neverAnnouncesNewPersona() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(identity("Alice", "aliceHash"))
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
+        coEvery { mockIdentityRepository.getIdentity("aliceHash") } returns identity("Alice", "aliceHash")
+        coEvery { mockIdentityRepository.getIdentity("bobHash") } returns identity("Bob", "bobHash")
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(listOf("Alice"), announcedNames)
+
+        // performSwitch flips the active DB row before the service restart lands.
+        activeIdentityFlow.value = identity("Bob", "bobHash")
+        testDispatcher.scheduler.runCurrent()
+
+        intervalFlow.value = 12
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Interval change during identity switch must not announce Bob or announce again",
+            listOf("Alice"),
+            announcedNames,
+        )
+    }
+
+    @Test
+    fun identitySwitchWhileDisabled_thenEnableBeforeRestart_announcesBoundIdentity() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(identity("Alice", "aliceHash"))
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
+        coEvery { mockIdentityRepository.getIdentity("aliceHash") } returns identity("Alice", "aliceHash")
+        coEvery { mockIdentityRepository.getIdentity("bobHash") } returns identity("Bob", "bobHash")
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(listOf("Alice"), announcedNames)
+
+        enabledFlow.value = false
+        testDispatcher.scheduler.runCurrent()
+
+        activeIdentityFlow.value = identity("Bob", "bobHash")
+        testDispatcher.scheduler.runCurrent()
+
+        enabledFlow.value = true
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Re-enabling before the service restart must announce Alice, not Bob",
+            listOf("Alice", "Alice"),
+            announcedNames,
+        )
+    }
+
+    @Test
+    fun restartAfterIdentitySwitch_bindsNewActiveIdentity() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(identity("Alice", "aliceHash"))
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
+        coEvery { mockIdentityRepository.getIdentity("aliceHash") } returns identity("Alice", "aliceHash")
+        coEvery { mockIdentityRepository.getIdentity("bobHash") } returns identity("Bob", "bobHash")
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(listOf("Alice"), announcedNames)
+
+        manager.stop()
+        activeIdentityFlow.value = identity("Bob", "bobHash")
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Starting after a service restart must bind the newly active identity",
+            listOf("Alice", "Bob"),
+            announcedNames,
+        )
+    }
+
+    @Test
+    fun identitySwitchWhileEnabled_doesNotAnnounceNewPersonaThroughOldService() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val activeIdentityFlow = MutableStateFlow<LocalIdentityEntity?>(identity("Old Name", "oldHash"))
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
+        coEvery { mockIdentityRepository.getIdentity("oldHash") } returns identity("Old Name", "oldHash")
+        coEvery { mockIdentityRepository.getIdentity("newHash") } returns identity("New Persona", "newHash")
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals("Enabled auto-announce should announce the bound identity", listOf("Old Name"), announcedNames)
+
+        // performSwitch flips the active row before the service restart stops
+        // this loop; the old service still holds the old identity.
+        activeIdentityFlow.value = identity("New Persona", "newHash")
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "Identity switch must not announce the new persona through the old service",
+            listOf("Old Name"),
+            announcedNames,
+        )
+    }
+
+    @Test
+    fun identityRowEditWithUnchangedActiveIdentity_doesNotRestartLoop() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val activeIdentityFlow = MutableSharedFlow<LocalIdentityEntity?>(replay = 1)
+        activeIdentityFlow.tryEmit(identity("Old Name", "oldHash"))
+        val announcedNames = mutableListOf<String>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockIdentityRepository.activeIdentity } returns activeIdentityFlow
+        coEvery { mockIdentityRepository.getIdentity("oldHash") } returns identity("Old Name", "oldHash")
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } just Runs
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(1, announcedNames.size)
+
+        // An inactive identity edit invalidates Room's activeIdentity query even
+        // though the active hash/name pair did not change.
+        activeIdentityFlow.tryEmit(identity("Old Name", "oldHash"))
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "An unchanged active identity must not restart the announce loop",
+            listOf("Old Name"),
+            announcedNames,
+        )
     }
 
     // ========== Network Change Observer Tests ==========

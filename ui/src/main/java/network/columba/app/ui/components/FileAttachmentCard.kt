@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import network.columba.app.ui.R
 import network.columba.app.ui.model.FileAttachmentUi
@@ -36,12 +37,14 @@ import network.columba.app.ui.theme.ColumbaTheme
  *
  * Matches the styling of image attachments in the messaging UI with:
  * - 12dp rounded corners
- * - Max width of 268dp
+ * - Max width of 268dp by default (callers inside message bubbles pass the
+ *   bubble's content width so the card tracks bubble widening)
  * - Material 3 theming
  *
  * @param attachment The file attachment to display
  * @param onTap Callback invoked when the user taps the card to open/save the file
  * @param modifier Optional modifier for additional customization
+ * @param maxWidth Maximum width of the card; defaults to the historical 268dp
  */
 @Suppress("FunctionNaming")
 @Composable
@@ -49,11 +52,12 @@ fun FileAttachmentCard(
     attachment: FileAttachmentUi,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
+    maxWidth: Dp = 268.dp,
 ) {
     Surface(
         modifier =
             modifier
-                .widthIn(max = 268.dp)
+                .widthIn(max = maxWidth)
                 .clickable(onClick = onTap),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,

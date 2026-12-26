@@ -86,6 +86,15 @@ class AutoAnnounceManager
                     // Observe settings changes
                     autoAnnounceJob =
                         scope.launch {
+                            // Bind the active identity once for this manager lifecycle.
+                            // Settings restarts (interval/enable changes) reuse this
+                            // binding; an identity switch only reaches this manager after
+                            // the service stops and starts it again, so an interval or
+                            // enable change mid-switch cannot announce a new persona
+                            // through the still-old service.
+                            val boundIdentity = identityRepository.activeIdentity.first()
+                            var wasEnabled = false
+
                             // Restart only on settings changes. Identity changes (and
                             // Room invalidations for edits to inactive identities) must
                             // not restart the active loop while the old service is still
@@ -100,18 +109,21 @@ class AutoAnnounceManager
                                     Log.d(TAG, "Settings changed: enabled=$enabled, interval=${intervalHours}h")
 
                                     if (enabled) {
-                                        val activeIdentity = identityRepository.activeIdentity.first()
+                                        val announceImmediately = !wasEnabled
+                                        wasEnabled = true
                                         startAnnounceLoop(
                                             intervalHours,
-                                            activeIdentity?.displayName,
-                                            activeIdentity?.identityHash,
+                                            boundIdentity?.displayName,
+                                            boundIdentity?.identityHash,
+                                            announceImmediately,
                                         )
                                     } else {
+                                        wasEnabled = false
                                         Log.d(TAG, "Auto-announce disabled, stopping loop")
                                         // Clear the next announce time when disabled
                                         settingsRepository.saveNextAutoAnnounceTime(null)
                                     }
-                            }
+                                }
                         }
                 }
             }
@@ -134,38 +146,46 @@ class AutoAnnounceManager
         /**
          * Run the announce loop with the specified interval.
          * This is launched in a new coroutine each time settings change.
+         * An interval-only reschedule waits for the new delay instead of
+         * announcing immediately; enabling announces immediately via
+         * [announceImmediately].
          * The interval is randomized by +/- 1 hour with minute precision.
          */
         private suspend fun startAnnounceLoop(
             intervalHours: Int,
             displayName: String?,
             identityHash: String?,
+            announceImmediately: Boolean,
         ) {
             val baseIntervalMinutes = intervalHours * 60
             Log.d(TAG, "Starting announce loop with base interval ${intervalHours}h (±${RANDOMIZATION_RANGE_MINUTES}min randomization)")
 
             // The loop will be cancelled and restarted if settings change
+            var shouldAnnounce = announceImmediately
             while (true) {
-                try {
-                    // Perform announce. Re-read the bound identity's display
-                    // name each tick rather than reusing [displayName] (captured
-                    // once when the loop started): a display-name *edit* does
-                    // not restart this loop, so without a fresh read every
-                    // subsequent automatic tick would re-announce the stale
-                    // name. The name is resolved for the identity this loop is
-                    // bound to ([identityHash], captured when the loop started)
-                    // so a rename lands on the correct destination and an
-                    // identity switch can't mix a fresh name onto a stale one.
-                    performAnnounceTick(identityHash, displayName)
-                } catch (e: CancellationException) {
-                    // Stopping the manager cancels this loop (e.g. a CancellationException
-                    // from the per-tick identity read in performAnnounceTick). Propagate it
-                    // so the coroutine ends cleanly instead of logging a spurious
-                    // "Error during auto-announce" and continuing past cancellation.
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error during auto-announce", e)
+                if (shouldAnnounce) {
+                    try {
+                        // Perform announce. Re-read the bound identity's display
+                        // name each tick rather than reusing [displayName] (captured
+                        // once when the loop started): a display-name *edit* does
+                        // not restart this loop, so without a fresh read every
+                        // subsequent automatic tick would re-announce the stale
+                        // name. The name is resolved for the identity this loop is
+                        // bound to ([identityHash], captured when the loop started)
+                        // so a rename lands on the correct destination and an
+                        // identity switch can't mix a fresh name onto a stale one.
+                        performAnnounceTick(identityHash, displayName)
+                    } catch (e: CancellationException) {
+                        // Stopping the manager cancels this loop (e.g. a CancellationException
+                        // from the per-tick identity read in performAnnounceTick). Propagate it
+                        // so the coroutine ends cleanly instead of logging a spurious
+                        // "Error during auto-announce" and continuing past cancellation.
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error during auto-announce", e)
+                    }
                 }
+                shouldAnnounce = true
 
                 // Calculate randomized delay with minute precision: base interval +/- 1 hour
                 val randomOffsetMinutes = Random.nextInt(-RANDOMIZATION_RANGE_MINUTES, RANDOMIZATION_RANGE_MINUTES + 1)

@@ -447,6 +447,52 @@ class AutoAnnounceManagerTest {
     }
 
     @Test
+    fun networkChangeReset_reschedulesWithoutImmediateAnnounce() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val networkChangeFlow = MutableStateFlow<Long?>(null)
+        val announcedNames = mutableListOf<String>()
+        val scheduledNextTimes = mutableListOf<Long>()
+
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockSettingsRepository.networkChangeAnnounceTimeFlow } returns networkChangeFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } answers {
+            scheduledNextTimes.add(firstArg<Long>())
+        }
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
+        }
+
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
+        assertEquals("Enabled auto-announce should announce immediately", listOf("Anonymous Peer"), announcedNames)
+        assertEquals("Initial schedule must be recorded", 1, scheduledNextTimes.size)
+
+        networkChangeFlow.value = System.currentTimeMillis()
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "A network-change reset must not trigger an additional announcement",
+            listOf("Anonymous Peer"),
+            announcedNames,
+        )
+        assertEquals(
+            "A network-change reset must reschedule the next announce",
+            2,
+            scheduledNextTimes.size,
+        )
+        val delayMillis = scheduledNextTimes.last() - System.currentTimeMillis()
+        assertTrue(
+            "A network-change reset must schedule a fresh 2-4h interval, got ${delayMillis}ms",
+            delayMillis in
+                (2 * 60 * 60 * 1000L - 60_000L)..(4 * 60 * 60 * 1000L + 60_000L),
+        )
+    }
+
+    @Test
     fun reenablingAutoAnnounce_announcesImmediately() {
         val enabledFlow = MutableStateFlow(false)
         val intervalFlow = MutableStateFlow(3)

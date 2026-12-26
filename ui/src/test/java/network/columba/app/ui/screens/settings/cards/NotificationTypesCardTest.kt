@@ -1,4 +1,4 @@
-package network.columba.app.ui.screens
+package network.columba.app.ui.screens.settings.cards
 
 import android.app.Application
 import android.content.Context
@@ -25,8 +25,8 @@ import org.robolectric.annotation.Config
 /**
  * Layer B for [NotificationTypesCard] (`.scratch/ui-extraction-harness/plan-harness.md` §1, issue 171).
  *
- * [NotificationSettingsScreenTest] drives this card through the production ViewModel and asserts the
- * persistence calls; here the card is rendered standalone over recorder lambdas, so the callbacks are the
+ * [NotificationSettingsCardTest] drives this card through the card's own seams and asserts the
+ * callback wiring; here the card is rendered standalone over recorder lambdas, so the callbacks are the
  * seam and no ViewModel or repository is involved. Three things get pinned, in the layout the card
  * actually produces:
  *  - each of the seven rows forwards its toggle to ITS OWN callback with the new value — the recorder
@@ -173,7 +173,7 @@ class NotificationTypesCardTest {
 
     /**
      * Role-based matcher. This Compose version dropped the `hasRole` / `hasAnyRole` matcher, so the
-     * harness spells the check out ([NotificationSettingsScreenTest] carries the same helper).
+     * harness spells the check out ([NotificationSettingsCardTest] carries the same helper).
      */
     private fun hasRole(role: Role): SemanticsMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 

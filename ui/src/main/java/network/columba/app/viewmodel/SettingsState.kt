@@ -182,6 +182,14 @@ data class SettingsState(
     val preciseLocationPromptDismissed: Boolean = false,
     // Notifications state
     val notificationsEnabled: Boolean = true,
+    val notificationReceivedMessage: Boolean = true,
+    val notificationReceivedMessageFavorite: Boolean = true,
+    val notificationHeardAnnounce: Boolean = false,
+    val notificationAnnounceDirectOnly: Boolean = true,
+    val notificationAnnounceExcludeTcp: Boolean = true,
+    val notificationBleConnected: Boolean = false,
+    val notificationBleDisconnected: Boolean = false,
+    val hasRequestedNotificationPermission: Boolean = false,
     // Privacy state
     val blockUnknownSenders: Boolean = false,
     val allowCallsFromContactsOnly: Boolean = false,

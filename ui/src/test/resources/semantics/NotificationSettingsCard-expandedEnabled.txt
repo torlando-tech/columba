@@ -1,4 +1,4 @@
-# expanded card with notifications on: header title, master Switch in ToggleableState On and the collapse chevron, then the enabled hint and the full-width 'Manage Notifications' action beneath it
+# expanded card with notifications on: header title, master Switch in ToggleableState On and the collapse chevron, then the message privacy chooser and the per-type notification rows beneath it
 Printing with useUnmergedTree = 'false'
 Node
  |-Node, Tag: 'columba-ui-harness-window'
@@ -28,12 +28,134 @@ Node
        | MergeDescendants = 'true'
        |-Node
           |-Node
-          | Text = '[Manage notification preferences for messages, announces, and Bluetooth events.]'
+          | Text = '[Notification Types]'
           | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
           |-Node
-            Focused = 'false'
-            Role = 'Button'
-            Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-            Text = '[Manage Notifications]'
-            Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
-            MergeDescendants = 'true'
+          | Text = '[Select which events you want to be notified about]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Shape = 'RectangleShape'
+          |-Node
+          | ContentDescription = '[Received Message]'
+          | Role = 'Image'
+          |-Node
+          | Text = '[Received Message]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Notify when you receive a new message]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'On'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[Message from Saved Peer]'
+          | Role = 'Image'
+          |-Node
+          | Text = '[Message from Saved Peer]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Notify when you receive a message from a saved peer]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'On'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[Heard Announce]'
+          | Role = 'Image'
+          |-Node
+          | Text = '[Heard Announce]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Notify when you hear a new announce from a peer]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'Off'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[BLE Peer Connected]'
+          | Role = 'Image'
+          |-Node
+          | Text = '[BLE Peer Connected]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Notify when a Bluetooth LE peer connects]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'Off'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[BLE Peer Disconnected]'
+          | Role = 'Image'
+          |-Node
+          | Text = '[BLE Peer Disconnected]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Notify when a Bluetooth LE peer disconnects]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | ContentDataType = 'AndroidContentDataType(androidAutofillType=2)'
+          | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+          | Focused = 'false'
+          | Role = 'Switch'
+          | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+          | ToggleableState = 'Off'
+          | Actions = [OnClick, OnFillData, RequestFocus]
+          | MergeDescendants = 'true'
+          |-Node
+          | ContentDescription = '[Message privacy]'
+          | Role = 'Image'
+          |-Node
+          | Text = '[Message Privacy]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Text = '[Choose how much a message notification reveals. With "Name only" or "No name or message" the message text never reaches the notification, so it cannot appear on the lock screen, in Android's notification history, or in apps that have notification access. Applies to new notifications only.]'
+          | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+          |-Node
+          | Shape = 'RectangleShape'
+          |-Node
+            [SelectableGroup]
+             |-Node
+             | Focused = 'false'
+             | Role = 'RadioButton'
+             | Selected = 'true'
+             | Text = '[Name and message, Notifications show the sender's name and the message text.]'
+             | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+             | MergeDescendants = 'true'
+             |-Node
+             | Focused = 'false'
+             | Role = 'RadioButton'
+             | Selected = 'false'
+             | Text = '[Name only, Notifications show the sender's name, never the message text.]'
+             | Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+             | MergeDescendants = 'true'
+             |-Node
+               Focused = 'false'
+               Role = 'RadioButton'
+               Selected = 'false'
+               Text = '[No name or message, Notifications only say that a message arrived.]'
+               Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
+               MergeDescendants = 'true'

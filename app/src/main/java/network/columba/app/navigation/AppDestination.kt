@@ -85,7 +85,6 @@ enum class AppDestination(
         externalNavigationPolicy = ExternalNavigationPolicy.REUSE_SAME_ENTITY,
     ),
     INTERFACE_STATS("interface_stats/{interfaceId}", "interface_stats/1"),
-    NOTIFICATION_SETTINGS("notification_settings"),
     BLOCKED_USERS("blocked_users"),
     THEME_MANAGEMENT("theme_management"),
     PROPAGATION_NODES("propagation_nodes"),

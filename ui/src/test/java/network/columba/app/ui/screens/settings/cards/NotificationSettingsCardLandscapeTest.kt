@@ -10,25 +10,21 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Layer C, short-landscape variant for [NotificationSettingsCard] (issue 128): a phone turned sideways
- * leaves 320 dp, and the band `SettingsScreen` gives a card inside it measures 256 dp once the 64 dp app bar
- * is reserved — barely more than this card's header, hint and route button.
+ * Layer C, short-landscape variant for [NotificationSettingsCard]: a phone turned sideways leaves ~256 dp
+ * below the settings top bar for a card whose expanded body embeds the permission warning, seven type
+ * rows and the message privacy chooser, so the band shows barely a row at a time and everything but the
+ * header has to be scrolled to.
  *
- * That is close to the card's budget, so the claim here is tight rather than merely "scrollable": the
- * collapse chevron, the master notification switch and the "Manage Notifications" action all land whole
- * inside the band on first paint, and the band reports no scroll extent beyond the button's own tail. A hint
- * that grew by another wrapped line, or a taller gap under the header, would push the button's lower edge out
- * of the band and redden the containment check — with a viewport this short, "scrollable" and "reachable" are
- * far from the same claim, and this variant pins the stronger one.
+ * The same controls the portrait variant pins are pinned here, reached the only way they can be: the
+ * node's own `performScrollTo`, then whole-in-band and whole-in-window containment on unclipped bounds
+ * plus measured extent floors — a row the band squeezed to nothing would still lie inside the window,
+ * which is what the floors refuse. The deepest action has to be inside the band once the scroll is at
+ * its stop.
  *
- * The same rig as the portrait variant: the device shape comes from the qualifier, and the frame the
- * containment checks measure against is certified against the composition root by the fixture — the whole
- * 640x320 dp screen. This rig's `createAndroidComposeRule` window carries no status/navigation band, so the
- * claim here is the full qualifier height rather than the 272 dp a `createComposeRule` rig reports for the
- * same qualifier; the assertion measures what the harness really shows either way.
+ * Device shape is pinned through the `@Config` qualifier; the frame the assertions measure against is
+ * certified against the composition root by the fixture — the whole 640x320 dp screen.
  *
- * No `WithFontScale` here: this variant's stress is the window, not the text size — the 2x case is
- * [NotificationSettingsCardFontScaleTest]'s.
+ * No `WithFontScale` here: this variant's stress is the window, not the text size.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -42,18 +38,26 @@ class NotificationSettingsCardLandscapeTest : NotificationSettingsCardReachabili
     override val windowHeightDp: Dp = 320.dp
 
     @Test
-    fun shortLandscape_expandedCardKeepsItsSwitchChevronAndRouteActionInsideTheWindow() {
-        renderExpandedCard()
+    fun shortLandscape_headerStaysReachableAtRest() {
+        renderFullestCard()
 
-        assertCollapseChevronStaysInsideWindow()
-        assertMasterSwitchStaysInsideWindow()
-        assertManageActionVisibleWithoutScrolling()
+        assertCardOverflowsTheBand()
+        assertHeaderControlsStayInsideWindow()
     }
 
     @Test
-    fun shortLandscape_nothingLiesBelowTheRouteAction() {
-        renderExpandedCard()
+    fun shortLandscape_embeddedControlsStayReachable() {
+        renderFullestCard()
 
-        assertNothingLiesBelowTheAction()
+        assertPermissionWarningActionReachable()
+        assertPrivacyLevelRowsReachable()
+        assertTypeRowsReachable()
+    }
+
+    @Test
+    fun shortLandscape_deepestActionLiesInsideTheBandAtTheEndOfTheScroll() {
+        renderFullestCard()
+
+        assertDeepestActionInsideBandAtTheEndOfTheScroll()
     }
 }

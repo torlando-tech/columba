@@ -37,11 +37,6 @@
     <string name="settings_notif_type_saved_peer">Message from Saved Peer</string>
     <string name="settings_notification_types_subtitle">Select which events you want to be notified about</string>
     <string name="settings_notification_types_title">Notification Types</string>
-    <string name="settings_notifications_cd">Notifications</string>
-    <string name="settings_notifications_disabled_hint">All notifications are disabled</string>
-    <string name="settings_notifications_enable">Enable Notifications</string>
-    <string name="settings_notifications_enabled_hint">You will receive notifications based on your preferences below</string>
-    <string name="settings_notifications_title">Notification Settings</string>
     <string name="message_privacy_level_full_name">Name and message</string>
     <string name="message_privacy_level_full_desc">Notifications show the sender\'s name and the message text.</string>
     <string name="message_privacy_level_name_only_name">Name only</string>
@@ -1252,9 +1247,6 @@
     <string name="settings_crash_optin_enable">Enable</string>
     <string name="settings_crash_optin_not_now">Not now</string>
     <string name="settings_crash_optin_title">Help improve Columba?</string>
-    <string name="settings_notif_card_disabled_hint">All notifications are disabled. Enable to receive alerts for messages and events.</string>
-    <string name="settings_notif_card_enabled_hint">Manage notification preferences for messages, announces, and Bluetooth events.</string>
-    <string name="settings_notif_card_manage">Manage Notifications</string>
     <string name="settings_notif_card_title">Notifications</string>
     <string name="settings_theme_builtin_themes">Built-in Themes</string>
     <string name="settings_theme_custom_themes_button">Custom Themes</string>

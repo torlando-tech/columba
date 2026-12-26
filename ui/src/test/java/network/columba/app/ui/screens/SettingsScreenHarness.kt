@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.rns.api.BackendCapabilities
 import network.columba.app.test.RecordingActivityResultRegistry
 import network.columba.app.test.RecordingActivityResultRegistryOwner
@@ -32,14 +33,22 @@ import network.columba.app.viewmodel.UiMessage
  *
  * Nothing here is relaxed: every callback the screen can invoke is recorded,
  * and any interaction a test exercises asserts on the recording rather than
- * only that it did not crash. `onToggleCardExpanded` is deliberately the one
- * *stateful* callback: it writes through to the same state flow the screen
- * renders, so "tap the header, the card opens" is exercised through the real
- * state→UI mapping and not asserted on the callback alone.
+ * only that it did not crash. `onToggleCardExpanded` and the notification
+ * callbacks write through to the same state flow the screen renders, so "tap
+ * the header, the card opens" and "granting permission enables the card" are
+ * exercised through the real state→UI mapping and not asserted on callbacks
+ * alone.
  */
 class SettingsScreenHarness(
     private val composeRule: ComposeContentTestRule,
     initialState: SettingsState = SettingsState(isLoading = false),
+    /**
+     * When true, permission launches are recorded in [permissionLaunches] instead of
+     * going to the host activity's registry, so a screen test without an activity
+     * shadow can still observe the request. Set false to answer the request through
+     * the real registry (createAndroidComposeRule).
+     */
+    private val recordPermissionLaunches: Boolean = true,
 ) {
     val state = MutableStateFlow(initialState)
 
@@ -51,6 +60,15 @@ class SettingsScreenHarness(
 
     /** `onSetNotificationsEnabled` arguments, in call order. */
     val notificationPersistence = mutableListOf<Boolean>()
+
+    /** `onSetNotificationPrivacyLevel` selections, in call order. */
+    val notificationPrivacySelections = mutableListOf<NotificationPrivacyLevel>()
+
+    /** Per-type notification preference writes as `name=value`, in call order. */
+    val notificationPreferencePersistence = mutableListOf<String>()
+
+    /** `onMarkNotificationPermissionRequested` calls, in call order. */
+    val permissionRequestMarks = mutableListOf<String>()
 
     /** Actions taken on the shared-instance-available notice: `switch` or `dismiss`. */
     val sharedInstanceActions = mutableListOf<String>()
@@ -64,10 +82,20 @@ class SettingsScreenHarness(
     /** The screen exactly as this rig wires it: state flow plus recording callbacks. */
     @Composable
     fun Screen() {
-        CompositionLocalProvider(
-            LocalActivityResultRegistryOwner provides RecordingActivityResultRegistryOwner(permissionLaunches),
-            LocalCapabilities provides HARNESS_CAPABILITIES,
-        ) {
+        if (recordPermissionLaunches) {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides RecordingActivityResultRegistryOwner(permissionLaunches),
+            ) {
+                ScreenContent()
+            }
+        } else {
+            ScreenContent()
+        }
+    }
+
+    @Composable
+    private fun ScreenContent() {
+        CompositionLocalProvider(LocalCapabilities provides HARNESS_CAPABILITIES) {
             SettingsScreen(
                 state = state.collectAsState().value,
                 systemInfo = TEST_SYSTEM_INFO,
@@ -87,10 +115,48 @@ class SettingsScreenHarness(
                 identityShareTextProvider = { null },
                 onSetBlockUnknownSenders = {},
                 onSetAllowCallsFromContactsOnly = {},
-                onSetNotificationPrivacyLevel = {},
+                onSetNotificationPrivacyLevel = { level ->
+                    notificationPrivacySelections += level
+                    state.value = state.value.copy(notificationPrivacyLevel = level)
+                },
                 onSetAppLockEnabled = {},
                 onSetAppLockRelockInterval = {},
-                onSetNotificationsEnabled = { enabled -> notificationPersistence += enabled },
+                onSetNotificationsEnabled = { enabled ->
+                    notificationPersistence += enabled
+                    state.value = state.value.copy(notificationsEnabled = enabled)
+                },
+                onSetNotificationReceivedMessage = { enabled ->
+                    notificationPreferencePersistence += "receivedMessage=$enabled"
+                    state.value = state.value.copy(notificationReceivedMessage = enabled)
+                },
+                onSetNotificationReceivedMessageFavorite = { enabled ->
+                    notificationPreferencePersistence += "receivedMessageFavorite=$enabled"
+                    state.value = state.value.copy(notificationReceivedMessageFavorite = enabled)
+                },
+                onSetNotificationHeardAnnounce = { enabled ->
+                    notificationPreferencePersistence += "heardAnnounce=$enabled"
+                    state.value = state.value.copy(notificationHeardAnnounce = enabled)
+                },
+                onSetNotificationAnnounceDirectOnly = { enabled ->
+                    notificationPreferencePersistence += "announceDirectOnly=$enabled"
+                    state.value = state.value.copy(notificationAnnounceDirectOnly = enabled)
+                },
+                onSetNotificationAnnounceExcludeTcp = { enabled ->
+                    notificationPreferencePersistence += "announceExcludeTcp=$enabled"
+                    state.value = state.value.copy(notificationAnnounceExcludeTcp = enabled)
+                },
+                onSetNotificationBleConnected = { enabled ->
+                    notificationPreferencePersistence += "bleConnected=$enabled"
+                    state.value = state.value.copy(notificationBleConnected = enabled)
+                },
+                onSetNotificationBleDisconnected = { enabled ->
+                    notificationPreferencePersistence += "bleDisconnected=$enabled"
+                    state.value = state.value.copy(notificationBleDisconnected = enabled)
+                },
+                onMarkNotificationPermissionRequested = {
+                    permissionRequestMarks += "markNotificationPermissionRequested()"
+                    state.value = state.value.copy(hasRequestedNotificationPermission = true)
+                },
                 onSetAllowVoiceCalls = {},
                 onToggleAutoAnnounce = {},
                 onSetAnnounceInterval = {},
@@ -154,7 +220,6 @@ class SettingsScreenHarness(
                 onNavigateToIdentity = { navigations += "identity" },
                 onNavigateToNetworkStatus = { navigations += "networkStatus" },
                 onNavigateToIdentityManager = { navigations += "identityManager" },
-                onNavigateToNotifications = { navigations += "notifications" },
                 onNavigateToCustomThemes = { navigations += "customThemes" },
                 onNavigateToPropagationNodes = { navigations += "propagationNodes" },
                 onNavigateToMigration = { navigations += "migration" },

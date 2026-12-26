@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.clearAllMocks
+import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.viewmodel.SettingsCardId
@@ -35,12 +36,13 @@ import org.robolectric.annotation.Config
  * The screen owns two kinds of behavior, and both are pinned here against a strict-mocked
  * `SettingsViewModel` (see [SettingsScreenHarness]):
  *
- *  - **routing**: every one of its fifteen `onNavigateTo*` callbacks is reached through the control
+ *  - **routing**: every one of its fourteen `onNavigateTo*` callbacks is reached through the control
  *    that is supposed to fire it, and the tap must fire that one callback and no other;
  *  - **state→UI**: card expansion is driven through the screen's own state flow (the stub writes the
- *    toggle back), so a card that stops reading `cardExpansionStates` fails, and the notification
- *    toggle is characterized on both sides of the TOR-31 guard — with `POST_NOTIFICATIONS` held it
- *    persists, without it the request goes to the system and nothing is persisted.
+ *    toggle back), so a card that stops reading `cardExpansionStates` fails; the expanded notification
+ *    card embeds the privacy chooser and per-type switches and forwards their callbacks; and the
+ *    notification toggle is characterized on both sides of the TOR-31 guard — with `POST_NOTIFICATIONS`
+ *    held it persists, without it the request goes to the system and nothing is persisted.
  *
  * `SettingsScreenBannerVisibilityTest` already covers the banner *predicate* as pure logic; nothing
  * here repeats it — that test never renders anything, and this file never reasons about the predicate.
@@ -186,14 +188,26 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun notificationsCardManageButton_opensNotificationSettings() {
-        val harness = SettingsScreenHarness(composeRule)
+    fun notificationsCardExpanded_embedsPreferencesAndForwardsEachCallback() {
+        val harness =
+            SettingsScreenHarness(
+                composeRule,
+                SettingsScreenHarness.stateWithCardsExpanded(SettingsCardId.NOTIFICATIONS),
+            )
         harness.show()
-        harness.tapText(harness.resText(R.string.settings_notif_card_title))
 
-        harness.tapText(harness.resText(R.string.settings_notif_card_manage))
+        // The body is inline content now: no navigation button opens a separate screen.
+        composeRule.onNodeWithText(harness.resText(R.string.settings_notification_types_title)).assertExists()
+        assertEquals(emptyList<String>(), harness.navigations)
 
-        assertEquals(listOf("notifications"), harness.navigations)
+        harness.tapText(harness.resText(NotificationPrivacyLevel.NAME_ONLY.displayNameRes))
+        assertEquals(listOf(NotificationPrivacyLevel.NAME_ONLY), harness.notificationPrivacySelections)
+
+        val receivedMessageSwitch = composeRule.onAllNodes(hasRole(Role.Switch))[1]
+        receivedMessageSwitch.performScrollTo()
+        receivedMessageSwitch.performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("receivedMessage=false"), harness.notificationPreferencePersistence)
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
+import network.columba.app.data.model.NotificationPrivacyLevel
 import network.columba.app.ui.R
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.snapshotTree
@@ -22,30 +23,30 @@ import java.io.File
 /**
  * Layer A for [NotificationSettingsCard] (`.scratch/ui-extraction-harness/plan-harness.md` §2): the
  * accessibility tree of the real card over its whole seam — the expansion flag, the master-preference flag
- * and three value-sink callbacks — in the three shapes the Settings screen can put it in.
+ * and the value-sink callbacks — in the three shapes the Settings screen can put it in.
  *
- * The card reads no ViewModel, no ambient capability and no navigation host
- * (`NotificationSettingsCard.kt:18-24`): plan §8 triage finds nothing to seed, so each golden is produced
- * by pinning `isExpanded` and `notificationsEnabled` and nothing else. Those two flags are also exactly
- * what the tree must pin, because both select content rather than decoration: `notificationsEnabled`
- * chooses between two hint strings and sets the master Switch's `ToggleableState`
- * (`NotificationSettingsCard.kt:31-47`), and `isExpanded` decides whether the body is composed at all.
- * Each golden therefore names the expected `ToggleableState` explicitly on top of the byte-for-byte
- * comparison, so a golden captured against the wrong flag cannot pass by matching its own mistake.
+ * The card reads no ViewModel, no ambient capability and no navigation host: plan §8 triage finds nothing
+ * to seed, so each golden is produced by pinning `isExpanded` and `notificationsEnabled` and nothing else
+ * (the permission warning stays absent, the privacy level and type flags stay at their defaults). Those
+ * two flags are also exactly what the tree must pin, because both select content rather than decoration:
+ * `notificationsEnabled` sets the master Switch's `ToggleableState` and gates the body's privacy chooser
+ * and type rows, and `isExpanded` decides whether the body is composed at all. Each golden therefore
+ * names the expected `ToggleableState` explicitly on top of the byte-for-byte comparison, so a golden
+ * captured against the wrong flag cannot pass by matching its own mistake.
  *
- * Recorded states: expanded with notifications on (the state a user with alerts enabled sees), expanded
- * with notifications off (the other hint, switch `Off`), and collapsed with notifications on — the shape
- * the card returns to once the master switch has been used and the header folded again, and the only shape
- * that pins the one control the collapsed card still exposes: the Switch lives in the header
- * (`NotificationSettingsCard.kt:30-35`), not in the animated body, so it survives the collapse that takes
- * the "Manage Notifications" route away.
+ * Recorded states: expanded with notifications on (the state a user with alerts enabled sees: type
+ * rows plus privacy chooser), expanded with notifications off (switch `Off`, chooser and rows disabled), and
+ * collapsed with notifications on — the shape the card returns to once the master switch has been used
+ * and the header folded again, and the only shape that pins the one control the collapsed card still
+ * exposes: the Switch lives in the header, not in the animated body, so it survives the collapse that
+ * takes the embedded preference content away.
  *
  * Trees are single-window (`onAllNodes(isRoot())[0]`): the card hosts no dialog or sheet. Each is captured
  * inside [withWindowHeightDp] at [GOLDEN_WINDOW_HEIGHT_DP] so the whole card fits the frame and the recorded
  * tree is the card, not a viewport slice (plan §2.1 item 4).
  *
  * Record mode follows the text-goldens convention: run the unit-test task with `-PrecordTexts` to rewrite
- * the files under `app/src/test/resources/semantics/` instead of asserting; compare runs must omit the flag
+ * the files under `ui/src/test/resources/semantics/` instead of asserting; compare runs must omit the flag
  * entirely (plan §7.0, vacuous-compare hazard).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -65,26 +66,27 @@ class NotificationSettingsCardSemanticsTest {
         assertTreeHasContent(
             tree,
             resText(R.string.settings_notif_card_title),
-            resText(R.string.settings_notif_card_enabled_hint),
-            resText(R.string.settings_notif_card_manage),
+            resText(R.string.message_privacy_title),
+            resText(R.string.settings_notification_types_title),
+            resText(R.string.settings_notif_type_received_message),
             resText(R.string.collapsible_card_collapse),
             SWITCH_ON,
         )
-        assertTreeLacksContent(tree, resText(R.string.settings_notif_card_disabled_hint), resText(R.string.collapsible_card_expand))
+        assertTreeLacksContent(tree, resText(R.string.notif_perm_grant), resText(R.string.collapsible_card_expand))
         assertSnapshot(
             "NotificationSettingsCard-expandedEnabled",
             "expanded card with notifications on: header title, master Switch in ToggleableState On and " +
-                "the collapse chevron, then the enabled hint and the full-width 'Manage Notifications' " +
-                "action beneath it",
+                "the collapse chevron, then the message privacy chooser and the per-type notification " +
+                "rows beneath it",
             tree,
         )
     }
 
     /**
-     * The off state is a different sentence, not a dimmed one: the hint swaps to
-     * `settings_notif_card_disabled_hint` (`NotificationSettingsCard.kt:40-44`) and the switch reads `Off`.
-     * Both halves are asserted before the golden, so a card that rendered the enabled hint under a false
-     * flag could not record a golden that then "characterized" that swap.
+     * The off state is a different sentence, not a dimmed one: the master switch reads `Off` and the
+     * body's privacy chooser and every type row carry the `[Disabled]` marker (their checked states still
+     * mirror the stored flags). Both halves are asserted before the golden, so a card that rendered the
+     * enabled state under a false flag could not record a golden that then "characterized" that swap.
      */
     @Test
     fun expandedCardWithNotificationsOff_matchesSemanticsSnapshot() {
@@ -94,27 +96,27 @@ class NotificationSettingsCardSemanticsTest {
         assertTreeHasContent(
             tree,
             resText(R.string.settings_notif_card_title),
-            resText(R.string.settings_notif_card_disabled_hint),
-            resText(R.string.settings_notif_card_manage),
+            resText(R.string.message_privacy_title),
+            resText(R.string.settings_notification_types_title),
             SWITCH_OFF,
+            "[Disabled]",
         )
-        assertTreeLacksContent(tree, resText(R.string.settings_notif_card_enabled_hint))
         assertSnapshot(
             "NotificationSettingsCard-expandedDisabled",
             "expanded card with notifications off: the same header with the master Switch in " +
-                "ToggleableState Off, the disabled hint instead of the enabled one, and the " +
-                "'Manage Notifications' action still below it",
+                "ToggleableState Off, and the embedded privacy chooser and type rows emitted with " +
+                "the Disabled marker",
             tree,
         )
     }
 
     /**
      * Collapsed, the body lives inside the `AnimatedVisibility` that `CollapsibleSettingsCard.kt:136-145`
-     * does not compose when hidden, so neither hint nor the route action appears in the tree at all — while
-     * the master Switch and its `On` state do, because they belong to the header
-     * (`NotificationSettingsCard.kt:30-35`). That asymmetry is the card's most load-bearing layout fact: it
-     * is why a user can silence notifications without opening the card, and an extraction that moved the
-     * `headerAction` into the body would keep every click test green only by accident.
+     * does not compose when hidden, so neither the privacy section nor the type rows appear in the tree
+     * at all — while the master Switch and its `On` state do, because they belong to the header. That
+     * asymmetry is the card's most load-bearing layout fact: it is why a user can silence notifications
+     * without opening the card, and an extraction that moved the `headerAction` into the body would keep
+     * every click test green only by accident.
      */
     @Test
     fun collapsedCardWithNotificationsOn_matchesSemanticsSnapshot() {
@@ -129,16 +131,14 @@ class NotificationSettingsCardSemanticsTest {
         )
         assertTreeLacksContent(
             tree,
-            resText(R.string.settings_notif_card_enabled_hint),
-            resText(R.string.settings_notif_card_disabled_hint),
-            resText(R.string.settings_notif_card_manage),
+            resText(R.string.message_privacy_title),
+            resText(R.string.settings_notification_types_title),
             resText(R.string.collapsible_card_collapse),
         )
         assertSnapshot(
             "NotificationSettingsCard-collapsedEnabled",
             "collapsed card with notifications on: header title, the master Switch still in " +
-                "ToggleableState On and the expand chevron only — hint and 'Manage Notifications' action " +
-                "uncomposed",
+                "ToggleableState On and the expand chevron only — privacy and type content uncomposed",
             tree,
         )
     }
@@ -157,7 +157,25 @@ class NotificationSettingsCardSemanticsTest {
                         onExpandedChange = {},
                         notificationsEnabled = notificationsEnabled,
                         onNotificationsEnabledChange = {},
-                        onManageClick = {},
+                        notificationPermissionBlocked = false,
+                        notificationPermissionPermanentlyDenied = false,
+                        onNotificationPermissionAction = {},
+                        privacyLevel = NotificationPrivacyLevel.DEFAULT,
+                        onPrivacyLevelChange = {},
+                        receivedMessage = true,
+                        onReceivedMessageToggle = {},
+                        receivedMessageFavorite = true,
+                        onReceivedMessageFavoriteToggle = {},
+                        heardAnnounce = false,
+                        onHeardAnnounceToggle = {},
+                        announceDirectOnly = true,
+                        onAnnounceDirectOnlyToggle = {},
+                        announceExcludeTcp = true,
+                        onAnnounceExcludeTcpToggle = {},
+                        bleConnected = false,
+                        onBleConnectedToggle = {},
+                        bleDisconnected = false,
+                        onBleDisconnectedToggle = {},
                     )
                 }
             }
@@ -252,7 +270,7 @@ class NotificationSettingsCardSemanticsTest {
 
     companion object {
         /** Tall enough that the whole card fits the frame, so the tree is the card, not a viewport slice. */
-        private const val GOLDEN_WINDOW_HEIGHT_DP = 1600
+        private const val GOLDEN_WINDOW_HEIGHT_DP = 2000
 
         /**
          * How the framework prints the master Switch's toggle state — the tree-level spelling of

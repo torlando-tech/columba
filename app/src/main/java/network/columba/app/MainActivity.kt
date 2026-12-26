@@ -189,6 +189,7 @@ import network.columba.app.viewmodel.IdentityUnlockViewModel
 import network.columba.app.viewmodel.MapViewModel
 import network.columba.app.service.LocalHotspotManager
 import network.columba.app.util.CameraPermissionManager
+import network.columba.app.util.safeOpenUrl
 import network.columba.app.viewmodel.AnnounceFilterUiState
 import network.columba.app.viewmodel.AnnounceRowEdit
 import network.columba.app.viewmodel.ApkSharingViewModel
@@ -3275,6 +3276,7 @@ fun ColumbaNavigation(
                                         val encodedName = Uri.encode(conversationHash.take(12))
                                         navController.navigate("messaging/$encodedHash/$encodedName")
                                     },
+                                    onOpenUrl = { url -> safeOpenUrl(context, url) },
                                 )
                             }
 

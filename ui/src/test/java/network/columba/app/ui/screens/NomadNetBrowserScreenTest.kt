@@ -228,6 +228,20 @@ class NomadNetBrowserScreenTest : NomadNetBrowserScreenHarness() {
     }
 
     @Test
+    fun browserScreen_httpLink_invokesOnOpenUrlWithTheDestination() {
+        val opened = mutableListOf<String>()
+        stubCachedPage(source = "`[Open site`http://example.com]")
+        renderBrowser(onOpenUrl = { opened.add(it) })
+
+        clickMicronLink("Open site")
+
+        assertEquals(listOf("http://example.com"), opened)
+        // The screen hands the http destination to the navigation action; the ViewModel answers
+        // with an OpenUrl event instead of a page load, so no page navigation is recorded.
+        assertEquals(listOf("http://example.com" to emptyList<String>()), navigateToLinkCalls)
+    }
+
+    @Test
     fun browserScreen_failedLoad_retryReRequestsTheFailedPage() {
         stubCachedPage(source = "")
         browserStateFlow.value = BrowserState.Error(UiMessage.Raw("no route to node"))

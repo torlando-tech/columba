@@ -102,7 +102,14 @@ class NetworkChangeAnnounceHandler(
                 latestRequestId.value = id
                 Triple(id, token, effective)
             }
-        scope.launch { announce(reloadToken, effectiveRequiresReload, requestId) }
+        scope.launch {
+            announce(
+                reloadToken,
+                effectiveRequiresReload,
+                requestId,
+                callbackNetworkToken = networkToken,
+            )
+        }
     }
 
     /**
@@ -123,6 +130,7 @@ class NetworkChangeAnnounceHandler(
         networkToken: String,
         requiresInterfaceReload: Boolean = true,
         requestId: Long = latestRequestId.value,
+        callbackNetworkToken: String = networkToken,
     ) {
         announceMutex.withLock {
             val displayName =
@@ -130,6 +138,7 @@ class NetworkChangeAnnounceHandler(
                     networkToken,
                     requiresInterfaceReload,
                     requestId,
+                    callbackNetworkToken,
                 ) ?: return
             val result =
                 try {
@@ -173,6 +182,7 @@ class NetworkChangeAnnounceHandler(
         networkToken: String,
         requiresInterfaceReload: Boolean,
         requestId: Long,
+        callbackNetworkToken: String,
     ): String? {
         val initialBlockReason = announceBlockedReason(requestId)
         if (initialBlockReason != null) {
@@ -183,6 +193,7 @@ class NetworkChangeAnnounceHandler(
             networkToken,
             requiresInterfaceReload,
             requestId,
+            callbackNetworkToken,
         )
         val blockedAfterReload = announceBlockedReason(requestId)
         if (blockedAfterReload != null) {
@@ -193,12 +204,14 @@ class NetworkChangeAnnounceHandler(
         if (!interfaceReloadCoordinator.state.value.isStableForAnnounce(
                 networkToken,
                 requiresInterfaceReload,
+                callbackNetworkToken,
             )
         ) {
             awaitInterfaceReloadForNetwork(
                 networkToken,
                 requiresInterfaceReload,
                 requestId,
+                callbackNetworkToken,
             )
         }
         val blockedBeforeTrigger = announceBlockedReason(requestId)
@@ -207,6 +220,7 @@ class NetworkChangeAnnounceHandler(
                 interfaceReloadCoordinator.settleAnnounce(
                     networkToken,
                     requiresInterfaceReload,
+                    callbackNetworkToken,
                 )
         return if (canCommit) {
             clearUnresolvedTransportReload(networkToken, requestId)
@@ -222,6 +236,7 @@ class NetworkChangeAnnounceHandler(
         networkToken: String,
         requiresInterfaceReload: Boolean,
         requestId: Long,
+        callbackNetworkToken: String,
     ) {
         val state = interfaceReloadCoordinator.state
         combine(state, latestRequestId, rnsBackend.core.networkStatus) {
@@ -233,7 +248,11 @@ class NetworkChangeAnnounceHandler(
         }.first { (snapshot, latestId, status) ->
             latestId != requestId ||
                 status !is NetworkStatus.READY ||
-                snapshot.isStableForAnnounce(networkToken, requiresInterfaceReload)
+                snapshot.isStableForAnnounce(
+                    networkToken,
+                    requiresInterfaceReload,
+                    callbackNetworkToken,
+                )
         }
     }
 
@@ -292,12 +311,24 @@ class NetworkChangeAnnounceHandler(
     private fun InterfaceReloadCoordinator.Snapshot.isStableForAnnounce(
         networkToken: String,
         requiresInterfaceReload: Boolean,
+        callbackNetworkToken: String,
     ): Boolean {
         if (inFlightReloadAttemptIds.isNotEmpty()) return false
         if (!clientBound) return true
         val futureUiWorkPending = pendingObserverReloadAttemptIds.isNotEmpty()
         return !futureUiWorkPending &&
-            (!requiresInterfaceReload || hasCurrentReloadOutcome(networkToken))
+            (!requiresInterfaceReload ||
+                hasCurrentReloadOutcome(networkToken) ||
+                hasInheritedReplacementSkipOutcome(networkToken, callbackNetworkToken))
+    }
+
+    private fun InterfaceReloadCoordinator.Snapshot.hasInheritedReplacementSkipOutcome(
+        reloadToken: String,
+        callbackNetworkToken: String,
+    ): Boolean {
+        if (callbackNetworkToken == reloadToken || currentToken != callbackNetworkToken) return false
+        val current = currentReload ?: return false
+        return current.isOrdinarySkip() && current.hasSatisfyingOutcome()
     }
 
     private fun clearUnresolvedTransportReload(reloadToken: String, requestId: Long) {

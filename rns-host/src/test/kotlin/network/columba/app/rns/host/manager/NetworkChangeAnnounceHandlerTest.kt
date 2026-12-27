@@ -1056,6 +1056,42 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
+    fun sameTransportReplacementWithDeferredSkipReplacingReloadOutcome_announcesAndClears() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+            val replacementToken = "replacement-wifi-token"
+            val laterToken = "later-wifi-token"
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            handler.onNetworkChanged(replacementToken, requiresInterfaceReload = false)
+            runCurrent()
+            assertTrue("Replacement waits for inherited reload dependency", announcedNames.isEmpty())
+
+            coordinator.onObserverReloadPending(1L)
+            coordinator.onReloadStarted(networkToken, 1L)
+            coordinator.onReloadFinished(networkToken, 1L)
+            coordinator.onReloadSkipped(replacementToken, 2L, canceled = false, error = false)
+            advanceUntilIdle()
+
+            assertEquals(
+                "Deferred replacement skip must release inherited requirement after reload finishes",
+                listOf("Fresh Name"),
+                announcedNames,
+            )
+            assertEquals(listOf(timestamp), recordedTimestamps)
+
+            handler.onNetworkChanged(laterToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
     fun sameTransportReplacement_releasedByValidObserverSkipAndClearsRequirement() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")

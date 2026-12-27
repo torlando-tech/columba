@@ -51,6 +51,8 @@ class InterfaceReloadCoordinator(
             if (skipped) return true
             return completedAtMs != null && !inFlight
         }
+
+        fun isOrdinarySkip(): Boolean = skipped && !canceled
     }
 
     data class Snapshot(
@@ -259,19 +261,35 @@ class InterfaceReloadCoordinator(
      * same-transport request uses no observer outcome and therefore consumes
      * nothing, even when another token has an unconsumed reload outcome waiting
      * for its own callback.
+     *
+     * A same-transport replacement that inherited a preceding transport-change
+     * reload dependency may consume its own ordinary skip once pending and
+     * running reloads finish, even if that deferred skip replaced the preceding
+     * reload's unconsumed outcome in the coordinator.
      */
-    fun settleAnnounce(networkToken: String, requiresInterfaceReload: Boolean): Boolean {
+    fun settleAnnounce(
+        networkToken: String,
+        requiresInterfaceReload: Boolean,
+        callbackNetworkToken: String = networkToken,
+    ): Boolean {
         var snapshot = _state.value
         var settled = false
         while (!settled) {
             val outcomeToConsume =
                 if (snapshot.clientBound && requiresInterfaceReload) snapshot.currentReload else null
+            val inheritedSkipOutcome =
+                requiresInterfaceReload &&
+                    callbackNetworkToken != networkToken &&
+                    snapshot.currentToken == callbackNetworkToken &&
+                    outcomeToConsume?.isOrdinarySkip() == true
+            val outcomeOwnedByRequest =
+                snapshot.currentToken == networkToken || inheritedSkipOutcome
             val canCommit =
                 snapshot.inFlightReloadAttemptIds.isEmpty() &&
                     (!snapshot.clientBound ||
                         (snapshot.pendingObserverReloadAttemptIds.isEmpty() &&
                             (!requiresInterfaceReload ||
-                                (snapshot.currentToken == networkToken &&
+                                (outcomeOwnedByRequest &&
                                     outcomeToConsume?.hasSatisfyingOutcome() == true))))
             if (!canCommit) break
             if (outcomeToConsume == null) {

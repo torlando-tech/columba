@@ -17,6 +17,7 @@ import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.rns.host.binder.ReticulumServiceBinder
 import network.columba.app.rns.host.di.ServiceModule
+import network.columba.app.rns.host.manager.InterfaceReloadCoordinator
 import network.columba.app.rns.host.manager.NetworkChangeAnnounceHandler
 import network.columba.app.rns.host.manager.ServiceNotificationManager
 import network.columba.app.rns.host.notifications.ServiceMessageNotifier
@@ -81,7 +82,7 @@ class ReticulumService : Service() {
      */
     @Inject lateinit var backendInitializer: BackendInitializer
 
-    /** Active identity lookup for fresh network-change announce display names. */
+    /** Identity lookup for the running backend LXMF identity display name. */
     @Inject lateinit var identityRepository: IdentityRepository
 
     // Coroutine scope for background tasks
@@ -94,6 +95,10 @@ class ReticulumService : Service() {
 
     // Service-side network-change announce owner (initialized in onCreate).
     private lateinit var networkChangeAnnounceHandler: NetworkChangeAnnounceHandler
+
+    // Tracks AIDL interface reloads from the main-process transport observer so
+    // network-change announces wait for the reload to finish first.
+    private lateinit var interfaceReloadCoordinator: InterfaceReloadCoordinator
 
     // Local binder kept as an ACTION_STOP shutdown handle only; no protocol calls
     // or announce hooks flow through it (announces go directly through rnsBackend).
@@ -144,20 +149,16 @@ class ReticulumService : Service() {
                 },
             )
 
+        interfaceReloadCoordinator = InterfaceReloadCoordinator()
+
         networkChangeAnnounceHandler =
             NetworkChangeAnnounceHandler(
                 rnsBackend = rnsBackend,
                 identityRepository = identityRepository,
                 settingsAccessor = managers.settingsAccessor,
+                interfaceReloadCoordinator = interfaceReloadCoordinator,
                 scope = serviceScope,
             )
-
-        // Start monitoring default-network switches once the handler is wired.
-        // The manager fires on first-available and network-switch events; the
-        // handler skips callbacks until the backend reaches NetworkStatus.READY,
-        // so a startup callback cannot announce mid-initialization and a later
-        // WiFi connection after READY announces exactly once.
-        managers.networkChangeManager.start()
 
         startPeerActivityCollection()
 
@@ -262,6 +263,13 @@ class ReticulumService : Service() {
         managers.lockManager.skipMulticastLock = true
         managers.lockManager.acquireAll()
         Log.d(TAG, "Wake locks acquired in onCreate")
+
+        // Start monitoring default-network switches only after the lock policy is
+        // configured: the first onAvailable() can otherwise call acquireAll()
+        // while skipMulticastLock is still false and hold a multicast lock until
+        // service destruction. The handler is already wired and skips callbacks
+        // until the backend reaches NetworkStatus.READY.
+        managers.networkChangeManager.start()
 
         // Clean up stale announces (>30 days old) on each service lifecycle
         managers.persistenceManager.cleanupStaleAnnounces()
@@ -587,6 +595,8 @@ class ReticulumService : Service() {
             // Shared app cache (same UID as the UI process) for staging
             // out-of-band inbound fields blobs; see FieldsBlob / IRnsMessageCallback.
             cacheDir = cacheDir,
+            onInterfaceReloadStarted = { interfaceReloadCoordinator.onReloadStarted() },
+            onInterfaceReloadFinished = { interfaceReloadCoordinator.onReloadFinished() },
         ).also {
             aidlServer = it
         }

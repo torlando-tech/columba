@@ -273,6 +273,23 @@ class RnsBackendIpcRoundTripTest {
     }
 
     @Test
+    fun `reloadInterfaces reports start and finish callbacks around backend reload`() = runTest {
+        val events = mutableListOf<String>()
+        val (client, _) =
+            buildClientAndServer(
+                onReloadStarted = { events.add("start") },
+                onReloadFinished = { events.add("finish") },
+            )
+        advanceUntilIdle()
+
+        client.transportAdmin.reloadInterfaces(emptyList())
+        advanceUntilIdle()
+
+        assertEquals(1, fake.transportAdminFake.reloadCalls)
+        assertEquals(listOf("start", "finish"), events)
+    }
+
+    @Test
     fun `interface status published before client setup is replayed across AIDL`() = runTest {
         val payload = """{"updates":{"Test RNode":true}}"""
         fake.transportAdminFake.emitInterfaceStatus(payload)
@@ -624,7 +641,10 @@ class RnsBackendIpcRoundTripTest {
         }
     }
 
-    private suspend fun TestScope.buildClientAndServer(): Pair<RnsBackend, RnsBackendServer> {
+    private suspend fun TestScope.buildClientAndServer(
+        onReloadStarted: () -> Unit = {},
+        onReloadFinished: () -> Unit = {},
+    ): Pair<RnsBackend, RnsBackendServer> {
         // Single shared scheduler so advanceUntilIdle() drains both halves of
         // the round trip. Separate jobs so we can cancel scopes independently
         // if a test wants to (none currently do, but the symmetry is useful
@@ -632,7 +652,14 @@ class RnsBackendIpcRoundTripTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val serverScope = CoroutineScope(dispatcher + SupervisorJob())
         val clientScope = CoroutineScope(dispatcher + SupervisorJob())
-        val server = RnsBackendServer(fake, serverScope, attachmentCacheDir)
+        val server =
+            RnsBackendServer(
+                fake,
+                serverScope,
+                attachmentCacheDir,
+                onReloadStarted,
+                onReloadFinished,
+            )
         val client = RnsBackendClient(clientScope, attachmentCacheDir)
         client.connect(server)
         return client to server
@@ -974,6 +1001,7 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     var snapshotResult: List<Map<String, Any>> = emptyList()
     var snapshotCalls = 0
     var debugInfoCalls = 0
+    var reloadCalls = 0
     val rnodeAvailableState = MutableStateFlow(false)
     fun snapshotSubscriptions(): Int = interfaceSnapshots.subscriptionCount.value
 
@@ -989,7 +1017,9 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     }
 
     override fun setBatteryProfile(profile: network.columba.app.rns.api.model.BatteryProfile) {}
-    override suspend fun reloadInterfaces(configs: List<InterfaceConfig>) {}
+    override suspend fun reloadInterfaces(configs: List<InterfaceConfig>) {
+        reloadCalls++
+    }
     override suspend fun setDiscoveryEnabled(enabled: Boolean) {}
     override suspend fun setAutoconnectLimit(count: Int) {}
     override suspend fun setAutoconnectIfacOnly(enabled: Boolean) {}

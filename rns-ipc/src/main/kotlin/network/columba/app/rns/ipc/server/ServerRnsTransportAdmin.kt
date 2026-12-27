@@ -20,6 +20,8 @@ import network.columba.app.rns.ipc.toBundle
 internal class ServerRnsTransportAdmin(
     private val impl: RnsTransportAdmin,
     private val scope: CoroutineScope,
+    private val onReloadStarted: () -> Unit = {},
+    private val onReloadFinished: () -> Unit = {},
 ) : IRnsTransportAdmin.Stub() {
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
         scope = scope,
@@ -46,7 +48,15 @@ internal class ServerRnsTransportAdmin(
     }
 
     override fun reloadInterfaces(configs: MutableList<InterfaceConfig>, cb: IRnsResultCallback) =
-        dispatch(cb, scope) { impl.reloadInterfaces(configs); Bundle.EMPTY }
+        dispatch(cb, scope) {
+            onReloadStarted()
+            try {
+                impl.reloadInterfaces(configs)
+                Bundle.EMPTY
+            } finally {
+                onReloadFinished()
+            }
+        }
 
     override fun setDiscoveryEnabled(enabled: Boolean, cb: IRnsResultCallback) =
         dispatch(cb, scope) { impl.setDiscoveryEnabled(enabled); Bundle.EMPTY }

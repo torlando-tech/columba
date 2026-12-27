@@ -191,12 +191,13 @@ class InterfaceTransportObserver
             _currentTransport.value = transport
             Log.i(TAG, "Transport changed: $previous → $transport — re-filtering interfaces")
             // Cancel any in-flight reload — the latest transport wins. Report the
-            // canceled token as skipped so the service announce wait for it is
-            // released even if the canceled job never reached the AIDL call.
+            // canceled token as a canceled skip so the service suppresses the
+            // obsolete announce and releases its wait even if the canceled job
+            // never reached the AIDL call.
             val previousToken = activeReloadToken
             reloadJob?.cancel()
             if (previousToken != null && previousToken != networkToken) {
-                launchSkipNotification(scope, previousToken)
+                launchSkipNotification(scope, previousToken, canceled = true)
             }
             activeReloadToken = networkToken
             lastReportedSkipToken = null
@@ -217,7 +218,7 @@ class InterfaceTransportObserver
                         // Release the service announce wait for this network token:
                         // no observer reload will land, so the announce must still
                         // proceed instead of hanging forever.
-                        notifySkipped(networkToken)
+                        notifySkipped(networkToken, canceled = false)
                     }
                 }
         }
@@ -228,21 +229,22 @@ class InterfaceTransportObserver
         ) {
             if (lastReportedSkipToken == networkToken) return
             lastReportedSkipToken = networkToken
-            launchSkipNotification(scope, networkToken)
+            launchSkipNotification(scope, networkToken, canceled = false)
         }
 
         private fun launchSkipNotification(
             scope: CoroutineScope,
             networkToken: String,
+            canceled: Boolean,
         ) {
             scope.launch(Dispatchers.IO) {
-                notifySkipped(networkToken)
+                notifySkipped(networkToken, canceled)
             }
         }
 
-        private suspend fun notifySkipped(networkToken: String) {
+        private suspend fun notifySkipped(networkToken: String, canceled: Boolean) {
             try {
-                transportAdmin.notifyInterfaceReloadSkipped(networkToken)
+                transportAdmin.notifyInterfaceReloadSkipped(networkToken, canceled)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -29,8 +29,10 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  *    `InterfaceTransportObserver` reload keyed by this network token to complete
  *    before announcing. When no AIDL client is bound (headless service) or the
  *    transport filter did not change, there is no observer reload to wait for.
- *    A newer service switch cancels an obsolete token wait, and a replacement
- *    reload started after the announce was queued releases its stale wait;
+ *    A newer service switch cancels an obsolete token wait; reloads for other
+ *    tokens, including older late reloads, do not release it. A skip from an
+ *    error or unchanged transport releases the wait and announces, while a
+ *    canceled-reload skip releases the wait and suppresses the obsolete token;
  * 3. resolves a fresh display name for the running backend's LXMF identity
  *    (not the mutable active row, which can already point at the next identity
  *    during an identity switch), falling back to "Anonymous Peer" when
@@ -62,21 +64,13 @@ class NetworkChangeAnnounceHandler(
      * callback thread.
      */
     fun onNetworkChanged(networkToken: String, requiresInterfaceReload: Boolean) {
-        // Capture coordinator order at callback entry, before launch: a
-        // replacement reload may start and finish before this queued announce starts.
-        val requestStartSequence =
-            interfaceReloadCoordinator.state.value.startSequence
         latestNetworkToken.value = networkToken
-        scope.launch {
-            announce(networkToken, requiresInterfaceReload, requestStartSequence)
-        }
+        scope.launch { announce(networkToken, requiresInterfaceReload) }
     }
 
     internal suspend fun announce(
         networkToken: String,
         requiresInterfaceReload: Boolean = true,
-        requestStartSequence: Long =
-            interfaceReloadCoordinator.state.value.startSequence,
     ) {
         announceMutex.withLock {
             if (rnsBackend.core.networkStatus.value !is NetworkStatus.READY) {
@@ -84,13 +78,10 @@ class NetworkChangeAnnounceHandler(
                 return
             }
 
-            awaitInterfaceReloadForNetwork(
-                networkToken,
-                requiresInterfaceReload,
-                requestStartSequence,
-            )
-            if (latestNetworkToken.value.let { it != null && it != networkToken }) {
-                Log.d(TAG, "Skipping network-change announce: superseded by newer switch")
+            awaitInterfaceReloadForNetwork(networkToken, requiresInterfaceReload)
+            val supersededReason = supersededLogReason(networkToken)
+            if (supersededReason != null) {
+                Log.d(TAG, "Skipping network-change announce: $supersededReason")
                 return
             }
             val displayName = resolveRunningDisplayName()
@@ -130,7 +121,6 @@ class NetworkChangeAnnounceHandler(
     private suspend fun awaitInterfaceReloadForNetwork(
         networkToken: String,
         requiresInterfaceReload: Boolean,
-        requestStartSequence: Long,
     ) {
         if (!requiresInterfaceReload) return
         val state = interfaceReloadCoordinator.state
@@ -143,11 +133,7 @@ class NetworkChangeAnnounceHandler(
             .first { (snapshot, latest) ->
                 !snapshot.clientBound ||
                     latest != networkToken ||
-                    snapshot.hasCompletedReloadFor(networkToken) ||
-                    // A replacement reload that started after this announce was
-                    // queued and already finished releases the stale token wait;
-                    // an older reload finishing late must not.
-                    snapshot.hasCompletedReplacementReloadAfter(requestStartSequence)
+                    snapshot.hasCompletedReloadFor(networkToken)
             }
     }
 
@@ -211,12 +197,16 @@ class NetworkChangeAnnounceHandler(
             (reload.lastCompletedAtMs != null && reload.inFlightCount == 0)
     }
 
-    private fun InterfaceReloadCoordinator.Snapshot.hasCompletedReplacementReloadAfter(
-        sequence: Long,
-    ): Boolean =
-        reloads.values.any { reload ->
-            reload.lastStartedSequence > sequence &&
-                reload.lastCompletedAtMs != null &&
-                reload.inFlightCount == 0
+    private fun InterfaceReloadCoordinator.Snapshot.hasCanceledSkipFor(
+        networkToken: String,
+    ): Boolean = reloads[networkToken]?.canceledSkip == true
+
+    private fun supersededLogReason(networkToken: String): String? {
+        if (interfaceReloadCoordinator.state.value.hasCanceledSkipFor(networkToken)) {
+            return "reload was superseded"
         }
+        val latest = latestNetworkToken.value
+        if (latest != null && latest != networkToken) return "superseded by newer switch"
+        return null
+    }
 }

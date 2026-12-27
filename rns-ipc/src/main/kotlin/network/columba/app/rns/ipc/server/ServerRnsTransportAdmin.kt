@@ -22,7 +22,7 @@ internal class ServerRnsTransportAdmin(
     private val scope: CoroutineScope,
     private val onReloadStarted: (String) -> Unit = {},
     private val onReloadFinished: (String) -> Unit = {},
-    private val onReloadSkipped: (String) -> Unit = {},
+    private val onReloadSkipped: (String, Boolean) -> Unit = { _, _ -> },
 ) : IRnsTransportAdmin.Stub() {
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
         scope = scope,
@@ -68,8 +68,8 @@ internal class ServerRnsTransportAdmin(
         }
     }
 
-    override fun notifyInterfaceReloadSkipped(networkToken: String) {
-        onReloadSkipped(networkToken)
+    override fun notifyInterfaceReloadSkipped(networkToken: String, canceled: Boolean) {
+        onReloadSkipped(networkToken, canceled)
     }
 
     override fun setDiscoveryEnabled(enabled: Boolean, cb: IRnsResultCallback) =

@@ -41,8 +41,9 @@ oneway interface IRnsTransportAdmin {
         in IRnsResultCallback cb
     );
     // Releases the token wait when the main-process observer cannot issue a
-    // reload (e.g. reading enabled interfaces failed).
-    void notifyInterfaceReloadSkipped(String networkToken);
+    // reload, or suppresses an obsolete token's announce when its reload was
+    // canceled by a newer transport transition.
+    void notifyInterfaceReloadSkipped(String networkToken, boolean canceled);
     void setDiscoveryEnabled(boolean enabled, in IRnsResultCallback cb);
     void setAutoconnectLimit(int count, in IRnsResultCallback cb);
     void setAutoconnectIfacOnly(boolean enabled, in IRnsResultCallback cb);

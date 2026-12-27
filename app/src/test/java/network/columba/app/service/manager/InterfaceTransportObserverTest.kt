@@ -62,7 +62,7 @@ class InterfaceTransportObserverTest {
         every { context.getSystemService(Context.CONNECTIVITY_SERVICE) } returns connectivityManager
         every { connectivityManager.getActiveNetwork() } returns null
         coEvery { transportAdmin.reloadInterfacesForNetwork(any(), any()) } just Runs
-        coEvery { transportAdmin.notifyInterfaceReloadSkipped(any()) } just Runs
+        coEvery { transportAdmin.notifyInterfaceReloadSkipped(any(), any()) } just Runs
         every { connectivityManager.unregisterNetworkCallback(any<ConnectivityManager.NetworkCallback>()) } just Runs
 
         observer =
@@ -287,7 +287,7 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.WIFI_LIKE, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.notifyInterfaceReloadSkipped(expectedToken)
+                transportAdmin.notifyInterfaceReloadSkipped(expectedToken, false)
             }
             coVerify(exactly = 0) {
                 transportAdmin.reloadInterfacesForNetwork(any(), any())
@@ -344,7 +344,7 @@ class InterfaceTransportObserverTest {
                 transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.notifyInterfaceReloadSkipped(secondToken)
+                transportAdmin.notifyInterfaceReloadSkipped(secondToken, false)
             }
         }
 
@@ -384,7 +384,7 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.CELLULAR, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.notifyInterfaceReloadSkipped(wifiToken)
+                transportAdmin.notifyInterfaceReloadSkipped(wifiToken, true)
             }
             coVerify(timeout = 5_000, exactly = 1) {
                 transportAdmin.reloadInterfacesForNetwork(

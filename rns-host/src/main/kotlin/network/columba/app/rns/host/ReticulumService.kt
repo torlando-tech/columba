@@ -603,7 +603,9 @@ class ReticulumService : Service() {
             cacheDir = cacheDir,
             onInterfaceReloadStarted = { token -> interfaceReloadCoordinator.onReloadStarted(token) },
             onInterfaceReloadFinished = { token -> interfaceReloadCoordinator.onReloadFinished(token) },
-            onInterfaceReloadSkipped = { token -> interfaceReloadCoordinator.onReloadSkipped(token) },
+            onInterfaceReloadSkipped = { token, canceled ->
+                interfaceReloadCoordinator.onReloadSkipped(token, canceled)
+            },
         ).also {
             aidlServer = it
         }

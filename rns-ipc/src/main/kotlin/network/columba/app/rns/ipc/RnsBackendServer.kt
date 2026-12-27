@@ -41,7 +41,7 @@ class RnsBackendServer(
     private val cacheDir: java.io.File,
     private val onInterfaceReloadStarted: (String) -> Unit = {},
     private val onInterfaceReloadFinished: (String) -> Unit = {},
-    private val onInterfaceReloadSkipped: (String) -> Unit = {},
+    private val onInterfaceReloadSkipped: (String, Boolean) -> Unit = { _, _ -> },
 ) : IRnsBackend.Stub() {
     // Lazy server-adapter construction. `synchronized` guards the double-check
     // pattern so two concurrent UI processes (binder dispatch is multi-thread)

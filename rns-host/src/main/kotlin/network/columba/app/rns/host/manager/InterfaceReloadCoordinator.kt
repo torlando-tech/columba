@@ -19,11 +19,13 @@ import kotlinx.coroutines.flow.update
  * - a reload completed before the service callback already satisfies it;
  * - a token-keyed reload cannot be confused with a UI-triggered reload or a
  *   reload for a previous network;
- * - a skip notification from an observer error, unchanged transport, or a
- *   canceled reload releases the wait instead of suppressing the announce;
- * - reload start order lets a replacement reload that started after an announce
- *   was queued release that stale wait even if it finished before the announce
- *   coroutine began waiting, without letting an older late reload release it.
+ * - a skip notification from an observer error or unchanged transport releases
+ *   the wait so the announce proceeds;
+ * - a canceled-reload skip releases the wait but marks the token canceled so
+ *   the handler suppresses the obsolete announce instead of announcing the
+ *   superseded transport;
+ * - reloads for other tokens, including older late reloads, do not release a
+ *   token wait; a newer service switch cancels obsolete waits in the handler.
  */
 class InterfaceReloadCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -33,13 +35,12 @@ class InterfaceReloadCoordinator(
         val lastCompletedAtMs: Long? = null,
         val inFlightCount: Int = 0,
         val skipped: Boolean = false,
-        val lastStartedSequence: Long = 0L,
+        val canceledSkip: Boolean = false,
     )
 
     data class Snapshot(
         val clientBound: Boolean = false,
         val reloads: Map<String, Reload> = emptyMap(),
-        val startSequence: Long = 0L,
     )
 
     private val _state = MutableStateFlow(Snapshot())
@@ -58,19 +59,15 @@ class InterfaceReloadCoordinator(
         val startedAtMs = clock()
         _state.update { snapshot ->
             val prior = snapshot.reloads[networkToken] ?: Reload()
-            val startSequence = snapshot.startSequence + 1
             val updated =
                 prior.copy(
                     lastStartedAtMs = startedAtMs,
                     lastCompletedAtMs = null,
                     inFlightCount = prior.inFlightCount + 1,
                     skipped = false,
-                    lastStartedSequence = startSequence,
+                    canceledSkip = false,
                 )
-            snapshot.copy(
-                reloads = snapshot.reloads + (networkToken to updated),
-                startSequence = startSequence,
-            )
+            snapshot.copy(reloads = snapshot.reloads + (networkToken to updated))
         }
     }
 
@@ -88,11 +85,13 @@ class InterfaceReloadCoordinator(
         }
     }
 
-    fun onReloadSkipped(networkToken: String) {
+    fun onReloadSkipped(networkToken: String, canceled: Boolean = false) {
         _state.update { snapshot ->
             val prior = snapshot.reloads[networkToken] ?: Reload()
             snapshot.copy(
-                reloads = snapshot.reloads + (networkToken to prior.copy(skipped = true)),
+                reloads =
+                    snapshot.reloads +
+                        (networkToken to prior.copy(skipped = true, canceledSkip = canceled)),
             )
         }
     }

@@ -56,10 +56,16 @@ interface RnsTransportAdmin {
 
     /**
      * Release the announce handler's wait when the main-process observer could
-     * not issue a reload for [networkToken] (for example, its config read failed).
+     * not issue a reload for [networkToken] (for example, its config read failed
+     * or the transport filter did not change). When [canceled] is true, the
+     * reload was superseded by a newer transport transition, so the handler
+     * releases the wait without announcing the obsolete token.
      * Backends without an observer coordination layer no-op.
      */
-    suspend fun notifyInterfaceReloadSkipped(networkToken: String) {}
+    suspend fun notifyInterfaceReloadSkipped(
+        networkToken: String,
+        canceled: Boolean = false,
+    ) {}
 
     /** Enable or disable interface discovery without restarting. */
     suspend fun setDiscoveryEnabled(enabled: Boolean)

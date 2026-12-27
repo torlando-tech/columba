@@ -51,8 +51,8 @@ internal class ClientRnsTransportAdmin(
         awaitResult { cb -> remote.reloadInterfacesForNetwork(configs, networkToken, cb) }
     }
 
-    override suspend fun notifyInterfaceReloadSkipped(networkToken: String) {
-        remote.notifyInterfaceReloadSkipped(networkToken)
+    override suspend fun notifyInterfaceReloadSkipped(networkToken: String, canceled: Boolean) {
+        remote.notifyInterfaceReloadSkipped(networkToken, canceled)
     }
 
     override suspend fun setDiscoveryEnabled(enabled: Boolean) {

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.test.core.app.ApplicationProvider
 import network.columba.app.test.RegisterComponentActivityRule
 import network.columba.app.test.assertWithinWindow
 import network.columba.app.ui.R
@@ -25,25 +26,25 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w640dp-h320dp", sdk = [34], application = Application::class)
-class NewMessageScreenLandscapeTest {
+@Config(sdk = [34], application = Application::class)
+class PeerSearchScreenFontScaleTest {
     private val registerActivityRule = RegisterComponentActivityRule()
     private val composeRule = createComposeRule()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
-    private val harness = NewMessageScreenHarness(composeRule)
+    private val harness = PeerSearchScreenHarness(composeRule)
 
     @Test
-    fun shortLandscapeKeepsFieldWithinWindow() {
-        harness.renderResolved(windowHeightDp = 320)
+    fun doubleFontScaleKeepsFieldWithinWindow() {
+        harness.renderResolved(windowHeightDp = 360)
         assertWithinWindow(composeRule.onNode(hasSetTextAction()))
     }
 
     @Test
-    fun shortLandscapeKeepsNoMatchesHelpReachableByScrolling() {
-        harness.renderNoMatches(windowHeightDp = 320)
+    fun doubleFontScaleKeepsNoMatchesHelpReachableByScrolling() {
+        harness.renderNoMatches(windowHeightDp = 360)
         val helpText = resText(R.string.new_message_reachability_help)
         val connectedText =
             resText(R.string.new_message_connected_interfaces, "Local (AutoInterface), Pixel (AndroidBLEInterface)")
@@ -56,8 +57,8 @@ class NewMessageScreenLandscapeTest {
     }
 
     @Test
-    fun shortLandscapeKeepsStartConversationReachableByScrolling() {
-        harness.renderResolved(windowHeightDp = 320)
+    fun doubleFontScaleKeepsStartConversationReachableByScrolling() {
+        harness.renderResolved(windowHeightDp = 360)
         val startConversationText = resText(R.string.new_message_start_conversation)
         composeRule
             .onNode(hasScrollAction() and hasAnyDescendant(hasSetTextAction()))
@@ -66,11 +67,28 @@ class NewMessageScreenLandscapeTest {
         startConversation.assertIsDisplayed()
         assertWithinWindow(startConversation)
         startConversation.performClick()
-        assertEquals(listOf(NEW_MESSAGE_ANNOUNCE), harness.peerSelections)
+        assertEquals(listOf(PEER_SEARCH_ANNOUNCE), harness.peerSelections)
+    }
+
+    @Test
+    fun doubleFontScaleKeepsCallAnywayReachableByScrolling() {
+        harness.renderCallNotFound(windowHeightDp = 360)
+        val callAnywayText = resText(R.string.new_call_call_anyway)
+        composeRule
+            .onNode(hasScrollAction() and hasAnyDescendant(hasSetTextAction()))
+            .performScrollToNode(hasText(callAnywayText))
+        val callAnyway = composeRule.onNodeWithText(callAnywayText)
+        callAnyway.assertIsDisplayed()
+        assertWithinWindow(callAnyway)
     }
 
     @After
     fun releaseMocks() {
         harness.release()
     }
+
+    private fun resText(
+        id: Int,
+        vararg args: Any,
+    ): String = ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 }

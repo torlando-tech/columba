@@ -99,38 +99,38 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals("a", viewModel.uiState.value.query)
-            assertEquals(NewMessageQueryState.Idle, viewModel.uiState.value.queryState)
-            coVerify(exactly = 0) { announceRepository.searchLxmfDeliveryAnnounces(any(), any()) }
-            coVerify(exactly = 0) { announceRepository.findLxmfDeliveryByDestinationHash(any()) }
-            coVerify(exactly = 0) { announceRepository.findLxmfByIdentityHash(any()) }
+            assertEquals(PeerSearchQueryState.Idle, viewModel.uiState.value.queryState)
+            coVerify(exactly = 0) { announceRepository.searchAnnouncesByAspects(any(), any(), any()) }
+            coVerify(exactly = 0) { announceRepository.findAnnounceByDestinationHashAndAspect(any(), "lxmf.delivery") }
+            coVerify(exactly = 0) { announceRepository.findAnnounceByIdentityHash(any(), "lxmf.delivery") }
         }
 
     @Test
     fun `nameQuery_emitsPreviewRowsCappedAtEightByRepositoryLimit`() =
         runTest {
             val expected = (0 until 8).map { index -> announce("%032x".format(index), "Peer $index") }
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(expected)
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(expected)
 
             viewModel.onQueryChange("golden")
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NameMatches(expected),
+                PeerSearchQueryState.NameMatches(expected),
                 viewModel.uiState.value.queryState,
             )
-            coVerify { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) }
+            coVerify { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) }
         }
 
     @Test
     fun `nameQuery_noResults_emitsEmptyNameMatches`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
 
             viewModel.onQueryChange("golden")
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -138,7 +138,7 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_recordsOnlineTopLevelConnectedInterfaces`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns
                 listOf(
                     mapOf(
@@ -187,14 +187,14 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
             assertEquals(
                 listOf(
-                    NewMessageConnectedInterface("Local", "AutoInterface"),
-                    NewMessageConnectedInterface("Pixel", "AndroidBLEInterface"),
-                    NewMessageConnectedInterface("Radio", "ColumbaRNodeInterface"),
+                    PeerSearchConnectedInterface("Local", "AutoInterface"),
+                    PeerSearchConnectedInterface("Pixel", "AndroidBLEInterface"),
+                    PeerSearchConnectedInterface("Radio", "ColumbaRNodeInterface"),
                 ),
                 viewModel.uiState.value.connectedInterfaces,
             )
@@ -203,14 +203,14 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_marksConnectedInterfacesUnavailableWhenSnapshotFails`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } throws IllegalStateException("binder unavailable")
 
             viewModel.onQueryChange("golden")
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
             assertNull(viewModel.uiState.value.connectedInterfaces)
@@ -219,7 +219,7 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_publishesResultBeforeInterfaceSnapshotCompletes`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
 
             viewModel.onQueryChange("golden")
@@ -228,7 +228,7 @@ class NewMessageViewModelTest {
             runCurrent()
 
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
             assertNull(viewModel.uiState.value.connectedInterfaces)
@@ -240,10 +240,10 @@ class NewMessageViewModelTest {
     @Test
     fun `searchNetworkTimeout_publishesFailureBeforeInterfaceSnapshotCompletes`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } coAnswers { awaitCancellation() }
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns emptyFlow<Announce>()
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } coAnswers { awaitCancellation() }
 
             viewModel.onQueryChange(destinationHash)
@@ -255,7 +255,7 @@ class NewMessageViewModelTest {
             runCurrent()
 
             assertEquals(
-                NewMessageQueryState.NetworkRequestFailed(destinationHash, null),
+                PeerSearchQueryState.NetworkRequestFailed(destinationHash, null),
                 viewModel.uiState.value.queryState,
             )
             assertNull(viewModel.uiState.value.connectedInterfaces)
@@ -267,7 +267,7 @@ class NewMessageViewModelTest {
     @Test
     fun `noResults_refreshesConnectedInterfacesWhenInterfaceStatusChanges`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
             val snapshots =
                 mutableListOf(
                     listOf(
@@ -292,7 +292,7 @@ class NewMessageViewModelTest {
             viewModel.onQueryChange("golden")
             advanceUntilIdle()
             assertEquals(
-                listOf(NewMessageConnectedInterface("Local", "AutoInterface")),
+                listOf(PeerSearchConnectedInterface("Local", "AutoInterface")),
                 viewModel.uiState.value.connectedInterfaces,
             )
 
@@ -300,7 +300,7 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                listOf(NewMessageConnectedInterface("Pixel", "AndroidBLEInterface")),
+                listOf(PeerSearchConnectedInterface("Pixel", "AndroidBLEInterface")),
                 viewModel.uiState.value.connectedInterfaces,
             )
             coVerify(exactly = 2) { transportAdmin.getInterfaceStatusSnapshot() }
@@ -310,18 +310,18 @@ class NewMessageViewModelTest {
     fun `resolvedResults_doNotRefreshConnectedInterfacesOnStatusChanges`() =
         runTest {
             val expected = listOf(announce("01".repeat(16), "Peer"))
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns
                 flowOf(expected)
 
             viewModel.onQueryChange("golden")
             advanceUntilIdle()
-            assertEquals(NewMessageQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
             assertNull(viewModel.uiState.value.connectedInterfaces)
 
             interfaceStatusSnapshotFlow.emit("{}")
             advanceUntilIdle()
 
-            assertEquals(NewMessageQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.NameMatches(expected), viewModel.uiState.value.queryState)
             assertNull(viewModel.uiState.value.connectedInterfaces)
             coVerify(exactly = 0) { transportAdmin.getInterfaceStatusSnapshot() }
         }
@@ -329,8 +329,8 @@ class NewMessageViewModelTest {
     @Test
     fun `hexNoMatch_recordsConnectedInterfaces`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns
                 listOf(
                     mapOf(
@@ -345,11 +345,11 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = false),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = false),
                 viewModel.uiState.value.queryState,
             )
             assertEquals(
-                listOf(NewMessageConnectedInterface("Local", "AutoInterface")),
+                listOf(PeerSearchConnectedInterface("Local", "AutoInterface")),
                 viewModel.uiState.value.connectedInterfaces,
             )
         }
@@ -357,18 +357,18 @@ class NewMessageViewModelTest {
     @Test
     fun `nameQuery_debounced`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
 
             viewModel.onQueryChange("golden")
             runCurrent()
             advanceTimeBy(199)
-            coVerify(exactly = 0) { announceRepository.searchLxmfDeliveryAnnounces(any(), any()) }
+            coVerify(exactly = 0) { announceRepository.searchAnnouncesByAspects(any(), any(), any()) }
             advanceTimeBy(1)
             runCurrent()
-            coVerify(exactly = 1) { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) }
+            coVerify(exactly = 1) { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) }
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -379,7 +379,7 @@ class NewMessageViewModelTest {
             val gate = CompletableDeferred<Unit>()
             val first = announce("01".repeat(16), "First Peer")
             val second = announce("02".repeat(16), "Second Peer")
-            every { announceRepository.searchLxmfDeliveryAnnounces("golden", 8) } returns
+            every { announceRepository.searchAnnouncesByAspects("golden", listOf("lxmf.delivery"), 8) } returns
                 flow {
                     emit(listOf(first))
                     gate.await()
@@ -389,14 +389,14 @@ class NewMessageViewModelTest {
             viewModel.onQueryChange("golden")
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.NameMatches(listOf(first)),
+                PeerSearchQueryState.NameMatches(listOf(first)),
                 viewModel.uiState.value.queryState,
             )
 
             gate.complete(Unit)
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.NameMatches(listOf(second)),
+                PeerSearchQueryState.NameMatches(listOf(second)),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -407,19 +407,19 @@ class NewMessageViewModelTest {
             val gate = CompletableDeferred<Unit>()
             val stale = announce("01".repeat(16), "Stale Peer")
             val fresh = announce("02".repeat(16), "Fresh Peer")
-            every { announceRepository.searchLxmfDeliveryAnnounces("old", 8) } returns
+            every { announceRepository.searchAnnouncesByAspects("old", listOf("lxmf.delivery"), 8) } returns
                 flow {
                     emit(emptyList())
                     gate.await()
                     emit(listOf(stale))
                 }
-            every { announceRepository.searchLxmfDeliveryAnnounces("new", 8) } returns flowOf(listOf(fresh))
+            every { announceRepository.searchAnnouncesByAspects("new", listOf("lxmf.delivery"), 8) } returns flowOf(listOf(fresh))
 
             viewModel.onQueryChange("old")
             advanceTimeBy(200)
             runCurrent()
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
 
@@ -427,12 +427,12 @@ class NewMessageViewModelTest {
             runCurrent()
             gate.complete(Unit)
             runCurrent()
-            assertEquals(NewMessageQueryState.Idle, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.Idle, viewModel.uiState.value.queryState)
 
             advanceTimeBy(200)
             runCurrent()
             assertEquals(
-                NewMessageQueryState.NameMatches(listOf(fresh)),
+                PeerSearchQueryState.NameMatches(listOf(fresh)),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -443,11 +443,11 @@ class NewMessageViewModelTest {
             val gate = CompletableDeferred<Unit>()
             val stale = announce(destinationHash)
             val fresh = announce("02".repeat(16), "Fresh Peer")
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } coAnswers {
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } coAnswers {
                 gate.await()
                 stale
             }
-            every { announceRepository.searchLxmfDeliveryAnnounces("new", 8) } returns flowOf(listOf(fresh))
+            every { announceRepository.searchAnnouncesByAspects("new", listOf("lxmf.delivery"), 8) } returns flowOf(listOf(fresh))
 
             viewModel.onQueryChange(destinationHash)
             advanceTimeBy(200)
@@ -456,12 +456,12 @@ class NewMessageViewModelTest {
             runCurrent()
             gate.complete(Unit)
             runCurrent()
-            assertEquals(NewMessageQueryState.Idle, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.Idle, viewModel.uiState.value.queryState)
 
             advanceTimeBy(200)
             runCurrent()
             assertEquals(
-                NewMessageQueryState.NameMatches(listOf(fresh)),
+                PeerSearchQueryState.NameMatches(listOf(fresh)),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -469,27 +469,27 @@ class NewMessageViewModelTest {
     @Test
     fun `queryChange_clearsStaleActionableStateImmediately`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
-            every { announceRepository.searchLxmfDeliveryAnnounces("new", 8) } returns flowOf(emptyList())
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
+            every { announceRepository.searchAnnouncesByAspects("new", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = false),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = false),
                 viewModel.uiState.value.queryState,
             )
 
             viewModel.onQueryChange("new")
-            assertEquals(NewMessageQueryState.Idle, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.Idle, viewModel.uiState.value.queryState)
 
             viewModel.searchNetwork(destinationHash)
-            assertEquals(NewMessageQueryState.Idle, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.Idle, viewModel.uiState.value.queryState)
             coVerify(exactly = 0) { rnsCore.requestPath(any()) }
 
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -498,33 +498,37 @@ class NewMessageViewModelTest {
     fun `hexDestinationMatch_resolvesDestinationKind`() =
         runTest {
             val announce = announce(destinationHash)
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns announce
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns announce
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashResolved(NewMessageHashKind.DESTINATION_HASH, announce),
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, announce),
                 viewModel.uiState.value.queryState,
             )
-            coVerify(exactly = 0) { announceRepository.findLxmfByIdentityHash(any()) }
+            coVerify(exactly = 0) { announceRepository.findAnnounceByIdentityHash(any(), "lxmf.delivery") }
         }
 
     @Test
     fun `hexIdentityMatch_resolvesIdentityKind`() =
         runTest {
             val announce = announce(destinationHash)
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(identityHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(identityHash) } returns announce
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns announce
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
-            coVerify { announceRepository.findLxmfByIdentityHash(identityHash) }
+            coVerify { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") }
         }
 
     @Test
@@ -532,50 +536,50 @@ class NewMessageViewModelTest {
         runTest {
             val destinationAnnounce = announce(destinationHash, "Destination Peer")
             val identityAnnounce = announce(identityHash, "Identity Peer")
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(identityHash) } returns destinationAnnounce
-            coEvery { announceRepository.findLxmfByIdentityHash(identityHash) } returns identityAnnounce
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery") } returns destinationAnnounce
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns identityAnnounce
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashResolved(NewMessageHashKind.DESTINATION_HASH, destinationAnnounce),
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, destinationAnnounce),
                 viewModel.uiState.value.queryState,
             )
-            coVerify(exactly = 0) { announceRepository.findLxmfByIdentityHash(any()) }
+            coVerify(exactly = 0) { announceRepository.findAnnounceByIdentityHash(any(), "lxmf.delivery") }
         }
 
     @Test
     fun `hexNoMatch_emitsHashNotFound`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(identityHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(identityHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashNotFound(identityHash, networkSearched = false),
+                PeerSearchQueryState.HashNotFound(identityHash, networkSearched = false),
                 viewModel.uiState.value.queryState,
             )
-            coVerify { announceRepository.findLxmfDeliveryByDestinationHash(identityHash) }
-            coVerify { announceRepository.findLxmfByIdentityHash(identityHash) }
+            coVerify { announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery") }
+            coVerify { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") }
         }
 
     @Test
     fun `hexWithSurroundingSpaces_normalized`() =
         runTest {
             val announce = announce(destinationHash)
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns announce
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns announce
 
             viewModel.onQueryChange(" $destinationHash ")
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashResolved(NewMessageHashKind.DESTINATION_HASH, announce),
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, announce),
                 viewModel.uiState.value.queryState,
             )
-            coVerify { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) }
+            coVerify { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") }
         }
 
     @Test
@@ -583,17 +587,17 @@ class NewMessageViewModelTest {
         runTest {
             val query = "z".repeat(32)
             val announce = announce(destinationHash)
-            every { announceRepository.searchLxmfDeliveryAnnounces(query, 8) } returns flowOf(listOf(announce))
+            every { announceRepository.searchAnnouncesByAspects(query, listOf("lxmf.delivery"), 8) } returns flowOf(listOf(announce))
 
             viewModel.onQueryChange(query)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NameMatches(listOf(announce)),
+                PeerSearchQueryState.NameMatches(listOf(announce)),
                 viewModel.uiState.value.queryState,
             )
-            coVerify(exactly = 0) { announceRepository.findLxmfDeliveryByDestinationHash(any()) }
-            coVerify(exactly = 0) { announceRepository.findLxmfByIdentityHash(any()) }
+            coVerify(exactly = 0) { announceRepository.findAnnounceByDestinationHashAndAspect(any(), "lxmf.delivery") }
+            coVerify(exactly = 0) { announceRepository.findAnnounceByIdentityHash(any(), "lxmf.delivery") }
         }
 
     @Test
@@ -601,25 +605,25 @@ class NewMessageViewModelTest {
         runTest {
             val announce = announce(destinationHash)
             val derivedHash = deliveryDestination(destinationHash)
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(destinationHash) } returns flowOf(announce)
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(derivedHash) } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(destinationHash, "lxmf.delivery") } returns flowOf(announce)
+            every { announceRepository.getAnnounceFlowByAspect(derivedHash, "lxmf.delivery") } returns emptyFlow<Announce>()
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = false),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = false),
                 viewModel.uiState.value.queryState,
             )
 
             viewModel.searchNetwork(destinationHash)
-            assertEquals(NewMessageQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashResolved(NewMessageHashKind.DESTINATION_HASH, announce),
+                PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, announce),
                 viewModel.uiState.value.queryState,
             )
             coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(destinationHash)) }
@@ -631,11 +635,11 @@ class NewMessageViewModelTest {
         runTest {
             val derivedHash = deliveryDestination(identityHash)
             val announce = announce(derivedHash)
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(identityHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(identityHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(identityHash) } returns emptyFlow<Announce>()
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(derivedHash) } returns flowOf(announce)
+            every { announceRepository.getAnnounceFlowByAspect(identityHash, "lxmf.delivery") } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(derivedHash, "lxmf.delivery") } returns flowOf(announce)
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
@@ -643,7 +647,11 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
             coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) }
@@ -653,10 +661,10 @@ class NewMessageViewModelTest {
     fun `searchNetwork_notFoundWhenFlowsCompleteWithoutAnnounce`() =
         runTest {
             val derivedHash = deliveryDestination(destinationHash)
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns emptyFlow<Announce>()
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
@@ -665,7 +673,7 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = true),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = true),
                 viewModel.uiState.value.queryState,
             )
             coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) }
@@ -674,10 +682,10 @@ class NewMessageViewModelTest {
     @Test
     fun `searchNetwork_failureSurfacesMessage`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.failure(Exception("no route"))
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns emptyFlow<Announce>()
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
@@ -686,11 +694,11 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NetworkRequestFailed(destinationHash, "no route"),
+                PeerSearchQueryState.NetworkRequestFailed(destinationHash, "no route"),
                 viewModel.uiState.value.queryState,
             )
             assertEquals(
-                emptyList<NewMessageConnectedInterface>(),
+                emptyList<PeerSearchConnectedInterface>(),
                 viewModel.uiState.value.connectedInterfaces,
             )
         }
@@ -698,22 +706,22 @@ class NewMessageViewModelTest {
     @Test
     fun `searchNetwork_timeoutDuringRequestPath_surfacesRetryableFailure`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } coAnswers { awaitCancellation() }
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns emptyFlow<Announce>()
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
             viewModel.searchNetwork(destinationHash)
             runCurrent()
-            assertEquals(NewMessageQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
 
             advanceTimeBy(20_000L)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.NetworkRequestFailed(destinationHash, null),
+                PeerSearchQueryState.NetworkRequestFailed(destinationHash, null),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -724,15 +732,15 @@ class NewMessageViewModelTest {
             val derivedHash = deliveryDestination(identityHash)
             val announce = announce(derivedHash)
             val siblingGate = CompletableDeferred<Unit>()
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(identityHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(identityHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(LxstDestination.hexToBytes(identityHash)) } returns Result.success(Unit)
             coEvery { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) } coAnswers {
                 siblingGate.await()
                 Result.success(Unit)
             }
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(identityHash) } returns emptyFlow<Announce>()
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(derivedHash) } returns flowOf(announce)
+            every { announceRepository.getAnnounceFlowByAspect(identityHash, "lxmf.delivery") } returns emptyFlow<Announce>()
+            every { announceRepository.getAnnounceFlowByAspect(derivedHash, "lxmf.delivery") } returns flowOf(announce)
 
             viewModel.onQueryChange(identityHash)
             advanceUntilIdle()
@@ -740,7 +748,11 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashResolved(NewMessageHashKind.IDENTITY_HASH, announce),
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce = announce,
+                    identityHash = identityHash,
+                ),
                 viewModel.uiState.value.queryState,
             )
             coVerify { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) }
@@ -749,23 +761,23 @@ class NewMessageViewModelTest {
     @Test
     fun `searchNetwork_timeoutDuringAnnounceWait_reportsHashNotFound`() =
         runTest {
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } returns Result.success(Unit)
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns
                 flow<Announce> { awaitCancellation() }
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
             viewModel.searchNetwork(destinationHash)
             runCurrent()
-            assertEquals(NewMessageQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
 
             advanceTimeBy(20_000L)
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = true),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = true),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -774,11 +786,11 @@ class NewMessageViewModelTest {
     fun `searchNetwork_partialPathFailureWithNoAnnounce_reportsHashNotFound`() =
         runTest {
             val derivedHash = deliveryDestination(destinationHash)
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(LxstDestination.hexToBytes(destinationHash)) } returns Result.success(Unit)
             coEvery { rnsCore.requestPath(LxstDestination.hexToBytes(derivedHash)) } returns Result.failure(Exception("no route"))
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns
                 flow<Announce> { awaitCancellation() }
 
             viewModel.onQueryChange(destinationHash)
@@ -790,7 +802,7 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                NewMessageQueryState.HashNotFound(destinationHash, networkSearched = true),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = true),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -798,7 +810,7 @@ class NewMessageViewModelTest {
     @Test
     fun `searchNetwork_ignoresHashForDifferentCurrentQuery`() =
         runTest {
-            every { announceRepository.searchLxmfDeliveryAnnounces("peer", 8) } returns flowOf(emptyList())
+            every { announceRepository.searchAnnouncesByAspects("peer", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
 
             viewModel.onQueryChange("peer")
             advanceUntilIdle()
@@ -806,7 +818,7 @@ class NewMessageViewModelTest {
             viewModel.searchNetwork(destinationHash)
 
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
             coVerify(exactly = 0) { rnsCore.requestPath(any()) }
@@ -816,8 +828,8 @@ class NewMessageViewModelTest {
     fun `queryChange_cancelsInFlightNetworkSearch`() =
         runTest {
             val gate = CompletableDeferred<Unit>()
-            coEvery { announceRepository.findLxmfDeliveryByDestinationHash(destinationHash) } returns null
-            coEvery { announceRepository.findLxmfByIdentityHash(destinationHash) } returns null
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
             coEvery { rnsCore.requestPath(any()) } coAnswers {
                 try {
                     gate.await()
@@ -825,27 +837,27 @@ class NewMessageViewModelTest {
                 }
                 Result.failure(Exception("cancelled"))
             }
-            every { announceRepository.getLxmfDeliveryAnnounceFlow(any()) } returns emptyFlow<Announce>()
-            every { announceRepository.searchLxmfDeliveryAnnounces("new", 8) } returns flowOf(emptyList())
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns emptyFlow<Announce>()
+            every { announceRepository.searchAnnouncesByAspects("new", listOf("lxmf.delivery"), 8) } returns flowOf(emptyList())
 
             viewModel.onQueryChange(destinationHash)
             advanceUntilIdle()
 
             viewModel.searchNetwork(destinationHash)
             runCurrent()
-            assertEquals(NewMessageQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
+            assertEquals(PeerSearchQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
 
             viewModel.onQueryChange("new")
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
 
             gate.complete(Unit)
             advanceUntilIdle()
             assertEquals(
-                NewMessageQueryState.NameMatches(emptyList()),
+                PeerSearchQueryState.NameMatches(emptyList()),
                 viewModel.uiState.value.queryState,
             )
         }

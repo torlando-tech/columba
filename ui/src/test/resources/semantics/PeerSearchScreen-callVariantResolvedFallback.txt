@@ -1,4 +1,4 @@
-# identity hash resolved to LXMF announce: Identity hash badge, peer row, Start conversation
+# call confirmation card for an unnamed peer: Peer fallback name and Start call
 Printing with useUnmergedTree = 'false'
 Node
  |-Node
@@ -11,11 +11,11 @@ Node
     | Actions = [ScrollBy, ScrollByOffset]
     |  |-Node
     |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
-    |  | EditableText = 'abababababababababababababababab'
+    |  | EditableText = 'ffffffffffffffffffffffffffffffff'
     |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
     |  | Focused = 'false'
     |  | ImeAction = 'Default'
-    |  | InputText = 'abababababababababababababababab'
+    |  | InputText = 'ffffffffffffffffffffffffffffffff'
     |  | IsEditable = 'true'
     |  | TextSelectionRange = 'TextRange(0, 0)'
     |  | Actions = [GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText]
@@ -34,12 +34,12 @@ Node
     |     | IsContainer = 'true'
     |     | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 8.0.dp), topEnd = CornerSize(size = 8.0.dp), bottomEnd = CornerSize(size = 8.0.dp), bottomStart = CornerSize(size = 8.0.dp))'
     |     |  |-Node
-    |     |    Text = '[Identity hash]'
+    |     |    Text = '[LXST destination]'
     |     |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |     |-Node
     |     | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
     |     |-Node
-    |     | Text = '[Relay Alpha]'
+    |     | Text = '[Peer 00ADED1F]'
     |     | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |     |-Node
     |     | Text = '[00aded1f… · just now]'
@@ -48,7 +48,7 @@ Node
     |       Focused = 'false'
     |       Role = 'Button'
     |       Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-    |       Text = '[Start conversation]'
+    |       Text = '[Start call]'
     |       Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
     |       MergeDescendants = 'true'
     |-Node
@@ -63,13 +63,6 @@ Node
           | Actions = [OnClick, RequestFocus]
           | MergeDescendants = 'true'
           |-Node
-          |  |-Node
-          |    Text = '[New message]'
-          |    Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
-          |-Node
-            ContentDescription = '[QR Code]'
-            Focused = 'false'
-            Role = 'Button'
-            Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-            Actions = [OnClick, RequestFocus]
-            MergeDescendants = 'true'
+             |-Node
+               Text = '[New call]'
+               Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]

@@ -261,26 +261,23 @@ interface AnnounceDao {
     )
     suspend fun getApprovedPeerAnnounces(identityHash: String): List<AnnounceEntity>
 
-    @Query(
-        """
-        SELECT * FROM announces
-        WHERE computedIdentityHash = :identityHash AND aspect = 'lxst.telephony'
-        ORDER BY lastSeenTimestamp DESC LIMIT 1
-        """,
-    )
-    suspend fun getTelephonyAnnounceByIdentityHash(identityHash: String): AnnounceEntity?
-
     @Query("SELECT * FROM announces WHERE computedIdentityHash = :identityHash LIMIT 1")
     suspend fun getAnnounceByIdentityHash(identityHash: String): AnnounceEntity?
 
+    /**
+     * Most recently seen announce for [identityHash] restricted to [aspect].
+     */
     @Query(
         """
         SELECT * FROM announces
-        WHERE computedIdentityHash = :identityHash AND aspect = 'lxmf.delivery'
+        WHERE computedIdentityHash = :identityHash AND aspect = :aspect
         ORDER BY lastSeenTimestamp DESC LIMIT 1
         """,
     )
-    suspend fun getLxmfAnnounceByIdentityHash(identityHash: String): AnnounceEntity?
+    suspend fun getAnnounceByIdentityHashAndAspect(
+        identityHash: String,
+        aspect: String,
+    ): AnnounceEntity?
 
     /**
      * Find all announces sharing the same identity hash, excluding one destination.
@@ -544,7 +541,7 @@ interface AnnounceDao {
     fun searchEnrichedAnnounces(query: String): Flow<List<EnrichedAnnounce>>
 
     /**
-     * Search only LXMF delivery announces by peer name or destination hash,
+     * Search announces of the given aspects by peer name or destination hash,
      * with icon data and the row cap applied in SQL.
      */
     @Query(
@@ -577,14 +574,15 @@ interface AnnounceDao {
             pi.backgroundColor as iconBackgroundColor
         FROM announces a
         LEFT JOIN peer_icons pi ON a.destinationHash = pi.destinationHash
-        WHERE a.aspect = 'lxmf.delivery'
+        WHERE a.aspect IN (:aspects)
           AND (a.peerName LIKE '%' || :query || '%' OR a.destinationHash LIKE '%' || :query || '%')
         ORDER BY a.lastSeenTimestamp DESC, a.destinationHash ASC
         LIMIT :limit
         """,
     )
-    fun searchEnrichedLxmfDeliveryAnnounces(
+    fun searchEnrichedAnnouncesByAspects(
         query: String,
+        aspects: List<String>,
         limit: Int,
     ): Flow<List<EnrichedAnnounce>>
 

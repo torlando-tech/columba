@@ -537,7 +537,7 @@ class AnnounceRepositoryTest {
         }
 
     @Test
-    fun findLxmfByIdentityHash_returnsLxmfAnnounceAmongOtherAspects() =
+    fun findAnnounceByIdentityHash_returnsLxmfAnnounceAmongOtherAspects() =
         runTest {
             val identityHash = "0123456789abcdef0123456789abcdef"
             val otherIdentityHash = "fedcba9876543210fedcba9876543210"
@@ -550,14 +550,14 @@ class AnnounceRepositoryTest {
                 ),
             )
 
-            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash))
+            val announce = requireNotNull(repository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery"))
 
             assertEquals("11111111111111111111111111111111", announce.destinationHash)
             assertEquals("Lxmf peer", announce.peerName)
         }
 
     @Test
-    fun findLxmfByIdentityHash_picksMostRecentByLastSeen() =
+    fun findAnnounceByIdentityHash_picksMostRecentByLastSeen() =
         runTest {
             val identityHash = "00112233445566778899aabbccddeeff"
             val dao = database.announceDao()
@@ -568,13 +568,13 @@ class AnnounceRepositoryTest {
                 ),
             )
 
-            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash))
+            val announce = requireNotNull(repository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery"))
 
             assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", announce.destinationHash)
         }
 
     @Test
-    fun findLxmfByIdentityHash_lowercasesInput() =
+    fun findAnnounceByIdentityHash_lowercasesInput() =
         runTest {
             val identityHash = "0123456789abcdef0123456789abcdef"
             val dao = database.announceDao()
@@ -584,13 +584,13 @@ class AnnounceRepositoryTest {
                 ),
             )
 
-            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash.uppercase()))
+            val announce = requireNotNull(repository.findAnnounceByIdentityHash(identityHash.uppercase(), "lxmf.delivery"))
 
             assertEquals("cccccccccccccccccccccccccccccccc", announce.destinationHash)
         }
 
     @Test
-    fun findLxmfByIdentityHash_returnsEnrichedIconAppearance() =
+    fun findAnnounceByIdentityHash_returnsEnrichedIconAppearance() =
         runTest {
             val identityHash = "0123456789abcdef0123456789abcdef"
             val destinationHash = "dddddddddddddddddddddddddddddddd"
@@ -609,7 +609,7 @@ class AnnounceRepositoryTest {
                 ),
             )
 
-            val announce = requireNotNull(repository.findLxmfByIdentityHash(identityHash))
+            val announce = requireNotNull(repository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery"))
 
             assertEquals("star", announce.iconName)
             assertEquals("FFFFFF", announce.iconForegroundColor)
@@ -617,7 +617,7 @@ class AnnounceRepositoryTest {
         }
 
     @Test
-    fun findLxmfDeliveryByDestinationHash_rejectsOtherAspectsAndCarriesIcon() =
+    fun findAnnounceByDestinationHashAndAspect_rejectsOtherAspectsAndCarriesIcon() =
         runTest {
             val lxmfHash = "11111111111111111111111111111111"
             val telephonyHash = "22222222222222222222222222222222"
@@ -637,16 +637,16 @@ class AnnounceRepositoryTest {
                 ),
             )
 
-            val announce = requireNotNull(repository.findLxmfDeliveryByDestinationHash(lxmfHash))
+            val announce = requireNotNull(repository.findAnnounceByDestinationHashAndAspect(lxmfHash, "lxmf.delivery"))
 
             assertEquals("star", announce.iconName)
             assertEquals("FFFFFF", announce.iconForegroundColor)
             assertEquals("123456", announce.iconBackgroundColor)
-            assertNull(repository.findLxmfDeliveryByDestinationHash(telephonyHash))
+            assertNull(repository.findAnnounceByDestinationHashAndAspect(telephonyHash, "lxmf.delivery"))
         }
 
     @Test
-    fun searchLxmfDeliveryAnnounces_filtersAspectAndLimitsRowsInSql() =
+    fun searchAnnouncesByAspects_filtersAspectAndLimitsRowsInSql() =
         runTest {
             val identityHash = "0123456789abcdef0123456789abcdef"
             val otherIdentityHash = "fedcba9876543210fedcba9876543210"
@@ -668,7 +668,7 @@ class AnnounceRepositoryTest {
                 ),
             )
 
-            val rows = repository.searchLxmfDeliveryAnnounces("Peer", limit = 2).first()
+            val rows = repository.searchAnnouncesByAspects("Peer", listOf("lxmf.delivery"), limit = 2).first()
 
             assertEquals(
                 listOf("cccccccccccccccccccccccccccccccc", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),

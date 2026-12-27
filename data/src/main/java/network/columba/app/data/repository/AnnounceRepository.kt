@@ -125,7 +125,7 @@ class AnnounceRepository
     ) {
         companion object {
             const val RECENT_INTERFACE_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
-            private const val LXMF_DELIVERY_ASPECT = "lxmf.delivery"
+            private const val LXST_TELEPHONY_ASPECT = "lxst.telephony"
         }
 
         /**
@@ -149,14 +149,15 @@ class AnnounceRepository
             }
 
         /**
-         * Search LXMF delivery announces by peer name or destination hash.
+         * Search announces of [aspects] by peer name or destination hash.
          * The row cap is applied in SQL and results include icon data from peer_icons.
          */
-        fun searchLxmfDeliveryAnnounces(
+        fun searchAnnouncesByAspects(
             query: String,
+            aspects: List<String>,
             limit: Int,
         ): Flow<List<Announce>> =
-            announceDao.searchEnrichedLxmfDeliveryAnnounces(query, limit).map { enriched ->
+            announceDao.searchEnrichedAnnouncesByAspects(query, aspects, limit).map { enriched ->
                 enriched.map { it.toAnnounce() }
             }
 
@@ -286,8 +287,14 @@ class AnnounceRepository
          */
         suspend fun findByIdentityHash(identityHash: String): Announce? = announceDao.getAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
 
-        suspend fun findLxmfByIdentityHash(identityHash: String): Announce? {
-            val entity = announceDao.getLxmfAnnounceByIdentityHash(identityHash.lowercase()) ?: return null
+        /**
+         * Most recently seen announce of [aspect] for [identityHash].
+         */
+        suspend fun findAnnounceByIdentityHash(
+            identityHash: String,
+            aspect: String,
+        ): Announce? {
+            val entity = announceDao.getAnnounceByIdentityHashAndAspect(identityHash.lowercase(), aspect) ?: return null
             return announceDao
                 .getEnrichedAnnounceFlow(entity.destinationHash)
                 .firstOrNull()
@@ -295,11 +302,14 @@ class AnnounceRepository
                 ?: entity.toAnnounce()
         }
 
-        suspend fun findLxmfDeliveryByDestinationHash(destinationHash: String): Announce? =
-            getAnnounceFlow(destinationHash.lowercase()).firstOrNull()?.takeIf { it.aspect == LXMF_DELIVERY_ASPECT }
+        suspend fun findAnnounceByDestinationHashAndAspect(
+            destinationHash: String,
+            aspect: String,
+        ): Announce? = getAnnounceFlow(destinationHash.lowercase()).firstOrNull()?.takeIf { it.aspect == aspect }
 
+        /** Telephony announce for a caller identity hash; used to cross-link call details. */
         suspend fun findTelephonyByIdentityHash(identityHash: String): Announce? =
-            announceDao.getTelephonyAnnounceByIdentityHash(identityHash.lowercase())?.toAnnounce()
+            findAnnounceByIdentityHash(identityHash, LXST_TELEPHONY_ASPECT)
 
         /**
          * Save or update an announce. If an announce with the same destinationHash
@@ -538,12 +548,14 @@ class AnnounceRepository
             }
 
         /**
-         * Emit only the LXMF delivery announce for [destinationHash] as it lands.
-         * Other aspects are ignored because messaging only opens LXMF conversations.
+         * Emit the announce of [aspect] for [destinationHash] as it lands; other aspects are ignored.
          */
-        fun getLxmfDeliveryAnnounceFlow(destinationHash: String): Flow<Announce> =
+        fun getAnnounceFlowByAspect(
+            destinationHash: String,
+            aspect: String,
+        ): Flow<Announce> =
             getAnnounceFlow(destinationHash.lowercase()).mapNotNull { announce ->
-                announce?.takeIf { it.aspect == LXMF_DELIVERY_ASPECT }
+                announce?.takeIf { it.aspect == aspect }
             }
 
         /**

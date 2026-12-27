@@ -93,6 +93,7 @@ import network.columba.app.navigation.callDetailsRoute
 import network.columba.app.navigation.AppDestination
 import network.columba.app.navigation.ConversationNavigation
 import network.columba.app.navigation.ChatsBinding
+import network.columba.app.navigation.NewCallBinding
 import network.columba.app.navigation.NewMessageBinding
 import network.columba.app.navigation.ContactsBinding
 import network.columba.app.navigation.MapBinding
@@ -135,8 +136,6 @@ import network.columba.app.ui.screens.VoiceCallScreenBinding
 import network.columba.app.ui.screens.InterfaceManagementScreen
 import network.columba.app.ui.screens.MessageDetailScreen
 import network.columba.app.ui.screens.MigrationScreen
-import network.columba.app.ui.screens.NewCallHashEntryScreen
-import network.columba.app.ui.screens.NewCallScreen
 import network.columba.app.ui.screens.MyIdentityScreen
 import network.columba.app.ui.screens.NomadNetBrowserScreen
 import network.columba.app.ui.screens.NomadNetHomeScreen
@@ -170,7 +169,6 @@ import network.columba.app.viewmodel.InterfaceManagementViewModel
 import network.columba.app.viewmodel.AppUnlockViewModel
 import network.columba.app.viewmodel.BlockedUsersViewModel
 import network.columba.app.viewmodel.CallViewModel
-import network.columba.app.viewmodel.NewCallViewModel
 import network.columba.app.viewmodel.NomadNetAutoIdentifyViewModel
 import network.columba.app.viewmodel.NomadNetBrowserViewModel
 import network.columba.app.viewmodel.NomadNetSitesViewModel
@@ -195,7 +193,7 @@ import network.columba.app.viewmodel.IdentityManagerViewModel
 import network.columba.app.viewmodel.ManagedIdentity
 import network.columba.app.viewmodel.MigrationViewModel
 import network.columba.app.viewmodel.MyIdentityState
-import network.columba.app.viewmodel.NewCallPickerViewModel
+
 import network.columba.app.viewmodel.OfflineMapDownloadActions
 import network.columba.app.viewmodel.OfflineMapDownloadViewModel
 import network.columba.app.viewmodel.OnboardingViewModel
@@ -3392,71 +3390,9 @@ fun ColumbaNavigation(
                                 )
                             }
 
-                            // New call — manual destination entry (identity or LXST destination hash)
+                            // New call — unified peer search (name or 32-char hash) with recents
                             appComposable(AppDestination.NEW_CALL) {
-                                val newCallPickerViewModel: NewCallPickerViewModel = hiltViewModel()
-                                val recentDestinations by newCallPickerViewModel.recentDestinations.collectAsStateWithLifecycle()
-                                NewCallScreen(
-                                    recentDestinations = recentDestinations,
-                                    onBackClick = { navController.popBackStack() },
-                                    onModeSelected = { mode ->
-                                        val modeSegment =
-                                            if (mode == network.columba.app.viewmodel.NewCallInputMode.IDENTITY_HASH) {
-                                                "identity"
-                                            } else {
-                                                "lxst"
-                                            }
-                                        navController.navigate("new_call/entry/$modeSegment")
-                                    },
-                                    onRecentSelected = { recent ->
-                                        val modeSegment =
-                                            if (recent.mode == network.columba.app.viewmodel.NewCallInputMode.IDENTITY_HASH) {
-                                                "identity"
-                                            } else {
-                                                "lxst"
-                                            }
-                                        navController.navigate("new_call/entry/$modeSegment?initialHash=${recent.hash}")
-                                    },
-                                )
-                            }
-
-                            appComposable(
-                                AppDestination.NEW_CALL_HASH_ENTRY,
-                                arguments =
-                                    listOf(
-                                        navArgument("mode") { type = NavType.StringType },
-                                        navArgument("initialHash") {
-                                            type = NavType.StringType
-                                            nullable = true
-                                            defaultValue = null
-                                        },
-                                    ),
-                            ) { backStackEntry ->
-                                val mode =
-                                    if (backStackEntry.arguments?.getString("mode") == "lxst") {
-                                        network.columba.app.viewmodel.NewCallInputMode.LXST_DESTINATION_HASH
-                                    } else {
-                                        network.columba.app.viewmodel.NewCallInputMode.IDENTITY_HASH
-                                    }
-                                val newCallViewModel: NewCallViewModel = hiltViewModel()
-                                val newCallLookupState by newCallViewModel.state.collectAsStateWithLifecycle()
-
-                                NewCallHashEntryScreen(
-                                    mode = mode,
-                                    lookupState = newCallLookupState,
-                                    initialHash = backStackEntry.arguments?.getString("initialHash"),
-                                    onSubmit = { hash -> newCallViewModel.submit(hash, mode) },
-                                    onSearchNetwork = { newCallViewModel.searchNetwork(it) },
-                                    onBackClick = { navController.popBackStack() },
-                                    onViewNodeDetails = { destinationHash ->
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("announce_detail/$encodedHash")
-                                    },
-                                    onStartCall = { destinationHash ->
-                                        val encodedHash = Uri.encode(destinationHash)
-                                        navController.navigate("voice_call/$encodedHash")
-                                    },
-                                )
+                                NewCallBinding(navController = navController)
                             }
 
                             appComposable(AppDestination.NEW_MESSAGE) {

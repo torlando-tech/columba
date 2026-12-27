@@ -1,4 +1,4 @@
-# identity-hash mode, empty field: title, field, disabled Derive & look up, nothing else
+# call flow idle state: call copy, recent row, no QR action
 Printing with useUnmergedTree = 'false'
 Node
  |-Node
@@ -17,16 +17,20 @@ Node
     |  | ImeAction = 'Default'
     |  | InputText = ''
     |  | IsEditable = 'true'
-    |  | Text = '[Identity hash]'
+    |  | Text = '[Name or 32-character hash]'
     |  | TextSelectionRange = 'TextRange(0, 0)'
     |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
     |  | MergeDescendants = 'true'
     |  |-Node
-    |    Role = 'Button'
-    |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-    |    Text = '[Derive & look up]'
-    |    [Disabled]
-    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, SetTextSubstitution, ShowTextSubstitution]
+    |  | Text = '[Type a name to filter announces, or paste a 32-character hex hash.]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |  | Text = '[Recent]'
+    |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
+    |  |-Node
+    |    Focused = 'false'
+    |    Text = '[Relay Alpha]'
+    |    Actions = [ClearTextSubstitution, GetTextLayoutResult, OnClick, RequestFocus, SetTextSubstitution, ShowTextSubstitution]
     |    MergeDescendants = 'true'
     |-Node
       IsTraversalGroup = 'true'

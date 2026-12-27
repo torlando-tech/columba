@@ -39,8 +39,9 @@ class RnsBackendServer(
     // App cache dir used to stage out-of-band inbound `fieldsJson` blobs
     // (received images/files) for delivery to the UI process; see [FieldsBlob].
     private val cacheDir: java.io.File,
-    private val onInterfaceReloadStarted: () -> Unit = {},
-    private val onInterfaceReloadFinished: () -> Unit = {},
+    private val onInterfaceReloadStarted: (String) -> Unit = {},
+    private val onInterfaceReloadFinished: (String) -> Unit = {},
+    private val onInterfaceReloadSkipped: (String) -> Unit = {},
 ) : IRnsBackend.Stub() {
     // Lazy server-adapter construction. `synchronized` guards the double-check
     // pattern so two concurrent UI processes (binder dispatch is multi-thread)
@@ -103,6 +104,7 @@ class RnsBackendServer(
                     scope,
                     onInterfaceReloadStarted,
                     onInterfaceReloadFinished,
+                    onInterfaceReloadSkipped,
                 ).also { transportAdminServer = it }
         }
         try { cb.onTransportAdmin(server) } catch (_: RemoteException) { /* client dead */ }

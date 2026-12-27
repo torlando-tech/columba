@@ -20,6 +20,7 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.host.manager.CurrentTransport
 import network.columba.app.rns.host.manager.currentTransportOf
 import network.columba.app.rns.host.manager.filterByTransport
+import network.columba.app.rns.host.manager.networkToken
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -64,6 +65,12 @@ class InterfaceTransportObserver
         @Volatile
         private var reloadJob: Job? = null
 
+        @Volatile
+        private var activeReloadToken: String? = null
+
+        @Volatile
+        private var lastReportedSkipToken: String? = null
+
         private val _currentTransport = MutableStateFlow(currentTransportOf(connectivityManager))
 
         /**
@@ -97,14 +104,22 @@ class InterfaceTransportObserver
                         networkCapabilities: NetworkCapabilities,
                     ) {
                         if (network == currentDefaultNetwork) {
-                            applyTransport(currentTransportOf(networkCapabilities), scope)
+                            applyTransport(
+                                currentTransportOf(networkCapabilities),
+                                scope,
+                                networkToken(network),
+                            )
                         }
                     }
 
                     override fun onLost(network: Network) {
                         if (network == currentDefaultNetwork) {
                             currentDefaultNetwork = null
-                            applyTransport(CurrentTransport.NONE, scope)
+                            applyTransport(
+                                CurrentTransport.NONE,
+                                scope,
+                                networkToken(network),
+                            )
                         }
                     }
                 }
@@ -138,6 +153,8 @@ class InterfaceTransportObserver
             lastTransport = null
             reloadJob?.cancel()
             reloadJob = null
+            activeReloadToken = null
+            lastReportedSkipToken = null
             // Deliberately do NOT reset `_currentTransport` to NONE here — `stop()` runs
             // at app teardown, and a NONE blip on the StateFlow would lie to any UI still
             // alive (e.g. a Compose recomposition flushing during shutdown).
@@ -154,14 +171,35 @@ class InterfaceTransportObserver
         private fun applyTransport(
             transport: CurrentTransport,
             scope: CoroutineScope,
+            networkToken: String,
         ) {
-            if (transport == lastTransport) return
+            if (transport == lastTransport) {
+                // The service may still be waiting for this token if its own
+                // callback order differed (for example, after a service-process
+                // restart) or this is a same-bucket switch that needs no reload.
+                // Do not skip while the reload for this same token is still
+                // active: that would release the service wait before it lands.
+                val reloadActive =
+                    activeReloadToken == networkToken && reloadJob?.isActive == true
+                if (!reloadActive) {
+                    reportSkippedOnce(scope, networkToken)
+                }
+                return
+            }
             val previous = lastTransport
             lastTransport = transport
             _currentTransport.value = transport
             Log.i(TAG, "Transport changed: $previous → $transport — re-filtering interfaces")
-            // Cancel any in-flight reload — the latest transport wins.
+            // Cancel any in-flight reload — the latest transport wins. Report the
+            // canceled token as skipped so the service announce wait for it is
+            // released even if the canceled job never reached the AIDL call.
+            val previousToken = activeReloadToken
             reloadJob?.cancel()
+            if (previousToken != null && previousToken != networkToken) {
+                launchSkipNotification(scope, previousToken)
+            }
+            activeReloadToken = networkToken
+            lastReportedSkipToken = null
             reloadJob =
                 scope.launch(Dispatchers.IO) {
                     try {
@@ -171,12 +209,44 @@ class InterfaceTransportObserver
                             TAG,
                             "Reload-on-transport: ${configs.size} enabled → ${filtered.size} active for $transport",
                         )
-                        transportAdmin.reloadInterfaces(filtered)
+                        transportAdmin.reloadInterfacesForNetwork(filtered, networkToken)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to reload interfaces on transport change", e)
+                        // Release the service announce wait for this network token:
+                        // no observer reload will land, so the announce must still
+                        // proceed instead of hanging forever.
+                        notifySkipped(networkToken)
                     }
                 }
+        }
+
+        private fun reportSkippedOnce(
+            scope: CoroutineScope,
+            networkToken: String,
+        ) {
+            if (lastReportedSkipToken == networkToken) return
+            lastReportedSkipToken = networkToken
+            launchSkipNotification(scope, networkToken)
+        }
+
+        private fun launchSkipNotification(
+            scope: CoroutineScope,
+            networkToken: String,
+        ) {
+            scope.launch(Dispatchers.IO) {
+                notifySkipped(networkToken)
+            }
+        }
+
+        private suspend fun notifySkipped(networkToken: String) {
+            try {
+                transportAdmin.notifyInterfaceReloadSkipped(networkToken)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to report skipped interface reload", e)
+            }
         }
     }

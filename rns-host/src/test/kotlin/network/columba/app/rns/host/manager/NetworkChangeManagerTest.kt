@@ -51,7 +51,7 @@ class NetworkChangeManagerTest {
             NetworkChangeManager(
                 context = context,
                 lockManager = lockManager,
-                onNetworkChanged = { networkChangedCallCount++ },
+                onNetworkChanged = { _, _ -> networkChangedCallCount++ },
             )
     }
 
@@ -127,6 +127,8 @@ class NetworkChangeManagerTest {
 
         val network = mockk<android.net.Network>(relaxed = true)
         callbackSlot.captured.onAvailable(network)
+        assertEquals(0, networkChangedCallCount)
+        callbackSlot.captured.onCapabilitiesChanged(network, mockNetworkCapabilities(wifi = true))
 
         assertEquals(1, networkChangedCallCount)
         verify(exactly = 1) { lockManager.acquireAll() }
@@ -139,9 +141,12 @@ class NetworkChangeManagerTest {
 
         val network1 = mockk<android.net.Network>(relaxed = true)
         val network2 = mockk<android.net.Network>(relaxed = true)
+        val wifiCaps = mockNetworkCapabilities(wifi = true)
 
         callbackSlot.captured.onAvailable(network1)
+        callbackSlot.captured.onCapabilitiesChanged(network1, wifiCaps)
         callbackSlot.captured.onAvailable(network2)
+        callbackSlot.captured.onCapabilitiesChanged(network2, wifiCaps)
 
         assertEquals(2, networkChangedCallCount)
         verify(exactly = 2) { lockManager.acquireAll() }
@@ -153,9 +158,12 @@ class NetworkChangeManagerTest {
         networkChangeManager.start()
 
         val network = mockk<android.net.Network>(relaxed = true)
+        val wifiCaps = mockNetworkCapabilities(wifi = true)
 
         callbackSlot.captured.onAvailable(network)
+        callbackSlot.captured.onCapabilitiesChanged(network, wifiCaps)
         callbackSlot.captured.onAvailable(network)
+        callbackSlot.captured.onCapabilitiesChanged(network, wifiCaps)
 
         assertEquals(1, networkChangedCallCount)
         verify(exactly = 1) { lockManager.acquireAll() }
@@ -170,9 +178,18 @@ class NetworkChangeManagerTest {
 
         val network1 = mockk<android.net.Network>(relaxed = true)
         val network2 = mockk<android.net.Network>(relaxed = true)
+        val wifiCaps = mockNetworkCapabilities(wifi = true)
 
-        val result1 = runCatching { callbackSlot.captured.onAvailable(network1) }
-        val result2 = runCatching { callbackSlot.captured.onAvailable(network2) }
+        val result1 =
+            runCatching {
+                callbackSlot.captured.onAvailable(network1)
+                callbackSlot.captured.onCapabilitiesChanged(network1, wifiCaps)
+            }
+        val result2 =
+            runCatching {
+                callbackSlot.captured.onAvailable(network2)
+                callbackSlot.captured.onCapabilitiesChanged(network2, wifiCaps)
+            }
 
         assertTrue(result1.isSuccess)
         assertTrue(result2.isSuccess)
@@ -186,17 +203,21 @@ class NetworkChangeManagerTest {
             NetworkChangeManager(
                 context = context,
                 lockManager = lockManager,
-                onNetworkChanged = { throw IllegalStateException("Test error") },
+                onNetworkChanged = { _, _ -> throw IllegalStateException("Test error") },
             )
 
         crashingManager.start()
 
         val network1 = mockk<android.net.Network>(relaxed = true)
         val network2 = mockk<android.net.Network>(relaxed = true)
+        val wifiCaps = mockNetworkCapabilities(wifi = true)
 
         callbackSlot.captured.onAvailable(network1)
-
-        val result = runCatching { callbackSlot.captured.onAvailable(network2) }
+        callbackSlot.captured.onCapabilitiesChanged(network1, wifiCaps)
+        callbackSlot.captured.onAvailable(network2)
+        val result = runCatching {
+            callbackSlot.captured.onCapabilitiesChanged(network2, wifiCaps)
+        }
 
         assertTrue("Exception in callback should not crash", result.isSuccess)
         crashingManager.stop()
@@ -224,6 +245,75 @@ class NetworkChangeManagerTest {
         networkChangeManager.stop()
 
         assertFalse(networkChangeManager.isMonitoring())
+    }
+
+    @Suppress("NoRelaxedMocks")
+    @Test
+    fun `transport transition reports observer reload required with the new network token`() {
+        val events = mutableListOf<Pair<String, Boolean>>()
+        val mgr =
+            NetworkChangeManager(
+                context = context,
+                lockManager = lockManager,
+                onNetworkChanged = { token, requiresReload ->
+                    events.add(token to requiresReload)
+                },
+            )
+        val wifiNetwork = mockk<android.net.Network>(relaxed = true)
+        val cellularNetwork = mockk<android.net.Network>(relaxed = true)
+
+        mgr.start()
+        callbackSlot.captured.onAvailable(wifiNetwork)
+        callbackSlot.captured.onCapabilitiesChanged(
+            wifiNetwork,
+            mockNetworkCapabilities(wifi = true),
+        )
+        callbackSlot.captured.onAvailable(cellularNetwork)
+        callbackSlot.captured.onCapabilitiesChanged(
+            cellularNetwork,
+            mockNetworkCapabilities(cellular = true),
+        )
+
+        assertEquals(
+            listOf(
+                networkToken(wifiNetwork) to true,
+                networkToken(cellularNetwork) to true,
+            ),
+            events,
+        )
+        mgr.stop()
+    }
+
+    @Suppress("NoRelaxedMocks")
+    @Test
+    fun `same bucket network switch reports no observer reload required`() {
+        val events = mutableListOf<Pair<String, Boolean>>()
+        val mgr =
+            NetworkChangeManager(
+                context = context,
+                lockManager = lockManager,
+                onNetworkChanged = { token, requiresReload ->
+                    events.add(token to requiresReload)
+                },
+            )
+        val firstWifiNetwork = mockk<android.net.Network>(relaxed = true)
+        val secondWifiNetwork = mockk<android.net.Network>(relaxed = true)
+        val wifiCaps = mockNetworkCapabilities(wifi = true)
+
+        mgr.start()
+        callbackSlot.captured.onAvailable(firstWifiNetwork)
+        callbackSlot.captured.onCapabilitiesChanged(firstWifiNetwork, wifiCaps)
+        callbackSlot.captured.onAvailable(secondWifiNetwork)
+        callbackSlot.captured.onCapabilitiesChanged(secondWifiNetwork, wifiCaps)
+
+        assertEquals(
+            listOf(
+                networkToken(firstWifiNetwork) to true,
+                networkToken(secondWifiNetwork) to false,
+            ),
+            events,
+        )
+        mgr.stop()
     }
 
     // ========== onTransportChanged callback tests ==========

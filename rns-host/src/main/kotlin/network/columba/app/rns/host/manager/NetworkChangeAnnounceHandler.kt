@@ -9,7 +9,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.model.NetworkStatus
@@ -20,13 +19,16 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  * Service-side owner for LXMF announces triggered by default-network changes.
  *
  * The `:reticulum` service holds the authoritative RnsBackend, readiness state,
- * and running backend identity, so it is the only process that announces on
+ * and running delivery identity, so it is the only process that announces on
  * network changes. The callback runs off the ConnectivityManager thread via
  * [CoroutineScope.launch] and:
  * 1. gates on the backend's live [NetworkStatus.READY] state;
- * 2. waits for the service-side interface reload started by the transport
- *    observer for this network switch, with a bounded fallback for headless
- *    services or same-bucket switches where no reload is attempted;
+ * 2. when the transport class changed, waits for the main-process
+ *    `InterfaceTransportObserver` reload keyed by this network token to complete
+ *    before announcing. When no AIDL client is bound (headless service) or the
+ *    transport filter did not change, there is no observer reload to wait for.
+ *    A newer network reload or skip completion releases a stale token wait left
+ *    by coalesced callbacks;
  * 3. resolves a fresh display name for the running backend's LXMF identity
  *    (not the mutable active row, which can already point at the next identity
  *    during an identity switch), falling back to "Anonymous Peer" when
@@ -42,8 +44,6 @@ class NetworkChangeAnnounceHandler(
     private val interfaceReloadCoordinator: InterfaceReloadCoordinator,
     private val scope: CoroutineScope,
     private val announceTimeoutMs: Long = 10_000L,
-    private val reloadStartGraceMs: Long = 2_000L,
-    private val reloadCompletionTimeoutMs: Long = 30_000L,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     companion object {
@@ -54,23 +54,25 @@ class NetworkChangeAnnounceHandler(
     private val announceMutex = Mutex()
 
     /**
-     * Entry point for ConnectivityManager's network-change callback. Returns
-     * immediately; work runs sequentially on [scope] so callbacks never block
-     * the system callback thread.
+     * Entry point for the service's network-change callback. Returns immediately;
+     * work runs sequentially on [scope] so callbacks never block the system
+     * callback thread.
      */
-    fun onNetworkChanged() {
-        val networkChangedAtMs = clock()
-        scope.launch { announce(networkChangedAtMs) }
+    fun onNetworkChanged(networkToken: String, requiresInterfaceReload: Boolean) {
+        scope.launch { announce(networkToken, requiresInterfaceReload) }
     }
 
-    internal suspend fun announce(networkChangedAtMs: Long = clock()) {
+    internal suspend fun announce(
+        networkToken: String,
+        requiresInterfaceReload: Boolean = true,
+    ) {
         announceMutex.withLock {
             if (rnsBackend.core.networkStatus.value !is NetworkStatus.READY) {
                 Log.d(TAG, "Skipping network-change announce: backend not READY")
                 return
             }
 
-            awaitInterfaceReloadForNetwork(networkChangedAtMs)
+            awaitInterfaceReloadForNetwork(networkToken, requiresInterfaceReload)
             val displayName = resolveRunningDisplayName()
             val result =
                 try {
@@ -105,42 +107,25 @@ class NetworkChangeAnnounceHandler(
         }
     }
 
-    private suspend fun awaitInterfaceReloadForNetwork(networkChangedAtMs: Long) {
+    private suspend fun awaitInterfaceReloadForNetwork(
+        networkToken: String,
+        requiresInterfaceReload: Boolean,
+    ) {
+        if (!requiresInterfaceReload) return
         val state = interfaceReloadCoordinator.state
-        val snapshot = state.value
-        if (snapshot.hasCompletedReloadStartedAtOrAfter(networkChangedAtMs)) return
-
-        val started =
-            withTimeoutOrNull(reloadStartGraceMs) {
-                state.first { candidate ->
-                    val startedAtMs = candidate.lastStartedAtMs
-                    startedAtMs != null && startedAtMs >= networkChangedAtMs
-                }
-            }
-        if (started == null) {
-            Log.d(TAG, "No interface reload started for network change; proceeding")
+        val initial = state.value
+        if (!initial.clientBound) {
+            Log.d(TAG, "No bound UI client; skipping observer reload wait")
             return
         }
-
-        val reloadStartedAtMs = started.lastStartedAtMs
-        if (reloadStartedAtMs == null) {
-            Log.w(TAG, "Interface reload state missing start timestamp; proceeding")
-            return
-        }
-        val completed =
-            withTimeoutOrNull(reloadCompletionTimeoutMs) {
-                state.first { candidate ->
-                    val completedAtMs = candidate.lastCompletedAtMs
-                    completedAtMs != null &&
-                        completedAtMs >= reloadStartedAtMs &&
-                        candidate.inFlightCount == 0
-                }
-            }
-        if (completed == null) {
-            Log.w(
-                TAG,
-                "Interface reload did not complete within ${reloadCompletionTimeoutMs}ms; proceeding",
-            )
+        val waitCompletionSequence = initial.completionSequence
+        state.first { snapshot ->
+            !snapshot.clientBound ||
+                snapshot.hasCompletedReloadFor(networkToken) ||
+                // A newer network reload or skip completed after this wait
+                // started: this token was superseded (for example, when the
+                // app process coalesced two switches), so release the stale wait.
+                snapshot.completionSequence > waitCompletionSequence
         }
     }
 
@@ -196,14 +181,11 @@ class NetworkChangeAnnounceHandler(
         return identity?.displayName?.takeIf { it.isNotBlank() } ?: ANONYMOUS_FALLBACK
     }
 
-    private fun InterfaceReloadCoordinator.Snapshot.hasCompletedReloadStartedAtOrAfter(
-        networkChangedAtMs: Long,
+    private fun InterfaceReloadCoordinator.Snapshot.hasCompletedReloadFor(
+        networkToken: String,
     ): Boolean {
-        val startedAtMs = lastStartedAtMs
-        val completedAtMs = lastCompletedAtMs
-        return startedAtMs != null &&
-            completedAtMs != null &&
-            startedAtMs >= networkChangedAtMs &&
-            completedAtMs >= startedAtMs
+        val reload = reloads[networkToken] ?: return false
+        return reload.skipped ||
+            (reload.lastCompletedAtMs != null && reload.inFlightCount == 0)
     }
 }

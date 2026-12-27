@@ -15,6 +15,7 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -28,6 +29,7 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.rns.host.manager.CurrentTransport
+import network.columba.app.rns.host.manager.networkToken
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,7 +61,8 @@ class InterfaceTransportObserverTest {
 
         every { context.getSystemService(Context.CONNECTIVITY_SERVICE) } returns connectivityManager
         every { connectivityManager.getActiveNetwork() } returns null
-        coEvery { transportAdmin.reloadInterfaces(any()) } just Runs
+        coEvery { transportAdmin.reloadInterfacesForNetwork(any(), any()) } just Runs
+        coEvery { transportAdmin.notifyInterfaceReloadSkipped(any()) } just Runs
         every { connectivityManager.unregisterNetworkCallback(any<ConnectivityManager.NetworkCallback>()) } just Runs
 
         observer =
@@ -120,7 +123,7 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.CELLULAR, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
         }
 
@@ -129,6 +132,7 @@ class InterfaceTransportObserverTest {
         runTest {
             val defaultNetwork = mockk<Network>()
             val caps = wifiCaps()
+            val expectedToken = networkToken(defaultNetwork)
             every { connectivityManager.getActiveNetwork() } returns defaultNetwork
             every { connectivityManager.getNetworkCapabilities(defaultNetwork) } returns caps
             every { connectivityManager.registerDefaultNetworkCallback(capture(callbackSlot)) } just Runs
@@ -141,10 +145,11 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.WIFI_LIKE, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.reloadInterfaces(
+                transportAdmin.reloadInterfacesForNetwork(
                     match { configs ->
                         configs == listOf(sampleConfigs()[0], sampleConfigs()[1])
                     },
+                    match { token -> token == expectedToken },
                 )
             }
         }
@@ -165,13 +170,13 @@ class InterfaceTransportObserverTest {
             callbackSlot.captured.onAvailable(wifiNetwork)
             callbackSlot.captured.onCapabilitiesChanged(wifiNetwork, wifiCaps)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
 
             callbackSlot.captured.onAvailable(cellularNetwork)
             callbackSlot.captured.onCapabilitiesChanged(cellularNetwork, cellularCaps)
             coVerify(timeout = 5_000, exactly = 2) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
 
             assertEquals(CurrentTransport.CELLULAR, observer.currentTransport.value)
@@ -193,12 +198,12 @@ class InterfaceTransportObserverTest {
             callbackSlot.captured.onAvailable(wifiNetwork)
             callbackSlot.captured.onCapabilitiesChanged(wifiNetwork, wifiCaps)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
             callbackSlot.captured.onAvailable(cellularNetwork)
             callbackSlot.captured.onCapabilitiesChanged(cellularNetwork, cellularCaps)
             coVerify(timeout = 5_000, exactly = 2) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
 
             callbackSlot.captured.onLost(wifiNetwork)
@@ -206,7 +211,7 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.CELLULAR, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 2) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
         }
 
@@ -224,7 +229,7 @@ class InterfaceTransportObserverTest {
             callbackSlot.captured.onAvailable(wifiNetwork)
             callbackSlot.captured.onCapabilitiesChanged(wifiNetwork, wifiCaps)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
 
             callbackSlot.captured.onLost(wifiNetwork)
@@ -232,7 +237,7 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.NONE, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 2) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
         }
 
@@ -256,9 +261,36 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.UNKNOWN, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.reloadInterfaces(
+                transportAdmin.reloadInterfacesForNetwork(
                     match { configs -> configs == listOf(sampleConfigs()[1]) },
+                    any(),
                 )
+            }
+        }
+
+    @Test
+    fun `reload failure reports skipped token to release service announce wait`() =
+        runTest {
+            val defaultNetwork = mockk<Network>()
+            val caps = wifiCaps()
+            val expectedToken = networkToken(defaultNetwork)
+            every { connectivityManager.getActiveNetwork() } returns defaultNetwork
+            every { connectivityManager.getNetworkCapabilities(defaultNetwork) } returns caps
+            every { connectivityManager.registerDefaultNetworkCallback(capture(callbackSlot)) } just Runs
+            every { interfaceRepository.enabledInterfaces } answers {
+                throw IllegalStateException("database unavailable")
+            }
+
+            observer.start(testScope.backgroundScope)
+            callbackSlot.captured.onAvailable(defaultNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(defaultNetwork, caps)
+
+            assertEquals(CurrentTransport.WIFI_LIKE, observer.currentTransport.value)
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.notifyInterfaceReloadSkipped(expectedToken)
+            }
+            coVerify(exactly = 0) {
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
         }
 
@@ -280,7 +312,85 @@ class InterfaceTransportObserverTest {
 
             assertEquals(CurrentTransport.WIFI_LIKE, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 1) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
+            }
+        }
+
+    @Test
+    fun `same bucket network switch reports skipped token for the new network`() =
+        runTest {
+            val firstWifiNetwork = mockk<Network>()
+            val secondWifiNetwork = mockk<Network>()
+            val wifiCaps = wifiCaps()
+            val secondToken = networkToken(secondWifiNetwork)
+            every { connectivityManager.getActiveNetwork() } returns firstWifiNetwork
+            every { connectivityManager.getNetworkCapabilities(firstWifiNetwork) } returns wifiCaps
+            every { connectivityManager.registerDefaultNetworkCallback(capture(callbackSlot)) } just Runs
+            every { interfaceRepository.enabledInterfaces } returns flowOf(sampleConfigs())
+
+            observer.start(testScope.backgroundScope)
+            callbackSlot.captured.onAvailable(firstWifiNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(firstWifiNetwork, wifiCaps)
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
+            }
+
+            callbackSlot.captured.onAvailable(secondWifiNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(secondWifiNetwork, wifiCaps)
+            advanceUntilIdle()
+
+            assertEquals(CurrentTransport.WIFI_LIKE, observer.currentTransport.value)
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
+            }
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.notifyInterfaceReloadSkipped(secondToken)
+            }
+        }
+
+    @Test
+    fun `superseded reload reports skipped token for the old network`() =
+        runTest {
+            val wifiNetwork = mockk<Network>()
+            val cellularNetwork = mockk<Network>()
+            val wifiCaps = wifiCaps()
+            val cellularCaps = cellularCaps()
+            val wifiToken = networkToken(wifiNetwork)
+            val cellularToken = networkToken(cellularNetwork)
+            every { connectivityManager.getActiveNetwork() } returns wifiNetwork
+            every { connectivityManager.getNetworkCapabilities(wifiNetwork) } returns wifiCaps
+            every { connectivityManager.registerDefaultNetworkCallback(capture(callbackSlot)) } just Runs
+            every { interfaceRepository.enabledInterfaces } returns flowOf(sampleConfigs())
+            coEvery {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == wifiToken },
+                )
+            } coAnswers { awaitCancellation() }
+
+            observer.start(testScope.backgroundScope)
+            callbackSlot.captured.onAvailable(wifiNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(wifiNetwork, wifiCaps)
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == wifiToken },
+                )
+            }
+
+            callbackSlot.captured.onAvailable(cellularNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(cellularNetwork, cellularCaps)
+            advanceUntilIdle()
+
+            assertEquals(CurrentTransport.CELLULAR, observer.currentTransport.value)
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.notifyInterfaceReloadSkipped(wifiToken)
+            }
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == cellularToken },
+                )
             }
         }
 
@@ -315,7 +425,7 @@ class InterfaceTransportObserverTest {
             advanceUntilIdle()
 
             coVerify(timeout = 5_000, atLeast = 1) {
-                transportAdmin.reloadInterfaces(any())
+                transportAdmin.reloadInterfacesForNetwork(any(), any())
             }
         }
 

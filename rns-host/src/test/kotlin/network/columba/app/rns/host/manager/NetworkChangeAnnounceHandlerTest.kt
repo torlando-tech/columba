@@ -37,12 +37,13 @@ class NetworkChangeAnnounceHandlerTest {
     private lateinit var networkStatus: MutableStateFlow<NetworkStatus>
 
     private val timestamp = 1_700_000_000_000L
+    private val networkToken = "network-token-test"
+    private val otherNetworkToken = "other-network-token"
     private val oldIdentityHash = "11111111111111111111111111111111"
     private val newIdentityHash = "22222222222222222222222222222222"
     private val announcedNames = mutableListOf<String>()
     private val recordedTimestamps = mutableListOf<Long>()
     private val savedTimestamps = mutableListOf<Long>()
-    private var currentNow = timestamp
     private var runningIdentityHashHex = oldIdentityHash
 
     @Before
@@ -56,7 +57,6 @@ class NetworkChangeAnnounceHandlerTest {
         announcedNames.clear()
         recordedTimestamps.clear()
         savedTimestamps.clear()
-        currentNow = timestamp
         runningIdentityHashHex = oldIdentityHash
 
         every { rnsBackend.core } returns rnsCore
@@ -85,7 +85,6 @@ class NetworkChangeAnnounceHandlerTest {
     private fun handler(
         scope: CoroutineScope,
         coordinator: InterfaceReloadCoordinator = completedReloadCoordinator(),
-        clock: () -> Long = { timestamp },
     ): NetworkChangeAnnounceHandler =
         NetworkChangeAnnounceHandler(
             rnsBackend = rnsBackend,
@@ -93,13 +92,16 @@ class NetworkChangeAnnounceHandlerTest {
             settingsAccessor = settingsAccessor,
             interfaceReloadCoordinator = coordinator,
             scope = scope,
-            clock = clock,
+            clock = { timestamp },
         )
 
-    private fun completedReloadCoordinator(): InterfaceReloadCoordinator =
-        InterfaceReloadCoordinator(clock = { timestamp }).also {
-            it.onReloadStarted()
-            it.onReloadFinished()
+    private fun completedReloadCoordinator(
+        token: String = networkToken,
+    ): InterfaceReloadCoordinator =
+        InterfaceReloadCoordinator().also {
+            it.onClientBound()
+            it.onReloadStarted(token)
+            it.onReloadFinished(token)
         }
 
     private fun backendIdentity(identityHashHex: String): Identity =
@@ -129,7 +131,7 @@ class NetworkChangeAnnounceHandlerTest {
             networkStatus.value = NetworkStatus.INITIALIZING
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(emptyList<String>(), announcedNames)
@@ -144,7 +146,7 @@ class NetworkChangeAnnounceHandlerTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Fresh Name"), announcedNames)
@@ -159,7 +161,7 @@ class NetworkChangeAnnounceHandlerTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("   ")
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Anonymous Peer"), announcedNames)
@@ -173,7 +175,7 @@ class NetworkChangeAnnounceHandlerTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns null
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Anonymous Peer"), announcedNames)
@@ -187,7 +189,7 @@ class NetworkChangeAnnounceHandlerTest {
             coEvery { rnsLxmf.getLxmfIdentity() } returns Result.failure(IOException("unavailable"))
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Anonymous Peer"), announcedNames)
@@ -205,10 +207,10 @@ class NetworkChangeAnnounceHandlerTest {
             }
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
             currentName = "Renamed"
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("First Name", "Renamed"), announcedNames)
@@ -228,7 +230,7 @@ class NetworkChangeAnnounceHandlerTest {
                 identity("New Persona", newIdentityHash)
 
             val handler = handler(this)
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Old Name"), announcedNames)
@@ -245,10 +247,10 @@ class NetworkChangeAnnounceHandlerTest {
                 identity("New Persona", newIdentityHash)
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
             runningIdentityHashHex = newIdentityHash
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Old Name", "New Persona"), announcedNames)
@@ -257,41 +259,19 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
-    fun reloadStartedAfterNetworkChange_announcesOnlyAfterReloadCompletes() =
+    fun reloadStartedBeforeServiceCallback_waitsForItsCompletion() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
-            val coordinator = InterfaceReloadCoordinator(clock = { currentNow })
-            val handler = handler(this, coordinator = coordinator, clock = { currentNow })
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(networkToken)
+            val handler = handler(this, coordinator = coordinator)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             runCurrent()
-            assertTrue("Announce must wait for the transport reload to start", announcedNames.isEmpty())
+            assertTrue("Announce must wait for the in-flight observer reload", announcedNames.isEmpty())
 
-            currentNow = timestamp + 100
-            coordinator.onReloadStarted()
-            runCurrent()
-            assertTrue("Announce must wait for the reload to finish", announcedNames.isEmpty())
-
-            currentNow = timestamp + 300
-            coordinator.onReloadFinished()
-            advanceUntilIdle()
-
-            assertEquals(listOf("Fresh Name"), announcedNames)
-            assertEquals(listOf(timestamp + 300), recordedTimestamps)
-            assertEquals(listOf(timestamp + 300), savedTimestamps)
-        }
-
-    @Test
-    fun noReloadStarted_announcesAfterGraceWindow() =
-        runTest {
-            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
-            val coordinator = InterfaceReloadCoordinator(clock = { timestamp })
-            val handler = handler(this, coordinator = coordinator, clock = { timestamp })
-
-            handler.onNetworkChanged()
-            runCurrent()
-            assertTrue("Handler waits briefly for the transport observer reload", announcedNames.isEmpty())
-
+            coordinator.onReloadFinished(networkToken)
             advanceUntilIdle()
 
             assertEquals(listOf("Fresh Name"), announcedNames)
@@ -300,23 +280,125 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
-    fun reloadCompletedBeforeNetworkChange_doesNotCoverTheNewSwitch() =
+    fun reloadCompletedBeforeServiceCallback_announcesImmediately() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
-            val coordinator = InterfaceReloadCoordinator(clock = { currentNow })
-            coordinator.onReloadStarted()
-            coordinator.onReloadFinished()
-            currentNow = timestamp + 100
-            val handler = handler(this, coordinator = coordinator, clock = { currentNow })
+            val handler = handler(this)
 
-            handler.onNetworkChanged()
-            runCurrent()
-            assertTrue("Pre-change reload completion must not satisfy the new switch", announcedNames.isEmpty())
-
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Fresh Name"), announcedNames)
-            assertEquals(listOf(timestamp + 100), recordedTimestamps)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun unrelatedTokenReload_doesNotReleaseWait() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(otherNetworkToken)
+            coordinator.onReloadFinished(otherNetworkToken)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("A reload for another network must not satisfy this switch", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(networkToken)
+            coordinator.onReloadFinished(networkToken)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun `newerNetworkReloadCompletion_releasesStaleWaitingToken`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Stale token wait waits until newer reload completes", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(otherNetworkToken)
+            coordinator.onReloadFinished(otherNetworkToken)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun `noObserverReloadRequired_announcesImmediately`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun headlessServiceWithoutBoundClient_announcesWithoutReloadWait() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun observerReloadSkipped_releasesTokenWait() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Handler waits for observer reload or skip signal", announcedNames.isEmpty())
+
+            coordinator.onReloadSkipped(networkToken)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun clientUnboundWhileWaiting_releasesAndAnnounces() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Handler waits for observer reload while client bound", announcedNames.isEmpty())
+
+            coordinator.onClientUnbound()
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
         }
 
     @Test
@@ -329,7 +411,7 @@ class NetworkChangeAnnounceHandlerTest {
             }
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Fresh Name"), announcedNames)
@@ -347,7 +429,7 @@ class NetworkChangeAnnounceHandlerTest {
             }
             val handler = handler(this)
 
-            handler.onNetworkChanged()
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
             assertEquals(listOf("Fresh Name"), announcedNames)

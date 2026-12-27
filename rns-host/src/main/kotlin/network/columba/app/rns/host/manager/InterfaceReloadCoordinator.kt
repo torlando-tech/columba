@@ -6,44 +6,90 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Tracks interface reload requests made through the service's AIDL transport
- * admin so network-change announces can wait for the reload triggered by the
- * transport observer before broadcasting on possibly stale interfaces.
+ * Tracks interface reloads issued by the main-process transport observer (or
+ * reported as skipped on an observer error) keyed by the default-network token
+ * so a service-side announce can wait for the exact reload that belongs to that
+ * network transition.
  *
- * Timestamps use the same clock as [NetworkChangeAnnounceHandler] so a reload
- * that started before a network callback is not mistaken for that network's
- * reload. Failed or no-op reloads still finish and therefore do not suppress
- * a valid announce forever.
+ * The observer reads the same Android default-network Parcelable the service
+ * sees, so either process callback may observe the reload lifecycle first
+ * without losing the coordination:
+ * - a reload already in flight when the service handler starts still completes
+ *   and releases the handler;
+ * - a reload completed before the service callback already satisfies it;
+ * - a token-keyed reload cannot be confused with a UI-triggered reload or a
+ *   reload for a previous network;
+ * - a skip notification from an observer error, unchanged transport, or a
+ *   canceled reload releases the wait instead of suppressing the announce;
+ * - a newer reload/skip completion releases a stale token wait left by callbacks
+ *   that coalesced in the app process.
  */
 class InterfaceReloadCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    data class Snapshot(
+    data class Reload(
         val lastStartedAtMs: Long? = null,
         val lastCompletedAtMs: Long? = null,
         val inFlightCount: Int = 0,
+        val skipped: Boolean = false,
+    )
+
+    data class Snapshot(
+        val clientBound: Boolean = false,
+        val reloads: Map<String, Reload> = emptyMap(),
+        val completionSequence: Long = 0L,
     )
 
     private val _state = MutableStateFlow(Snapshot())
 
     val state: StateFlow<Snapshot> = _state.asStateFlow()
 
-    fun onReloadStarted() {
+    fun onClientBound() {
+        _state.update { it.copy(clientBound = true) }
+    }
+
+    fun onClientUnbound() {
+        _state.update { it.copy(clientBound = false) }
+    }
+
+    fun onReloadStarted(networkToken: String) {
         val startedAtMs = clock()
-        _state.update {
-            it.copy(
-                lastStartedAtMs = startedAtMs,
-                inFlightCount = it.inFlightCount + 1,
+        _state.update { snapshot ->
+            val prior = snapshot.reloads[networkToken] ?: Reload()
+            val updated =
+                prior.copy(
+                    lastStartedAtMs = startedAtMs,
+                    lastCompletedAtMs = null,
+                    inFlightCount = prior.inFlightCount + 1,
+                    skipped = false,
+                )
+            snapshot.copy(reloads = snapshot.reloads + (networkToken to updated))
+        }
+    }
+
+    fun onReloadFinished(networkToken: String) {
+        val completedAtMs = clock()
+        _state.update { snapshot ->
+            val prior = snapshot.reloads[networkToken] ?: Reload()
+            val updated =
+                prior.copy(
+                    lastCompletedAtMs = completedAtMs,
+                    inFlightCount = maxOf(0, prior.inFlightCount - 1),
+                    skipped = false,
+                )
+            snapshot.copy(
+                reloads = snapshot.reloads + (networkToken to updated),
+                completionSequence = snapshot.completionSequence + 1,
             )
         }
     }
 
-    fun onReloadFinished() {
-        val completedAtMs = clock()
-        _state.update {
-            it.copy(
-                lastCompletedAtMs = completedAtMs,
-                inFlightCount = maxOf(0, it.inFlightCount - 1),
+    fun onReloadSkipped(networkToken: String) {
+        _state.update { snapshot ->
+            val prior = snapshot.reloads[networkToken] ?: Reload()
+            snapshot.copy(
+                reloads = snapshot.reloads + (networkToken to prior.copy(skipped = true)),
+                completionSequence = snapshot.completionSequence + 1,
             )
         }
     }

@@ -38,7 +38,9 @@ object ServiceModule {
      *
      * @param context Service context
      * @param scope Coroutine scope for async operations
-     * @param onNetworkChanged Callback when network connectivity changes (for LXMF announce)
+     * @param onNetworkChanged Callback after a default-network switch's capabilities are
+     *   classified (network token + whether the transport class changed and the
+     *   main-process observer must reload interfaces before the LXMF announce)
      * @param onTransportChanged Callback when the active transport class transitions (for
      *   per-interface network restriction enforcement). Fires only when the transport
      *   bucket actually changes, not on every capabilities update.
@@ -47,7 +49,8 @@ object ServiceModule {
     fun createManagers(
         context: Context,
         scope: CoroutineScope,
-        onNetworkChanged: () -> Unit = {},
+        onNetworkChanged: (networkToken: String, requiresInterfaceReload: Boolean) -> Unit =
+            { _, _ -> },
         onTransportChanged: (CurrentTransport) -> Unit = {},
     ): ServiceManagers {
         val state = ServiceState()

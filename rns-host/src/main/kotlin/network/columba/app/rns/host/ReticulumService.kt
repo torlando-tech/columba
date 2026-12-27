@@ -138,11 +138,14 @@ class ReticulumService : Service() {
             ServiceModule.createManagers(
                 context = this,
                 scope = serviceScope,
-                onNetworkChanged = {
+                onNetworkChanged = { networkToken, requiresInterfaceReload ->
                     // ConnectivityManager invokes this on its callback thread; the
                     // handler launches off-thread work and returns immediately.
                     if (::networkChangeAnnounceHandler.isInitialized) {
-                        networkChangeAnnounceHandler.onNetworkChanged()
+                        networkChangeAnnounceHandler.onNetworkChanged(
+                            networkToken,
+                            requiresInterfaceReload,
+                        )
                     } else {
                         Log.d(TAG, "Skipping network change - announce handler not initialized")
                     }
@@ -581,7 +584,10 @@ class ReticulumService : Service() {
             throw IllegalStateException("Service not initialized")
         }
 
-        // Start as foreground when first client binds
+        // Start as foreground when first client binds. Mark the UI client bound
+        // before returning the binder so announce waits for the transport
+        // observer reload instead of treating the service as headless.
+        interfaceReloadCoordinator.onClientBound()
         managers.notificationManager.startForeground(this)
 
         // Return the cross-process AIDL stub. The UI process wraps this binder in
@@ -595,8 +601,9 @@ class ReticulumService : Service() {
             // Shared app cache (same UID as the UI process) for staging
             // out-of-band inbound fields blobs; see FieldsBlob / IRnsMessageCallback.
             cacheDir = cacheDir,
-            onInterfaceReloadStarted = { interfaceReloadCoordinator.onReloadStarted() },
-            onInterfaceReloadFinished = { interfaceReloadCoordinator.onReloadFinished() },
+            onInterfaceReloadStarted = { token -> interfaceReloadCoordinator.onReloadStarted(token) },
+            onInterfaceReloadFinished = { token -> interfaceReloadCoordinator.onReloadFinished(token) },
+            onInterfaceReloadSkipped = { token -> interfaceReloadCoordinator.onReloadSkipped(token) },
         ).also {
             aidlServer = it
         }
@@ -604,6 +611,9 @@ class ReticulumService : Service() {
 
     override fun onRebind(intent: Intent?) {
         Log.d(TAG, "Service rebound")
+        if (::interfaceReloadCoordinator.isInitialized) {
+            interfaceReloadCoordinator.onClientBound()
+        }
         if (::managers.isInitialized) {
             managers.notificationManager.startForeground(this)
         }
@@ -615,6 +625,9 @@ class ReticulumService : Service() {
         // CRITICAL: Reinforce foreground status when all clients disconnect.
         // This ensures the service stays protected even when no clients are bound.
         // The service should continue running in foreground to receive messages.
+        if (::interfaceReloadCoordinator.isInitialized) {
+            interfaceReloadCoordinator.onClientUnbound()
+        }
         if (::managers.isInitialized) {
             managers.notificationManager.startForeground(this)
             Log.d(TAG, "Reinforced foreground status after unbind")

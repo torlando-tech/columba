@@ -4,6 +4,7 @@ package network.columba.app.rns.host.manager
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.NetworkRestriction
@@ -87,3 +88,12 @@ fun currentTransportOf(context: Context): CurrentTransport {
         ?: return CurrentTransport.NONE
     return currentTransportOf(cm)
 }
+
+/**
+ * Stable token identifying one Android default-network callback across the
+ * service and app processes. Both processes receive Parcelable [Network]
+ * instances representing the same netId, so Android's network identifier stays
+ * consistent across processes and correlates an observer reload with the
+ * service's network-change announce callback.
+ */
+fun networkToken(network: Network): String = network.toString()

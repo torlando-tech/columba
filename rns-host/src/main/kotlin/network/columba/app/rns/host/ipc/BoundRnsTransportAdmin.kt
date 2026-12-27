@@ -42,6 +42,17 @@ internal class BoundRnsTransportAdmin(
         awaitBound().transportAdmin.reloadInterfaces(configs)
     }
 
+    override suspend fun reloadInterfacesForNetwork(
+        configs: List<InterfaceConfig>,
+        networkToken: String,
+    ) {
+        awaitBound().transportAdmin.reloadInterfacesForNetwork(configs, networkToken)
+    }
+
+    override suspend fun notifyInterfaceReloadSkipped(networkToken: String) {
+        awaitBound().transportAdmin.notifyInterfaceReloadSkipped(networkToken)
+    }
+
     override suspend fun setDiscoveryEnabled(enabled: Boolean) {
         awaitBound().transportAdmin.setDiscoveryEnabled(enabled)
     }

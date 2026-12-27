@@ -40,6 +40,27 @@ interface RnsTransportAdmin {
     /** Reload network interfaces from the given config without restarting Reticulum. */
     suspend fun reloadInterfaces(configs: List<InterfaceConfig>)
 
+    /**
+     * Reload interfaces on a default-network transition, tagging the reload with
+     * the Android default-network token so the service's announce handler can
+     * wait for the reload belonging to that exact network transition.
+     *
+     * Backends that do not need token correlation inherit the plain reload;
+     * the IPC proxy overrides this to reach the service's AIDL transport admin,
+     * and the service server records the token lifecycle for the announce handler.
+     */
+    suspend fun reloadInterfacesForNetwork(
+        configs: List<InterfaceConfig>,
+        networkToken: String,
+    ) = reloadInterfaces(configs)
+
+    /**
+     * Release the announce handler's wait when the main-process observer could
+     * not issue a reload for [networkToken] (for example, its config read failed).
+     * Backends without an observer coordination layer no-op.
+     */
+    suspend fun notifyInterfaceReloadSkipped(networkToken: String) {}
+
     /** Enable or disable interface discovery without restarting. */
     suspend fun setDiscoveryEnabled(enabled: Boolean)
 

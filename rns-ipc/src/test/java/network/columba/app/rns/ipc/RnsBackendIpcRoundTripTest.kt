@@ -273,20 +273,37 @@ class RnsBackendIpcRoundTripTest {
     }
 
     @Test
-    fun `reloadInterfaces reports start and finish callbacks around backend reload`() = runTest {
+    fun `reloadInterfacesForNetwork reports token start and finish callbacks around backend reload`() =
+        runTest {
+            val token = "network-token-ipc"
+            val events = mutableListOf<String>()
+            val (client, _) =
+                buildClientAndServer(
+                    onReloadStarted = { events.add("start:$it") },
+                    onReloadFinished = { events.add("finish:$it") },
+                    onReloadSkipped = { events.add("skipped:$it") },
+                )
+            advanceUntilIdle()
+
+            client.transportAdmin.reloadInterfacesForNetwork(emptyList(), token)
+            advanceUntilIdle()
+
+            assertEquals(1, fake.transportAdminFake.reloadCalls)
+            assertEquals(listOf("start:$token", "finish:$token"), events)
+        }
+
+    @Test
+    fun `notifyInterfaceReloadSkipped round-trips the skipped network token`() = runTest {
+        val token = "network-token-skipped"
         val events = mutableListOf<String>()
         val (client, _) =
-            buildClientAndServer(
-                onReloadStarted = { events.add("start") },
-                onReloadFinished = { events.add("finish") },
-            )
+            buildClientAndServer(onReloadSkipped = { events.add("skipped:$it") })
         advanceUntilIdle()
 
-        client.transportAdmin.reloadInterfaces(emptyList())
+        client.transportAdmin.notifyInterfaceReloadSkipped(token)
         advanceUntilIdle()
 
-        assertEquals(1, fake.transportAdminFake.reloadCalls)
-        assertEquals(listOf("start", "finish"), events)
+        assertEquals(listOf("skipped:$token"), events)
     }
 
     @Test
@@ -642,8 +659,9 @@ class RnsBackendIpcRoundTripTest {
     }
 
     private suspend fun TestScope.buildClientAndServer(
-        onReloadStarted: () -> Unit = {},
-        onReloadFinished: () -> Unit = {},
+        onReloadStarted: (String) -> Unit = {},
+        onReloadFinished: (String) -> Unit = {},
+        onReloadSkipped: (String) -> Unit = {},
     ): Pair<RnsBackend, RnsBackendServer> {
         // Single shared scheduler so advanceUntilIdle() drains both halves of
         // the round trip. Separate jobs so we can cancel scopes independently
@@ -659,6 +677,7 @@ class RnsBackendIpcRoundTripTest {
                 attachmentCacheDir,
                 onReloadStarted,
                 onReloadFinished,
+                onReloadSkipped,
             )
         val client = RnsBackendClient(clientScope, attachmentCacheDir)
         client.connect(server)

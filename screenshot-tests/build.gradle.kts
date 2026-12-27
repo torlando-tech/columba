@@ -41,5 +41,8 @@ dependencies {
 
     // The shared :ui module carries the real app composables (ColumbaTheme,
     // MessageInputBar, ...), so screenshots render production code, not samples.
-    implementation(project(":ui"))
+    // Test-only scope: :ui's AAR declares core library desugaring, which this
+    // module does not enable; keeping :ui off the main classpath avoids
+    // coupling the screenshot AAR to that requirement.
+    testImplementation(project(":ui"))
 }

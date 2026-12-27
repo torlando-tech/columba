@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.update
  * - a canceled-reload skip invalidates only the attempt it names and never
  *   releases a wait or suppresses a later request, so a returning network must
  *   wait for its fresh reload attempt before announcing;
+ * - unfinished service reload attempt ids are tracked globally so the handler
+ *   does not announce while any older reload could still change interfaces;
  * - reloads for other tokens, including older late reloads, do not release a
  *   token wait; a newer service request cancels obsolete waits in the handler.
  */
@@ -41,6 +43,7 @@ class InterfaceReloadCoordinator(
     data class Snapshot(
         val clientBound: Boolean = false,
         val reloads: Map<String, Reload> = emptyMap(),
+        val inFlightReloadAttemptIds: Set<Long> = emptySet(),
     )
 
     private val _state = MutableStateFlow(Snapshot())
@@ -59,8 +62,9 @@ class InterfaceReloadCoordinator(
         val startedAtMs = clock()
         _state.update { snapshot ->
             val prior = snapshot.reloads[networkToken]
+            val inFlight = snapshot.inFlightReloadAttemptIds + attemptId
             if (prior != null && attemptId < prior.attemptId) {
-                snapshot
+                snapshot.copy(inFlightReloadAttemptIds = inFlight)
             } else {
                 val base =
                     if (prior != null && attemptId == prior.attemptId) prior else Reload(attemptId)
@@ -72,7 +76,10 @@ class InterfaceReloadCoordinator(
                         inFlight = true,
                         skipped = false,
                     )
-                snapshot.copy(reloads = snapshot.reloads + (networkToken to updated))
+                snapshot.copy(
+                    reloads = snapshot.reloads + (networkToken to updated),
+                    inFlightReloadAttemptIds = inFlight,
+                )
             }
         }
     }
@@ -81,8 +88,9 @@ class InterfaceReloadCoordinator(
         val completedAtMs = clock()
         _state.update { snapshot ->
             val prior = snapshot.reloads[networkToken]
+            val remaining = snapshot.inFlightReloadAttemptIds - attemptId
             if (prior != null && attemptId < prior.attemptId) {
-                snapshot
+                snapshot.copy(inFlightReloadAttemptIds = remaining)
             } else {
                 val base =
                     if (prior != null && attemptId == prior.attemptId) prior else Reload(attemptId)
@@ -93,7 +101,10 @@ class InterfaceReloadCoordinator(
                         inFlight = false,
                         skipped = false,
                     )
-                snapshot.copy(reloads = snapshot.reloads + (networkToken to updated))
+                snapshot.copy(
+                    reloads = snapshot.reloads + (networkToken to updated),
+                    inFlightReloadAttemptIds = remaining,
+                )
             }
         }
     }

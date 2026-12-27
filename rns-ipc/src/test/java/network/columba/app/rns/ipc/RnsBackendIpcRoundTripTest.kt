@@ -1,9 +1,11 @@
 package network.columba.app.rns.ipc
 
 import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -297,6 +299,130 @@ class RnsBackendIpcRoundTripTest {
 
             assertEquals(1, fake.transportAdminFake.reloadCalls)
             assertEquals(listOf("start:$token:$attemptId", "finish:$token:$attemptId"), events)
+        }
+
+    @Test
+    fun `newer network reload waits for older reload and applies interfaces last`() =
+        runTest {
+            val token = "network-token-order"
+            val oldConfig =
+                InterfaceConfig.TCPClient(
+                    name = "old",
+                    targetHost = "10.0.0.1",
+                    targetPort = 4242,
+                )
+            val newConfig =
+                InterfaceConfig.TCPClient(
+                    name = "new",
+                    targetHost = "10.0.0.2",
+                    targetPort = 4242,
+                )
+            val events = mutableListOf<String>()
+            val appliedNames = mutableListOf<String>()
+            val firstStarted = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            fake.transportAdminFake.reloadBehavior = { configs ->
+                val name = configs.single().name
+                appliedNames += name
+                if (name == "old") {
+                    firstStarted.complete(Unit)
+                    releaseFirst.await()
+                }
+            }
+            val (client, _) =
+                buildClientAndServer(
+                    onReloadStarted = { eventToken, id ->
+                        events.add("start:$eventToken:$id")
+                    },
+                    onReloadFinished = { eventToken, id ->
+                        events.add("finish:$eventToken:$id")
+                    },
+                    onReloadSkipped = { eventToken, id, canceled ->
+                        events.add("skip:$eventToken:$id:$canceled")
+                    },
+                )
+            advanceUntilIdle()
+
+            val first = async {
+                client.transportAdmin.reloadInterfacesForNetwork(listOf(oldConfig), token, 1L)
+            }
+            advanceUntilIdle()
+            assertTrue(firstStarted.isCompleted)
+
+            val second = async {
+                client.transportAdmin.reloadInterfacesForNetwork(listOf(newConfig), token, 2L)
+            }
+            advanceUntilIdle()
+            assertEquals("Newer reload must wait for the running older reload", listOf("old"), appliedNames)
+
+            releaseFirst.complete(Unit)
+            advanceUntilIdle()
+            first.await()
+            second.await()
+
+            assertEquals(listOf("old", "new"), appliedNames)
+            assertEquals(
+                listOf(
+                    "start:$token:1",
+                    "skip:$token:1:true",
+                    "finish:$token:1",
+                    "start:$token:2",
+                    "finish:$token:2",
+                ),
+                events,
+            )
+        }
+
+    @Test
+    fun `late older network reload attempt is dropped after newer attempt`() =
+        runTest {
+            val token = "network-token-stale"
+            val oldConfig =
+                InterfaceConfig.TCPClient(
+                    name = "old",
+                    targetHost = "10.0.0.1",
+                    targetPort = 4242,
+                )
+            val newConfig =
+                InterfaceConfig.TCPClient(
+                    name = "new",
+                    targetHost = "10.0.0.2",
+                    targetPort = 4242,
+                )
+            val events = mutableListOf<String>()
+            val appliedNames = mutableListOf<String>()
+            fake.transportAdminFake.reloadBehavior = { configs ->
+                appliedNames += configs.single().name
+            }
+            val (client, _) =
+                buildClientAndServer(
+                    onReloadStarted = { eventToken, id ->
+                        events.add("start:$eventToken:$id")
+                    },
+                    onReloadFinished = { eventToken, id ->
+                        events.add("finish:$eventToken:$id")
+                    },
+                    onReloadSkipped = { eventToken, id, canceled ->
+                        events.add("skip:$eventToken:$id:$canceled")
+                    },
+                )
+            advanceUntilIdle()
+
+            client.transportAdmin.reloadInterfacesForNetwork(listOf(newConfig), token, 2L)
+            advanceUntilIdle()
+            client.transportAdmin.reloadInterfacesForNetwork(listOf(oldConfig), token, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("new"), appliedNames)
+            assertEquals(1, fake.transportAdminFake.reloadCalls)
+            assertEquals(
+                listOf(
+                    "start:$token:2",
+                    "finish:$token:2",
+                    "skip:$token:1:true",
+                ),
+                events,
+            )
         }
 
     @Test
@@ -1037,6 +1163,7 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     var snapshotCalls = 0
     var debugInfoCalls = 0
     var reloadCalls = 0
+    var reloadBehavior: suspend (List<InterfaceConfig>) -> Unit = {}
     val rnodeAvailableState = MutableStateFlow(false)
     fun snapshotSubscriptions(): Int = interfaceSnapshots.subscriptionCount.value
 
@@ -1054,6 +1181,7 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     override fun setBatteryProfile(profile: network.columba.app.rns.api.model.BatteryProfile) {}
     override suspend fun reloadInterfaces(configs: List<InterfaceConfig>) {
         reloadCalls++
+        reloadBehavior(configs)
     }
     override suspend fun setDiscoveryEnabled(enabled: Boolean) {}
     override suspend fun setAutoconnectLimit(count: Int) {}

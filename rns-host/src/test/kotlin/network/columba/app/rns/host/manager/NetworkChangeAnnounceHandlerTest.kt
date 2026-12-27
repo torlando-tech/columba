@@ -455,11 +455,34 @@ class NetworkChangeAnnounceHandlerTest {
             handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             runCurrent()
             coordinator.onReloadStarted(networkToken, 1L)
+            coordinator.onReloadFinished(networkToken, 1L)
             coordinator.onReloadStarted(networkToken, 2L)
             // A same-token transport change cancels attempt 1 and starts attempt 2.
             // If the cancellation reaches the service late, it must not cancel 2.
             coordinator.onReloadSkipped(networkToken, 1L, canceled = true)
             coordinator.onReloadFinished(networkToken, 2L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun `olderServiceReloadStillInFlight_holdsLatestCompletion`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(networkToken, 1L)
+            coordinator.onReloadStarted(networkToken, 2L)
+            coordinator.onReloadFinished(networkToken, 2L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            advanceUntilIdle()
+            assertTrue("Older unfinished service reload must hold announce", announcedNames.isEmpty())
+
+            coordinator.onReloadFinished(networkToken, 1L)
             advanceUntilIdle()
 
             assertEquals(listOf("Fresh Name"), announcedNames)

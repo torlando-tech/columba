@@ -410,8 +410,8 @@ class InterfaceTransportObserverTest {
                 every { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } returns false
             }
             val token = networkToken(defaultNetwork)
-            val reloadAttemptIds = mutableListOf<Long>()
-            val skipAttemptIds = mutableListOf<Long>()
+            val reloadAttemptIds = java.util.Collections.synchronizedList(mutableListOf<Long>())
+            val skipAttemptIds = java.util.Collections.synchronizedList(mutableListOf<Long>())
             val attemptIdSlot = slot<Long>()
             val skipAttemptIdSlot = slot<Long>()
             every { connectivityManager.getActiveNetwork() } returns defaultNetwork
@@ -440,6 +440,12 @@ class InterfaceTransportObserverTest {
             // A capabilities-only transport change keeps the same Network token.
             callbackSlot.captured.onCapabilitiesChanged(defaultNetwork, unsupportedCaps)
             advanceUntilIdle()
+            coVerify(timeout = 5_000, exactly = 2) {
+                transportAdmin.reloadInterfacesForNetwork(any(), token, any())
+            }
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.notifyInterfaceReloadSkipped(token, any(), true)
+            }
 
             assertEquals(CurrentTransport.UNKNOWN, observer.currentTransport.value)
             assertEquals(2, reloadAttemptIds.size)

@@ -32,10 +32,12 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  *    transport filter did not change, there is no observer reload to wait for.
  *    A newer service request cancels an obsolete wait; reloads for other tokens,
  *    including older late reloads, do not release it. A skip from an error or
- *    unchanged transport releases the wait and announces. A canceled-reload
- *    skip invalidates only the attempt id it names; events for an older attempt
- *    than the token's latest are ignored, so a late cancellation cannot cancel
- *    its replacement and a returning network must wait for its fresh reload;
+ *    unchanged transport releases the wait and announces, but only after all
+ *    unfinished service reload attempts finish so interfaces are stable. A
+ *    canceled-reload skip invalidates only the attempt id it names; events for
+ *    an older attempt than the token's latest are ignored, so a late
+ *    cancellation cannot cancel its replacement and a returning network must
+ *    wait for its fresh reload;
  * 3. resolves a fresh display name for the running backend's LXMF identity
  *    (not the mutable active row, which can already point at the next identity
  *    during an identity switch), falling back to "Anonymous Peer" when
@@ -144,7 +146,8 @@ class NetworkChangeAnnounceHandler(
             .first { (snapshot, latestId) ->
                 !snapshot.clientBound ||
                     latestId != requestId ||
-                    snapshot.hasCurrentReloadOutcome(networkToken)
+                    (snapshot.hasCurrentReloadOutcome(networkToken) &&
+                        snapshot.inFlightReloadAttemptIds.isEmpty())
             }
     }
 

@@ -1,7 +1,10 @@
 package network.columba.app.rns.ipc.server
 
 import android.os.Bundle
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.BatteryProfile
 import network.columba.app.rns.api.model.InterfaceConfig
@@ -24,6 +27,13 @@ internal class ServerRnsTransportAdmin(
     private val onReloadFinished: (String, Long) -> Unit = { _, _ -> },
     private val onReloadSkipped: (String, Long, Boolean) -> Unit = { _, _, _ -> },
 ) : IRnsTransportAdmin.Stub() {
+    // Network-transition reloads share one backend stack: serialize their
+    // execution so the newest observer attempt applies interfaces last, and
+    // drop or cancel older attempts once a newer attempt id is known.
+    // Skips also advance the latest attempt id so a still-running older reload
+    // finishes as superseded rather than changing interfaces after a skip.
+    private val networkReloadMutex = Mutex()
+    private val latestNetworkReloadAttemptId = AtomicLong(Long.MIN_VALUE)
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
         scope = scope,
         upstream = { impl.interfaceStatusChanged },
@@ -59,13 +69,31 @@ internal class ServerRnsTransportAdmin(
         networkToken: String,
         reloadAttemptId: Long,
         cb: IRnsResultCallback,
-    ) = dispatch(cb, scope) {
-        onReloadStarted(networkToken, reloadAttemptId)
-        try {
-            impl.reloadInterfaces(configs)
-            Bundle.EMPTY
-        } finally {
-            onReloadFinished(networkToken, reloadAttemptId)
+    ) {
+        latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
+        dispatch(cb, scope) {
+            if (reloadAttemptId < latestNetworkReloadAttemptId.get()) {
+                onReloadSkipped(networkToken, reloadAttemptId, true)
+                Bundle.EMPTY
+            } else {
+                networkReloadMutex.withLock {
+                    if (reloadAttemptId < latestNetworkReloadAttemptId.get()) {
+                        onReloadSkipped(networkToken, reloadAttemptId, true)
+                        Bundle.EMPTY
+                    } else {
+                        onReloadStarted(networkToken, reloadAttemptId)
+                        try {
+                            impl.reloadInterfaces(configs)
+                            Bundle.EMPTY
+                        } finally {
+                            if (reloadAttemptId < latestNetworkReloadAttemptId.get()) {
+                                onReloadSkipped(networkToken, reloadAttemptId, true)
+                            }
+                            onReloadFinished(networkToken, reloadAttemptId)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -74,6 +102,7 @@ internal class ServerRnsTransportAdmin(
         reloadAttemptId: Long,
         canceled: Boolean,
     ) {
+        latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
         onReloadSkipped(networkToken, reloadAttemptId, canceled)
     }
 

@@ -417,6 +417,34 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
+    fun `returningNetworkAfterCanceledSkip_waitsForFreshReloadAndAnnounces`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(networkToken)
+            coordinator.onReloadFinished(networkToken)
+            // Leaving for another network marks the old visit's token canceled.
+            coordinator.onReloadSkipped(networkToken, canceled = true)
+            coordinator.onReloadStarted(otherNetworkToken)
+            coordinator.onReloadFinished(otherNetworkToken)
+            val handler = handler(this, coordinator = coordinator)
+
+            // Returning to the same network before its fresh reload reaches the
+            // service must wait instead of trusting the old canceled record.
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            advanceUntilIdle()
+            assertTrue("Returning network waits for a fresh reload", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(networkToken)
+            coordinator.onReloadFinished(networkToken)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
     fun `noObserverReloadRequired_announcesImmediately`() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")

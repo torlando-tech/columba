@@ -21,9 +21,10 @@ import kotlinx.coroutines.flow.update
  *   reload for a previous network;
  * - a skip notification from an observer error or unchanged transport releases
  *   the wait so the announce proceeds;
- * - a canceled-reload skip releases the wait but marks the token canceled so
- *   the handler suppresses the obsolete announce instead of announcing the
- *   superseded transport;
+ * - a canceled-reload skip invalidates that token's old reload attempt until a
+ *   fresh reload starts or a normal skip arrives; it never releases a wait or
+ *   suppresses a later request, so a returning network must wait for its fresh
+ *   reload before announcing;
  * - reloads for other tokens, including older late reloads, do not release a
  *   token wait; a newer service switch cancels obsolete waits in the handler.
  */

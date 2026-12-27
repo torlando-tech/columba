@@ -1,6 +1,7 @@
 package network.columba.app.rns.host.manager
 
 import android.util.Log
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
@@ -29,10 +30,12 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  *    `InterfaceTransportObserver` reload keyed by this network token to complete
  *    before announcing. When no AIDL client is bound (headless service) or the
  *    transport filter did not change, there is no observer reload to wait for.
- *    A newer service switch cancels an obsolete token wait; reloads for other
- *    tokens, including older late reloads, do not release it. A skip from an
- *    error or unchanged transport releases the wait and announces, while a
- *    canceled-reload skip releases the wait and suppresses the obsolete token;
+ *    A newer service request cancels an obsolete wait; reloads for other tokens,
+ *    including older late reloads, do not release it. A skip from an error or
+ *    unchanged transport releases the wait and announces. A canceled-reload
+ *    skip invalidates that token's old reload attempt until a fresh reload
+ *    starts, so neither an obsolete wait nor a returning-network request can
+ *    announce before the new reload lands;
  * 3. resolves a fresh display name for the running backend's LXMF identity
  *    (not the mutable active row, which can already point at the next identity
  *    during an identity switch), falling back to "Anonymous Peer" when
@@ -56,7 +59,8 @@ class NetworkChangeAnnounceHandler(
     }
 
     private val announceMutex = Mutex()
-    private val latestNetworkToken = MutableStateFlow<String?>(null)
+    private val requestCounter = AtomicLong(0)
+    private val latestRequestId = MutableStateFlow(0L)
 
     /**
      * Entry point for the service's network-change callback. Returns immediately;
@@ -64,13 +68,15 @@ class NetworkChangeAnnounceHandler(
      * callback thread.
      */
     fun onNetworkChanged(networkToken: String, requiresInterfaceReload: Boolean) {
-        latestNetworkToken.value = networkToken
-        scope.launch { announce(networkToken, requiresInterfaceReload) }
+        val requestId = requestCounter.incrementAndGet()
+        latestRequestId.value = requestId
+        scope.launch { announce(networkToken, requiresInterfaceReload, requestId) }
     }
 
     internal suspend fun announce(
         networkToken: String,
         requiresInterfaceReload: Boolean = true,
+        requestId: Long = latestRequestId.value,
     ) {
         announceMutex.withLock {
             if (rnsBackend.core.networkStatus.value !is NetworkStatus.READY) {
@@ -78,8 +84,12 @@ class NetworkChangeAnnounceHandler(
                 return
             }
 
-            awaitInterfaceReloadForNetwork(networkToken, requiresInterfaceReload)
-            val supersededReason = supersededLogReason(networkToken)
+            awaitInterfaceReloadForNetwork(
+                networkToken,
+                requiresInterfaceReload,
+                requestId,
+            )
+            val supersededReason = supersededLogReason(requestId)
             if (supersededReason != null) {
                 Log.d(TAG, "Skipping network-change announce: $supersededReason")
                 return
@@ -121,6 +131,7 @@ class NetworkChangeAnnounceHandler(
     private suspend fun awaitInterfaceReloadForNetwork(
         networkToken: String,
         requiresInterfaceReload: Boolean,
+        requestId: Long,
     ) {
         if (!requiresInterfaceReload) return
         val state = interfaceReloadCoordinator.state
@@ -129,11 +140,11 @@ class NetworkChangeAnnounceHandler(
             Log.d(TAG, "No bound UI client; skipping observer reload wait")
             return
         }
-        combine(state, latestNetworkToken) { snapshot, latest -> snapshot to latest }
-            .first { (snapshot, latest) ->
+        combine(state, latestRequestId) { snapshot, latestId -> snapshot to latestId }
+            .first { (snapshot, latestId) ->
                 !snapshot.clientBound ||
-                    latest != networkToken ||
-                    snapshot.hasCompletedReloadFor(networkToken)
+                    latestId != requestId ||
+                    snapshot.hasCurrentReloadOutcome(networkToken)
             }
     }
 
@@ -189,24 +200,17 @@ class NetworkChangeAnnounceHandler(
         return identity?.displayName?.takeIf { it.isNotBlank() } ?: ANONYMOUS_FALLBACK
     }
 
-    private fun InterfaceReloadCoordinator.Snapshot.hasCompletedReloadFor(
+    private fun InterfaceReloadCoordinator.Snapshot.hasCurrentReloadOutcome(
         networkToken: String,
     ): Boolean {
         val reload = reloads[networkToken] ?: return false
+        if (reload.canceledSkip) return false
         return reload.skipped ||
             (reload.lastCompletedAtMs != null && reload.inFlightCount == 0)
     }
 
-    private fun InterfaceReloadCoordinator.Snapshot.hasCanceledSkipFor(
-        networkToken: String,
-    ): Boolean = reloads[networkToken]?.canceledSkip == true
-
-    private fun supersededLogReason(networkToken: String): String? {
-        if (interfaceReloadCoordinator.state.value.hasCanceledSkipFor(networkToken)) {
-            return "reload was superseded"
-        }
-        val latest = latestNetworkToken.value
-        if (latest != null && latest != networkToken) return "superseded by newer switch"
+    private fun supersededLogReason(requestId: Long): String? {
+        if (latestRequestId.value != requestId) return "superseded by newer switch"
         return null
     }
 }

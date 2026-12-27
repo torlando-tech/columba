@@ -196,7 +196,7 @@ class InterfaceTransportObserver
             // never reached the AIDL call.
             val previousToken = activeReloadToken
             reloadJob?.cancel()
-            if (previousToken != null && previousToken != networkToken) {
+            if (previousToken != null) {
                 launchSkipNotification(scope, previousToken, canceled = true)
             }
             activeReloadToken = networkToken

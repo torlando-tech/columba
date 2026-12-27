@@ -39,7 +39,7 @@ dependencies {
     // Testing
     testImplementation(libs.junit)
 
-    // Note: To test actual app composables, extract them to a shared UI module
-    // that both :app and :screenshot-tests can depend on.
-    // For now, this module demonstrates the Paparazzi setup with sample composables.
+    // The shared :ui module carries the real app composables (ColumbaTheme,
+    // MessageInputBar, ...), so screenshots render production code, not samples.
+    implementation(project(":ui"))
 }

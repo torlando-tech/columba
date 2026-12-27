@@ -293,7 +293,7 @@ class ServicePersistenceManager(
         for (delayMs in ANNOUNCE_RETRY_DELAYS_MS) {
             if (attempt.outcome != AnnouncePersistOutcome.STORAGE_FAILURE || !attempt.retryable) break
             currentCoroutineContext().ensureActive()
-            delay(delayMs)
+            delay(delayMs.coerceAtLeast(1L))
             currentCoroutineContext().ensureActive()
             attempt = persistAnnounceAttempt(input)
         }

@@ -34,7 +34,7 @@ internal class AcceptedCallCleanupRetrier(
         var result = cleanup()
         var attempts = 1
         while (result.isFailure && isOwned(callAttemptId) && attempts < retryAttempts) {
-            delay(retryDelayMillis)
+            delay(retryDelayMillis.coerceAtLeast(1L))
             result = cleanup()
             attempts++
         }
@@ -71,7 +71,7 @@ internal class AcceptedCallCleanupRetrier(
                 scope.launch(dispatcher, start = CoroutineStart.LAZY) {
                     var result: Result<Unit>
                     do {
-                        delay(retryDelayMillis)
+                        delay(retryDelayMillis.coerceAtLeast(1L))
                         result = cleanup()
                     } while (result.isFailure && isOwned(expected.callAttemptId))
                     if (result.isSuccess) release(expected.callAttemptId)

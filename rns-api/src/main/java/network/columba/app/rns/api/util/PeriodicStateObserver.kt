@@ -52,7 +52,7 @@ class PeriodicStateObserver<T>(
                 } else {
                     _state.value = idleValue
                 }
-                delay(pollIntervalMs)
+                delay(pollIntervalMs.coerceAtLeast(1L))
             }
         }
     }

@@ -186,7 +186,7 @@ class BleScanner(
                     scope.launch {
                         while (isActive) {
                             performScan(minRssi)
-                            delay(currentScanInterval)
+                            delay(currentScanInterval.coerceAtLeast(1L))
                             adjustScanInterval()
                         }
                     }
@@ -288,7 +288,7 @@ class BleScanner(
                 )
 
                 // Scan for fixed duration
-                delay(scanDurationMs)
+                delay(scanDurationMs.coerceAtLeast(1L))
 
                 // Stop scan
                 scanner.stopScan(scanCallback)

@@ -422,7 +422,7 @@ class PropagationNodeManager
                 if (attempt < maxRetries) {
                     val delayMs = baseDelayMs * attempt
                     Log.w(TAG, "Failed to sync relay to Python (attempt $attempt/$maxRetries): $error. Retrying in ${delayMs}ms...")
-                    kotlinx.coroutines.delay(delayMs)
+                    kotlinx.coroutines.delay(delayMs.coerceAtLeast(baseDelayMs))
                 } else {
                     Log.e(TAG, "Failed to sync relay to Python after $maxRetries attempts: $error")
                 }
@@ -1456,7 +1456,7 @@ class PropagationNodeManager
 
                         // Get configurable interval from settings
                         val intervalSeconds = settingsRepository.getRetrievalIntervalSeconds()
-                        val intervalMs = intervalSeconds * 1000L
+                        val intervalMs = (intervalSeconds * 1000L).coerceAtLeast(1_000L)
                         kotlinx.coroutines.delay(intervalMs)
                     }
                 }

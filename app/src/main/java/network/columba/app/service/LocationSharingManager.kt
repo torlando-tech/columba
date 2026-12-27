@@ -1,20 +1,31 @@
 package network.columba.app.service
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.location.Location
 import android.location.LocationListener
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.Task
 import network.columba.app.data.db.dao.ReceivedLocationDao
 import network.columba.app.data.db.entity.ReceivedLocationEntity
+import network.columba.app.rns.api.model.IconAppearance
+import network.columba.app.rns.api.model.Identity
 import network.columba.app.rns.api.model.LocationTelemetry
 import network.columba.app.di.ApplicationScope
+import network.columba.app.domain.scheduling.ExpiryDeadlineWorker
+import network.columba.app.domain.scheduling.ExpiryScheduleState
+import network.columba.app.domain.scheduling.WALL_CLOCK_RECHECK_BOUND_MS
+import network.columba.app.domain.scheduling.WakeupGate
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.RnsLxmf
 import network.columba.app.rns.api.RnsTelemetry
@@ -22,6 +33,7 @@ import network.columba.app.ui.model.SharingDuration
 import network.columba.app.util.LocationCompat
 import network.columba.app.domain.util.HexCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,10 +46,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.time.Clock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 
@@ -51,6 +67,7 @@ import kotlin.math.roundToInt
  * - Handle session expiration
  */
 @Singleton
+@Suppress("TooManyFunctions") // Owns sharing sessions, expiry scheduling, sending and receiving telemetry.
 class LocationSharingManager
     @Inject
     constructor(
@@ -61,13 +78,15 @@ class LocationSharingManager
         private val settingsRepository: SettingsRepository,
         private val identityRepository: network.columba.app.data.repository.IdentityRepository,
         @ApplicationScope private val scope: CoroutineScope,
+        private val timeProvider: Clock = Clock.systemUTC(),
     ) {
         companion object {
             private const val TAG = "LocationSharingManager"
             private const val LOCATION_UPDATE_INTERVAL_MS = 60_000L // 60 seconds
             private const val LOCATION_MIN_UPDATE_INTERVAL_MS = 30_000L // 30 seconds
-            private const val SESSION_CHECK_INTERVAL_MS = 30_000L // 30 seconds
             private const val CLEANUP_INTERVAL_MS = 5 * 60 * 1000L // 5 minutes
+            private const val CLEANUP_WALL_CLOCK_RECHECK_BOUND_MS = 60_000L
+            private const val SESSION_EXPIRY_ERROR_RETRY_MS = 5_000L
         }
 
         // Only initialize FusedLocationProviderClient when Google Play Services is available
@@ -88,25 +107,41 @@ class LocationSharingManager
         private val _sharingEvents = MutableSharedFlow<SharingEvent>(extraBufferCapacity = 10)
         val sharingEvents: SharedFlow<SharingEvent> = _sharingEvents.asSharedFlow()
 
-        // Location update job
+        // Session mutations are serialized with tracking and expiry reconciliation so
+        // expiry never writes a stale list over a concurrent stop/add.
+        private val sessionStateLock = Any()
+        private var nextSessionExpiryOwner = 0L
+        private var activeSessionExpiryOwner = 0L
+
+        // Location update ownership guards stale cancellation cleanup from touching a replacement.
+        private val locationRegistrationLock = Any()
+        private var nextLocationRegistrationOwner = 0L
+        private var activeLocationRegistrationOwner = 0L
         private var locationUpdateJob: Job? = null
-        private var sessionCheckJob: Job? = null
+        private var sessionExpiryJob: Job? = null
         private var maintenanceJob: Job? = null
         private var lastLocation: Location? = null
-
-        // Platform LocationManager listener (used when GMS is not available)
-        private var platformLocationListener: LocationListener? = null
-
-        // Location callback for GMS updates
-        private val locationCallback =
-            object : LocationCallback() {
-                override fun onLocationResult(result: LocationResult) {
-                    result.lastLocation?.let { location ->
-                        lastLocation = location
-                        sendLocationToRecipients(location)
-                    }
+        private val sessionWakeup = WakeupGate()
+        private val sessionExpiryWorker =
+            ExpiryDeadlineWorker(timeProvider, sessionWakeup, WALL_CLOCK_RECHECK_BOUND_MS)
+        private val maintenanceWakeup = WakeupGate()
+        private var nextCleanupAtMs = Long.MAX_VALUE
+        private var lastMaintenanceClockMs = Long.MIN_VALUE
+        private var wallClockReceiverRegistered = false
+        private val wallClockChangeReceiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(
+                    context: Context,
+                    intent: Intent,
+                ) {
+                    Log.d(TAG, "Device wake or wall clock changed (${intent.action}); re-evaluating session expiry")
+                    signalSessionClockChanged()
                 }
             }
+
+        // Registration handles owned by the active registration owner (used when GMS is not available).
+        private var gmsLocationCallback: LocationCallback? = null
+        private var platformLocationListener: LocationListener? = null
 
         // Master gate cache. `Settings → Location Sharing` is a hard
         // kill-switch — when OFF, [startSharing] refuses and outbound
@@ -123,6 +158,8 @@ class LocationSharingManager
 
             // Start periodic cleanup of expired locations
             startMaintenanceLoop()
+
+            registerWallClockReceiver()
 
             // Mirror the persisted master-gate flag into the cache. Default
             // starts permissive (true) so a brand-new install lets the user
@@ -157,7 +194,7 @@ class LocationSharingManager
                 return
             }
 
-            val startTime = System.currentTimeMillis()
+            val startTime = timeProvider.millis()
             val endTime = duration.calculateEndTime(startTime)
 
             val newSessions =
@@ -170,13 +207,14 @@ class LocationSharingManager
                     )
                 }
 
-            // Add to existing sessions (replacing any for same contacts)
-            val existingHashes = newSessions.map { it.destinationHash }.toSet()
-            val updated =
-                _activeSessions.value.filterNot { it.destinationHash in existingHashes } +
-                    newSessions
-            _activeSessions.value = updated
-            _isSharing.value = updated.isNotEmpty()
+            synchronized(sessionStateLock) {
+                // Add to existing sessions (replacing any for same contacts)
+                val existingHashes = newSessions.map { it.destinationHash }.toSet()
+                val updated =
+                    _activeSessions.value.filterNot { it.destinationHash in existingHashes } +
+                        newSessions
+                commitSessionsLocked(updated, reconcileExpiry = true)
+            }
 
             Log.d(TAG, "Started sharing with ${newSessions.size} contacts, duration=$duration")
 
@@ -193,16 +231,6 @@ class LocationSharingManager
                     Log.d(TAG, "Sending immediate location to new recipients (platform)")
                     sendLocationToRecipients(location)
                 }
-            }
-
-            // Start location updates if not already running
-            if (locationUpdateJob == null || locationUpdateJob?.isActive != true) {
-                startLocationUpdates()
-            }
-
-            // Start session expiration checker
-            if (sessionCheckJob == null || sessionCheckJob?.isActive != true) {
-                startSessionCheck()
             }
 
             scope.launch {
@@ -255,36 +283,30 @@ class LocationSharingManager
          * @param destinationHash The contact to stop sharing with, or null to stop all
          */
         fun stopSharing(destinationHash: String? = null) {
-            // Send cease messages BEFORE removing sessions
-            val sessionsToNotify =
-                if (destinationHash != null) {
-                    _activeSessions.value.filter { it.destinationHash == destinationHash }
-                } else {
-                    _activeSessions.value
+            synchronized(sessionStateLock) {
+                val current = _activeSessions.value
+                val toNotify =
+                    if (destinationHash != null) {
+                        current.filter { it.destinationHash == destinationHash }
+                    } else {
+                        current
+                    }
+
+                // Launch cease messages before committing the removal, as before.
+                toNotify.forEach { session ->
+                    sendCeaseMessage(session.destinationHash)
                 }
 
-            sessionsToNotify.forEach { session ->
-                sendCeaseMessage(session.destinationHash)
+                val updated =
+                    if (destinationHash != null) {
+                        current.filterNot { it.destinationHash == destinationHash }
+                    } else {
+                        emptyList()
+                    }
+                commitSessionsLocked(updated, reconcileExpiry = true)
             }
 
-            // Now remove the sessions
-            val updated =
-                if (destinationHash != null) {
-                    _activeSessions.value.filterNot { it.destinationHash == destinationHash }
-                } else {
-                    emptyList()
-                }
-
-            _activeSessions.value = updated
-            _isSharing.value = updated.isNotEmpty()
-
-            if (updated.isEmpty()) {
-                stopLocationUpdates()
-                sessionCheckJob?.cancel()
-                sessionCheckJob = null
-            }
-
-            Log.d(TAG, "Stopped sharing, remaining sessions: ${updated.size}")
+            Log.d(TAG, "Stopped sharing, remaining sessions: ${_activeSessions.value.size}")
 
             scope.launch {
                 _sharingEvents.emit(SharingEvent.Stopped(destinationHash))
@@ -316,7 +338,7 @@ class LocationSharingManager
                         lat = 0.0,
                         lng = 0.0,
                         acc = 0f,
-                        ts = System.currentTimeMillis(),
+                        ts = timeProvider.millis(),
                         expires = null,
                         cease = true,
                     )
@@ -335,80 +357,289 @@ class LocationSharingManager
             }
         }
 
-        @SuppressLint("MissingPermission")
-        private fun startLocationUpdates() {
-            locationUpdateJob =
-                scope.launch {
-                    try {
-                        if (useGms) {
-                            // Active location sharing implies the user wants
-                            // accuracy ("Precise" in the precision picker
-                            // means radius=0 and they expect a real GPS fix,
-                            // not a Wi-Fi/cell-tower-positioning fallback).
-                            // `PRIORITY_BALANCED_POWER_ACCURACY` was producing
-                            // 600m+ fixes indoors that drift kilometers
-                            // between colocated peers — the network-positioning
-                            // signal is too noisy for "share my location with
-                            // someone in the same room" to look right.
-                            // `PRIORITY_HIGH_ACCURACY` engages GPS, which is
-                            // the right power/accuracy trade for the lifetime
-                            // of an active share (foreground service is
-                            // already running, user is actively engaged).
-                            val locationRequest =
-                                LocationRequest
-                                    .Builder(
-                                        Priority.PRIORITY_HIGH_ACCURACY,
-                                        LOCATION_UPDATE_INTERVAL_MS,
-                                    ).apply {
-                                        setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
-                                    }.build()
-
-                            fusedLocationClient!!.requestLocationUpdates(
-                                locationRequest,
-                                locationCallback,
-                                context.mainLooper,
-                            )
-                        } else {
-                            platformLocationListener =
-                                LocationCompat.requestLocationUpdates(
-                                    context,
-                                    LOCATION_UPDATE_INTERVAL_MS,
-                                ) { location ->
-                                    lastLocation = location
-                                    sendLocationToRecipients(location)
-                                }
-                        }
-
-                        Log.d(TAG, "Location updates started")
-                    } catch (e: SecurityException) {
-                        Log.e(TAG, "Location permission not granted", e)
-                        _sharingEvents.emit(SharingEvent.Error("Location permission required"))
+        private fun createLocationCallback(): LocationCallback =
+            object : LocationCallback() {
+                override fun onLocationResult(result: LocationResult) {
+                    result.lastLocation?.let { location ->
+                        lastLocation = location
+                        sendLocationToRecipients(location)
                     }
                 }
+            }
+
+        private fun hasActiveLocationUpdates(): Boolean =
+            synchronized(locationRegistrationLock) { activeLocationRegistrationOwner != 0L }
+
+        private fun startLocationUpdates() {
+            synchronized(locationRegistrationLock) {
+                if (activeLocationRegistrationOwner != 0L) return
+                val owner = ++nextLocationRegistrationOwner
+                activeLocationRegistrationOwner = owner
+                val callback = if (useGms) createLocationCallback() else null
+                gmsLocationCallback = callback
+                locationUpdateJob =
+                    scope.launch {
+                        startLocationUpdatesForOwner(owner, callback)
+                    }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        private suspend fun startLocationUpdatesForOwner(
+            owner: Long,
+            callback: LocationCallback?,
+        ) {
+            try {
+                if (useGms) {
+                    // Active location sharing implies the user wants accuracy ("Precise" means radius=0).
+                    val locationRequest =
+                        LocationRequest
+                            .Builder(
+                                Priority.PRIORITY_HIGH_ACCURACY,
+                                LOCATION_UPDATE_INTERVAL_MS,
+                            ).apply {
+                                setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
+                            }.build()
+                    val gmsCallback = callback ?: return
+                    val task =
+                        fusedLocationClient!!.requestLocationUpdates(
+                            locationRequest,
+                            gmsCallback,
+                            context.mainLooper,
+                        )
+                    val outcome = awaitGmsRegistration(task, gmsCallback)
+                    if (outcome.isFailure) {
+                        reportLocationStartFailure(
+                            owner,
+                            outcome.exceptionOrNull() ?: IllegalStateException("Location update registration failed"),
+                        )
+                    } else if (!isCurrentLocationOwner(owner)) {
+                        fusedLocationClient!!.removeLocationUpdates(gmsCallback)
+                    } else {
+                        Log.d(TAG, "Location updates started")
+                    }
+                } else {
+                    val listener =
+                        LocationCompat.requestLocationUpdates(
+                            context,
+                            LOCATION_UPDATE_INTERVAL_MS,
+                        ) { location ->
+                            lastLocation = location
+                            sendLocationToRecipients(location)
+                        }
+                    if (claimPlatformLocationListener(owner, listener)) {
+                        Log.d(TAG, "Location updates started")
+                    } else {
+                        LocationCompat.removeLocationUpdates(context, listener)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportLocationStartFailure(owner, e)
+            }
+        }
+
+        private suspend fun awaitGmsRegistration(
+            task: Task<Void>,
+            callback: LocationCallback,
+        ): Result<Unit> =
+            suspendCancellableCoroutine { continuation ->
+                task.addOnCompleteListener { completed ->
+                    if (!continuation.isActive) {
+                        // Cancellation removed the callback before the async registration finished;
+                        // remove it again once the task completes so GPS cannot stay registered.
+                        if (completed.isSuccessful) {
+                            fusedLocationClient?.removeLocationUpdates(callback)
+                        }
+                        return@addOnCompleteListener
+                    }
+                    if (completed.isSuccessful) {
+                        continuation.resume(Result.success(Unit))
+                    } else {
+                        continuation.resume(
+                            Result.failure(
+                                completed.exception
+                                    ?: IllegalStateException("Location update registration failed"),
+                            ),
+                        )
+                    }
+                }
+            }
+
+        private fun isCurrentLocationOwner(owner: Long): Boolean =
+            synchronized(locationRegistrationLock) { activeLocationRegistrationOwner == owner }
+
+        private fun claimPlatformLocationListener(
+            owner: Long,
+            listener: LocationListener,
+        ): Boolean =
+            synchronized(locationRegistrationLock) {
+                if (activeLocationRegistrationOwner != owner) return@synchronized false
+                platformLocationListener = listener
+                true
+            }
+
+        private suspend fun reportLocationStartFailure(
+            owner: Long,
+            error: Throwable,
+        ) {
+            val wasCurrent =
+                synchronized(locationRegistrationLock) {
+                    if (activeLocationRegistrationOwner != owner) return@synchronized false
+                    activeLocationRegistrationOwner = 0L
+                    gmsLocationCallback = null
+                    platformLocationListener = null
+                    locationUpdateJob = null
+                    true
+                }
+            if (!wasCurrent) return
+            val permissionDenied = error is SecurityException
+            Log.e(
+                TAG,
+                if (permissionDenied) "Location permission not granted" else "Failed to start location updates",
+                error,
+            )
+            _sharingEvents.emit(
+                SharingEvent.Error(
+                    if (permissionDenied) "Location permission required" else "Unable to start location updates",
+                ),
+            )
         }
 
         private fun stopLocationUpdates() {
-            locationUpdateJob?.cancel()
-            locationUpdateJob = null
-            if (useGms) {
-                fusedLocationClient!!.removeLocationUpdates(locationCallback)
-            } else {
-                platformLocationListener?.let {
-                    LocationCompat.removeLocationUpdates(context, it)
-                    platformLocationListener = null
+            var callbackToRemove: LocationCallback? = null
+            var listenerToRemove: LocationListener? = null
+            val jobToCancel =
+                synchronized(locationRegistrationLock) {
+                    val wasActive = activeLocationRegistrationOwner != 0L
+                    activeLocationRegistrationOwner = 0L
+                    val job = locationUpdateJob
+                    locationUpdateJob = null
+                    if (useGms) {
+                        if (wasActive) callbackToRemove = gmsLocationCallback
+                        gmsLocationCallback = null
+                    } else {
+                        listenerToRemove = platformLocationListener
+                        platformLocationListener = null
+                    }
+                    job
                 }
-            }
+            jobToCancel?.cancel()
+            callbackToRemove?.let { fusedLocationClient?.removeLocationUpdates(it) }
+            listenerToRemove?.let { LocationCompat.removeLocationUpdates(context, it) }
             Log.d(TAG, "Location updates stopped")
         }
 
-        private fun startSessionCheck() {
-            sessionCheckJob =
+        private fun commitSessionsLocked(
+            updated: List<SharingSession>,
+            reconcileExpiry: Boolean,
+        ) {
+            _activeSessions.value = updated
+            _isSharing.value = updated.isNotEmpty()
+            if (reconcileExpiry) {
+                reconcileSessionExpiryLocked()
+            }
+            if (updated.isEmpty()) {
+                stopLocationUpdates()
+            } else if (!hasActiveLocationUpdates()) {
+                startLocationUpdates()
+            }
+        }
+
+        private fun reconcileSessionExpiry() {
+            synchronized(sessionStateLock) { reconcileSessionExpiryLocked() }
+        }
+
+        private fun reconcileSessionExpiryLocked() {
+            val hasFiniteSession = _activeSessions.value.any { it.endTime != null }
+            if (!hasFiniteSession) {
+                activeSessionExpiryOwner = 0L
+                sessionExpiryJob?.cancel()
+                sessionExpiryJob = null
+                return
+            }
+
+            if (activeSessionExpiryOwner != 0L && sessionExpiryJob?.isActive == true) {
+                sessionWakeup.signal()
+            } else {
+                startSessionExpiryWorkerLocked()
+            }
+        }
+
+        private fun startSessionExpiryWorkerLocked() {
+            val owner = ++nextSessionExpiryOwner
+            activeSessionExpiryOwner = owner
+            sessionExpiryJob =
                 scope.launch {
-                    while (isActive) {
-                        delay(SESSION_CHECK_INTERVAL_MS)
-                        checkExpiredSessions()
-                    }
+                    runSessionExpiryWorker(owner)
                 }
+        }
+
+        private suspend fun runSessionExpiryWorker(owner: Long) {
+            try {
+                sessionExpiryWorker.run(
+                    readState = {
+                        synchronized(sessionStateLock) {
+                            ExpiryScheduleState(
+                                earliestEndTimeMs = _activeSessions.value.mapNotNull { it.endTime }.minOrNull(),
+                                nowMs = 0L,
+                            )
+                        }
+                    },
+                    execute = {
+                        checkExpiredSessions(timeProvider.millis())
+                    },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Session expiry job crashed", e)
+                delay(SESSION_EXPIRY_ERROR_RETRY_MS)
+                finishSessionExpiryWorker(owner)
+                return
+            }
+
+            finishSessionExpiryWorker(owner)
+        }
+
+        private fun finishSessionExpiryWorker(owner: Long) {
+            synchronized(sessionStateLock) {
+                if (activeSessionExpiryOwner == owner) {
+                    activeSessionExpiryOwner = 0L
+                    sessionExpiryJob = null
+                    reconcileSessionExpiryLocked()
+                }
+            }
+        }
+
+        private fun registerWallClockReceiver() {
+            if (wallClockReceiverRegistered) return
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
+            try {
+                ContextCompat.registerReceiver(
+                    context,
+                    wallClockChangeReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                wallClockReceiverRegistered = true
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to register wall-clock change receiver", e)
+            }
+        }
+
+        @androidx.annotation.VisibleForTesting
+        internal fun signalSessionClockChanged() {
+            sessionWakeup.signal()
+            maintenanceWakeup.signal()
+            reconcileSessionExpiry()
         }
 
         /**
@@ -416,40 +647,63 @@ class LocationSharingManager
          * Runs every 5 minutes to remove locations that have expired past the grace period.
          */
         private fun startMaintenanceLoop() {
+            val initialNowMs = timeProvider.millis()
+            nextCleanupAtMs = initialNowMs + CLEANUP_INTERVAL_MS
+            lastMaintenanceClockMs = initialNowMs
             maintenanceJob =
                 scope.launch {
                     while (isActive) {
-                        delay(CLEANUP_INTERVAL_MS)
-                        cleanupExpiredLocations()
+                        val observedVersion = maintenanceWakeup.currentVersion
+                        val nowMs = timeProvider.millis()
+                        if (nowMs < lastMaintenanceClockMs) {
+                            nextCleanupAtMs = nowMs + CLEANUP_INTERVAL_MS
+                        }
+                        lastMaintenanceClockMs = nowMs
+                        val remainingMs = (nextCleanupAtMs - nowMs).coerceAtLeast(1L)
+                        val waitMs = minOf(remainingMs, CLEANUP_WALL_CLOCK_RECHECK_BOUND_MS)
+                        withTimeoutOrNull(waitMs) {
+                            maintenanceWakeup.awaitChangeAfter(observedVersion)
+                        }
+                        val afterWaitMs = timeProvider.millis()
+                        if (afterWaitMs < lastMaintenanceClockMs) {
+                            nextCleanupAtMs = afterWaitMs + CLEANUP_INTERVAL_MS
+                        }
+                        lastMaintenanceClockMs = afterWaitMs
+                        if (afterWaitMs >= nextCleanupAtMs) {
+                            cleanupExpiredLocations()
+                            nextCleanupAtMs = afterWaitMs + CLEANUP_INTERVAL_MS
+                        }
                     }
                 }
             Log.d(TAG, "Started maintenance loop for location cleanup")
         }
 
-        private suspend fun checkExpiredSessions() {
-            val now = System.currentTimeMillis()
-            val (expired, active) =
-                _activeSessions.value.partition { session ->
-                    val endTime = session.endTime
-                    endTime != null && endTime < now
+        private suspend fun checkExpiredSessions(nowMs: Long = timeProvider.millis()) {
+            val expired =
+                synchronized(sessionStateLock) {
+                    val (expired, active) =
+                        _activeSessions.value.partition { session ->
+                            val endTime = session.endTime
+                            endTime != null && endTime < nowMs
+                        }
+                    if (expired.isEmpty()) return@synchronized emptyList()
+                    commitSessionsLocked(active, reconcileExpiry = false)
+                    expired
                 }
 
             if (expired.isNotEmpty()) {
                 Log.d(TAG, "${expired.size} sessions expired")
-                _activeSessions.value = active
-                _isSharing.value = active.isNotEmpty()
-
-                if (active.isEmpty()) {
-                    stopLocationUpdates()
-                }
-
                 _sharingEvents.emit(SharingEvent.SessionsExpired(expired.size))
+                // Emit before reconciling so expiring the last session cannot cancel
+                // the worker before its event is delivered.
+                reconcileSessionExpiry()
             }
         }
 
         private fun sendLocationToRecipients(location: Location) {
-            val sessions = _activeSessions.value
-            if (sessions.isEmpty()) return
+            val originalSessions =
+                synchronized(sessionStateLock) { _activeSessions.value }
+            if (originalSessions.isEmpty()) return
 
             scope.launch {
                 // Get LXMF identity from the protocol
@@ -466,24 +720,19 @@ class LocationSharingManager
                     return@launch
                 }
 
-                // Find the first expired session end time among all sessions
-                val earliestExpiry = sessions.mapNotNull { it.endTime }.minOrNull()
-
                 // Get precision radius setting (0 = precise, >0 = coarsen to that radius)
                 val precisionRadius = settingsRepository.locationPrecisionRadiusFlow.first()
 
-                // Coarsen location if needed
-                val (finalLat, finalLng) = coarsenLocation(location.latitude, location.longitude, precisionRadius)
+                // Revalidate authorization after suspension before building/sending telemetry
+                if (!masterEnabled) {
+                    Log.d(TAG, "Skipping location send: Location Sharing master gate is OFF")
+                    return@launch
+                }
+                val revalidatedAtMs = timeProvider.millis()
+                checkExpiredSessions(revalidatedAtMs)
+                if (!masterEnabled) return@launch
 
-                val telemetry =
-                    LocationTelemetry(
-                        lat = finalLat,
-                        lng = finalLng,
-                        acc = if (precisionRadius > 0) precisionRadius.toFloat() else location.accuracy,
-                        ts = System.currentTimeMillis(),
-                        expires = earliestExpiry,
-                        approxRadius = precisionRadius,
-                    )
+                val (finalLat, finalLng) = coarsenLocation(location.latitude, location.longitude, precisionRadius)
 
                 // Get user's icon appearance for Sideband/MeshChat interoperability
                 val iconAppearance =
@@ -492,7 +741,7 @@ class LocationSharingManager
                         val fg = activeId.iconForegroundColor
                         val bg = activeId.iconBackgroundColor
                         if (name != null && fg != null && bg != null) {
-                            network.columba.app.rns.api.model.IconAppearance(
+                            IconAppearance(
                                 iconName = name,
                                 foregroundColor = fg,
                                 backgroundColor = bg,
@@ -502,11 +751,58 @@ class LocationSharingManager
                         }
                     }
 
-                // Send to each recipient
-                sessions.forEach { session ->
-                    try {
-                        val destHashBytes = HexCodec.decodeIgnoringSpaceColon(session.destinationHash)
+                // Send only to recipients captured when this location arrived, revalidating
+                // each exact session against current authorization before sending.
+                for (session in originalSessions) {
+                    if (!sendLocationToSession(session, location, finalLat, finalLng, precisionRadius, sourceIdentity, iconAppearance)) {
+                        return@launch
+                    }
+                }
+            }
+        }
 
+        private suspend fun sendLocationToSession(
+            session: SharingSession,
+            location: Location,
+            finalLat: Double,
+            finalLng: Double,
+            precisionRadius: Int,
+            sourceIdentity: Identity,
+            iconAppearance: IconAppearance?,
+        ): Boolean {
+            val nowMs = timeProvider.millis()
+            if (!masterEnabled) {
+                Log.d(TAG, "Stopping location send loop: Location Sharing master gate is OFF")
+                return false
+            }
+
+            val liveSessions = synchronized(sessionStateLock) { _activeSessions.value }
+            val liveSession = liveSessions.firstOrNull { it === session }
+            if (liveSession == null) {
+                Log.d(TAG, "Skipping location send: original session is no longer active")
+            } else {
+                val liveEndTime = liveSession.endTime
+                if (liveEndTime != null && liveEndTime < nowMs) {
+                    Log.d(TAG, "Skipping location send: session for ${session.destinationHash.take(16)} expired")
+                } else {
+                    val earliestExpiry =
+                        liveSessions
+                            .filter { live ->
+                                val endTime = live.endTime
+                                endTime == null || endTime >= nowMs
+                            }.mapNotNull { it.endTime }
+                            .minOrNull()
+                    val telemetry =
+                        LocationTelemetry(
+                            lat = finalLat,
+                            lng = finalLng,
+                            acc = if (precisionRadius > 0) precisionRadius.toFloat() else location.accuracy,
+                            ts = nowMs,
+                            expires = earliestExpiry,
+                            approxRadius = precisionRadius,
+                        )
+                    try {
+                        val destHashBytes = HexCodec.decodeIgnoringSpaceColon(liveSession.destinationHash)
                         val result =
                             rnsTelemetry.sendLocationTelemetry(
                                 destinationHash = destHashBytes,
@@ -514,18 +810,18 @@ class LocationSharingManager
                                 sourceIdentity = sourceIdentity,
                                 iconAppearance = iconAppearance,
                             )
-
                         result
                             .onSuccess {
-                                Log.d(TAG, "Location sent to ${session.destinationHash.take(16)} (approxRadius=$precisionRadius)")
+                                Log.d(TAG, "Location sent to ${liveSession.destinationHash.take(16)} (approxRadius=$precisionRadius)")
                             }.onFailure { e ->
-                                Log.e(TAG, "Failed to send location to ${session.destinationHash.take(16)}", e)
+                                Log.e(TAG, "Failed to send location to ${liveSession.destinationHash.take(16)}", e)
                             }
                     } catch (e: Exception) {
-                        Log.e(TAG, "Error sending location to ${session.destinationHash}", e)
+                        Log.e(TAG, "Error sending location to ${liveSession.destinationHash}", e)
                     }
                 }
             }
+            return true
         }
 
         /**

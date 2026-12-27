@@ -60,26 +60,26 @@ Node
     |  |-Node
     |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 24.0.dp), topEnd = CornerSize(size = 24.0.dp), bottomEnd = CornerSize(size = 24.0.dp), bottomStart = CornerSize(size = 24.0.dp))'
     |  |  |-Node
-    |  |    ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
-    |  |    EditableText = ''
-    |  |    FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  |  | ContentDataType = 'AndroidContentDataType(androidAutofillType=1)'
+    |  |  | EditableText = ''
+    |  |  | FillableData = 'androidx.compose.ui.autofill.AndroidFillableData@<id>'
+    |  |  | Focused = 'false'
+    |  |  | ImeAction = 'Default'
+    |  |  | InputText = ''
+    |  |  | InputTextSuggestionState = 'InputTextSuggestionState(isCommittedByInputMethodEditor=false'
+    |  |  | IsEditable = 'true'
+    |  |  | Text = '[Type a message...]'
+    |  |  | TextCompositionRange = 'null'
+    |  |  | TextSelectionRange = 'TextRange(0, 0)'
+    |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, MagnifierPositionInRoot, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, ScrollBy, ScrollByOffset, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    |  |  | MergeDescendants = 'true'
+    |  |  |-Node
+    |  |    ContentDescription = '[Close attachments]'
     |  |    Focused = 'false'
-    |  |    ImeAction = 'Default'
-    |  |    InputText = ''
-    |  |    InputTextSuggestionState = 'InputTextSuggestionState(isCommittedByInputMethodEditor=false'
-    |  |    IsEditable = 'true'
-    |  |    Text = '[Type a message...]'
-    |  |    TextCompositionRange = 'null'
-    |  |    TextSelectionRange = 'TextRange(0, 0)'
-    |  |    Actions = [ClearTextSubstitution, GetTextLayoutResult, InsertTextAtCursor, MagnifierPositionInRoot, OnClick, OnFillData, OnLongClick, PasteText, PerformImeAction, RequestFocus, ScrollBy, ScrollByOffset, SetSelection, SetText, SetTextSubstitution, ShowTextSubstitution]
+    |  |    Role = 'Button'
+    |  |    Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
+    |  |    Actions = [OnClick, RequestFocus]
     |  |    MergeDescendants = 'true'
-    |  |-Node
-    |  | ContentDescription = '[Close attachments]'
-    |  | Focused = 'false'
-    |  | Role = 'Button'
-    |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 50.0%), topEnd = CornerSize(size = 50.0%), bottomEnd = CornerSize(size = 50.0%), bottomStart = CornerSize(size = 50.0%))'
-    |  | Actions = [OnClick, RequestFocus]
-    |  | MergeDescendants = 'true'
     |  |-Node
     |    ContentDescription = '[Send message]'
     |    Role = 'Button'

@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -3353,22 +3354,24 @@ fun MessageInputBar(
             val sendContentDescription = stringResource(R.string.messaging_send_message)
             val sendingStateDescription = stringResource(R.string.messaging_sending_message)
 
+            // The gray pill holds the text field and the attachment toggle at its
+            // trailing edge; the send button sits outside the pill so the gray input
+            // area stops at the button's left edge. Both stay bottom-aligned as the
+            // field grows to multiple lines.
+            val isError = messageText.length >= ValidationConstants.MAX_MESSAGE_LENGTH - 20
+            val borderColor =
+                when {
+                    isError -> MaterialTheme.colorScheme.error
+                    else -> Color.Transparent
+                }
+
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
             ) {
-                // BasicTextField with contentReceiver for keyboard GIFs and clipboard paste
-                val isError = messageText.length >= ValidationConstants.MAX_MESSAGE_LENGTH - 20
-                val borderColor =
-                    when {
-                        isError -> MaterialTheme.colorScheme.error
-                        else -> Color.Transparent
-                    }
-
                 Box(
                     modifier =
                         Modifier
@@ -3377,14 +3380,17 @@ fun MessageInputBar(
                             .background(
                                 MaterialTheme.colorScheme.surfaceContainerHighest,
                                 RoundedCornerShape(24.dp),
-                            ).border(1.dp, borderColor, RoundedCornerShape(24.dp))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ).border(1.dp, borderColor, RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.BottomEnd,
                 ) {
+                    // BasicTextField with contentReceiver for keyboard GIFs and clipboard paste
                     BasicTextField(
                         state = textFieldState,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                // Keep text clear of the in-field attachment toggle.
+                                .padding(start = 16.dp, end = 56.dp, top = 12.dp, bottom = 12.dp)
                                 .contentReceiver { transferableContent ->
                                     // Check if content contains images
                                     if (!transferableContent.hasMediaType(MediaType.Image)) {
@@ -3464,28 +3470,33 @@ fun MessageInputBar(
                             }
                         },
                     )
+
+                    // Attachment toggle rides the pill's trailing edge, bottom-anchored
+                    // so it stays put as the field grows to multiple lines.
+                    IconButton(
+                        onClick = onAttachmentPanelToggle,
+                        modifier =
+                            Modifier
+                                .size(48.dp)
+                                .padding(0.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isAttachmentPanelActive) Icons.Default.Close else Icons.Default.Add,
+                            contentDescription =
+                                if (isAttachmentPanelActive) {
+                                    stringResource(R.string.messaging_close_attachments)
+                                } else {
+                                    stringResource(R.string.messaging_attach)
+                                },
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
 
-                // Attachment panel toggle button - always visible
-                IconButton(
-                    onClick = onAttachmentPanelToggle,
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .padding(0.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isAttachmentPanelActive) Icons.Default.Close else Icons.Default.Add,
-                        contentDescription =
-                            if (isAttachmentPanelActive) {
-                                stringResource(R.string.messaging_close_attachments)
-                            } else {
-                                stringResource(R.string.messaging_attach)
-                            },
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                Spacer(Modifier.width(8.dp))
 
+                // Send button sits outside the pill on the bar's surface, bottom-aligned
+                // with the field so the gray input area stops at its left edge.
                 FilledIconButton(
                     onClick = onSendClick,
                     enabled = canSend,

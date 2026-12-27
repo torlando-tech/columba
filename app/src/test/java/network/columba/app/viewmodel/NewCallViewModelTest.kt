@@ -123,12 +123,54 @@ class NewCallViewModelTest {
         }
 
     @Test
+    fun `identity hash with only an lxmf delivery announce synthesizes telephony resolution`() =
+        runTest {
+            val publicKey = "cd".repeat(16).toByteArray()
+            val delivery =
+                announce(
+                    "11223344556677889900aabbccddeeff",
+                    peerName = "Torlando - Columba",
+                    aspect = "lxmf.delivery",
+                    publicKey = publicKey,
+                )
+            coEvery {
+                announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
+            } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns delivery
+
+            viewModel.onQueryChange(identityHash)
+            advanceUntilIdle()
+
+            assertEquals(
+                PeerSearchQueryState.HashResolved(
+                    kind = PeerSearchHashKind.IDENTITY_HASH,
+                    announce =
+                        Announce(
+                            destinationHash = telephonyDestination(identityHash),
+                            peerName = "",
+                            publicKey = publicKey,
+                            appData = null,
+                            hops = 0,
+                            lastSeenTimestamp = 0L,
+                            nodeType = "",
+                            aspect = "lxst.telephony",
+                        ),
+                    identityHash = identityHash,
+                    lxmfAnnounce = delivery,
+                ),
+                viewModel.uiState.value.queryState,
+            )
+        }
+
+    @Test
     fun `unknown hash reports not found without a network search`() =
         runTest {
             coEvery {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
             coEvery {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
             } returns null
@@ -413,6 +455,7 @@ class NewCallViewModelTest {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
             coEvery {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
             } returns null
@@ -436,6 +479,7 @@ class NewCallViewModelTest {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
             coEvery {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
             } returns null
@@ -462,6 +506,7 @@ class NewCallViewModelTest {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxst.telephony")
             } returns null
             coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxst.telephony") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(identityHash, "lxmf.delivery") } returns null
             coEvery {
                 announceRepository.findAnnounceByDestinationHashAndAspect(identityHash, "lxmf.delivery")
             } returns null

@@ -223,12 +223,28 @@ class PeerSearchEngine(
                 if (byIdentity != null) {
                     identityResolution(normalized, byIdentity)
                 } else {
-                    deliveryDestinationResolution(normalized)
+                    deliveryIdentityResolution(normalized)
+                        ?: deliveryDestinationResolution(normalized)
                         ?: PeerSearchQueryState.HashNotFound(normalized, networkSearched = false)
                 }
             }
         if (!isHashQueryCurrent(normalized)) return
         publishQueryState(queryState)
+    }
+
+    /**
+     * Fallback for telephony searches when the pasted hash is a peer identity: resolve that
+     * identity's stored lxmf.delivery announce to the synthesized telephony destination, so a
+     * known peer without an lxst.telephony announce resolves instead of appearing unknown.
+     */
+    private suspend fun deliveryIdentityResolution(identity: String): PeerSearchQueryState? {
+        if (target.resolutionAspect != PeerSearchTarget.LXST_TELEPHONY_ASPECT) return null
+        val delivery =
+            announceRepository.findAnnounceByIdentityHash(
+                identity,
+                PeerSearchTarget.LXMF_DELIVERY_ASPECT,
+            ) ?: return null
+        return synthesizedTelephonyResolution(identity, delivery)
     }
 
     /**

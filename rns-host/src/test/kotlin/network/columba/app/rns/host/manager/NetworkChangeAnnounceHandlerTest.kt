@@ -335,6 +335,76 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
+    fun `replacementReloadFinishedBeforeWaitStarts_releasesQueuedAnnounce`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            // Replacement reload completes after the service callback queued the
+            // announce but before its coroutine starts waiting.
+            coordinator.onReloadStarted(otherNetworkToken)
+            coordinator.onReloadFinished(otherNetworkToken)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun `newerServiceSwitch_cancelsObsoleteWaitAndAnnouncesLatest`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Old token waits for its reload", announcedNames.isEmpty())
+
+            handler.onNetworkChanged(otherNetworkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Superseded token must not announce", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(otherNetworkToken)
+            coordinator.onReloadFinished(otherNetworkToken)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun `olderReloadFinishedAfterNewRequest_doesNotReleaseNewTokenWait`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(otherNetworkToken)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("New token waits for its own reload", announcedNames.isEmpty())
+
+            // The older reload's late skip/finish must not release the new token.
+            coordinator.onReloadSkipped(otherNetworkToken)
+            coordinator.onReloadFinished(otherNetworkToken)
+            runCurrent()
+            assertTrue("Older reload must not release newer token wait", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(networkToken)
+            coordinator.onReloadFinished(networkToken)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
     fun `noObserverReloadRequired_announcesImmediately`() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")

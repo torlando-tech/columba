@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -27,8 +29,8 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  *    `InterfaceTransportObserver` reload keyed by this network token to complete
  *    before announcing. When no AIDL client is bound (headless service) or the
  *    transport filter did not change, there is no observer reload to wait for.
- *    A newer network reload or skip completion releases a stale token wait left
- *    by coalesced callbacks;
+ *    A newer service switch cancels an obsolete token wait, and a replacement
+ *    reload started after the announce was queued releases its stale wait;
  * 3. resolves a fresh display name for the running backend's LXMF identity
  *    (not the mutable active row, which can already point at the next identity
  *    during an identity switch), falling back to "Anonymous Peer" when
@@ -52,6 +54,7 @@ class NetworkChangeAnnounceHandler(
     }
 
     private val announceMutex = Mutex()
+    private val latestNetworkToken = MutableStateFlow<String?>(null)
 
     /**
      * Entry point for the service's network-change callback. Returns immediately;
@@ -59,12 +62,21 @@ class NetworkChangeAnnounceHandler(
      * callback thread.
      */
     fun onNetworkChanged(networkToken: String, requiresInterfaceReload: Boolean) {
-        scope.launch { announce(networkToken, requiresInterfaceReload) }
+        // Capture coordinator order at callback entry, before launch: a
+        // replacement reload may start and finish before this queued announce starts.
+        val requestStartSequence =
+            interfaceReloadCoordinator.state.value.startSequence
+        latestNetworkToken.value = networkToken
+        scope.launch {
+            announce(networkToken, requiresInterfaceReload, requestStartSequence)
+        }
     }
 
     internal suspend fun announce(
         networkToken: String,
         requiresInterfaceReload: Boolean = true,
+        requestStartSequence: Long =
+            interfaceReloadCoordinator.state.value.startSequence,
     ) {
         announceMutex.withLock {
             if (rnsBackend.core.networkStatus.value !is NetworkStatus.READY) {
@@ -72,7 +84,15 @@ class NetworkChangeAnnounceHandler(
                 return
             }
 
-            awaitInterfaceReloadForNetwork(networkToken, requiresInterfaceReload)
+            awaitInterfaceReloadForNetwork(
+                networkToken,
+                requiresInterfaceReload,
+                requestStartSequence,
+            )
+            if (latestNetworkToken.value.let { it != null && it != networkToken }) {
+                Log.d(TAG, "Skipping network-change announce: superseded by newer switch")
+                return
+            }
             val displayName = resolveRunningDisplayName()
             val result =
                 try {
@@ -110,6 +130,7 @@ class NetworkChangeAnnounceHandler(
     private suspend fun awaitInterfaceReloadForNetwork(
         networkToken: String,
         requiresInterfaceReload: Boolean,
+        requestStartSequence: Long,
     ) {
         if (!requiresInterfaceReload) return
         val state = interfaceReloadCoordinator.state
@@ -118,15 +139,16 @@ class NetworkChangeAnnounceHandler(
             Log.d(TAG, "No bound UI client; skipping observer reload wait")
             return
         }
-        val waitCompletionSequence = initial.completionSequence
-        state.first { snapshot ->
-            !snapshot.clientBound ||
-                snapshot.hasCompletedReloadFor(networkToken) ||
-                // A newer network reload or skip completed after this wait
-                // started: this token was superseded (for example, when the
-                // app process coalesced two switches), so release the stale wait.
-                snapshot.completionSequence > waitCompletionSequence
-        }
+        combine(state, latestNetworkToken) { snapshot, latest -> snapshot to latest }
+            .first { (snapshot, latest) ->
+                !snapshot.clientBound ||
+                    latest != networkToken ||
+                    snapshot.hasCompletedReloadFor(networkToken) ||
+                    // A replacement reload that started after this announce was
+                    // queued and already finished releases the stale token wait;
+                    // an older reload finishing late must not.
+                    snapshot.hasCompletedReplacementReloadAfter(requestStartSequence)
+            }
     }
 
     /**
@@ -188,4 +210,13 @@ class NetworkChangeAnnounceHandler(
         return reload.skipped ||
             (reload.lastCompletedAtMs != null && reload.inFlightCount == 0)
     }
+
+    private fun InterfaceReloadCoordinator.Snapshot.hasCompletedReplacementReloadAfter(
+        sequence: Long,
+    ): Boolean =
+        reloads.values.any { reload ->
+            reload.lastStartedSequence > sequence &&
+                reload.lastCompletedAtMs != null &&
+                reload.inFlightCount == 0
+        }
 }

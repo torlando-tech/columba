@@ -865,6 +865,62 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
+    fun clientDisconnect_retiresAbandonedPendingReloadAndReleasesWait() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onObserverReloadPending(1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertTrue("Pending observer reload holds the announce", announcedNames.isEmpty())
+
+            coordinator.onClientUnbound()
+            advanceUntilIdle()
+            assertEquals(listOf("Fresh Name"), announcedNames)
+
+            coordinator.onClientBound()
+            assertTrue(
+                "Client reconnect must retire abandoned pending observer reloads",
+                coordinator.state.value.pendingObserverReloadAttemptIds.isEmpty(),
+            )
+            coordinator.onObserverReloadPending(1L)
+            handler.onNetworkChanged(otherNetworkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun clientDisconnect_preservesRunningServiceReloadAndStillWaits() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onObserverReloadPending(1L)
+            coordinator.onReloadStarted(otherNetworkToken, 1L)
+            coordinator.onClientUnbound()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertTrue(
+                "Client reconnect must not clear a reload already running in service",
+                announcedNames.isEmpty(),
+            )
+
+            coordinator.onReloadFinished(otherNetworkToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
     fun clientUnboundWhileWaiting_releasesAndAnnounces() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")

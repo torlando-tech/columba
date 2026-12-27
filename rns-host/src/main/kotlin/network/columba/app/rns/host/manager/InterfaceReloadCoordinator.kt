@@ -28,7 +28,9 @@ import kotlinx.coroutines.flow.update
  * same-transport callbacks wait for that work to start and finish rather than
  * treating an empty started-reload set as stability. Pending notifications that
  * arrive after the attempt was started, finished, canceled, or failed are
- * ignored as stale.
+ * ignored as stale. Pending observer reload work belongs to the app observer
+ * client lifetime, so binding or unbinding retires abandoned pending attempts;
+ * reloads already running in the service stay unfinished until they finish.
  */
 class InterfaceReloadCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -64,11 +66,20 @@ class InterfaceReloadCoordinator(
     val state: StateFlow<Snapshot> = _state.asStateFlow()
 
     fun onClientBound() {
-        _state.update { it.copy(clientBound = true) }
+        _state.update { it.copy(clientBound = true).retirePendingObserverReloads() }
     }
 
     fun onClientUnbound() {
-        _state.update { it.copy(clientBound = false) }
+        _state.update { it.copy(clientBound = false).retirePendingObserverReloads() }
+    }
+
+    private fun Snapshot.retirePendingObserverReloads(): Snapshot {
+        if (pendingObserverReloadAttemptIds.isEmpty()) return this
+        val retiredUntil = pendingObserverReloadAttemptIds.maxOrNull() ?: latestRetiredAttemptId
+        return copy(
+            pendingObserverReloadAttemptIds = emptySet(),
+            latestRetiredAttemptId = maxOf(latestRetiredAttemptId, retiredUntil),
+        )
     }
 
     fun onObserverReloadPending(attemptId: Long) {

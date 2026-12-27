@@ -426,6 +426,57 @@ class RnsBackendIpcRoundTripTest {
         }
 
     @Test
+    fun `normal skip does not discard an earlier pending reload`() =
+        runTest {
+            val wifiToken = "network-token-wifi-a"
+            val replacementToken = "network-token-wifi-b"
+            val wifiConfig =
+                InterfaceConfig.TCPClient(
+                    name = "wifi-a",
+                    targetHost = "10.0.0.1",
+                    targetPort = 4242,
+                )
+            val events = mutableListOf<String>()
+            val appliedNames = mutableListOf<String>()
+            fake.transportAdminFake.reloadBehavior = { configs ->
+                appliedNames += configs.single().name
+            }
+            val (client, _) =
+                buildClientAndServer(
+                    onReloadStarted = { eventToken, id ->
+                        events.add("start:$eventToken:$id")
+                    },
+                    onReloadFinished = { eventToken, id ->
+                        events.add("finish:$eventToken:$id")
+                    },
+                    onReloadSkipped = { eventToken, id, canceled ->
+                        events.add("skip:$eventToken:$id:$canceled")
+                    },
+                )
+            advanceUntilIdle()
+
+            client.transportAdmin.notifyInterfaceReloadSkipped(
+                replacementToken,
+                2L,
+                canceled = false,
+            )
+            advanceUntilIdle()
+            client.transportAdmin.reloadInterfacesForNetwork(listOf(wifiConfig), wifiToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("wifi-a"), appliedNames)
+            assertEquals(1, fake.transportAdminFake.reloadCalls)
+            assertEquals(
+                listOf(
+                    "skip:$replacementToken:2:false",
+                    "start:$wifiToken:1",
+                    "finish:$wifiToken:1",
+                ),
+                events,
+            )
+        }
+
+    @Test
     fun `notifyInterfaceReloadSkipped round-trips token, attempt id, and canceled flag`() = runTest {
         val token = "network-token-skipped"
         val attemptId = 202L

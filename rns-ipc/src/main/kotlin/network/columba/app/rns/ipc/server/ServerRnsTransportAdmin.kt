@@ -30,8 +30,10 @@ internal class ServerRnsTransportAdmin(
     // Network-transition reloads share one backend stack: serialize their
     // execution so the newest observer attempt applies interfaces last, and
     // drop or cancel older attempts once a newer attempt id is known.
-    // Skips also advance the latest attempt id so a still-running older reload
-    // finishes as superseded rather than changing interfaces after a skip.
+    // Only canceled skips advance the latest attempt id so a still-running older
+    // reload finishes as superseded. A normal skip must not supersede pending
+    // reload work: a same-bucket switch can report one before an earlier
+    // transport reload reaches the service.
     private val networkReloadMutex = Mutex()
     private val latestNetworkReloadAttemptId = AtomicLong(Long.MIN_VALUE)
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
@@ -102,7 +104,9 @@ internal class ServerRnsTransportAdmin(
         reloadAttemptId: Long,
         canceled: Boolean,
     ) {
-        latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
+        if (canceled) {
+            latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
+        }
         onReloadSkipped(networkToken, reloadAttemptId, canceled)
     }
 

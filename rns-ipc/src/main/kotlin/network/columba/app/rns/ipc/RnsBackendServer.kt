@@ -42,6 +42,7 @@ class RnsBackendServer(
     private val onInterfaceReloadStarted: (String, Long) -> Unit = { _, _ -> },
     private val onInterfaceReloadFinished: (String, Long) -> Unit = { _, _ -> },
     private val onInterfaceReloadSkipped: (String, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    private val onInterfaceReloadPending: (Long) -> Unit = {},
 ) : IRnsBackend.Stub() {
     // Lazy server-adapter construction. `synchronized` guards the double-check
     // pattern so two concurrent UI processes (binder dispatch is multi-thread)
@@ -105,6 +106,7 @@ class RnsBackendServer(
                     onInterfaceReloadStarted,
                     onInterfaceReloadFinished,
                     onInterfaceReloadSkipped,
+                    onInterfaceReloadPending,
                 ).also { transportAdminServer = it }
         }
         try { cb.onTransportAdmin(server) } catch (_: RemoteException) { /* client dead */ }

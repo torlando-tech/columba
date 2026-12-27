@@ -736,6 +736,84 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
+    fun observerPendingReload_holdsOrdinarySkipUntilReloadFinishes() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Handler waits for observer reload or skip signal", announcedNames.isEmpty())
+
+            // The observer starts reading configs for another network and reports
+            // a same-bucket skip for this token before that reload reaches service.
+            coordinator.onObserverReloadPending(1L)
+            coordinator.onReloadSkipped(networkToken, 2L, canceled = false, error = false)
+            advanceUntilIdle()
+            assertTrue(
+                "Ordinary skip must not release before pending observer reload finishes",
+                announcedNames.isEmpty(),
+            )
+
+            coordinator.onReloadStarted(otherNetworkToken, 1L)
+            advanceUntilIdle()
+            assertTrue("Started observer reload still holds the announce", announcedNames.isEmpty())
+
+            coordinator.onReloadFinished(otherNetworkToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun observerPendingReload_holdsSameTransportCallback() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onObserverReloadPending(1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertTrue(
+                "Same-transport callback must not announce before pending observer reload",
+                announcedNames.isEmpty(),
+            )
+
+            coordinator.onReloadStarted(otherNetworkToken, 1L)
+            advanceUntilIdle()
+            assertTrue("Started observer reload still holds the announce", announcedNames.isEmpty())
+
+            coordinator.onReloadFinished(otherNetworkToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun stalePendingReloadNotificationAfterRetiredAttempt_doesNotBlockAnnounce() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(otherNetworkToken, 1L)
+            coordinator.onReloadFinished(otherNetworkToken, 1L)
+            coordinator.onObserverReloadPending(1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
     fun sameTransportCallback_doesNotConsumeNextNetworkReloadOutcome() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")

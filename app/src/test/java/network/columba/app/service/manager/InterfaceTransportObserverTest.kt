@@ -13,6 +13,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -61,6 +62,7 @@ class InterfaceTransportObserverTest {
 
         every { context.getSystemService(Context.CONNECTIVITY_SERVICE) } returns connectivityManager
         every { connectivityManager.getActiveNetwork() } returns null
+        coEvery { transportAdmin.notifyInterfaceReloadPending(any()) } just Runs
         coEvery { transportAdmin.reloadInterfacesForNetwork(any(), any(), any()) } just Runs
         coEvery {
             transportAdmin.notifyInterfaceReloadSkipped(any(), any(), any(), any())
@@ -350,6 +352,142 @@ class InterfaceTransportObserverTest {
             coVerify(timeout = 5_000, exactly = 1) {
                 transportAdmin.notifyInterfaceReloadSkipped(secondToken, any(), false, false)
             }
+        }
+
+    @Test
+    fun `same bucket switch waits for active pending reload before reporting skip`() =
+        runTest {
+            val cellularNetwork = mockk<Network>()
+            val firstWifiNetwork = mockk<Network>()
+            val secondWifiNetwork = mockk<Network>()
+            val firstToken = networkToken(firstWifiNetwork)
+            val secondToken = networkToken(secondWifiNetwork)
+            val wifiCaps = wifiCaps()
+            val gate = CompletableDeferred<Unit>()
+            val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+            every { connectivityManager.getActiveNetwork() } returns cellularNetwork
+            every { connectivityManager.getNetworkCapabilities(cellularNetwork) } returns cellularCaps()
+            every { connectivityManager.registerDefaultNetworkCallback(capture(callbackSlot)) } just Runs
+            every { interfaceRepository.enabledInterfaces } returns flowOf(sampleConfigs())
+            coEvery { transportAdmin.notifyInterfaceReloadPending(any()) } coAnswers {
+                events.add("pending")
+                Unit
+            }
+            coEvery {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == firstToken },
+                    any(),
+                )
+            } coAnswers {
+                gate.await()
+                events.add("reload:first-wifi")
+                Unit
+            }
+            coEvery {
+                transportAdmin.notifyInterfaceReloadSkipped(any(), any(), any(), any())
+            } coAnswers {
+                events.add("skip:${firstArg<String>()}")
+                Unit
+            }
+
+            observer.start(testScope.backgroundScope)
+            callbackSlot.captured.onAvailable(cellularNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(cellularNetwork, cellularCaps())
+            advanceUntilIdle()
+
+            callbackSlot.captured.onAvailable(firstWifiNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(firstWifiNetwork, wifiCaps)
+            advanceUntilIdle()
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == firstToken },
+                    any(),
+                )
+            }
+
+            callbackSlot.captured.onAvailable(secondWifiNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(secondWifiNetwork, wifiCaps)
+            advanceUntilIdle()
+            assertTrue(
+                "Same-bucket skip must wait for pending reload work",
+                events.none { it == "skip:$secondToken" },
+            )
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.notifyInterfaceReloadSkipped(secondToken, any(), false, false)
+            }
+
+            val reloadIndex = events.indexOf("reload:first-wifi")
+            val skipIndex = events.indexOf("skip:$secondToken")
+            assertTrue(
+                "Pending reload notification and reload must precede the ordinary skip",
+                reloadIndex >= 0 && skipIndex > reloadIndex,
+            )
+        }
+
+    @Test
+    fun `deferred same bucket skip is dropped when transport changes before reload finishes`() =
+        runTest {
+            val cellularNetwork = mockk<Network>()
+            val firstWifiNetwork = mockk<Network>()
+            val secondWifiNetwork = mockk<Network>()
+            val firstToken = networkToken(firstWifiNetwork)
+            val secondToken = networkToken(secondWifiNetwork)
+            val wifiCaps = wifiCaps()
+            val gate = CompletableDeferred<Unit>()
+            val skippedTokens = java.util.Collections.synchronizedList(mutableListOf<String>())
+            every { connectivityManager.getActiveNetwork() } returns cellularNetwork
+            every { connectivityManager.getNetworkCapabilities(cellularNetwork) } returns cellularCaps()
+            every { connectivityManager.registerDefaultNetworkCallback(capture(callbackSlot)) } just Runs
+            every { interfaceRepository.enabledInterfaces } returns flowOf(sampleConfigs())
+            coEvery {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == firstToken },
+                    any(),
+                )
+            } coAnswers { gate.await() }
+            coEvery {
+                transportAdmin.notifyInterfaceReloadSkipped(any(), any(), any(), any())
+            } coAnswers {
+                skippedTokens.add(firstArg<String>())
+                Unit
+            }
+
+            observer.start(testScope.backgroundScope)
+            callbackSlot.captured.onAvailable(cellularNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(cellularNetwork, cellularCaps())
+            advanceUntilIdle()
+
+            callbackSlot.captured.onAvailable(firstWifiNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(firstWifiNetwork, wifiCaps)
+            advanceUntilIdle()
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == firstToken },
+                    any(),
+                )
+            }
+
+            callbackSlot.captured.onAvailable(secondWifiNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(secondWifiNetwork, wifiCaps)
+            advanceUntilIdle()
+
+            callbackSlot.captured.onAvailable(cellularNetwork)
+            callbackSlot.captured.onCapabilitiesChanged(cellularNetwork, cellularCaps())
+            advanceUntilIdle()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertTrue(
+                "Deferred skip from the old transport generation must not leak",
+                skippedTokens.none { it == secondToken },
+            )
         }
 
     @Test

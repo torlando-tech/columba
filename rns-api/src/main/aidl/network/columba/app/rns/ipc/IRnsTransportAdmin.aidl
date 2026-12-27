@@ -42,6 +42,10 @@ oneway interface IRnsTransportAdmin {
         long reloadAttemptId,
         in IRnsResultCallback cb
     );
+    // Marks reload work the main-process observer has started but whose config
+    // read or AIDL reload request has not reached the service yet.
+    void notifyInterfaceReloadPending(long reloadAttemptId);
+
     // Releases the token wait when the main-process observer cannot issue a
     // reload, or invalidates only the specified reload attempt when it was
     // canceled by a newer transport transition. An error skip marks a failed

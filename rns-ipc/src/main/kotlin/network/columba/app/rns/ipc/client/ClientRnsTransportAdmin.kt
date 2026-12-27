@@ -54,6 +54,10 @@ internal class ClientRnsTransportAdmin(
         }
     }
 
+    override suspend fun notifyInterfaceReloadPending(reloadAttemptId: Long) {
+        remote.notifyInterfaceReloadPending(reloadAttemptId)
+    }
+
     override suspend fun notifyInterfaceReloadSkipped(
         networkToken: String,
         reloadAttemptId: Long,

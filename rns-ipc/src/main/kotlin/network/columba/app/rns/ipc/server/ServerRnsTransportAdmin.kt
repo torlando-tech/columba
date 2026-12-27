@@ -26,6 +26,7 @@ internal class ServerRnsTransportAdmin(
     private val onReloadStarted: (String, Long) -> Unit = { _, _ -> },
     private val onReloadFinished: (String, Long) -> Unit = { _, _ -> },
     private val onReloadSkipped: (String, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    private val onReloadPending: (Long) -> Unit = {},
 ) : IRnsTransportAdmin.Stub() {
     // Network-transition reloads share one backend stack: serialize their
     // execution so the newest observer attempt applies interfaces last, and
@@ -104,6 +105,10 @@ internal class ServerRnsTransportAdmin(
                 }
             }
         }
+    }
+
+    override fun notifyInterfaceReloadPending(reloadAttemptId: Long) {
+        onReloadPending(reloadAttemptId)
     }
 
     override fun notifyInterfaceReloadSkipped(

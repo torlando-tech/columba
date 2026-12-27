@@ -54,6 +54,10 @@ internal class BoundRnsTransportAdmin(
         )
     }
 
+    override suspend fun notifyInterfaceReloadPending(reloadAttemptId: Long) {
+        awaitBound().transportAdmin.notifyInterfaceReloadPending(reloadAttemptId)
+    }
+
     override suspend fun notifyInterfaceReloadSkipped(
         networkToken: String,
         reloadAttemptId: Long,

@@ -254,7 +254,11 @@ class NetworkChangeAnnounceHandler(
         requiresInterfaceReload: Boolean,
     ): Boolean {
         if (!clientBound) return true
-        if (inFlightReloadAttemptIds.isNotEmpty()) return false
+        if (pendingObserverReloadAttemptIds.isNotEmpty() ||
+            inFlightReloadAttemptIds.isNotEmpty()
+        ) {
+            return false
+        }
         return !requiresInterfaceReload || hasCurrentReloadOutcome(networkToken)
     }
 

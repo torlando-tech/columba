@@ -60,6 +60,16 @@ interface RnsTransportAdmin {
     ) = reloadInterfaces(configs)
 
     /**
+     * Mark reload work the main-process observer has started but whose config
+     * read or reload request has not reached the service yet. The service must
+     * hold announces until this attempt either starts and finishes or reports a
+     * skip, so an ordinary same-bucket skip cannot release before pending
+     * observer reload work lands. Backends without an observer coordination
+     * layer no-op.
+     */
+    suspend fun notifyInterfaceReloadPending(reloadAttemptId: Long) {}
+
+    /**
      * Release the announce handler's wait when the main-process observer could
      * not issue a reload for [networkToken] (for example, its config read failed
      * or the transport filter did not change), or invalidate only the reload

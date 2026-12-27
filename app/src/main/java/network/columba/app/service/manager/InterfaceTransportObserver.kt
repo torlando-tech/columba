@@ -75,6 +75,10 @@ class InterfaceTransportObserver
     @Volatile
     private var lastReportedSkipToken: String? = null
 
+    private val notificationLock = Any()
+    private var pendingSameBucketSkipToken: String? = null
+    private var deferredSkipJob: Job? = null
+
     private val attemptCounter = AtomicLong(System.nanoTime())
 
         private val _currentTransport = MutableStateFlow(currentTransportOf(connectivityManager))
@@ -162,6 +166,11 @@ class InterfaceTransportObserver
             activeReloadToken = null
             activeReloadAttemptId = null
             lastReportedSkipToken = null
+            synchronized(notificationLock) {
+                pendingSameBucketSkipToken = null
+                deferredSkipJob?.cancel()
+                deferredSkipJob = null
+            }
             // Deliberately do NOT reset `_currentTransport` to NONE here — `stop()` runs
             // at app teardown, and a NONE blip on the StateFlow would lie to any UI still
             // alive (e.g. a Compose recomposition flushing during shutdown).
@@ -184,18 +193,53 @@ class InterfaceTransportObserver
                 // The service may still be waiting for this token if its own
                 // callback order differed (for example, after a service-process
                 // restart) or this is a same-bucket switch that needs no reload.
-                // Do not skip while the reload for this same token is still
-                // active: that would release the service wait before it lands.
-                val reloadActive =
-                    activeReloadToken == networkToken && reloadJob?.isActive == true
-                if (!reloadActive) {
-                    reportSkippedOnce(scope, networkToken)
+                // Do not skip while a reload is pending or active: that would
+                // release the service wait before the reload lands, and an
+                // ordinary skip for a newer token must follow the pending reload
+                // so the service sees pending work first.
+                val activeReload = reloadJob
+                synchronized(notificationLock) {
+                    if (activeReload?.isActive == true && activeReloadToken == networkToken) {
+                        pendingSameBucketSkipToken = null
+                        deferredSkipJob?.cancel()
+                        deferredSkipJob = null
+                    } else if (activeReload?.isActive == true) {
+                        pendingSameBucketSkipToken = networkToken
+                        if (deferredSkipJob?.isActive != true) {
+                            deferredSkipJob =
+                                scope.launch(Dispatchers.IO) {
+                                    activeReload.join()
+                                    synchronized(notificationLock) {
+                                        val tokenToSkip =
+                                            pendingSameBucketSkipToken?.takeIf {
+                                                reloadJob === activeReload &&
+                                                    lastTransport == transport
+                                            }
+                                        pendingSameBucketSkipToken = null
+                                        deferredSkipJob = null
+                                        if (tokenToSkip != null) {
+                                            reportSkippedOnce(scope, tokenToSkip)
+                                        }
+                                    }
+                                }
+                        }
+                    } else {
+                        pendingSameBucketSkipToken = null
+                        deferredSkipJob?.cancel()
+                        deferredSkipJob = null
+                        reportSkippedOnce(scope, networkToken)
+                    }
                 }
                 return
             }
             val previous = lastTransport
             lastTransport = transport
             _currentTransport.value = transport
+            synchronized(notificationLock) {
+                pendingSameBucketSkipToken = null
+                deferredSkipJob?.cancel()
+                deferredSkipJob = null
+            }
             Log.i(TAG, "Transport changed: $previous → $transport — re-filtering interfaces")
             // Cancel any in-flight reload — the latest transport wins. Report the
             // canceled token with its own old attempt id so the service invalidates
@@ -214,6 +258,7 @@ class InterfaceTransportObserver
             reloadJob =
                 scope.launch(Dispatchers.IO) {
                     try {
+                        transportAdmin.notifyInterfaceReloadPending(attemptId)
                         val configs = interfaceRepository.enabledInterfaces.first()
                         val filtered = filterByTransport(configs, transport)
                         Log.d(

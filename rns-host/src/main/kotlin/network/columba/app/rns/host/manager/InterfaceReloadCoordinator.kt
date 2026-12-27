@@ -23,7 +23,12 @@ import kotlinx.coroutines.flow.update
  * attempt starts late. A skip for the current token (an ordinary same-bucket
  * skip or an error skip) releases a transport-change wait after unfinished
  * reloads finish; it never discards pending reload work and never releases a
- * wait for another token.
+ * wait for another token. The observer also reports reload attempts as pending
+ * before its config read reaches the service, so ordinary skips and
+ * same-transport callbacks wait for that work to start and finish rather than
+ * treating an empty started-reload set as stability. Pending notifications that
+ * arrive after the attempt was started, finished, canceled, or failed are
+ * ignored as stale.
  */
 class InterfaceReloadCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -50,6 +55,8 @@ class InterfaceReloadCoordinator(
         val currentReload: Reload? = null,
         val latestAttemptId: Long = Long.MIN_VALUE,
         val inFlightReloadAttemptIds: Set<Long> = emptySet(),
+        val pendingObserverReloadAttemptIds: Set<Long> = emptySet(),
+        val latestRetiredAttemptId: Long = Long.MIN_VALUE,
     )
 
     private val _state = MutableStateFlow(Snapshot())
@@ -64,12 +71,31 @@ class InterfaceReloadCoordinator(
         _state.update { it.copy(clientBound = false) }
     }
 
+    fun onObserverReloadPending(attemptId: Long) {
+        _state.update { snapshot ->
+            if (attemptId <= snapshot.latestRetiredAttemptId) {
+                snapshot
+            } else {
+                snapshot.copy(
+                    pendingObserverReloadAttemptIds =
+                        snapshot.pendingObserverReloadAttemptIds + attemptId,
+                )
+            }
+        }
+    }
+
     fun onReloadStarted(networkToken: String, attemptId: Long) {
         val startedAtMs = clock()
         _state.update { snapshot ->
+            val pending = snapshot.pendingObserverReloadAttemptIds - attemptId
+            val retired = maxOf(snapshot.latestRetiredAttemptId, attemptId)
             val inFlight = snapshot.inFlightReloadAttemptIds + attemptId
             if (attemptId < snapshot.latestAttemptId) {
-                snapshot.copy(inFlightReloadAttemptIds = inFlight)
+                snapshot.copy(
+                    pendingObserverReloadAttemptIds = pending,
+                    latestRetiredAttemptId = retired,
+                    inFlightReloadAttemptIds = inFlight,
+                )
             } else {
                 val base =
                     snapshot.currentReload?.takeIf {
@@ -87,6 +113,8 @@ class InterfaceReloadCoordinator(
                             consumed = false,
                         ),
                     latestAttemptId = attemptId,
+                    pendingObserverReloadAttemptIds = pending,
+                    latestRetiredAttemptId = retired,
                     inFlightReloadAttemptIds = inFlight,
                 )
             }
@@ -96,6 +124,8 @@ class InterfaceReloadCoordinator(
     fun onReloadFinished(networkToken: String, attemptId: Long) {
         val completedAtMs = clock()
         _state.update { snapshot ->
+            val pending = snapshot.pendingObserverReloadAttemptIds - attemptId
+            val retired = maxOf(snapshot.latestRetiredAttemptId, attemptId)
             val remaining = snapshot.inFlightReloadAttemptIds - attemptId
             val current = snapshot.currentReload
             if (snapshot.currentToken == networkToken &&
@@ -110,10 +140,16 @@ class InterfaceReloadCoordinator(
                             skipped = false,
                             consumed = false,
                         ),
+                    pendingObserverReloadAttemptIds = pending,
+                    latestRetiredAttemptId = retired,
                     inFlightReloadAttemptIds = remaining,
                 )
             } else {
-                snapshot.copy(inFlightReloadAttemptIds = remaining)
+                snapshot.copy(
+                    pendingObserverReloadAttemptIds = pending,
+                    latestRetiredAttemptId = retired,
+                    inFlightReloadAttemptIds = remaining,
+                )
             }
         }
     }
@@ -125,9 +161,19 @@ class InterfaceReloadCoordinator(
         error: Boolean = false,
     ) {
         _state.update { snapshot ->
+            val pending = snapshot.pendingObserverReloadAttemptIds - attemptId
+            val retired =
+                if (canceled || error) {
+                    maxOf(snapshot.latestRetiredAttemptId, attemptId)
+                } else {
+                    snapshot.latestRetiredAttemptId
+                }
             val current = snapshot.currentReload
             if (attemptId < snapshot.latestAttemptId) {
-                snapshot
+                snapshot.copy(
+                    pendingObserverReloadAttemptIds = pending,
+                    latestRetiredAttemptId = retired,
+                )
             } else if (snapshot.currentToken == networkToken && current?.attemptId == attemptId) {
                 snapshot.copy(
                     currentReload =
@@ -136,6 +182,8 @@ class InterfaceReloadCoordinator(
                             canceled = current.canceled || canceled,
                             consumed = false,
                         ),
+                    pendingObserverReloadAttemptIds = pending,
+                    latestRetiredAttemptId = retired,
                 )
             } else {
                 val preserveUnconsumed =
@@ -145,7 +193,11 @@ class InterfaceReloadCoordinator(
                         current != null &&
                         current.hasSatisfyingOutcome()
                 if (preserveUnconsumed) {
-                    snapshot.copy(latestAttemptId = attemptId)
+                    snapshot.copy(
+                        latestAttemptId = attemptId,
+                        pendingObserverReloadAttemptIds = pending,
+                        latestRetiredAttemptId = retired,
+                    )
                 } else {
                     snapshot.copy(
                         currentToken = networkToken,
@@ -156,6 +208,8 @@ class InterfaceReloadCoordinator(
                                 canceled = canceled,
                             ),
                         latestAttemptId = attemptId,
+                        pendingObserverReloadAttemptIds = pending,
+                        latestRetiredAttemptId = retired,
                     )
                 }
             }
@@ -177,7 +231,8 @@ class InterfaceReloadCoordinator(
                 if (snapshot.clientBound && requiresInterfaceReload) snapshot.currentReload else null
             val canCommit =
                 !snapshot.clientBound ||
-                    (snapshot.inFlightReloadAttemptIds.isEmpty() &&
+                    (snapshot.pendingObserverReloadAttemptIds.isEmpty() &&
+                        snapshot.inFlightReloadAttemptIds.isEmpty() &&
                         (!requiresInterfaceReload ||
                             (snapshot.currentToken == networkToken &&
                                 outcomeToConsume?.hasSatisfyingOutcome() == true)))

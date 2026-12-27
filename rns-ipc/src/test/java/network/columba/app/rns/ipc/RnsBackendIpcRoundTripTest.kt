@@ -627,6 +627,22 @@ class RnsBackendIpcRoundTripTest {
         }
 
     @Test
+    fun `notifyInterfaceReloadPending round-trips attempt id`() =
+        runTest {
+            val events = mutableListOf<Long>()
+            val (client, _) =
+                buildClientAndServer(
+                    onReloadPending = { attemptId -> events.add(attemptId) },
+                )
+            advanceUntilIdle()
+
+            client.transportAdmin.notifyInterfaceReloadPending(404L)
+            advanceUntilIdle()
+
+            assertEquals(listOf(404L), events)
+        }
+
+    @Test
     fun `interface status published before client setup is replayed across AIDL`() = runTest {
         val payload = """{"updates":{"Test RNode":true}}"""
         fake.transportAdminFake.emitInterfaceStatus(payload)
@@ -982,6 +998,7 @@ class RnsBackendIpcRoundTripTest {
         onReloadStarted: (String, Long) -> Unit = { _, _ -> },
         onReloadFinished: (String, Long) -> Unit = { _, _ -> },
         onReloadSkipped: (String, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+        onReloadPending: (Long) -> Unit = {},
     ): Pair<RnsBackend, RnsBackendServer> {
         // Single shared scheduler so advanceUntilIdle() drains both halves of
         // the round trip. Separate jobs so we can cancel scopes independently
@@ -998,6 +1015,7 @@ class RnsBackendIpcRoundTripTest {
                 onReloadStarted,
                 onReloadFinished,
                 onReloadSkipped,
+                onReloadPending,
             )
         val client = RnsBackendClient(clientScope, attachmentCacheDir)
         client.connect(server)

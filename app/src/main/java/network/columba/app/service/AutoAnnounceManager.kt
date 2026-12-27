@@ -212,7 +212,10 @@ class AutoAnnounceManager
 
                 if (wasReset) {
                     Log.d(TAG, "Timer was reset by network change, restarting delay loop")
-                    continue // Skip announce, network change already triggered one
+                    // The network change already triggered an immediate announce. Skip
+                    // the announce at the top of the next iteration and reschedule.
+                    shouldAnnounce = false
+                    continue
                 }
             }
         }

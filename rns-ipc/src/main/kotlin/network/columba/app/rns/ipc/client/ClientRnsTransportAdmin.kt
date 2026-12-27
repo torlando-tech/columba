@@ -58,8 +58,9 @@ internal class ClientRnsTransportAdmin(
         networkToken: String,
         reloadAttemptId: Long,
         canceled: Boolean,
+        error: Boolean,
     ) {
-        remote.notifyInterfaceReloadSkipped(networkToken, reloadAttemptId, canceled)
+        remote.notifyInterfaceReloadSkipped(networkToken, reloadAttemptId, canceled, error)
     }
 
     override suspend fun setDiscoveryEnabled(enabled: Boolean) {

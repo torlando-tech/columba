@@ -65,12 +65,15 @@ interface RnsTransportAdmin {
      * or the transport filter did not change), or invalidate only the reload
      * attempt identified by [reloadAttemptId] when [canceled] is true. A
      * canceled skip never releases the wait or cancels a replacement attempt.
-     * Backends without an observer coordination layer no-op.
+     * An [error] skip marks a failed transition so queued older reloads are
+     * rejected; an ordinary same-bucket skip never supersedes pending reload
+     * work. Backends without an observer coordination layer no-op.
      */
     suspend fun notifyInterfaceReloadSkipped(
         networkToken: String,
         reloadAttemptId: Long,
         canceled: Boolean = false,
+        error: Boolean = false,
     ) {}
 
     /** Enable or disable interface discovery without restarting. */

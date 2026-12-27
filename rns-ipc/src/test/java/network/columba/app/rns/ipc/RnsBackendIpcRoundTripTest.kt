@@ -477,6 +477,85 @@ class RnsBackendIpcRoundTripTest {
         }
 
     @Test
+    fun `error skip rejects queued older reload after failed transport change`() =
+        runTest {
+            val blockerToken = "network-token-blocker"
+            val cellularToken = "network-token-cellular"
+            val wifiToken = "network-token-wifi"
+            val blockerConfig = tcpConfig("blocker")
+            val cellularConfig = tcpConfig("cellular")
+            val events = mutableListOf<String>()
+            val appliedNames = mutableListOf<String>()
+            val blockerStarted = CompletableDeferred<Unit>()
+            val releaseBlocker = CompletableDeferred<Unit>()
+            fake.transportAdminFake.reloadBehavior = { configs ->
+                val name = configs.single().name
+                appliedNames += name
+                if (name == "blocker") {
+                    blockerStarted.complete(Unit)
+                    releaseBlocker.await()
+                }
+            }
+            val (client, _) =
+                buildClientAndServer(
+                    onReloadStarted = { eventToken, id ->
+                        events.add("start:$eventToken:$id")
+                    },
+                    onReloadFinished = { eventToken, id ->
+                        events.add("finish:$eventToken:$id")
+                    },
+                    onReloadSkipped = { eventToken, id, canceled ->
+                        events.add("skip:$eventToken:$id:$canceled")
+                    },
+                )
+            advanceUntilIdle()
+
+            val blocker = async {
+                client.transportAdmin.reloadInterfacesForNetwork(
+                    listOf(blockerConfig),
+                    blockerToken,
+                    1L,
+                )
+            }
+            advanceUntilIdle()
+            assertTrue(blockerStarted.isCompleted)
+
+            val cellular = async {
+                client.transportAdmin.reloadInterfacesForNetwork(
+                    listOf(cellularConfig),
+                    cellularToken,
+                    2L,
+                )
+            }
+            advanceUntilIdle()
+            client.transportAdmin.notifyInterfaceReloadSkipped(
+                cellularToken,
+                2L,
+                canceled = true,
+            )
+            client.transportAdmin.notifyInterfaceReloadSkipped(
+                wifiToken,
+                3L,
+                error = true,
+            )
+            advanceUntilIdle()
+
+            releaseBlocker.complete(Unit)
+            advanceUntilIdle()
+            blocker.await()
+            cellular.await()
+
+            assertEquals("Queued cellular reload must be dropped", listOf("blocker"), appliedNames)
+            assertEquals(1, fake.transportAdminFake.reloadCalls)
+            assertTrue(
+                "Cellular reload must never start",
+                events.none { it.startsWith("start:$cellularToken:") },
+            )
+            assertTrue(events.contains("skip:$cellularToken:2:true"))
+            assertTrue(events.contains("skip:$wifiToken:3:false"))
+        }
+
+    @Test
     fun `notifyInterfaceReloadSkipped round-trips token, attempt id, and canceled flag`() = runTest {
         val token = "network-token-skipped"
         val attemptId = 202L
@@ -1265,3 +1344,6 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     override val rnodeAvailableFlow: StateFlow<Boolean> = rnodeAvailableState.asStateFlow()
     override val reactionReceivedFlow: SharedFlow<String> = MutableSharedFlow()
 }
+
+private fun tcpConfig(name: String): InterfaceConfig.TCPClient =
+    InterfaceConfig.TCPClient(name = name, targetHost = "10.0.0.1", targetPort = 4242)

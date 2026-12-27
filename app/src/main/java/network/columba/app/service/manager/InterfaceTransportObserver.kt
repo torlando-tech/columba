@@ -228,7 +228,7 @@ class InterfaceTransportObserver
                         // Release the service announce wait for this network token:
                         // no observer reload will land, so the announce must still
                         // proceed instead of hanging forever.
-                        notifySkipped(networkToken, attemptId, canceled = false)
+                        notifySkipped(networkToken, attemptId, canceled = false, error = true)
                     }
                 }
         }
@@ -249,9 +249,10 @@ class InterfaceTransportObserver
             networkToken: String,
             attemptId: Long,
             canceled: Boolean,
+            error: Boolean = false,
         ) {
             scope.launch(Dispatchers.IO) {
-                notifySkipped(networkToken, attemptId, canceled)
+                notifySkipped(networkToken, attemptId, canceled, error)
             }
         }
 
@@ -259,9 +260,15 @@ class InterfaceTransportObserver
             networkToken: String,
             attemptId: Long,
             canceled: Boolean,
+            error: Boolean = false,
         ) {
             try {
-                transportAdmin.notifyInterfaceReloadSkipped(networkToken, attemptId, canceled)
+                transportAdmin.notifyInterfaceReloadSkipped(
+                    networkToken,
+                    attemptId,
+                    canceled,
+                    error,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

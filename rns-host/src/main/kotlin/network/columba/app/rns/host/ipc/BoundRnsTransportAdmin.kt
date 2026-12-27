@@ -58,11 +58,13 @@ internal class BoundRnsTransportAdmin(
         networkToken: String,
         reloadAttemptId: Long,
         canceled: Boolean,
+        error: Boolean,
     ) {
         awaitBound().transportAdmin.notifyInterfaceReloadSkipped(
             networkToken,
             reloadAttemptId,
             canceled,
+            error,
         )
     }
 

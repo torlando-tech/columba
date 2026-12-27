@@ -44,11 +44,13 @@ oneway interface IRnsTransportAdmin {
     );
     // Releases the token wait when the main-process observer cannot issue a
     // reload, or invalidates only the specified reload attempt when it was
-    // canceled by a newer transport transition.
+    // canceled by a newer transport transition. An error skip marks a failed
+    // transition so queued older reloads are rejected.
     void notifyInterfaceReloadSkipped(
         String networkToken,
         long reloadAttemptId,
-        boolean canceled
+        boolean canceled,
+        boolean error
     );
     void setDiscoveryEnabled(boolean enabled, in IRnsResultCallback cb);
     void setAutoconnectLimit(int count, in IRnsResultCallback cb);

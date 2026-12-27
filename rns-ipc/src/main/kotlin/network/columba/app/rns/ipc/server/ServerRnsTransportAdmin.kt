@@ -20,9 +20,9 @@ import network.columba.app.rns.ipc.toBundle
 internal class ServerRnsTransportAdmin(
     private val impl: RnsTransportAdmin,
     private val scope: CoroutineScope,
-    private val onReloadStarted: (String) -> Unit = {},
-    private val onReloadFinished: (String) -> Unit = {},
-    private val onReloadSkipped: (String, Boolean) -> Unit = { _, _ -> },
+    private val onReloadStarted: (String, Long) -> Unit = { _, _ -> },
+    private val onReloadFinished: (String, Long) -> Unit = { _, _ -> },
+    private val onReloadSkipped: (String, Long, Boolean) -> Unit = { _, _, _ -> },
 ) : IRnsTransportAdmin.Stub() {
     private val interfaceStatusChangedHub = ObserverHub<Unit, IRnsUnitEventCallback>(
         scope = scope,
@@ -57,19 +57,24 @@ internal class ServerRnsTransportAdmin(
     override fun reloadInterfacesForNetwork(
         configs: MutableList<InterfaceConfig>,
         networkToken: String,
+        reloadAttemptId: Long,
         cb: IRnsResultCallback,
     ) = dispatch(cb, scope) {
-        onReloadStarted(networkToken)
+        onReloadStarted(networkToken, reloadAttemptId)
         try {
             impl.reloadInterfaces(configs)
             Bundle.EMPTY
         } finally {
-            onReloadFinished(networkToken)
+            onReloadFinished(networkToken, reloadAttemptId)
         }
     }
 
-    override fun notifyInterfaceReloadSkipped(networkToken: String, canceled: Boolean) {
-        onReloadSkipped(networkToken, canceled)
+    override fun notifyInterfaceReloadSkipped(
+        networkToken: String,
+        reloadAttemptId: Long,
+        canceled: Boolean,
+    ) {
+        onReloadSkipped(networkToken, reloadAttemptId, canceled)
     }
 
     override fun setDiscoveryEnabled(enabled: Boolean, cb: IRnsResultCallback) =

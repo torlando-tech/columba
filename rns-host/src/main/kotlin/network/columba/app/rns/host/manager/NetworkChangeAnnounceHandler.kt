@@ -33,9 +33,9 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  *    A newer service request cancels an obsolete wait; reloads for other tokens,
  *    including older late reloads, do not release it. A skip from an error or
  *    unchanged transport releases the wait and announces. A canceled-reload
- *    skip invalidates that token's old reload attempt until a fresh reload
- *    starts, so neither an obsolete wait nor a returning-network request can
- *    announce before the new reload lands;
+ *    skip invalidates only the attempt id it names; events for an older attempt
+ *    than the token's latest are ignored, so a late cancellation cannot cancel
+ *    its replacement and a returning network must wait for its fresh reload;
  * 3. resolves a fresh display name for the running backend's LXMF identity
  *    (not the mutable active row, which can already point at the next identity
  *    during an identity switch), falling back to "Anonymous Peer" when
@@ -204,9 +204,9 @@ class NetworkChangeAnnounceHandler(
         networkToken: String,
     ): Boolean {
         val reload = reloads[networkToken] ?: return false
-        if (reload.canceledSkip) return false
+        if (reload.canceled) return false
         return reload.skipped ||
-            (reload.lastCompletedAtMs != null && reload.inFlightCount == 0)
+            (reload.lastCompletedAtMs != null && !reload.inFlight)
     }
 
     private fun supersededLogReason(requestId: Long): String? {

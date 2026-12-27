@@ -42,28 +42,34 @@ interface RnsTransportAdmin {
 
     /**
      * Reload interfaces on a default-network transition, tagging the reload with
-     * the Android default-network token so the service's announce handler can
-     * wait for the reload belonging to that exact network transition.
+     * the Android default-network token and the observer's monotonically
+     * increasing [reloadAttemptId] so the service's announce handler can wait for
+     * a current reload attempt for that token. A canceled skip identifies the
+     * specific old attempt it invalidates, so a late cancellation cannot cancel
+     * a replacement attempt.
      *
      * Backends that do not need token correlation inherit the plain reload;
      * the IPC proxy overrides this to reach the service's AIDL transport admin,
-     * and the service server records the token lifecycle for the announce handler.
+     * and the service server records the token and attempt lifecycle for the
+     * announce handler.
      */
     suspend fun reloadInterfacesForNetwork(
         configs: List<InterfaceConfig>,
         networkToken: String,
+        reloadAttemptId: Long,
     ) = reloadInterfaces(configs)
 
     /**
      * Release the announce handler's wait when the main-process observer could
      * not issue a reload for [networkToken] (for example, its config read failed
-     * or the transport filter did not change). When [canceled] is true, the
-     * reload was superseded by a newer transport transition, so the handler
-     * releases the wait without announcing the obsolete token.
+     * or the transport filter did not change), or invalidate only the reload
+     * attempt identified by [reloadAttemptId] when [canceled] is true. A
+     * canceled skip never releases the wait or cancels a replacement attempt.
      * Backends without an observer coordination layer no-op.
      */
     suspend fun notifyInterfaceReloadSkipped(
         networkToken: String,
+        reloadAttemptId: Long,
         canceled: Boolean = false,
     ) {}
 

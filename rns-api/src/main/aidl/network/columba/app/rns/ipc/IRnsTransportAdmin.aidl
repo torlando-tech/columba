@@ -33,17 +33,23 @@ oneway interface IRnsTransportAdmin {
     // ==================== Hot-reload Interfaces ====================
 
     void reloadInterfaces(in List<InterfaceConfig> configs, in IRnsResultCallback cb);
-    // Network-transition reload tagged with the default-network token; the
-    // service records start/finish for that token before releasing an announce.
+    // Network-transition reload tagged with the default-network token and a
+    // monotonically increasing observer attempt id; the service records
+    // start/finish for that token and attempt before releasing an announce.
     void reloadInterfacesForNetwork(
         in List<InterfaceConfig> configs,
         String networkToken,
+        long reloadAttemptId,
         in IRnsResultCallback cb
     );
     // Releases the token wait when the main-process observer cannot issue a
-    // reload, or suppresses an obsolete token's announce when its reload was
+    // reload, or invalidates only the specified reload attempt when it was
     // canceled by a newer transport transition.
-    void notifyInterfaceReloadSkipped(String networkToken, boolean canceled);
+    void notifyInterfaceReloadSkipped(
+        String networkToken,
+        long reloadAttemptId,
+        boolean canceled
+    );
     void setDiscoveryEnabled(boolean enabled, in IRnsResultCallback cb);
     void setAutoconnectLimit(int count, in IRnsResultCallback cb);
     void setAutoconnectIfacOnly(boolean enabled, in IRnsResultCallback cb);

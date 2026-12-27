@@ -601,10 +601,14 @@ class ReticulumService : Service() {
             // Shared app cache (same UID as the UI process) for staging
             // out-of-band inbound fields blobs; see FieldsBlob / IRnsMessageCallback.
             cacheDir = cacheDir,
-            onInterfaceReloadStarted = { token -> interfaceReloadCoordinator.onReloadStarted(token) },
-            onInterfaceReloadFinished = { token -> interfaceReloadCoordinator.onReloadFinished(token) },
-            onInterfaceReloadSkipped = { token, canceled ->
-                interfaceReloadCoordinator.onReloadSkipped(token, canceled)
+            onInterfaceReloadStarted = { token, attemptId ->
+                interfaceReloadCoordinator.onReloadStarted(token, attemptId)
+            },
+            onInterfaceReloadFinished = { token, attemptId ->
+                interfaceReloadCoordinator.onReloadFinished(token, attemptId)
+            },
+            onInterfaceReloadSkipped = { token, attemptId, canceled ->
+                interfaceReloadCoordinator.onReloadSkipped(token, attemptId, canceled)
             },
         ).also {
             aidlServer = it

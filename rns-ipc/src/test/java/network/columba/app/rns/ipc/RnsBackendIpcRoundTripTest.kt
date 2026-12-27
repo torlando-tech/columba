@@ -273,40 +273,53 @@ class RnsBackendIpcRoundTripTest {
     }
 
     @Test
-    fun `reloadInterfacesForNetwork reports token start and finish callbacks around backend reload`() =
+    fun `reloadInterfacesForNetwork reports token and attempt start and finish callbacks around backend reload`() =
         runTest {
             val token = "network-token-ipc"
+            val attemptId = 101L
             val events = mutableListOf<String>()
             val (client, _) =
                 buildClientAndServer(
-                    onReloadStarted = { events.add("start:$it") },
-                    onReloadFinished = { events.add("finish:$it") },
-                    onReloadSkipped = { token, canceled -> events.add("skipped:$token:$canceled") },
+                    onReloadStarted = { eventToken, id ->
+                        events.add("start:$eventToken:$id")
+                    },
+                    onReloadFinished = { eventToken, id ->
+                        events.add("finish:$eventToken:$id")
+                    },
+                    onReloadSkipped = { eventToken, id, canceled ->
+                        events.add("skipped:$eventToken:$id:$canceled")
+                    },
                 )
             advanceUntilIdle()
 
-            client.transportAdmin.reloadInterfacesForNetwork(emptyList(), token)
+            client.transportAdmin.reloadInterfacesForNetwork(emptyList(), token, attemptId)
             advanceUntilIdle()
 
             assertEquals(1, fake.transportAdminFake.reloadCalls)
-            assertEquals(listOf("start:$token", "finish:$token"), events)
+            assertEquals(listOf("start:$token:$attemptId", "finish:$token:$attemptId"), events)
         }
 
     @Test
-    fun `notifyInterfaceReloadSkipped round-trips the skipped network token and canceled flag`() = runTest {
+    fun `notifyInterfaceReloadSkipped round-trips token, attempt id, and canceled flag`() = runTest {
         val token = "network-token-skipped"
+        val attemptId = 202L
         val events = mutableListOf<String>()
         val (client, _) =
             buildClientAndServer(
-                onReloadSkipped = { token, canceled -> events.add("skipped:$token:$canceled") },
+                onReloadSkipped = { eventToken, id, canceled ->
+                    events.add("skipped:$eventToken:$id:$canceled")
+                },
             )
         advanceUntilIdle()
 
-        client.transportAdmin.notifyInterfaceReloadSkipped(token)
-        client.transportAdmin.notifyInterfaceReloadSkipped(token, canceled = true)
+        client.transportAdmin.notifyInterfaceReloadSkipped(token, attemptId)
+        client.transportAdmin.notifyInterfaceReloadSkipped(token, attemptId, canceled = true)
         advanceUntilIdle()
 
-        assertEquals(listOf("skipped:$token:false", "skipped:$token:true"), events)
+        assertEquals(
+            listOf("skipped:$token:$attemptId:false", "skipped:$token:$attemptId:true"),
+            events,
+        )
     }
 
     @Test
@@ -662,9 +675,9 @@ class RnsBackendIpcRoundTripTest {
     }
 
     private suspend fun TestScope.buildClientAndServer(
-        onReloadStarted: (String) -> Unit = {},
-        onReloadFinished: (String) -> Unit = {},
-        onReloadSkipped: (String, Boolean) -> Unit = { _, _ -> },
+        onReloadStarted: (String, Long) -> Unit = { _, _ -> },
+        onReloadFinished: (String, Long) -> Unit = { _, _ -> },
+        onReloadSkipped: (String, Long, Boolean) -> Unit = { _, _, _ -> },
     ): Pair<RnsBackend, RnsBackendServer> {
         // Single shared scheduler so advanceUntilIdle() drains both halves of
         // the round trip. Separate jobs so we can cancel scopes independently

@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,11 +66,16 @@ class InterfaceTransportObserver
         @Volatile
         private var reloadJob: Job? = null
 
-        @Volatile
-        private var activeReloadToken: String? = null
+    @Volatile
+    private var activeReloadToken: String? = null
 
-        @Volatile
-        private var lastReportedSkipToken: String? = null
+    @Volatile
+    private var activeReloadAttemptId: Long? = null
+
+    @Volatile
+    private var lastReportedSkipToken: String? = null
+
+    private val attemptCounter = AtomicLong(System.nanoTime())
 
         private val _currentTransport = MutableStateFlow(currentTransportOf(connectivityManager))
 
@@ -154,6 +160,7 @@ class InterfaceTransportObserver
             reloadJob?.cancel()
             reloadJob = null
             activeReloadToken = null
+            activeReloadAttemptId = null
             lastReportedSkipToken = null
             // Deliberately do NOT reset `_currentTransport` to NONE here — `stop()` runs
             // at app teardown, and a NONE blip on the StateFlow would lie to any UI still
@@ -191,15 +198,18 @@ class InterfaceTransportObserver
             _currentTransport.value = transport
             Log.i(TAG, "Transport changed: $previous → $transport — re-filtering interfaces")
             // Cancel any in-flight reload — the latest transport wins. Report the
-            // canceled token as a canceled skip so the service suppresses the
-            // obsolete announce and releases its wait even if the canceled job
-            // never reached the AIDL call.
+            // canceled token with its own old attempt id so the service invalidates
+            // only that attempt, even if the cancellation reaches AIDL late or the
+            // canceled job never reached the AIDL reload call.
             val previousToken = activeReloadToken
+            val previousAttemptId = activeReloadAttemptId
             reloadJob?.cancel()
-            if (previousToken != null) {
-                launchSkipNotification(scope, previousToken, canceled = true)
+            if (previousToken != null && previousAttemptId != null) {
+                launchSkipNotification(scope, previousToken, previousAttemptId, canceled = true)
             }
+            val attemptId = nextAttemptId()
             activeReloadToken = networkToken
+            activeReloadAttemptId = attemptId
             lastReportedSkipToken = null
             reloadJob =
                 scope.launch(Dispatchers.IO) {
@@ -210,7 +220,7 @@ class InterfaceTransportObserver
                             TAG,
                             "Reload-on-transport: ${configs.size} enabled → ${filtered.size} active for $transport",
                         )
-                        transportAdmin.reloadInterfacesForNetwork(filtered, networkToken)
+                        transportAdmin.reloadInterfacesForNetwork(filtered, networkToken, attemptId)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -218,10 +228,12 @@ class InterfaceTransportObserver
                         // Release the service announce wait for this network token:
                         // no observer reload will land, so the announce must still
                         // proceed instead of hanging forever.
-                        notifySkipped(networkToken, canceled = false)
+                        notifySkipped(networkToken, attemptId, canceled = false)
                     }
                 }
         }
+
+        private fun nextAttemptId(): Long = attemptCounter.incrementAndGet()
 
         private fun reportSkippedOnce(
             scope: CoroutineScope,
@@ -229,22 +241,27 @@ class InterfaceTransportObserver
         ) {
             if (lastReportedSkipToken == networkToken) return
             lastReportedSkipToken = networkToken
-            launchSkipNotification(scope, networkToken, canceled = false)
+            launchSkipNotification(scope, networkToken, nextAttemptId(), canceled = false)
         }
 
         private fun launchSkipNotification(
             scope: CoroutineScope,
             networkToken: String,
+            attemptId: Long,
             canceled: Boolean,
         ) {
             scope.launch(Dispatchers.IO) {
-                notifySkipped(networkToken, canceled)
+                notifySkipped(networkToken, attemptId, canceled)
             }
         }
 
-        private suspend fun notifySkipped(networkToken: String, canceled: Boolean) {
+        private suspend fun notifySkipped(
+            networkToken: String,
+            attemptId: Long,
+            canceled: Boolean,
+        ) {
             try {
-                transportAdmin.notifyInterfaceReloadSkipped(networkToken, canceled)
+                transportAdmin.notifyInterfaceReloadSkipped(networkToken, attemptId, canceled)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

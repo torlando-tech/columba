@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.location.Location
+import android.location.LocationListener
 import androidx.core.content.ContextCompat
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -22,9 +23,23 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
@@ -935,6 +950,228 @@ class TelemetryCollectorManagerSchedulingTest {
         }
 
     @Test
+    fun `startup waits for complete persisted settings before executing or tracking`() =
+        testScope.runTest {
+            val delayedIntervalFlow = MutableSharedFlow<Int>()
+            val delayedLastSendFlow = MutableSharedFlow<Long?>()
+            every { mockSettingsRepository.telemetrySendIntervalSecondsFlow } returns delayedIntervalFlow
+            every { mockSettingsRepository.lastTelemetrySendTimeFlow } returns delayedLastSendFlow
+            collectorAddressFlow.value = collectorHash
+            collectorEnabledFlow.value = true
+            requestEnabledFlow.value = false
+            requestIntervalFlow.value = 300
+            lastRequestTimeFlow.value = baseTimeMs
+            networkStatusFlow.value = NetworkStatus.READY
+
+            manager = createManager()
+            manager.start()
+            runCurrent()
+            assertEquals(0, sendCount)
+            assertEquals(0, requestCount)
+            verify(exactly = 0) { LocationCompat.requestLocationUpdates(any(), any(), any()) }
+
+            delayedIntervalFlow.emit(3600)
+            runCurrent()
+            assertEquals("missing persisted timestamp must keep scheduling gated", 0, sendCount)
+            assertEquals(0, requestCount)
+            verify(exactly = 0) { LocationCompat.requestLocationUpdates(any(), any(), any()) }
+
+            delayedLastSendFlow.emit(baseTimeMs - 60_000L)
+            runCurrent()
+            assertEquals(0, sendCount)
+            assertEquals(0, requestCount)
+            verify(exactly = 1) { LocationCompat.requestLocationUpdates(mockContext, 3_570_000L, any()) }
+
+            advanceTimeBy(3_539_999L)
+            runCurrent()
+            assertEquals(0, sendCount)
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(1, sendCount)
+            assertEquals(0, requestCount)
+
+            manager.stop()
+            runCurrent()
+        }
+
+    @Suppress("NoRelaxedMocks") // Android LocationListener requires a relaxed mock
+    @Test
+    fun `concurrent enable and address initialization creates one worker and one location registration`() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val addressWaiting = CountDownLatch(1)
+            val enabledWaiting = CountDownLatch(1)
+            val releaseSettings = CountDownLatch(1)
+            every { mockSettingsRepository.telemetryCollectorAddressFlow } returns
+                flow {
+                    addressWaiting.countDown()
+                    check(releaseSettings.await(5, TimeUnit.SECONDS))
+                    emit(collectorHash)
+                }
+            every { mockSettingsRepository.telemetryCollectorEnabledFlow } returns
+                flow {
+                    enabledWaiting.countDown()
+                    check(releaseSettings.await(5, TimeUnit.SECONDS))
+                    emit(true)
+                }
+            sendIntervalFlow.value = 300
+            lastSendTimeFlow.value = baseTimeMs
+            requestEnabledFlow.value = false
+            requestIntervalFlow.value = 300
+            lastRequestTimeFlow.value = baseTimeMs
+            networkStatusFlow.value = NetworkStatus.READY
+
+            val registrationCount = AtomicInteger()
+            val firstRegistration = CountDownLatch(1)
+            every { LocationCompat.requestLocationUpdates(any(), any(), any()) } answers {
+                registrationCount.incrementAndGet()
+                firstRegistration.countDown()
+                Thread.sleep(100)
+                mockk<LocationListener>(relaxed = true)
+            }
+            val manager = createManager(scope)
+
+            try {
+                manager.start()
+                assertTrue(addressWaiting.await(5, TimeUnit.SECONDS))
+                assertTrue(enabledWaiting.await(5, TimeUnit.SECONDS))
+                Thread.sleep(100)
+                releaseSettings.countDown()
+                assertTrue(firstRegistration.await(5, TimeUnit.SECONDS))
+                Thread.sleep(250)
+
+                assertEquals(1, registrationCount.get())
+                assertEquals(2, scope.coroutineContext.job.children.count { it.isActive })
+                assertEquals(0, sendCount)
+            } finally {
+                manager.stop()
+                scope.cancel()
+                withTimeout(5_000L) {
+                    scope.coroutineContext.job.children.toList().forEach { it.join() }
+                }
+            }
+        }
+
+    @Suppress("NoRelaxedMocks") // Android LocationListener requires a relaxed mock
+    @Test
+    fun `repeated concurrent starts are idempotent`() =
+        runBlocking {
+            val dispatcher = BlockingFirstDispatchDispatcher()
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            collectorAddressFlow.value = collectorHash
+            collectorEnabledFlow.value = true
+            sendIntervalFlow.value = 300
+            lastSendTimeFlow.value = baseTimeMs
+            requestEnabledFlow.value = false
+            requestIntervalFlow.value = 300
+            lastRequestTimeFlow.value = baseTimeMs
+            networkStatusFlow.value = NetworkStatus.READY
+
+            val registrationCount = AtomicInteger()
+            val firstRegistration = CountDownLatch(1)
+            every { LocationCompat.requestLocationUpdates(any(), any(), any()) } answers {
+                registrationCount.incrementAndGet()
+                firstRegistration.countDown()
+                mockk<LocationListener>(relaxed = true)
+            }
+            val manager = createManager(scope)
+
+            try {
+                val firstStart = Thread { manager.start() }
+                firstStart.start()
+                assertTrue(dispatcher.firstDispatchStarted.await(5, TimeUnit.SECONDS))
+
+                val gate = CountDownLatch(1)
+                val startsDone = CountDownLatch(7)
+                val otherStarts =
+                    List(7) {
+                        Thread {
+                            gate.await()
+                            manager.start()
+                            startsDone.countDown()
+                        }
+                    }
+                otherStarts.forEach { it.start() }
+                gate.countDown()
+                startsDone.await(250, TimeUnit.MILLISECONDS)
+                dispatcher.releaseFirstDispatch.countDown()
+                firstStart.join(5_000L)
+                assertTrue(startsDone.await(5, TimeUnit.SECONDS))
+                otherStarts.forEach { it.join(5_000L) }
+                assertTrue(firstRegistration.await(5, TimeUnit.SECONDS))
+                Thread.sleep(250)
+
+                assertEquals(1, registrationCount.get())
+                assertEquals(2, scope.coroutineContext.job.children.count { it.isActive })
+                assertEquals(0, sendCount)
+            } finally {
+                manager.stop()
+                scope.cancel()
+                withTimeout(5_000L) {
+                    scope.coroutineContext.job.children.toList().forEach { it.join() }
+                }
+            }
+        }
+
+    @Suppress("NoRelaxedMocks") // Android LocationListener requires a relaxed mock
+    @Test
+    fun `stopping during initialization leaves no surviving workers`() =
+        runBlocking {
+            val dispatcher = BlockingFirstDispatchDispatcher()
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            collectorAddressFlow.value = collectorHash
+            collectorEnabledFlow.value = true
+            sendIntervalFlow.value = 300
+            lastSendTimeFlow.value = baseTimeMs
+            requestEnabledFlow.value = false
+            requestIntervalFlow.value = 300
+            lastRequestTimeFlow.value = baseTimeMs
+            networkStatusFlow.value = NetworkStatus.READY
+
+            val registrations = AtomicInteger()
+            val removals = AtomicInteger()
+            every { LocationCompat.requestLocationUpdates(any(), any(), any()) } answers {
+                registrations.incrementAndGet()
+                mockk<LocationListener>(relaxed = true)
+            }
+            every { LocationCompat.removeLocationUpdates(any(), any()) } answers {
+                removals.incrementAndGet()
+                Unit
+            }
+            val manager = createManager(scope)
+
+            try {
+                val startThread = Thread { manager.start() }
+                startThread.start()
+                assertTrue(dispatcher.firstDispatchStarted.await(5, TimeUnit.SECONDS))
+
+                val stopDone = CountDownLatch(1)
+                val stopThread =
+                    Thread {
+                        manager.stop()
+                        stopDone.countDown()
+                    }
+                stopThread.start()
+                stopDone.await(200, TimeUnit.MILLISECONDS)
+                dispatcher.releaseFirstDispatch.countDown()
+                startThread.join(5_000L)
+                assertTrue(stopDone.await(5, TimeUnit.SECONDS))
+                stopThread.join(5_000L)
+                Thread.sleep(500)
+
+                assertEquals(0, scope.coroutineContext.job.children.count { it.isActive })
+                assertEquals(registrations.get(), removals.get())
+                assertEquals(0, sendCount)
+            } finally {
+                manager.stop()
+                scope.cancel()
+                withTimeout(5_000L) {
+                    scope.coroutineContext.job.children.toList().forEach { it.join() }
+                }
+            }
+        }
+
+    @Test
     fun `invalid interval never creates repeating immediate sends`() =
         testScope.runTest {
             collectorAddressFlow.value = collectorHash
@@ -951,7 +1188,7 @@ class TelemetryCollectorManagerSchedulingTest {
             manager.stop()
         }
 
-    private fun createManager(): TelemetryCollectorManager =
+    private fun createManager(scope: CoroutineScope = testScope): TelemetryCollectorManager =
         TelemetryCollectorManager(
             context = mockContext,
             settingsRepository = mockSettingsRepository,
@@ -959,9 +1196,26 @@ class TelemetryCollectorManagerSchedulingTest {
             rnsLxmf = mockRnsLxmf,
             rnsTelemetry = mockRnsTelemetry,
             identityRepository = mockIdentityRepository,
-            scope = testScope,
+            scope = scope,
             timeProvider = clock,
         )
+}
+
+private class BlockingFirstDispatchDispatcher : CoroutineDispatcher() {
+    val firstDispatchStarted = CountDownLatch(1)
+    val releaseFirstDispatch = CountDownLatch(1)
+    private val firstDispatch = AtomicBoolean(true)
+
+    override fun dispatch(
+        context: CoroutineContext,
+        block: Runnable,
+    ) {
+        if (firstDispatch.compareAndSet(true, false)) {
+            firstDispatchStarted.countDown()
+            check(releaseFirstDispatch.await(5, TimeUnit.SECONDS)) { "Timed out waiting to release first dispatch" }
+        }
+        Dispatchers.Default.dispatch(context, block)
+    }
 }
 
 private class SchedulerMutableClock(

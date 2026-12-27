@@ -40,6 +40,7 @@ internal class TelemetryLocationTracker(
         private const val ONE_SHOT_LOCATION_TIMEOUT_MS = 20_000L
     }
 
+    private val trackingLock = Any()
     @Volatile private var locationTrackingActive = false
     @Volatile private var currentTrackingIntervalMs = 0L
     @Volatile private var gmsLocationTrackingCallback: LocationCallback? = null
@@ -52,7 +53,7 @@ internal class TelemetryLocationTracker(
     /** Set the active flag without starting continuous tracking. For tests only. */
     @androidx.annotation.VisibleForTesting
     internal fun activateForTest() {
-        locationTrackingActive = true
+        synchronized(trackingLock) { locationTrackingActive = true }
     }
 
     /**
@@ -60,17 +61,19 @@ internal class TelemetryLocationTracker(
      * @param sendIntervalMs the telemetry send interval — tracking interval is derived from it
      */
     fun update(shouldTrack: Boolean, sendIntervalMs: Long = 0L) {
-        val desiredInterval = maxOf(sendIntervalMs - TRACKING_LEAD_TIME_MS, TRACKING_MIN_INTERVAL_MS)
-        if (shouldTrack && !locationTrackingActive) {
-            currentTrackingIntervalMs = desiredInterval
-            start()
-        } else if (shouldTrack && locationTrackingActive && desiredInterval != currentTrackingIntervalMs) {
-            // Interval changed — restart with new interval
-            stop()
-            currentTrackingIntervalMs = desiredInterval
-            start()
-        } else if (!shouldTrack && locationTrackingActive) {
-            stop()
+        synchronized(trackingLock) {
+            val desiredInterval = maxOf(sendIntervalMs - TRACKING_LEAD_TIME_MS, TRACKING_MIN_INTERVAL_MS)
+            if (shouldTrack && !locationTrackingActive) {
+                currentTrackingIntervalMs = desiredInterval
+                startLocked()
+            } else if (shouldTrack && locationTrackingActive && desiredInterval != currentTrackingIntervalMs) {
+                // Interval changed — restart with new interval
+                stopLocked()
+                currentTrackingIntervalMs = desiredInterval
+                startLocked()
+            } else if (!shouldTrack && locationTrackingActive) {
+                stopLocked()
+            }
         }
     }
 
@@ -78,6 +81,10 @@ internal class TelemetryLocationTracker(
      * Stop tracking and release resources.
      */
     fun stop() {
+        synchronized(trackingLock) { stopLocked() }
+    }
+
+    private fun stopLocked() {
         if (!locationTrackingActive) return
 
         try {
@@ -137,7 +144,7 @@ internal class TelemetryLocationTracker(
     // ------------------------------------------------------------------
 
     @Suppress("MissingPermission")
-    private fun start() {
+    private fun startLocked() {
         if (locationTrackingActive) return
 
         try {

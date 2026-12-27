@@ -107,6 +107,12 @@ class LocationSharingManager
         private val _sharingEvents = MutableSharedFlow<SharingEvent>(extraBufferCapacity = 10)
         val sharingEvents: SharedFlow<SharingEvent> = _sharingEvents.asSharedFlow()
 
+        // Session mutations are serialized with tracking and expiry reconciliation so
+        // expiry never writes a stale list over a concurrent stop/add.
+        private val sessionStateLock = Any()
+        private var nextSessionExpiryOwner = 0L
+        private var activeSessionExpiryOwner = 0L
+
         // Location update ownership guards stale cancellation cleanup from touching a replacement.
         private val locationRegistrationLock = Any()
         private var nextLocationRegistrationOwner = 0L
@@ -201,14 +207,14 @@ class LocationSharingManager
                     )
                 }
 
-            // Add to existing sessions (replacing any for same contacts)
-            val existingHashes = newSessions.map { it.destinationHash }.toSet()
-            val updated =
-                _activeSessions.value.filterNot { it.destinationHash in existingHashes } +
-                    newSessions
-            _activeSessions.value = updated
-            _isSharing.value = updated.isNotEmpty()
-            reconcileSessionExpiry()
+            synchronized(sessionStateLock) {
+                // Add to existing sessions (replacing any for same contacts)
+                val existingHashes = newSessions.map { it.destinationHash }.toSet()
+                val updated =
+                    _activeSessions.value.filterNot { it.destinationHash in existingHashes } +
+                        newSessions
+                commitSessionsLocked(updated, reconcileExpiry = true)
+            }
 
             Log.d(TAG, "Started sharing with ${newSessions.size} contacts, duration=$duration")
 
@@ -225,11 +231,6 @@ class LocationSharingManager
                     Log.d(TAG, "Sending immediate location to new recipients (platform)")
                     sendLocationToRecipients(location)
                 }
-            }
-
-            // Start location updates if not already running
-            if (!hasActiveLocationUpdates()) {
-                startLocationUpdates()
             }
 
             scope.launch {
@@ -282,35 +283,30 @@ class LocationSharingManager
          * @param destinationHash The contact to stop sharing with, or null to stop all
          */
         fun stopSharing(destinationHash: String? = null) {
-            // Send cease messages BEFORE removing sessions
-            val sessionsToNotify =
-                if (destinationHash != null) {
-                    _activeSessions.value.filter { it.destinationHash == destinationHash }
-                } else {
-                    _activeSessions.value
+            synchronized(sessionStateLock) {
+                val current = _activeSessions.value
+                val toNotify =
+                    if (destinationHash != null) {
+                        current.filter { it.destinationHash == destinationHash }
+                    } else {
+                        current
+                    }
+
+                // Launch cease messages before committing the removal, as before.
+                toNotify.forEach { session ->
+                    sendCeaseMessage(session.destinationHash)
                 }
 
-            sessionsToNotify.forEach { session ->
-                sendCeaseMessage(session.destinationHash)
+                val updated =
+                    if (destinationHash != null) {
+                        current.filterNot { it.destinationHash == destinationHash }
+                    } else {
+                        emptyList()
+                    }
+                commitSessionsLocked(updated, reconcileExpiry = true)
             }
 
-            // Now remove the sessions
-            val updated =
-                if (destinationHash != null) {
-                    _activeSessions.value.filterNot { it.destinationHash == destinationHash }
-                } else {
-                    emptyList()
-                }
-
-            _activeSessions.value = updated
-            _isSharing.value = updated.isNotEmpty()
-            reconcileSessionExpiry()
-
-            if (updated.isEmpty()) {
-                stopLocationUpdates()
-            }
-
-            Log.d(TAG, "Stopped sharing, remaining sessions: ${updated.size}")
+            Log.d(TAG, "Stopped sharing, remaining sessions: ${_activeSessions.value.size}")
 
             scope.launch {
                 _sharingEvents.emit(SharingEvent.Stopped(destinationHash))
@@ -535,47 +531,86 @@ class LocationSharingManager
             Log.d(TAG, "Location updates stopped")
         }
 
+        private fun commitSessionsLocked(
+            updated: List<SharingSession>,
+            reconcileExpiry: Boolean,
+        ) {
+            _activeSessions.value = updated
+            _isSharing.value = updated.isNotEmpty()
+            if (reconcileExpiry) {
+                reconcileSessionExpiryLocked()
+            }
+            if (updated.isEmpty()) {
+                stopLocationUpdates()
+            } else if (!hasActiveLocationUpdates()) {
+                startLocationUpdates()
+            }
+        }
+
         private fun reconcileSessionExpiry() {
+            synchronized(sessionStateLock) { reconcileSessionExpiryLocked() }
+        }
+
+        private fun reconcileSessionExpiryLocked() {
             val hasFiniteSession = _activeSessions.value.any { it.endTime != null }
             if (!hasFiniteSession) {
+                activeSessionExpiryOwner = 0L
                 sessionExpiryJob?.cancel()
                 sessionExpiryJob = null
                 return
             }
 
-            if (sessionExpiryJob?.isActive == true) {
+            if (activeSessionExpiryOwner != 0L && sessionExpiryJob?.isActive == true) {
                 sessionWakeup.signal()
             } else {
-                startSessionExpiryWorker()
+                startSessionExpiryWorkerLocked()
             }
         }
 
-        private fun startSessionExpiryWorker() {
+        private fun startSessionExpiryWorkerLocked() {
+            val owner = ++nextSessionExpiryOwner
+            activeSessionExpiryOwner = owner
             sessionExpiryJob =
                 scope.launch {
-                    try {
-                        sessionExpiryWorker.run(
-                            readState = {
-                                ExpiryScheduleState(
-                                    earliestEndTimeMs = _activeSessions.value.mapNotNull { it.endTime }.minOrNull(),
-                                    nowMs = 0L,
-                                )
-                            },
-                            execute = {
-                                checkExpiredSessions(timeProvider.millis())
-                            },
-                        )
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Session expiry job crashed", e)
-                        delay(SESSION_EXPIRY_ERROR_RETRY_MS)
-                        if (isActive) {
-                            sessionExpiryJob = null
-                            reconcileSessionExpiry()
-                        }
-                    }
+                    runSessionExpiryWorker(owner)
                 }
+        }
+
+        private suspend fun runSessionExpiryWorker(owner: Long) {
+            try {
+                sessionExpiryWorker.run(
+                    readState = {
+                        synchronized(sessionStateLock) {
+                            ExpiryScheduleState(
+                                earliestEndTimeMs = _activeSessions.value.mapNotNull { it.endTime }.minOrNull(),
+                                nowMs = 0L,
+                            )
+                        }
+                    },
+                    execute = {
+                        checkExpiredSessions(timeProvider.millis())
+                    },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Session expiry job crashed", e)
+                delay(SESSION_EXPIRY_ERROR_RETRY_MS)
+                synchronized(sessionStateLock) {
+                    if (activeSessionExpiryOwner != owner) return@synchronized
+                    activeSessionExpiryOwner = 0L
+                    sessionExpiryJob = null
+                    reconcileSessionExpiryLocked()
+                }
+                return
+            }
+
+            synchronized(sessionStateLock) {
+                if (activeSessionExpiryOwner == owner) {
+                    activeSessionExpiryOwner = 0L
+                    sessionExpiryJob = null
+                }
+            }
         }
 
         private fun registerWallClockReceiver() {
@@ -644,22 +679,23 @@ class LocationSharingManager
         }
 
         private suspend fun checkExpiredSessions(nowMs: Long = timeProvider.millis()) {
-            val (expired, active) =
-                _activeSessions.value.partition { session ->
-                    val endTime = session.endTime
-                    endTime != null && endTime < nowMs
+            val expired =
+                synchronized(sessionStateLock) {
+                    val (expired, active) =
+                        _activeSessions.value.partition { session ->
+                            val endTime = session.endTime
+                            endTime != null && endTime < nowMs
+                        }
+                    if (expired.isEmpty()) return@synchronized emptyList()
+                    commitSessionsLocked(active, reconcileExpiry = false)
+                    expired
                 }
 
             if (expired.isNotEmpty()) {
                 Log.d(TAG, "${expired.size} sessions expired")
-                _activeSessions.value = active
-                _isSharing.value = active.isNotEmpty()
-
-                if (active.isEmpty()) {
-                    stopLocationUpdates()
-                }
-
                 _sharingEvents.emit(SharingEvent.SessionsExpired(expired.size))
+                // Emit before reconciling so expiring the last session cannot cancel
+                // the worker before its event is delivered.
                 reconcileSessionExpiry()
             }
         }
@@ -692,7 +728,9 @@ class LocationSharingManager
                 }
                 val revalidatedAtMs = timeProvider.millis()
                 checkExpiredSessions(revalidatedAtMs)
-                if (_activeSessions.value.isEmpty()) return@launch
+                val sessionSnapshot =
+                    synchronized(sessionStateLock) { _activeSessions.value }
+                if (sessionSnapshot.isEmpty()) return@launch
                 if (!masterEnabled) return@launch
 
                 val (finalLat, finalLng) = coarsenLocation(location.latitude, location.longitude, precisionRadius)
@@ -715,7 +753,7 @@ class LocationSharingManager
                     }
 
                 // Send to each authorized recipient, revalidating right before each send
-                for (session in _activeSessions.value) {
+                for (session in sessionSnapshot) {
                     if (!sendLocationToSession(session, location, finalLat, finalLng, precisionRadius, sourceIdentity, iconAppearance)) {
                         return@launch
                     }
@@ -738,7 +776,7 @@ class LocationSharingManager
                 return false
             }
 
-            val liveSessions = _activeSessions.value
+            val liveSessions = synchronized(sessionStateLock) { _activeSessions.value }
             val liveSession = liveSessions.firstOrNull { it.destinationHash == session.destinationHash }
             if (liveSession == null) {
                 Log.d(TAG, "Skipping location send: session for ${session.destinationHash.take(16)} stopped")

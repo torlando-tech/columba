@@ -17,6 +17,10 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import network.columba.app.util.LocationCompat
@@ -76,6 +80,49 @@ class TelemetryLocationTrackerTest {
     @After
     fun tearDown() {
         unmockkObject(LocationCompat)
+    }
+
+    @Suppress("NoRelaxedMocks") // Android LocationListener requires a relaxed mock
+    @Test
+    fun `concurrent updates register one listener and disabling removes every registration`() {
+        val registrations = AtomicInteger()
+        every { LocationCompat.requestLocationUpdates(any(), any(), any()) } answers {
+            val registrationCount = registrations.incrementAndGet()
+            if (registrationCount == 1) {
+                Thread.sleep(100)
+            }
+            val listener = mockk<LocationListener>(relaxed = true)
+            platformRegistrations += TrackerPlatformRegistration(listener, secondArg())
+            listener
+        }
+        val tracker = TelemetryLocationTracker(mockContext, useGms = false, fusedLocationClient = null, clock)
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(8)
+        val executor = Executors.newFixedThreadPool(8)
+
+        try {
+            repeat(8) {
+                executor.execute {
+                    start.await()
+                    tracker.update(shouldTrack = true, sendIntervalMs = 300_000L)
+                    done.countDown()
+                }
+            }
+            start.countDown()
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdownNow()
+        }
+
+        assertTrue(tracker.isTracking)
+        assertEquals(1, registrations.get())
+        assertEquals(1, platformRegistrations.size)
+
+        tracker.update(shouldTrack = false, sendIntervalMs = 300_000L)
+
+        assertFalse(tracker.isTracking)
+        assertEquals(1, removedListeners.size)
+        assertEquals(platformRegistrations.single().listener, removedListeners.single())
     }
 
     @Test

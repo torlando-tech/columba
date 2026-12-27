@@ -28,8 +28,13 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -388,6 +393,68 @@ class LocationSharingManagerTest {
                 listOf(1, 1),
                 events.filterIsInstance<SharingEvent.SessionsExpired>().map { it.count },
             )
+        }
+
+    @Test
+    fun `concurrent expiry and explicit stop never restore a recipient`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            manager.startSharing(
+                contactHashes = listOf(contactB),
+                displayNames = mapOf(contactB to "Bob"),
+                duration = SharingDuration.ONE_HOUR,
+            )
+            runCurrent()
+            val sessions = manager.activeSessions.value
+            clock.jumpWallClock(900_001L)
+
+            runConcurrentExpiryMutation(
+                manager = manager,
+                sessions = sessions,
+                onMutation = { manager.stopSharing(contactB) },
+                runCurrentAction = { runCurrent() },
+            )
+
+            assertTrue(manager.activeSessions.value.isEmpty())
+            assertFalse(manager.isSharing.value)
+        }
+
+    @Test
+    fun `concurrent expiry and addition never discard a newly added recipient`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            val sessions = manager.activeSessions.value
+            clock.jumpWallClock(900_001L)
+            val contactC = "c1c2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
+
+            runConcurrentExpiryMutation(
+                manager = manager,
+                sessions = sessions,
+                onMutation = {
+                    manager.startSharing(
+                        contactHashes = listOf(contactC),
+                        displayNames = mapOf(contactC to "Carol"),
+                        duration = SharingDuration.ONE_HOUR,
+                    )
+                },
+                runCurrentAction = { runCurrent() },
+            )
+
+            assertEquals(listOf(contactC), manager.activeSessions.value.map { it.destinationHash })
+            assertTrue(manager.isSharing.value)
         }
 
     @Test
@@ -1018,6 +1085,107 @@ class LocationSharingManagerTest {
             assertEquals(2, removedListeners.size)
             assertEquals(sharingListener, removedListeners.last())
         }
+}
+
+private fun activeSessionsFlow(manager: LocationSharingManager): MutableStateFlow<List<SharingSession>> {
+    val field = LocationSharingManager::class.java.getDeclaredField("_activeSessions")
+    field.isAccessible = true
+    @Suppress("UNCHECKED_CAST")
+    return field.get(manager) as MutableStateFlow<List<SharingSession>>
+}
+
+private class PausingSessionList(
+    private val delegate: List<SharingSession>,
+    private val paused: CountDownLatch,
+    private val release: CountDownLatch,
+) : AbstractList<SharingSession>() {
+    private val pauseTriggered = AtomicBoolean(false)
+
+    override val size: Int get() = delegate.size
+
+    override fun get(index: Int): SharingSession {
+        val inExpiryMutation =
+            Thread.currentThread().stackTrace.any { it.methodName == "checkExpiredSessions" }
+        if (inExpiryMutation && pauseTriggered.compareAndSet(false, true)) {
+            paused.countDown()
+            if (!release.await(5, TimeUnit.SECONDS)) {
+                error("Timed out waiting to release the paused expiry mutation")
+            }
+        }
+        return delegate[index]
+    }
+}
+
+private fun runConcurrentExpiryMutation(
+    manager: LocationSharingManager,
+    sessions: List<SharingSession>,
+    onMutation: () -> Unit,
+    runCurrentAction: () -> Unit,
+) {
+    val paused = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val mutationStarted = CountDownLatch(1)
+    val mutationDone = CountDownLatch(1)
+    val mutationFailure = AtomicReference<Throwable?>(null)
+    val controllerFailure = AtomicReference<Throwable?>(null)
+
+    // StateFlow skips assignments whose list content equals the retained list, so
+    // clear it first to guarantee the pausing list becomes the observed value.
+    activeSessionsFlow(manager).value = emptyList()
+    activeSessionsFlow(manager).value =
+        PausingSessionList(
+            delegate = sessions,
+            paused = paused,
+            release = release,
+        )
+
+    val mutator =
+        Thread {
+            mutationStarted.countDown()
+            try {
+                onMutation()
+            } catch (failure: Throwable) {
+                mutationFailure.set(failure)
+            } finally {
+                mutationDone.countDown()
+            }
+        }
+
+    val controller =
+        Thread {
+            try {
+                try {
+                    if (!paused.await(5, TimeUnit.SECONDS)) {
+                        error("Timed out waiting for expiry to pause")
+                    }
+                    mutator.start()
+                    if (!mutationStarted.await(5, TimeUnit.SECONDS)) {
+                        error("Timed out waiting for concurrent mutation to start")
+                    }
+                    // If the mutation is unserialized it completes during this window and
+                    // expiry then overwrites its result. When serialized, it blocks on the
+                    // lock and resumes after expiry commits.
+                    mutationDone.await(150, TimeUnit.MILLISECONDS)
+                } finally {
+                    release.countDown()
+                }
+                if (!mutationDone.await(5, TimeUnit.SECONDS)) {
+                    error("Timed out waiting for concurrent mutation to finish")
+                }
+                mutator.join(5_000L)
+            } catch (failure: Throwable) {
+                controllerFailure.set(failure)
+            }
+        }
+
+    controller.start()
+    manager.signalSessionClockChanged()
+    runCurrentAction()
+    controller.join(6_000L)
+    if (controller.isAlive) error("Timed out waiting for concurrent expiry controller")
+    controllerFailure.get()?.let { throw AssertionError("Concurrent expiry controller failed", it) }
+    mutationFailure.get()?.let { throw AssertionError("Concurrent mutation failed", it) }
+    runCurrentAction()
 }
 
 private data class SharingPlatformRegistration(

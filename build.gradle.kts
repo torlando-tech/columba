@@ -1,4 +1,18 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
+buildscript {
+    // Paparazzi 2.0.0-alpha06 declares com.android.tools:sdk-common:32.4.1, whose
+    // aapt2-proto 9.4.1-15978811 upgrade makes AGP 9.1.0 derive the nonexistent
+    // aapt2 binary coordinate "9.4.1-14792394" (404 everywhere) the moment a
+    // resource task runs fresh. Pin AGP's own tooling versions so the classpath
+    // stays internally consistent; sdk-common stays on AGP's tested 32.1.0.
+    configurations.all {
+        resolutionStrategy.force(
+            "com.android.tools:sdk-common:32.1.0",
+            "com.android.tools.build:aapt2-proto:9.1.0-14792394",
+        )
+    }
+}
+
 plugins {
     id("com.android.application") version "9.1.0" apply false
     id("com.android.library") version "9.1.0" apply false
@@ -11,7 +25,7 @@ plugins {
     // so the kotlinBackend flavor's classpath is never polluted with the Python
     // runtime. Version matches release/v0.10.x's proven config.
     id("com.chaquo.python") version "17.0.0" apply false
-    id("app.cash.paparazzi") version "1.3.5" apply false
+    id("app.cash.paparazzi") version "2.0.0-alpha06" apply false
     id("jacoco")
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     id("io.gitlab.arturbosch.detekt") version "1.23.8"

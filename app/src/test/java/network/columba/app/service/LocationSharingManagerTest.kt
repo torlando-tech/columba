@@ -584,6 +584,130 @@ class LocationSharingManagerTest {
         }
 
     @Test
+    fun `queued location update does not reach recipient replaced during identity retrieval`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            val listener = platformRegistrations.single().listener
+
+            val gate = CompletableDeferred<Unit>()
+            identityGate = gate
+            platformCallbacks.getValue(listener).invoke(testLocation())
+            runCurrent()
+            assertTrue(sentTelemetry.isEmpty())
+
+            manager.stopSharing(contactA)
+            runCurrent()
+            manager.startSharing(
+                contactHashes = listOf(contactB),
+                displayNames = mapOf(contactB to "Bob"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            assertEquals(listOf(contactB), manager.activeSessions.value.map { it.destinationHash })
+
+            gate.complete(Unit)
+            runCurrent()
+
+            assertEquals(1, sentTelemetry.size)
+            assertTrue(sentTelemetry.single().telemetry.cease)
+            assertEquals(contactA, sentTelemetry.single().destinationHex)
+        }
+
+    @Test
+    fun `restarting the same recipient during identity retrieval does not inherit the queued update`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            val listener = platformRegistrations.single().listener
+            val originalSession = manager.activeSessions.value.single()
+
+            val gate = CompletableDeferred<Unit>()
+            identityGate = gate
+            platformCallbacks.getValue(listener).invoke(testLocation())
+            runCurrent()
+            assertTrue(sentTelemetry.isEmpty())
+
+            manager.stopSharing(contactA)
+            runCurrent()
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+
+            gate.complete(Unit)
+            runCurrent()
+
+            val replacementSession = manager.activeSessions.value.single()
+            assertEquals(originalSession, replacementSession)
+            assertEquals(1, sentTelemetry.size)
+            assertTrue(sentTelemetry.single().telemetry.cease)
+            assertEquals(contactA, sentTelemetry.single().destinationHex)
+        }
+
+    @Test
+    fun `retaining a recipient keeps queued update there while new recipient gets an independent update`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            runCurrent()
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            val listener = platformRegistrations.single().listener
+
+            val gate = CompletableDeferred<Unit>()
+            identityGate = gate
+            platformCallbacks.getValue(listener).invoke(testLocation())
+            runCurrent()
+            assertTrue(sentTelemetry.isEmpty())
+
+            lastKnownLocation = testLocation()
+            manager.startSharing(
+                contactHashes = listOf(contactB),
+                displayNames = mapOf(contactB to "Bob"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            assertEquals(
+                listOf(contactA, contactB),
+                manager.activeSessions.value.map { it.destinationHash },
+            )
+            assertEquals(listOf(contactA, contactB), sentTelemetry.map { it.destinationHex })
+            assertTrue(sentTelemetry.all { !it.telemetry.cease })
+
+            sentTelemetry.clear()
+            gate.complete(Unit)
+            runCurrent()
+
+            assertEquals(
+                "queued update must only reach the retained original recipient",
+                listOf(contactA),
+                sentTelemetry.map { it.destinationHex },
+            )
+            assertFalse(sentTelemetry.single().telemetry.cease)
+        }
+
+    @Test
     fun `master gate disabled during in-flight send prevents outbound location`() =
         runTest {
             installClock(testScheduler)

@@ -701,7 +701,9 @@ class LocationSharingManager
         }
 
         private fun sendLocationToRecipients(location: Location) {
-            if (_activeSessions.value.isEmpty()) return
+            val originalSessions =
+                synchronized(sessionStateLock) { _activeSessions.value }
+            if (originalSessions.isEmpty()) return
 
             scope.launch {
                 // Get LXMF identity from the protocol
@@ -728,9 +730,6 @@ class LocationSharingManager
                 }
                 val revalidatedAtMs = timeProvider.millis()
                 checkExpiredSessions(revalidatedAtMs)
-                val sessionSnapshot =
-                    synchronized(sessionStateLock) { _activeSessions.value }
-                if (sessionSnapshot.isEmpty()) return@launch
                 if (!masterEnabled) return@launch
 
                 val (finalLat, finalLng) = coarsenLocation(location.latitude, location.longitude, precisionRadius)
@@ -752,8 +751,9 @@ class LocationSharingManager
                         }
                     }
 
-                // Send to each authorized recipient, revalidating right before each send
-                for (session in sessionSnapshot) {
+                // Send only to recipients captured when this location arrived, revalidating
+                // each exact session against current authorization before sending.
+                for (session in originalSessions) {
                     if (!sendLocationToSession(session, location, finalLat, finalLng, precisionRadius, sourceIdentity, iconAppearance)) {
                         return@launch
                     }
@@ -777,9 +777,9 @@ class LocationSharingManager
             }
 
             val liveSessions = synchronized(sessionStateLock) { _activeSessions.value }
-            val liveSession = liveSessions.firstOrNull { it.destinationHash == session.destinationHash }
+            val liveSession = liveSessions.firstOrNull { it === session }
             if (liveSession == null) {
-                Log.d(TAG, "Skipping location send: session for ${session.destinationHash.take(16)} stopped")
+                Log.d(TAG, "Skipping location send: original session is no longer active")
             } else {
                 val liveEndTime = liveSession.endTime
                 if (liveEndTime != null && liveEndTime < nowMs) {

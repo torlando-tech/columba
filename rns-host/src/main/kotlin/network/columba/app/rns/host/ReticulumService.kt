@@ -150,6 +150,11 @@ class ReticulumService : Service() {
                         Log.d(TAG, "Skipping network change - announce handler not initialized")
                     }
                 },
+                onNetworkLost = { lostToken ->
+                    if (::networkChangeAnnounceHandler.isInitialized) {
+                        networkChangeAnnounceHandler.onNetworkLost(lostToken)
+                    }
+                },
             )
 
         interfaceReloadCoordinator = InterfaceReloadCoordinator()

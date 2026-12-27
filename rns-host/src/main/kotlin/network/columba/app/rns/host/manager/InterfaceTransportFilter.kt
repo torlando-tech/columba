@@ -97,3 +97,11 @@ fun currentTransportOf(context: Context): CurrentTransport {
  * service's network-change announce callback.
  */
 fun networkToken(network: Network): String = network.toString()
+
+/**
+ * Token used by the app observer for the NONE reload after the current default
+ * network is lost. Deliberately distinct from the lost network's regular
+ * callback token so that reload cannot satisfy a pending announce wait for the
+ * lost network or become a stale outcome if that network later returns.
+ */
+fun lossNetworkToken(network: Network): String = "loss:${networkToken(network)}"

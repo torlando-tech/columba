@@ -21,6 +21,7 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.host.manager.CurrentTransport
 import network.columba.app.rns.host.manager.currentTransportOf
 import network.columba.app.rns.host.manager.filterByTransport
+import network.columba.app.rns.host.manager.lossNetworkToken
 import network.columba.app.rns.host.manager.networkToken
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -128,7 +129,7 @@ class InterfaceTransportObserver
                             applyTransport(
                                 CurrentTransport.NONE,
                                 scope,
-                                networkToken(network),
+                                lossNetworkToken(network),
                             )
                         }
                     }

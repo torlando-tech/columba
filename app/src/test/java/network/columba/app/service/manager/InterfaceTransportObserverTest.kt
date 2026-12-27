@@ -30,6 +30,7 @@ import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.rns.api.model.InterfaceConfig
 import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.rns.host.manager.CurrentTransport
+import network.columba.app.rns.host.manager.lossNetworkToken
 import network.columba.app.rns.host.manager.networkToken
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -243,6 +244,19 @@ class InterfaceTransportObserverTest {
             assertEquals(CurrentTransport.NONE, observer.currentTransport.value)
             coVerify(timeout = 5_000, exactly = 2) {
                 transportAdmin.reloadInterfacesForNetwork(any(), any(), any())
+            }
+            val lossToken = lossNetworkToken(wifiNetwork)
+            coVerify(timeout = 5_000, exactly = 1) {
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == networkToken(wifiNetwork) },
+                    any(),
+                )
+                transportAdmin.reloadInterfacesForNetwork(
+                    any(),
+                    match { token -> token == lossToken },
+                    any(),
+                )
             }
         }
 

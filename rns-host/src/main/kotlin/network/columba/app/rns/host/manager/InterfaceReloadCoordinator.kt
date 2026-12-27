@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.update
  * ignored as stale. Pending observer reload work belongs to the app observer
  * client lifetime, so binding or unbinding retires abandoned pending attempts;
  * reloads already running in the service stay unfinished until they finish.
+ * Losing the default network invalidates the current outcome for the lost
+ * network token so the observer's NONE reload cannot satisfy a stale wait.
  */
 class InterfaceReloadCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -71,6 +73,30 @@ class InterfaceReloadCoordinator(
 
     fun onClientUnbound() {
         _state.update { it.copy(clientBound = false).retirePendingObserverReloads() }
+    }
+
+    fun onNetworkLost(networkToken: String) {
+        _state.update { snapshot ->
+            val current = snapshot.currentReload
+            if (snapshot.currentToken == networkToken && current != null && !current.consumed) {
+                snapshot.copy(
+                    currentReload = current.copy(canceled = true, consumed = true),
+                )
+            } else {
+                snapshot
+            }
+        }
+    }
+
+    /**
+     * Whether the current outcome for this token is a canceled reload. A
+     * canceled observer skip invalidates the unresolved transport-change
+     * requirement rather than supplying a valid acknowledgement.
+     */
+    fun isCanceledReloadOutcome(networkToken: String): Boolean {
+        val snapshot = _state.value
+        return snapshot.currentToken == networkToken &&
+            snapshot.currentReload?.canceled == true
     }
 
     private fun Snapshot.retirePendingObserverReloads(): Snapshot {
@@ -241,12 +267,12 @@ class InterfaceReloadCoordinator(
             val outcomeToConsume =
                 if (snapshot.clientBound && requiresInterfaceReload) snapshot.currentReload else null
             val canCommit =
-                !snapshot.clientBound ||
-                    (snapshot.pendingObserverReloadAttemptIds.isEmpty() &&
-                        snapshot.inFlightReloadAttemptIds.isEmpty() &&
-                        (!requiresInterfaceReload ||
-                            (snapshot.currentToken == networkToken &&
-                                outcomeToConsume?.hasSatisfyingOutcome() == true)))
+                snapshot.inFlightReloadAttemptIds.isEmpty() &&
+                    (!snapshot.clientBound ||
+                        (snapshot.pendingObserverReloadAttemptIds.isEmpty() &&
+                            (!requiresInterfaceReload ||
+                                (snapshot.currentToken == networkToken &&
+                                    outcomeToConsume?.hasSatisfyingOutcome() == true))))
             if (!canCommit) break
             if (outcomeToConsume == null) {
                 settled = true

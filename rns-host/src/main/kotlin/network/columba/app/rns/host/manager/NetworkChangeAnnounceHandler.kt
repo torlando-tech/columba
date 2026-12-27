@@ -30,15 +30,21 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  *    `InterfaceTransportObserver` reload keyed by this network token to complete
  *    before announcing. When no AIDL client is bound (headless service) or the
  *    transport filter did not change, there is no observer reload to wait for.
- *    A newer service request cancels an obsolete wait; reloads and skips for
- *    other tokens, including older late events, do not release it. A skip from
- *    the current token (an error skip or an ordinary same-bucket skip after a
- *    service restart) releases the wait and announces, but only after all
- *    unfinished service reload attempts finish so interfaces are stable. A
- *    canceled-reload skip invalidates only the attempt id it names; events for
- *    an older attempt than the token's latest are ignored, so a late
- *    cancellation cannot cancel its replacement and a returning network must
- *    wait for its fresh reload;
+ *    Unbinding releases dependencies on future UI activity, but a reload already
+ *    running in the service always holds the announce until it finishes. A now
+ *    same-transport replacement inherits any unresolved transport-change reload
+ *    requirement from the preceding service request, clearing it when the
+ *    matching reload outcome or valid observer skip arrives. Losing the default
+ *    network invalidates outstanding requests so the observer's NONE reload
+ *    cannot satisfy an obsolete announce. A newer service request cancels an
+ *    obsolete wait; reloads and skips for other tokens, including older late
+ *    events, do not release it. A skip from the current token (an error skip or
+ *    an ordinary same-bucket skip after a service restart) releases the wait and
+ *    announces, but only after all unfinished service reload attempts finish so
+ *    interfaces are stable. A canceled-reload skip invalidates only the attempt
+ *    id it names; events for an older attempt than the token's latest are
+ *    ignored, so a late cancellation cannot cancel its replacement and a
+ *    returning network must wait for its fresh reload;
  * 3. resolves a fresh display name for the running backend's LXMF identity
  *    (not the mutable active row, which can already point at the next identity
  *    during an identity switch), falling back to "Anonymous Peer" when
@@ -64,6 +70,8 @@ class NetworkChangeAnnounceHandler(
     private val announceMutex = Mutex()
     private val requestCounter = AtomicLong(0)
     private val latestRequestId = MutableStateFlow(0L)
+    private val requirementLock = Any()
+    private var unresolvedTransportReloadToken: String? = null
 
     /**
      * Entry point for the service's network-change callback. Returns immediately;
@@ -71,9 +79,44 @@ class NetworkChangeAnnounceHandler(
      * callback thread.
      */
     fun onNetworkChanged(networkToken: String, requiresInterfaceReload: Boolean) {
-        val requestId = requestCounter.incrementAndGet()
-        latestRequestId.value = requestId
-        scope.launch { announce(networkToken, requiresInterfaceReload, requestId) }
+        val (requestId, reloadToken, effectiveRequiresReload) =
+            synchronized(requirementLock) {
+                val id = requestCounter.incrementAndGet()
+                val inheritedToken = unresolvedTransportReloadToken
+                val usableInherited =
+                    if (!requiresInterfaceReload &&
+                        inheritedToken != null &&
+                        !interfaceReloadCoordinator.isCanceledReloadOutcome(inheritedToken)
+                    ) {
+                        inheritedToken
+                    } else {
+                        null
+                    }
+                val token = usableInherited ?: networkToken
+                val effective = requiresInterfaceReload || usableInherited != null
+                if (requiresInterfaceReload) {
+                    unresolvedTransportReloadToken = networkToken
+                } else if (usableInherited == null) {
+                    unresolvedTransportReloadToken = null
+                }
+                latestRequestId.value = id
+                Triple(id, token, effective)
+            }
+        scope.launch { announce(reloadToken, effectiveRequiresReload, requestId) }
+    }
+
+    /**
+     * Invalidate any waiting or suspended network-change announce and clear the
+     * unresolved transport reload requirement when the default network is lost.
+     * The coordinator also invalidates the lost token's outcome so the observer's
+     * NONE reload cannot satisfy a stale wait or a later returning visit.
+     */
+    fun onNetworkLost(networkToken: String) {
+        synchronized(requirementLock) {
+            unresolvedTransportReloadToken = null
+            latestRequestId.value = requestCounter.incrementAndGet()
+        }
+        interfaceReloadCoordinator.onNetworkLost(networkToken)
     }
 
     internal suspend fun announce(
@@ -166,6 +209,7 @@ class NetworkChangeAnnounceHandler(
                     requiresInterfaceReload,
                 )
         return if (canCommit) {
+            clearUnresolvedTransportReload(networkToken, requestId)
             displayName
         } else {
             val skipReason = blockedBeforeTrigger ?: "interface reload state changed before announce"
@@ -180,10 +224,6 @@ class NetworkChangeAnnounceHandler(
         requestId: Long,
     ) {
         val state = interfaceReloadCoordinator.state
-        if (!state.value.clientBound) {
-            Log.d(TAG, "No bound UI client; skipping observer reload wait")
-            return
-        }
         combine(state, latestRequestId, rnsBackend.core.networkStatus) {
             snapshot,
             latestId,
@@ -253,13 +293,21 @@ class NetworkChangeAnnounceHandler(
         networkToken: String,
         requiresInterfaceReload: Boolean,
     ): Boolean {
+        if (inFlightReloadAttemptIds.isNotEmpty()) return false
         if (!clientBound) return true
-        if (pendingObserverReloadAttemptIds.isNotEmpty() ||
-            inFlightReloadAttemptIds.isNotEmpty()
-        ) {
-            return false
+        val futureUiWorkPending = pendingObserverReloadAttemptIds.isNotEmpty()
+        return !futureUiWorkPending &&
+            (!requiresInterfaceReload || hasCurrentReloadOutcome(networkToken))
+    }
+
+    private fun clearUnresolvedTransportReload(reloadToken: String, requestId: Long) {
+        synchronized(requirementLock) {
+            if (latestRequestId.value == requestId &&
+                unresolvedTransportReloadToken == reloadToken
+            ) {
+                unresolvedTransportReloadToken = null
+            }
         }
-        return !requiresInterfaceReload || hasCurrentReloadOutcome(networkToken)
     }
 
     private fun InterfaceReloadCoordinator.Snapshot.hasCurrentReloadOutcome(

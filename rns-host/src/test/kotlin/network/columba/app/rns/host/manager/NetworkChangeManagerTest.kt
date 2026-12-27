@@ -360,9 +360,10 @@ class NetworkChangeManagerTest {
 
     @Suppress("NoRelaxedMocks")
     @Test
-    fun `old default onLost after replacement does not emit NONE`() {
+    fun `old default onLost after replacement does not emit NONE or lose token`() {
         val transports = mutableListOf<CurrentTransport>()
-        val mgr = transportManager(transports)
+        val lostTokens = mutableListOf<String>()
+        val mgr = transportManager(transports, onNetworkLost = { lostTokens.add(it) })
         val wifiNetwork = mockk<android.net.Network>(relaxed = true)
         val cellularNetwork = mockk<android.net.Network>(relaxed = true)
 
@@ -377,15 +378,18 @@ class NetworkChangeManagerTest {
         callbackSlot.captured.onLost(wifiNetwork)
 
         assertEquals(listOf(CurrentTransport.WIFI_LIKE, CurrentTransport.CELLULAR), transports)
+        assertTrue(lostTokens.isEmpty())
         mgr.stop()
     }
 
     @Suppress("NoRelaxedMocks")
     @Test
-    fun `true final default loss emits NONE`() {
+    fun `true final default loss emits NONE and notifies lost token`() {
         val transports = mutableListOf<CurrentTransport>()
-        val mgr = transportManager(transports)
+        val lostTokens = mutableListOf<String>()
+        val mgr = transportManager(transports, onNetworkLost = { lostTokens.add(it) })
         val network = mockk<android.net.Network>(relaxed = true)
+        val token = networkToken(network)
 
         mgr.start()
         callbackSlot.captured.onAvailable(network)
@@ -393,6 +397,7 @@ class NetworkChangeManagerTest {
         callbackSlot.captured.onLost(network)
 
         assertEquals(listOf(CurrentTransport.WIFI_LIKE, CurrentTransport.NONE), transports)
+        assertEquals(listOf(token), lostTokens)
         mgr.stop()
     }
 
@@ -498,11 +503,15 @@ class NetworkChangeManagerTest {
         mgr.stop()
     }
 
-    private fun transportManager(transports: MutableList<CurrentTransport>) =
+    private fun transportManager(
+        transports: MutableList<CurrentTransport>,
+        onNetworkLost: (String) -> Unit = {},
+    ) =
         NetworkChangeManager(
             context = context,
             lockManager = lockManager,
             onTransportChanged = { transports.add(it) },
+            onNetworkLost = onNetworkLost,
         )
 
     @Suppress("NoRelaxedMocks")

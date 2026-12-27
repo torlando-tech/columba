@@ -33,6 +33,7 @@ class NetworkChangeManager(
     private val onNetworkChanged: (networkToken: String, requiresInterfaceReload: Boolean) -> Unit =
         { _, _ -> },
     private val onTransportChanged: (CurrentTransport) -> Unit = {},
+    private val onNetworkLost: (networkToken: String) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "NetworkChangeManager"
@@ -86,6 +87,7 @@ class NetworkChangeManager(
                     if (currentDefaultNetwork == network) {
                         currentDefaultNetwork = null
                         pendingNetworkChangeToken = null
+                        notifyNetworkLost(networkToken(network))
                         emitTransportIfChanged(CurrentTransport.NONE)
                     }
                 }
@@ -171,6 +173,14 @@ class NetworkChangeManager(
             onNetworkChanged(networkToken, transportChanged)
         } catch (e: Exception) {
             Log.e(TAG, "Error in network change callback", e)
+        }
+    }
+
+    private fun notifyNetworkLost(networkToken: String) {
+        try {
+            onNetworkLost(networkToken)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in network lost callback", e)
         }
     }
 

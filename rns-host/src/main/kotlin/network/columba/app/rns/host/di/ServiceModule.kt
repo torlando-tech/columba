@@ -44,6 +44,9 @@ object ServiceModule {
      * @param onTransportChanged Callback when the active transport class transitions (for
      *   per-interface network restriction enforcement). Fires only when the transport
      *   bucket actually changes, not on every capabilities update.
+     * @param onNetworkLost Callback when the current default network disappears and is
+     *   not superseded by a promoted replacement; invalidates outstanding network-change
+     *   announce waits.
      * @return Container with all initialized managers
      */
     fun createManagers(
@@ -52,6 +55,7 @@ object ServiceModule {
         onNetworkChanged: (networkToken: String, requiresInterfaceReload: Boolean) -> Unit =
             { _, _ -> },
         onTransportChanged: (CurrentTransport) -> Unit = {},
+        onNetworkLost: (networkToken: String) -> Unit = {},
     ): ServiceManagers {
         val state = ServiceState()
         val lockManager = LockManager(context)
@@ -65,6 +69,7 @@ object ServiceModule {
                 lockManager = lockManager,
                 onNetworkChanged = onNetworkChanged,
                 onTransportChanged = onTransportChanged,
+                onNetworkLost = onNetworkLost,
             )
 
         return ServiceManagers(

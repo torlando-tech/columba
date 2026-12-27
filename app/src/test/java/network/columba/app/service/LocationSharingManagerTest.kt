@@ -34,9 +34,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceTimeBy
@@ -455,6 +456,39 @@ class LocationSharingManagerTest {
 
             assertEquals(listOf(contactC), manager.activeSessions.value.map { it.destinationHash })
             assertTrue(manager.isSharing.value)
+        }
+
+    @Test
+    fun `new finite share re-arms expiry when the exiting timer finishes late`() =
+        runTest {
+            installClock(testScheduler)
+            val manager = createManager(backgroundScope)
+            manager.startSharing(
+                contactHashes = listOf(contactA),
+                displayNames = mapOf(contactA to "Alice"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+            runCurrent()
+            val exitingOwner = activeSessionExpiryOwner(manager)
+            val exitingWorker = sessionExpiryJob(manager) ?: error("expected active expiry worker")
+            manager.startSharing(
+                contactHashes = listOf(contactB),
+                displayNames = mapOf(contactB to "Bob"),
+                duration = SharingDuration.FIFTEEN_MINUTES,
+            )
+
+            // The active worker was signalled instead of replaced; it stops without
+            // cleanup before the newly committed finite session is reconciled.
+            exitingWorker.cancel()
+            runCurrent()
+            finishSessionExpiryWorker(manager, exitingOwner)
+            runCurrent()
+
+            advanceTimeBy(900_001L)
+            runCurrent()
+
+            assertTrue(manager.activeSessions.value.isEmpty())
+            assertFalse(manager.isSharing.value)
         }
 
     @Test
@@ -1092,6 +1126,27 @@ private fun activeSessionsFlow(manager: LocationSharingManager): MutableStateFlo
     field.isAccessible = true
     @Suppress("UNCHECKED_CAST")
     return field.get(manager) as MutableStateFlow<List<SharingSession>>
+}
+
+private fun activeSessionExpiryOwner(manager: LocationSharingManager): Long {
+    val field = LocationSharingManager::class.java.getDeclaredField("activeSessionExpiryOwner")
+    field.isAccessible = true
+    return field.getLong(manager)
+}
+
+private fun sessionExpiryJob(manager: LocationSharingManager): Job? {
+    val field = LocationSharingManager::class.java.getDeclaredField("sessionExpiryJob")
+    field.isAccessible = true
+    return field.get(manager) as Job?
+}
+
+private fun finishSessionExpiryWorker(
+    manager: LocationSharingManager,
+    owner: Long,
+) {
+    val method = LocationSharingManager::class.java.getDeclaredMethod("finishSessionExpiryWorker", java.lang.Long.TYPE)
+    method.isAccessible = true
+    method.invoke(manager, owner)
 }
 
 private class PausingSessionList(

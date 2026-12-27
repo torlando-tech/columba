@@ -596,19 +596,19 @@ class LocationSharingManager
             } catch (e: Exception) {
                 Log.e(TAG, "Session expiry job crashed", e)
                 delay(SESSION_EXPIRY_ERROR_RETRY_MS)
-                synchronized(sessionStateLock) {
-                    if (activeSessionExpiryOwner != owner) return@synchronized
-                    activeSessionExpiryOwner = 0L
-                    sessionExpiryJob = null
-                    reconcileSessionExpiryLocked()
-                }
+                finishSessionExpiryWorker(owner)
                 return
             }
 
+            finishSessionExpiryWorker(owner)
+        }
+
+        private fun finishSessionExpiryWorker(owner: Long) {
             synchronized(sessionStateLock) {
                 if (activeSessionExpiryOwner == owner) {
                     activeSessionExpiryOwner = 0L
                     sessionExpiryJob = null
+                    reconcileSessionExpiryLocked()
                 }
             }
         }

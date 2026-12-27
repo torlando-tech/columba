@@ -692,7 +692,7 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
-    fun normalSameBucketSkip_doesNotReleaseRequiredReloadWait() =
+    fun ordinarySameBucketSkip_releasesRequiredReloadWaitAfterServiceRestart() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
             val coordinator = InterfaceReloadCoordinator()
@@ -701,13 +701,82 @@ class NetworkChangeAnnounceHandlerTest {
 
             handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             runCurrent()
+            assertTrue("Handler waits for observer reload or skip signal", announcedNames.isEmpty())
 
             coordinator.onReloadSkipped(networkToken, 1L, canceled = false, error = false)
             advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun ordinarySkipWhileOlderReloadInFlight_stillWaitsForCompletion() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(networkToken, 1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            coordinator.onReloadSkipped(networkToken, 2L, canceled = false, error = false)
+            advanceUntilIdle()
             assertTrue(
-                "Ordinary same-bucket skip must not satisfy a required reload wait",
+                "Skipped transition must still wait for unfinished reload work",
                 announcedNames.isEmpty(),
             )
+
+            coordinator.onReloadFinished(networkToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun sameTransportCallback_doesNotConsumeNextNetworkReloadOutcome() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(otherNetworkToken, 1L)
+            coordinator.onReloadFinished(otherNetworkToken, 1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertEquals(listOf("Fresh Name"), announcedNames)
+
+            handler.onNetworkChanged(otherNetworkToken, requiresInterfaceReload = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun canceledSkipBeforeSameAttemptStart_holdsRequiredReloadWait() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            coordinator.onReloadSkipped(networkToken, 1L, canceled = true)
+            coordinator.onReloadStarted(networkToken, 1L)
+            advanceUntilIdle()
+            assertTrue(
+                "Late start must preserve cancellation from an earlier skip",
+                announcedNames.isEmpty(),
+            )
+
+            coordinator.onReloadFinished(networkToken, 1L)
+            advanceUntilIdle()
+            assertTrue("Canceled attempt finish must not release the announce", announcedNames.isEmpty())
 
             coordinator.onReloadStarted(networkToken, 2L)
             coordinator.onReloadFinished(networkToken, 2L)

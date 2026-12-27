@@ -19,9 +19,11 @@ import kotlinx.coroutines.flow.update
  * Attempts carry monotonically increasing observer ids. Late events naming an
  * older attempt id are ignored for transition/outcome state, while started
  * attempts still contribute to the global unfinished set. A canceled skip
- * invalidates the named attempt; an error skip releases a transport-change wait
- * after unfinished reloads finish; an ordinary same-bucket skip never satisfies
- * a required reload wait, and never discards pending reload work.
+ * invalidates the named attempt, and cancellation is preserved if that same
+ * attempt starts late. A skip for the current token (an ordinary same-bucket
+ * skip or an error skip) releases a transport-change wait after unfinished
+ * reloads finish; it never discards pending reload work and never releases a
+ * wait for another token.
  */
 class InterfaceReloadCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -33,12 +35,11 @@ class InterfaceReloadCoordinator(
         val inFlight: Boolean = false,
         val skipped: Boolean = false,
         val canceled: Boolean = false,
-        val errorSkip: Boolean = false,
         val consumed: Boolean = false,
     ) {
         fun hasSatisfyingOutcome(): Boolean {
             if (canceled || consumed) return false
-            if (skipped) return errorSkip
+            if (skipped) return true
             return completedAtMs != null && !inFlight
         }
     }
@@ -70,13 +71,20 @@ class InterfaceReloadCoordinator(
             if (attemptId < snapshot.latestAttemptId) {
                 snapshot.copy(inFlightReloadAttemptIds = inFlight)
             } else {
+                val base =
+                    snapshot.currentReload?.takeIf {
+                        snapshot.currentToken == networkToken && it.attemptId == attemptId
+                    } ?: Reload(attemptId = attemptId)
                 snapshot.copy(
                     currentToken = networkToken,
                     currentReload =
-                        Reload(
+                        base.copy(
                             attemptId = attemptId,
                             startedAtMs = startedAtMs,
+                            completedAtMs = null,
                             inFlight = true,
+                            skipped = false,
+                            consumed = false,
                         ),
                     latestAttemptId = attemptId,
                     inFlightReloadAttemptIds = inFlight,
@@ -100,7 +108,6 @@ class InterfaceReloadCoordinator(
                             completedAtMs = completedAtMs,
                             inFlight = false,
                             skipped = false,
-                            errorSkip = false,
                             consumed = false,
                         ),
                     inFlightReloadAttemptIds = remaining,
@@ -127,7 +134,6 @@ class InterfaceReloadCoordinator(
                         current.copy(
                             skipped = true,
                             canceled = current.canceled || canceled,
-                            errorSkip = error && !canceled,
                             consumed = false,
                         ),
                 )
@@ -148,7 +154,6 @@ class InterfaceReloadCoordinator(
                                 attemptId = attemptId,
                                 skipped = true,
                                 canceled = canceled,
-                                errorSkip = error && !canceled,
                             ),
                         latestAttemptId = attemptId,
                     )
@@ -158,18 +163,36 @@ class InterfaceReloadCoordinator(
     }
 
     /**
-     * Consume the observer outcome that was current when an announce settled.
-     * A later visit cannot reuse it, even when the settled service callback
-     * named a different token than the latest observer transition.
+     * Atomically confirm the current reload state permits the announce and
+     * consume the matching outcome when this request relied on it. A
+     * same-transport request uses no observer outcome and therefore consumes
+     * nothing, even when another token has an unconsumed reload outcome waiting
+     * for its own callback.
      */
-    fun consumeReloadOutcome() {
-        _state.update { snapshot ->
-            val current = snapshot.currentReload
-            if (current != null && current.hasSatisfyingOutcome()) {
-                snapshot.copy(currentReload = current.copy(consumed = true))
+    fun settleAnnounce(networkToken: String, requiresInterfaceReload: Boolean): Boolean {
+        var snapshot = _state.value
+        var settled = false
+        while (!settled) {
+            val outcomeToConsume =
+                if (snapshot.clientBound && requiresInterfaceReload) snapshot.currentReload else null
+            val canCommit =
+                !snapshot.clientBound ||
+                    (snapshot.inFlightReloadAttemptIds.isEmpty() &&
+                        (!requiresInterfaceReload ||
+                            (snapshot.currentToken == networkToken &&
+                                outcomeToConsume?.hasSatisfyingOutcome() == true)))
+            if (!canCommit) break
+            if (outcomeToConsume == null) {
+                settled = true
             } else {
-                snapshot
+                val updated = snapshot.copy(currentReload = outcomeToConsume.copy(consumed = true))
+                if (_state.compareAndSet(snapshot, updated)) {
+                    settled = true
+                } else {
+                    snapshot = _state.value
+                }
             }
         }
+        return settled
     }
 }

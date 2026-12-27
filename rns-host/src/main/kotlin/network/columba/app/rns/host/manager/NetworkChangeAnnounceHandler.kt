@@ -30,9 +30,10 @@ import network.columba.app.rns.host.persistence.ServiceSettingsAccessor
  *    `InterfaceTransportObserver` reload keyed by this network token to complete
  *    before announcing. When no AIDL client is bound (headless service) or the
  *    transport filter did not change, there is no observer reload to wait for.
- *    A newer service request cancels an obsolete wait; reloads for other tokens,
- *    including older late reloads, do not release it. A skip from an error or
- *    unchanged transport releases the wait and announces, but only after all
+ *    A newer service request cancels an obsolete wait; reloads and skips for
+ *    other tokens, including older late events, do not release it. A skip from
+ *    the current token (an error skip or an ordinary same-bucket skip after a
+ *    service restart) releases the wait and announces, but only after all
  *    unfinished service reload attempts finish so interfaces are stable. A
  *    canceled-reload skip invalidates only the attempt id it names; events for
  *    an older attempt than the token's latest are ignored, so a late
@@ -158,21 +159,16 @@ class NetworkChangeAnnounceHandler(
             )
         }
         val blockedBeforeTrigger = announceBlockedReason(requestId)
-        val snapshotBeforeTrigger = interfaceReloadCoordinator.state.value
-        val stableBeforeTrigger =
-            snapshotBeforeTrigger.isStableForAnnounce(
-                networkToken,
-                requiresInterfaceReload,
-            )
-        val skipReason =
-            blockedBeforeTrigger
-                ?: if (stableBeforeTrigger) null else "interface reload still in flight"
-        return if (skipReason == null) {
-            if (snapshotBeforeTrigger.clientBound) {
-                interfaceReloadCoordinator.consumeReloadOutcome()
-            }
+        val canCommit =
+            blockedBeforeTrigger == null &&
+                interfaceReloadCoordinator.settleAnnounce(
+                    networkToken,
+                    requiresInterfaceReload,
+                )
+        return if (canCommit) {
             displayName
         } else {
+            val skipReason = blockedBeforeTrigger ?: "interface reload state changed before announce"
             Log.d(TAG, "Skipping network-change announce: $skipReason")
             null
         }

@@ -374,6 +374,48 @@ class RnsBackendIpcRoundTripTest {
         }
 
     @Test
+    fun `canceled skip drops late reload for the same attempt id`() =
+        runTest {
+            val token = "network-token-canceled-same-attempt"
+            val appliedNames = mutableListOf<String>()
+            val events = mutableListOf<String>()
+            fake.transportAdminFake.reloadBehavior = { configs ->
+                appliedNames += configs.single().name
+            }
+            val (client, _) =
+                buildClientAndServer(
+                    onReloadStarted = { eventToken, id ->
+                        events.add("start:$eventToken:$id")
+                    },
+                    onReloadFinished = { eventToken, id ->
+                        events.add("finish:$eventToken:$id")
+                    },
+                    onReloadSkipped = { eventToken, id, canceled, _ ->
+                        events.add("skip:$eventToken:$id:$canceled")
+                    },
+                )
+            advanceUntilIdle()
+
+            client.transportAdmin.notifyInterfaceReloadSkipped(
+                token,
+                1L,
+                canceled = true,
+            )
+            advanceUntilIdle()
+            client.transportAdmin.reloadInterfacesForNetwork(
+                listOf(tcpConfig("stale")),
+                token,
+                1L,
+            )
+            advanceUntilIdle()
+
+            assertEquals(emptyList<String>(), appliedNames)
+            assertEquals(0, fake.transportAdminFake.reloadCalls)
+            assertTrue(events.none { it.startsWith("start:") || it.startsWith("finish:") })
+            assertTrue(events.contains("skip:$token:1:true"))
+        }
+
+    @Test
     fun `late older network reload attempt is dropped after newer attempt`() =
         runTest {
             val token = "network-token-stale"

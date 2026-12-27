@@ -25,7 +25,7 @@ internal class ServerRnsTransportAdmin(
     private val scope: CoroutineScope,
     private val onReloadStarted: (String, Long) -> Unit = { _, _ -> },
     private val onReloadFinished: (String, Long) -> Unit = { _, _ -> },
-    private val onReloadSkipped: (String, Long, Boolean) -> Unit = { _, _, _ -> },
+    private val onReloadSkipped: (String, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
 ) : IRnsTransportAdmin.Stub() {
     // Network-transition reloads share one backend stack: serialize their
     // execution so the newest observer attempt applies interfaces last, and
@@ -75,12 +75,12 @@ internal class ServerRnsTransportAdmin(
         latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
         dispatch(cb, scope) {
             if (reloadAttemptId < latestNetworkReloadAttemptId.get()) {
-                onReloadSkipped(networkToken, reloadAttemptId, true)
+                onReloadSkipped(networkToken, reloadAttemptId, true, false)
                 Bundle.EMPTY
             } else {
                 networkReloadMutex.withLock {
                     if (reloadAttemptId < latestNetworkReloadAttemptId.get()) {
-                        onReloadSkipped(networkToken, reloadAttemptId, true)
+                        onReloadSkipped(networkToken, reloadAttemptId, true, false)
                         Bundle.EMPTY
                     } else {
                         onReloadStarted(networkToken, reloadAttemptId)
@@ -89,7 +89,7 @@ internal class ServerRnsTransportAdmin(
                             Bundle.EMPTY
                         } finally {
                             if (reloadAttemptId < latestNetworkReloadAttemptId.get()) {
-                                onReloadSkipped(networkToken, reloadAttemptId, true)
+                                onReloadSkipped(networkToken, reloadAttemptId, true, false)
                             }
                             onReloadFinished(networkToken, reloadAttemptId)
                         }
@@ -108,7 +108,7 @@ internal class ServerRnsTransportAdmin(
         if (canceled || error) {
             latestNetworkReloadAttemptId.updateAndGet { maxOf(it, reloadAttemptId) }
         }
-        onReloadSkipped(networkToken, reloadAttemptId, canceled)
+        onReloadSkipped(networkToken, reloadAttemptId, canceled, error)
     }
 
     override fun setDiscoveryEnabled(enabled: Boolean, cb: IRnsResultCallback) =

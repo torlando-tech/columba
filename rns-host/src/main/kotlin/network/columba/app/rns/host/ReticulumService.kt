@@ -607,8 +607,8 @@ class ReticulumService : Service() {
             onInterfaceReloadFinished = { token, attemptId ->
                 interfaceReloadCoordinator.onReloadFinished(token, attemptId)
             },
-            onInterfaceReloadSkipped = { token, attemptId, canceled ->
-                interfaceReloadCoordinator.onReloadSkipped(token, attemptId, canceled)
+            onInterfaceReloadSkipped = { token, attemptId, canceled, error ->
+                interfaceReloadCoordinator.onReloadSkipped(token, attemptId, canceled, error)
             },
         ).also {
             aidlServer = it

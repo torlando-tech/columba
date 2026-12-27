@@ -81,22 +81,12 @@ class NetworkChangeAnnounceHandler(
         requestId: Long = latestRequestId.value,
     ) {
         announceMutex.withLock {
-            if (rnsBackend.core.networkStatus.value !is NetworkStatus.READY) {
-                Log.d(TAG, "Skipping network-change announce: backend not READY")
-                return
-            }
-
-            awaitInterfaceReloadForNetwork(
-                networkToken,
-                requiresInterfaceReload,
-                requestId,
-            )
-            val supersededReason = supersededLogReason(requestId)
-            if (supersededReason != null) {
-                Log.d(TAG, "Skipping network-change announce: $supersededReason")
-                return
-            }
-            val displayName = resolveRunningDisplayName()
+            val displayName =
+                prepareDisplayNameForAnnounce(
+                    networkToken,
+                    requiresInterfaceReload,
+                    requestId,
+                ) ?: return
             val result =
                 try {
                     withTimeout(announceTimeoutMs) {
@@ -130,25 +120,85 @@ class NetworkChangeAnnounceHandler(
         }
     }
 
+    /**
+     * Wait for observer reload stability, resolve the fresh display name, and
+     * revalidate request ownership, backend readiness, and interface stability
+     * after the suspending identity lookup before an announce is committed.
+     */
+    private suspend fun prepareDisplayNameForAnnounce(
+        networkToken: String,
+        requiresInterfaceReload: Boolean,
+        requestId: Long,
+    ): String? {
+        val initialBlockReason = announceBlockedReason(requestId)
+        if (initialBlockReason != null) {
+            Log.d(TAG, "Skipping network-change announce: $initialBlockReason")
+            return null
+        }
+        awaitInterfaceReloadForNetwork(
+            networkToken,
+            requiresInterfaceReload,
+            requestId,
+        )
+        val blockedAfterReload = announceBlockedReason(requestId)
+        if (blockedAfterReload != null) {
+            Log.d(TAG, "Skipping network-change announce: $blockedAfterReload")
+            return null
+        }
+        val displayName = resolveRunningDisplayName()
+        if (!interfaceReloadCoordinator.state.value.isStableForAnnounce(
+                networkToken,
+                requiresInterfaceReload,
+            )
+        ) {
+            awaitInterfaceReloadForNetwork(
+                networkToken,
+                requiresInterfaceReload,
+                requestId,
+            )
+        }
+        val blockedBeforeTrigger = announceBlockedReason(requestId)
+        val snapshotBeforeTrigger = interfaceReloadCoordinator.state.value
+        val stableBeforeTrigger =
+            snapshotBeforeTrigger.isStableForAnnounce(
+                networkToken,
+                requiresInterfaceReload,
+            )
+        val skipReason =
+            blockedBeforeTrigger
+                ?: if (stableBeforeTrigger) null else "interface reload still in flight"
+        return if (skipReason == null) {
+            if (snapshotBeforeTrigger.clientBound) {
+                interfaceReloadCoordinator.consumeReloadOutcome()
+            }
+            displayName
+        } else {
+            Log.d(TAG, "Skipping network-change announce: $skipReason")
+            null
+        }
+    }
+
     private suspend fun awaitInterfaceReloadForNetwork(
         networkToken: String,
         requiresInterfaceReload: Boolean,
         requestId: Long,
     ) {
-        if (!requiresInterfaceReload) return
         val state = interfaceReloadCoordinator.state
-        val initial = state.value
-        if (!initial.clientBound) {
+        if (!state.value.clientBound) {
             Log.d(TAG, "No bound UI client; skipping observer reload wait")
             return
         }
-        combine(state, latestRequestId) { snapshot, latestId -> snapshot to latestId }
-            .first { (snapshot, latestId) ->
-                !snapshot.clientBound ||
-                    latestId != requestId ||
-                    (snapshot.hasCurrentReloadOutcome(networkToken) &&
-                        snapshot.inFlightReloadAttemptIds.isEmpty())
-            }
+        combine(state, latestRequestId, rnsBackend.core.networkStatus) {
+            snapshot,
+            latestId,
+            status,
+            ->
+            Triple(snapshot, latestId, status)
+        }.first { (snapshot, latestId, status) ->
+            latestId != requestId ||
+                status !is NetworkStatus.READY ||
+                snapshot.isStableForAnnounce(networkToken, requiresInterfaceReload)
+        }
     }
 
     /**
@@ -203,17 +253,25 @@ class NetworkChangeAnnounceHandler(
         return identity?.displayName?.takeIf { it.isNotBlank() } ?: ANONYMOUS_FALLBACK
     }
 
+    private fun InterfaceReloadCoordinator.Snapshot.isStableForAnnounce(
+        networkToken: String,
+        requiresInterfaceReload: Boolean,
+    ): Boolean {
+        if (!clientBound) return true
+        if (inFlightReloadAttemptIds.isNotEmpty()) return false
+        return !requiresInterfaceReload || hasCurrentReloadOutcome(networkToken)
+    }
+
     private fun InterfaceReloadCoordinator.Snapshot.hasCurrentReloadOutcome(
         networkToken: String,
     ): Boolean {
-        val reload = reloads[networkToken] ?: return false
-        if (reload.canceled) return false
-        return reload.skipped ||
-            (reload.lastCompletedAtMs != null && !reload.inFlight)
+        if (currentToken != networkToken) return false
+        return currentReload?.hasSatisfyingOutcome() == true
     }
 
-    private fun supersededLogReason(requestId: Long): String? {
+    private fun announceBlockedReason(requestId: Long): String? {
         if (latestRequestId.value != requestId) return "superseded by newer switch"
+        if (rnsBackend.core.networkStatus.value !is NetworkStatus.READY) return "backend not READY"
         return null
     }
 }

@@ -6,6 +6,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,11 +206,14 @@ class NetworkChangeAnnounceHandlerTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } answers {
                 identity(currentName)
             }
-            val handler = handler(this)
+            val coordinator = completedReloadCoordinator()
+            val handler = handler(this, coordinator)
 
             handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
             currentName = "Renamed"
+            coordinator.onReloadStarted(networkToken, 2L)
+            coordinator.onReloadFinished(networkToken, 2L)
             handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
@@ -245,11 +249,14 @@ class NetworkChangeAnnounceHandlerTest {
                 identity("Old Name", oldIdentityHash)
             coEvery { identityRepository.getIdentity(newIdentityHash) } returns
                 identity("New Persona", newIdentityHash)
-            val handler = handler(this)
+            val coordinator = completedReloadCoordinator()
+            val handler = handler(this, coordinator)
 
             handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
             runningIdentityHashHex = newIdentityHash
+            coordinator.onReloadStarted(networkToken, 2L)
+            coordinator.onReloadFinished(networkToken, 2L)
             handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             advanceUntilIdle()
 
@@ -417,6 +424,153 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
+    fun `returningNetworkAfterConsumedReloadAndNormalSkip_waitsForFreshReload`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(networkToken, 1L)
+            coordinator.onReloadFinished(networkToken, 1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            advanceUntilIdle()
+            assertEquals(listOf("Fresh Name"), announcedNames)
+
+            // A capabilities callback records an ordinary skip for the old visit.
+            coordinator.onReloadSkipped(networkToken, 2L, canceled = false, error = false)
+            coordinator.onReloadStarted(otherNetworkToken, 3L)
+            coordinator.onReloadFinished(otherNetworkToken, 3L)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            advanceUntilIdle()
+            assertEquals(
+                "Returning network must not reuse an outcome from its previous visit",
+                listOf("Fresh Name"),
+                announcedNames,
+            )
+
+            coordinator.onReloadStarted(networkToken, 4L)
+            coordinator.onReloadFinished(networkToken, 4L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun `sameTransportSwitch_waitsForUnfinishedInterfaceReload`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(networkToken, 1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(otherNetworkToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertTrue(
+                "Same-transport switch must wait for unfinished reload work",
+                announcedNames.isEmpty(),
+            )
+
+            coordinator.onReloadFinished(networkToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun `newSwitchDuringIdentityLookup_supersedesObsoleteAnnounce`() =
+        runTest {
+            val lookupStarted = CompletableDeferred<Unit>()
+            val releaseLookup = CompletableDeferred<Unit>()
+            var lookups = 0
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } coAnswers {
+                if (lookups++ == 0) {
+                    lookupStarted.complete(Unit)
+                    releaseLookup.await()
+                }
+                identity("Fresh Name")
+            }
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            runCurrent()
+            assertTrue("Identity lookup should be suspended", lookupStarted.isCompleted)
+            assertTrue(
+                "Obsolete switch has not announced while lookup is suspended",
+                announcedNames.isEmpty(),
+            )
+
+            handler.onNetworkChanged(otherNetworkToken, requiresInterfaceReload = false)
+            releaseLookup.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+            coVerify(exactly = 1) { rnsCore.triggerAutoAnnounce(any()) }
+        }
+
+    @Test
+    fun `backendLeavesReadyWhileAwaitingReload_skipsAnnounce`() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            coordinator.onReloadStarted(networkToken, 1L)
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Announce waits for reload completion", announcedNames.isEmpty())
+
+            networkStatus.value = NetworkStatus.INITIALIZING
+            coordinator.onReloadFinished(networkToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<String>(), announcedNames)
+            assertEquals(emptyList<Long>(), recordedTimestamps)
+            coVerify(exactly = 0) { rnsCore.triggerAutoAnnounce(any()) }
+        }
+
+    @Test
+    fun `reloadStartedDuringIdentityLookup_waitsForCompletion`() =
+        runTest {
+            val lookupStarted = CompletableDeferred<Unit>()
+            val releaseLookup = CompletableDeferred<Unit>()
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } coAnswers {
+                lookupStarted.complete(Unit)
+                releaseLookup.await()
+                identity("Fresh Name")
+            }
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = false)
+            runCurrent()
+            assertTrue("Identity lookup should be suspended", lookupStarted.isCompleted)
+
+            coordinator.onReloadStarted(otherNetworkToken, 2L)
+            releaseLookup.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(
+                "Reload started during display lookup must hold announce",
+                announcedNames.isEmpty(),
+            )
+
+            coordinator.onReloadFinished(otherNetworkToken, 2L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
     fun `returningNetworkAfterCanceledSkip_waitsForFreshReloadAndAnnounces`() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
@@ -519,7 +673,7 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
-    fun observerReloadSkipped_releasesTokenWait() =
+    fun observerErrorSkip_releasesTokenWait() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
             val coordinator = InterfaceReloadCoordinator()
@@ -528,9 +682,35 @@ class NetworkChangeAnnounceHandlerTest {
 
             handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
             runCurrent()
-            assertTrue("Handler waits for observer reload or skip signal", announcedNames.isEmpty())
+            assertTrue("Handler waits for observer reload or error skip signal", announcedNames.isEmpty())
 
-            coordinator.onReloadSkipped(networkToken, 1L)
+            coordinator.onReloadSkipped(networkToken, 1L, error = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun normalSameBucketSkip_doesNotReleaseRequiredReloadWait() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+
+            coordinator.onReloadSkipped(networkToken, 1L, canceled = false, error = false)
+            advanceUntilIdle()
+            assertTrue(
+                "Ordinary same-bucket skip must not satisfy a required reload wait",
+                announcedNames.isEmpty(),
+            )
+
+            coordinator.onReloadStarted(networkToken, 2L)
+            coordinator.onReloadFinished(networkToken, 2L)
             advanceUntilIdle()
 
             assertEquals(listOf("Fresh Name"), announcedNames)

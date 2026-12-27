@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -31,7 +32,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,7 +70,7 @@ class AutoAnnounceManagerTest {
         // Default mock behaviors - stub all flows used by AutoAnnounceManager
         every { mockSettingsRepository.autoAnnounceEnabledFlow } returns flowOf(false)
         every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns flowOf(3)
-        every { mockSettingsRepository.networkChangeAnnounceTimeFlow } returns flowOf(null)
+        every { mockRnsCore.networkChangeAnnounceEvents } returns emptyFlow()
         every { mockIdentityRepository.activeIdentity } returns flowOf(null)
 
         manager =
@@ -450,14 +450,17 @@ class AutoAnnounceManagerTest {
     fun networkChangeReset_reschedulesWithoutImmediateAnnounce() {
         val enabledFlow = MutableStateFlow(true)
         val intervalFlow = MutableStateFlow(3)
-        val networkChangeFlow = MutableStateFlow<Long?>(null)
+        val networkChangeFlow = MutableSharedFlow<Long>(extraBufferCapacity = 1)
         val announcedNames = mutableListOf<String>()
         val scheduledNextTimes = mutableListOf<Long>()
+        val savedLastAutoTimes = mutableListOf<Long>()
 
         every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
         every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
-        every { mockSettingsRepository.networkChangeAnnounceTimeFlow } returns networkChangeFlow
-        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } just Runs
+        every { mockRnsCore.networkChangeAnnounceEvents } returns networkChangeFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } answers {
+            savedLastAutoTimes.add(firstArg<Long>())
+        }
         coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } answers {
             scheduledNextTimes.add(firstArg<Long>())
         }
@@ -471,7 +474,8 @@ class AutoAnnounceManagerTest {
         assertEquals("Enabled auto-announce should announce immediately", listOf("Anonymous Peer"), announcedNames)
         assertEquals("Initial schedule must be recorded", 1, scheduledNextTimes.size)
 
-        networkChangeFlow.value = System.currentTimeMillis()
+        val networkChangeTimestamp = System.currentTimeMillis() + 1_000L
+        networkChangeFlow.tryEmit(networkChangeTimestamp)
         testDispatcher.scheduler.runCurrent()
 
         assertEquals(
@@ -483,6 +487,11 @@ class AutoAnnounceManagerTest {
             "A network-change reset must reschedule the next announce",
             2,
             scheduledNextTimes.size,
+        )
+        assertEquals(
+            "A successful network-change announce must persist its timestamp",
+            networkChangeTimestamp,
+            savedLastAutoTimes.last(),
         )
         val delayMillis = scheduledNextTimes.last() - System.currentTimeMillis()
         assertTrue(
@@ -704,87 +713,40 @@ class AutoAnnounceManagerTest {
 
     // ========== Network Change Observer Tests ==========
 
-    // TODO: This test is flaky due to SharedFlow timing issues with TestDispatcher.
-    //       The test verifies internal implementation via reflection, which is an anti-pattern.
-    //       The core functionality is already covered by resetTimer_emitsSignal() test.
-    //       Refactor to test observable behavior (e.g., actual announce sent) instead.
-    @Ignore("Flaky: SharedFlow timing with TestDispatcher when testing via reflection")
     @Test
-    fun networkChangeObserver_resetsTimerOnTimestampChange() =
-        runTest {
-            // Create the flow BEFORE setting up the mock so it can be used consistently
-            val networkChangeFlow = MutableStateFlow<Long?>(null)
-            every { mockSettingsRepository.networkChangeAnnounceTimeFlow } returns networkChangeFlow
+    fun networkChangeEventBeforeStart_doesNotResetTimer() {
+        val enabledFlow = MutableStateFlow(true)
+        val intervalFlow = MutableStateFlow(3)
+        val networkChangeFlow = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+        val announcedNames = mutableListOf<String>()
+        val scheduledNextTimes = mutableListOf<Long>()
+        val savedLastAutoTimes = mutableListOf<Long>()
 
-            // Create a fresh manager with the updated mock
-            val testManager =
-                AutoAnnounceManager(
-                    mockSettingsRepository,
-                    mockIdentityRepository,
-                    mockRnsCore,
-                    testScope,
-                )
-
-            // Access the private resetTimerSignal
-            val field = AutoAnnounceManager::class.java.getDeclaredField("resetTimerSignal")
-            field.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            val resetTimerSignal = field.get(testManager) as kotlinx.coroutines.flow.MutableSharedFlow<Unit>
-
-            // Set up collector BEFORE starting the manager
-            var emissionReceived = false
-            val collectorJob =
-                testScope.launch {
-                    resetTimerSignal.collect { emissionReceived = true }
-                }
-
-            // Let the collector set up
-            testDispatcher.scheduler.runCurrent()
-
-            // Now start the manager which will start its own network change observer
-            testManager.start()
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            // Emit a network change timestamp (non-null value triggers reset)
-            networkChangeFlow.value = System.currentTimeMillis()
-
-            // Advance to process all coroutines
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            // Verify reset signal was emitted
-            assertTrue("Reset signal should be emitted on network change", emissionReceived)
-
-            collectorJob.cancel()
-            testManager.stop()
+        every { mockSettingsRepository.autoAnnounceEnabledFlow } returns enabledFlow
+        every { mockSettingsRepository.autoAnnounceIntervalHoursFlow } returns intervalFlow
+        every { mockRnsCore.networkChangeAnnounceEvents } returns networkChangeFlow
+        coEvery { mockSettingsRepository.saveLastAutoAnnounceTime(any<Long>()) } answers {
+            savedLastAutoTimes.add(firstArg<Long>())
+        }
+        coEvery { mockSettingsRepository.saveNextAutoAnnounceTime(any()) } answers {
+            scheduledNextTimes.add(firstArg<Long>())
+        }
+        coEvery { mockRnsCore.triggerAutoAnnounce(any()) } answers {
+            announcedNames.add(firstArg<String>())
+            Result.success(Unit)
         }
 
-    @Test
-    fun networkChangeObserver_ignoresNullTimestamp() =
-        runTest {
-            val networkChangeFlow = MutableStateFlow<Long?>(null)
-            every { mockSettingsRepository.networkChangeAnnounceTimeFlow } returns networkChangeFlow
+        // Emitted before the collector subscribes: replay-0 SharedFlow drops it,
+        // so a stale timestamp must not reset the timer that starts below.
+        networkChangeFlow.tryEmit(System.currentTimeMillis() + 1_000L)
 
-            val field = AutoAnnounceManager::class.java.getDeclaredField("resetTimerSignal")
-            field.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            val resetTimerSignal = field.get(manager) as kotlinx.coroutines.flow.MutableSharedFlow<Unit>
+        manager.start()
+        testDispatcher.scheduler.runCurrent()
 
-            manager.start()
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            resetTimerSignal.test(timeout = 2.seconds) {
-                // Emit null - should NOT trigger reset
-                networkChangeFlow.value = null
-                testDispatcher.scheduler.advanceUntilIdle()
-
-                // Should not receive any signal
-                expectNoEvents()
-
-                cancelAndIgnoreRemainingEvents()
-            }
-
-            manager.stop()
-        }
+        assertEquals(listOf("Anonymous Peer"), announcedNames)
+        assertEquals(1, scheduledNextTimes.size)
+        assertEquals(1, savedLastAutoTimes.size)
+    }
 
     // ========== Display-name freshness (stale re-announce regression) ==========
     // A display-name edit does NOT restart the auto-announce loop, so the loop

@@ -610,6 +610,20 @@ class RnsBackendIpcRoundTripTest {
         assertEquals(null, fake.lxmf.lastFileAttachments)
     }
 
+    @Test
+    fun `networkChangeAnnounce observation round-trips live timestamps through the stub`() = runTest {
+        val (client, _) = buildClientAndServer()
+        advanceUntilIdle()
+
+        client.core.networkChangeAnnounceEvents.test {
+            advanceUntilIdle()
+            client.core.recordNetworkChangeAnnounce(1_700_000_000_123L)
+            advanceUntilIdle()
+            assertEquals(1_700_000_000_123L, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private suspend fun TestScope.buildClientAndServer(): Pair<RnsBackend, RnsBackendServer> {
         // Single shared scheduler so advanceUntilIdle() drains both halves of
         // the round trip. Separate jobs so we can cancel scopes independently
@@ -838,7 +852,9 @@ private class FakeRnsLxmf : RnsLxmf {
 private class FakeRnsCore : RnsCore {
     var nextImportResult: Map<String, Any> = emptyMap()
     private val status = MutableStateFlow<NetworkStatus>(NetworkStatus.READY)
+    private val networkChangeAnnounceEventsFlow = MutableSharedFlow<Long>(extraBufferCapacity = 4)
     override val networkStatus: StateFlow<NetworkStatus> get() = status.asStateFlow()
+    override val networkChangeAnnounceEvents: Flow<Long> get() = networkChangeAnnounceEventsFlow
     override suspend fun initialize(config: ReticulumConfig) = Result.success(Unit)
     override suspend fun shutdown() = Result.success(Unit)
     override suspend fun createIdentity(): Result<Identity> = Result.failure(NotImplementedError())
@@ -859,6 +875,9 @@ private class FakeRnsCore : RnsCore {
 
     override suspend fun announceDestination(destination: Destination, appData: ByteArray?) = Result.success(Unit)
     override suspend fun triggerAutoAnnounce(displayName: String) = Result.success(Unit)
+    override fun recordNetworkChangeAnnounce(timestampMs: Long) {
+        networkChangeAnnounceEventsFlow.tryEmit(timestampMs)
+    }
     override suspend fun sendPacket(
         destination: Destination,
         data: ByteArray,

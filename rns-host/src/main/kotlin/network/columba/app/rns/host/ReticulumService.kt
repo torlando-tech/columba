@@ -10,14 +10,14 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.rns.api.RnsBackend
 import network.columba.app.rns.api.model.CallState
 import network.columba.app.rns.host.binder.ReticulumServiceBinder
 import network.columba.app.rns.host.di.ServiceModule
+import network.columba.app.rns.host.manager.NetworkChangeAnnounceHandler
 import network.columba.app.rns.host.manager.ServiceNotificationManager
 import network.columba.app.rns.host.notifications.ServiceMessageNotifier
 import network.columba.app.rns.host.persistence.BackendInitializer
@@ -81,6 +81,9 @@ class ReticulumService : Service() {
      */
     @Inject lateinit var backendInitializer: BackendInitializer
 
+    /** Active identity lookup for fresh network-change announce display names. */
+    @Inject lateinit var identityRepository: IdentityRepository
+
     // Coroutine scope for background tasks
     // Uses Dispatchers.Default for CPU-bound work (JSON parsing, orchestration)
     // SupervisorJob ensures child coroutine failures don't cancel the entire service
@@ -89,11 +92,11 @@ class ReticulumService : Service() {
     // Managers container (initialized in onCreate)
     private lateinit var managers: ServiceModule.ServiceManagers
 
-    // Local binder returned from onBind() — liveness handle only, no protocol calls.
-    // Retained internally so existing managers (BleCoordinator, NetworkChangeManager
-    // callbacks below) can call binder.restartAutoInterface() / announceLxmfDestination() /
-    // shutdown() / isInitialized() through the legacy in-process Java surface. A.10
-    // routes those calls through `rnsBackend` directly and deletes this property.
+    // Service-side network-change announce owner (initialized in onCreate).
+    private lateinit var networkChangeAnnounceHandler: NetworkChangeAnnounceHandler
+
+    // Local binder kept as an ACTION_STOP shutdown handle only; no protocol calls
+    // or announce hooks flow through it (announces go directly through rnsBackend).
     private lateinit var binder: ReticulumServiceBinder
 
     // Cross-process AIDL stub. Lazily constructed on the first onBind() so we
@@ -131,41 +134,30 @@ class ReticulumService : Service() {
                 context = this,
                 scope = serviceScope,
                 onNetworkChanged = {
-                    // Trigger AutoInterface hot-add + LXMF announce when network changes.
-                    // CRITICAL: Run in coroutine scope to avoid blocking the ConnectivityManager
-                    // callback thread. Blocking that thread can cause Android's watchdog to kill
-                    // the service, leading to "Service not bound" errors.
-                    Log.d(TAG, "Network changed - restarting AutoInterface and triggering LXMF announce")
-                    // Guard: binder property must be initialized AND Reticulum must be ready
-                    // This prevents announces during service initialization, which can cause
-                    // DataStore race conditions and service crashes
-                    if (::binder.isInitialized && binder.isInitialized()) {
-                        serviceScope.launch {
-                            try {
-                                withTimeout(10_000L) {
-                                    // Hot-add any new network interfaces to AutoInterface FIRST,
-                                    // so the subsequent announce goes out on the new interface.
-                                    // This fixes the bug where starting without WiFi and later
-                                    // connecting never discovers AutoInterface peers.
-                                    binder.restartAutoInterface()
-                                    binder.announceLxmfDestination()
-                                }
-                                // Signal main app's AutoAnnounceManager to reset its timer
-                                // This uses DataStore for cross-process communication
-                                val now = System.currentTimeMillis()
-                                managers.settingsAccessor.saveNetworkChangeAnnounceTime(now)
-                                managers.settingsAccessor.saveLastAutoAnnounceTime(now)
-                            } catch (_: TimeoutCancellationException) {
-                                Log.w(TAG, "LXMF announce timed out on network change")
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Failed to announce on network change", e)
-                            }
-                        }
+                    // ConnectivityManager invokes this on its callback thread; the
+                    // handler launches off-thread work and returns immediately.
+                    if (::networkChangeAnnounceHandler.isInitialized) {
+                        networkChangeAnnounceHandler.onNetworkChanged()
                     } else {
-                        Log.d(TAG, "Skipping announce - Reticulum not yet initialized")
+                        Log.d(TAG, "Skipping network change - announce handler not initialized")
                     }
                 },
             )
+
+        networkChangeAnnounceHandler =
+            NetworkChangeAnnounceHandler(
+                rnsBackend = rnsBackend,
+                identityRepository = identityRepository,
+                settingsAccessor = managers.settingsAccessor,
+                scope = serviceScope,
+            )
+
+        // Start monitoring default-network switches once the handler is wired.
+        // The manager fires on first-available and network-switch events; the
+        // handler skips callbacks until the backend reaches NetworkStatus.READY,
+        // so a startup callback cannot announce mid-initialization and a later
+        // WiFi connection after READY announces exactly once.
+        managers.networkChangeManager.start()
 
         startPeerActivityCollection()
 
@@ -274,11 +266,10 @@ class ReticulumService : Service() {
         // Clean up stale announces (>30 days old) on each service lifecycle
         managers.persistenceManager.cleanupStaleAnnounces()
 
-        // Create binder returned from onBind(). No cross-process protocol calls flow
-        // through here anymore — it's just a liveness handle for bindService consumers.
+        // Create the local shutdown handle used by ACTION_STOP. No announce hooks
+        // or protocol calls flow through it anymore.
         binder =
             ServiceModule.createBinder(
-                managers = managers,
                 onShutdown = {
                     Log.d(TAG, "Reticulum shutdown complete")
                 },
@@ -585,13 +576,11 @@ class ReticulumService : Service() {
         // Start as foreground when first client binds
         managers.notificationManager.startForeground(this)
 
-        // A.8: Return the cross-process AIDL stub instead of the legacy liveness
-        // binder. The UI process wraps this binder in `RnsBackendClient.connect()`
-        // and reaches the backend through the typed RnsBackend / sub-interface
-        // surface. The legacy `binder` field above is still constructed (in
-        // onCreate) because in-process service managers (NetworkChangeManager,
-        // BleCoordinator) call its `restartAutoInterface` / `announceLxmfDestination`
-        // helpers via direct Java calls — A.10 rewires those to use `rnsBackend`.
+        // Return the cross-process AIDL stub. The UI process wraps this binder in
+        // `RnsBackendClient.connect()` and reaches the backend through the typed
+        // RnsBackend / sub-interface surface. The legacy local `binder` field is
+        // retained only for ACTION_STOP's shutdown() call; network-change
+        // announces use the local `rnsBackend` directly.
         return aidlServer ?: RnsBackendServer(
             impl = rnsBackend,
             scope = serviceScope,

@@ -46,11 +46,8 @@ class ServiceModuleTest {
 
     @Test
     fun `createBinder returns a non-null binder`() {
-        val managers = ServiceModule.createManagers(context, testScope)
-
         val binder =
             ServiceModule.createBinder(
-                managers = managers,
                 onShutdown = {},
             )
 

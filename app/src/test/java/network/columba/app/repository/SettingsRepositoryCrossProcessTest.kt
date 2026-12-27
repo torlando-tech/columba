@@ -149,49 +149,6 @@ class SettingsRepositoryCrossProcessTest {
             }
         }
 
-    // ========== networkChangeAnnounceTimeFlow Tests ==========
-
-    @Test
-    fun `networkChangeAnnounceTimeFlow emits null when no value set`() =
-        runTest {
-            repository.networkChangeAnnounceTimeFlow.test(timeout = 5.seconds) {
-                val initial = awaitItem()
-                assertNull(initial)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
-    fun `networkChangeAnnounceTimeFlow emits value from SharedPreferences`() =
-        runTest {
-            val timestamp = 1111111111L
-            crossProcessPrefs
-                .edit()
-                .putLong(ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME, timestamp)
-                .apply()
-
-            repository.networkChangeAnnounceTimeFlow.test(timeout = 5.seconds) {
-                val value = awaitItem()
-                assertEquals(timestamp, value)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
-    fun `saveNetworkChangeAnnounceTime writes to SharedPreferences`() =
-        runTest {
-            val timestamp = 2222222222L
-
-            repository.saveNetworkChangeAnnounceTime(timestamp)
-
-            val savedValue =
-                crossProcessPrefs.getLong(
-                    ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME,
-                    -1L,
-                )
-            assertEquals(timestamp, savedValue)
-        }
-
     // ========== Cross-process simulation Tests ==========
 
     @Test
@@ -212,19 +169,15 @@ class SettingsRepositoryCrossProcessTest {
         }
 
     @Test
-    fun `repository write is visible to service accessor`() =
+    fun `repository lastAutoAnnounceTime write is visible in SharedPreferences`() =
         runTest {
-            val serviceAccessor = ServiceSettingsAccessor(context)
             val timestamp = 4444444444L
 
-            repository.saveNetworkChangeAnnounceTime(timestamp)
+            repository.saveLastAutoAnnounceTime(timestamp)
 
-            // Service accessor reads from same SharedPreferences
-            // Note: getBlockUnknownSenders reads from SharedPreferences, confirming the accessor works
-            // For timestamps, we verify directly via SharedPreferences
             val savedValue =
                 crossProcessPrefs.getLong(
-                    ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME,
+                    ServiceSettingsAccessor.KEY_LAST_AUTO_ANNOUNCE_TIME,
                     -1L,
                 )
             assertEquals(timestamp, savedValue)

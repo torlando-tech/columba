@@ -312,6 +312,9 @@ class NativeRnsBackendImpl(
     private val _networkStatus = MutableStateFlow<NetworkStatus>(NetworkStatus.SHUTDOWN)
     override val networkStatus: StateFlow<NetworkStatus> = _networkStatus.asStateFlow()
 
+    private val _networkChangeAnnounceEvents = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    override val networkChangeAnnounceEvents: SharedFlow<Long> = _networkChangeAnnounceEvents.asSharedFlow()
+
     private val _announces = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 64)
     private val _messages = MutableSharedFlow<ReceivedMessage>(extraBufferCapacity = 64)
     private val deliveryStatusEvents = DeliveryStatusEventStream()
@@ -1782,6 +1785,10 @@ class NativeRnsBackendImpl(
                 Unit
             }
         }
+
+    override fun recordNetworkChangeAnnounce(timestampMs: Long) {
+        _networkChangeAnnounceEvents.tryEmit(timestampMs)
+    }
 
     override suspend fun announceDestination(
         destination: ColumbaDestination,

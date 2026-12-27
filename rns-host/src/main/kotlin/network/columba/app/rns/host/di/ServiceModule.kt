@@ -76,14 +76,12 @@ object ServiceModule {
     }
 
     /**
-     * Create the local binder returned from ReticulumService.onBind().
+     * Create the local shutdown binder for ReticulumService's ACTION_STOP path.
      */
     fun createBinder(
-        managers: ServiceManagers,
         onShutdown: () -> Unit,
     ): ReticulumServiceBinder =
         ReticulumServiceBinder(
-            state = managers.state,
             onShutdown = onShutdown,
         )
 }

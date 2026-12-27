@@ -205,6 +205,41 @@ class BoundRnsBackendTest {
         }
 
     @Test
+    fun `BoundRnsCore networkChangeAnnounceEvents follows rebinds and delivers live events`() =
+        runTest {
+            val flow = MutableStateFlow<RnsBackend?>(null)
+            val core = BoundRnsCore(flow.asStateFlow(), backgroundScope)
+            val first = FakeRnsBackend()
+            val second = FakeRnsBackend()
+            val firstTimestamp = 1_700_000_000_000L
+            val staleTimestamp = 1_700_000_001_000L
+            val secondTimestamp = 1_700_000_002_000L
+
+            core.networkChangeAnnounceEvents.test {
+                flow.value = first
+                advanceUntilIdle()
+                first.coreFake.networkChangeAnnounceEventsEmitter.emit(firstTimestamp)
+                assertEquals(firstTimestamp, awaitItem())
+
+                flow.value = null
+                advanceUntilIdle()
+                expectNoEvents()
+                assertEquals(0, first.coreFake.networkChangeAnnounceEventsEmitter.subscriptionCount.value)
+                first.coreFake.networkChangeAnnounceEventsEmitter.emit(staleTimestamp)
+                advanceUntilIdle()
+                expectNoEvents()
+
+                flow.value = second
+                advanceUntilIdle()
+                assertEquals(1, second.coreFake.networkChangeAnnounceEventsEmitter.subscriptionCount.value)
+                assertEquals(0, first.coreFake.networkChangeAnnounceEventsEmitter.subscriptionCount.value)
+                second.coreFake.networkChangeAnnounceEventsEmitter.emit(secondTimestamp)
+                assertEquals(secondTimestamp, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
     fun `BoundRnsCore observeAnnounces rebinds from A to null to A`() =
         runTest {
             val flow = MutableStateFlow<RnsBackend?>(null)
@@ -631,6 +666,7 @@ class BoundRnsBackendTest {
     private class FakeRnsCore : RnsCore {
         var initializeCalls = 0
         val networkStatusEmitter = MutableStateFlow<NetworkStatus>(NetworkStatus.INITIALIZING)
+        val networkChangeAnnounceEventsEmitter = MutableSharedFlow<Long>(extraBufferCapacity = 4)
         val announceEmitter = MutableSharedFlow<AnnounceEvent>(extraBufferCapacity = 4)
 
         override suspend fun initialize(config: ReticulumConfig): Result<Unit> {
@@ -639,6 +675,8 @@ class BoundRnsBackendTest {
         }
         override suspend fun shutdown(): Result<Unit> = Result.success(Unit)
         override val networkStatus: StateFlow<NetworkStatus> = networkStatusEmitter.asStateFlow()
+        override val networkChangeAnnounceEvents: SharedFlow<Long> =
+            networkChangeAnnounceEventsEmitter.asSharedFlow()
         override suspend fun createIdentity(): Result<Identity> = error("not used")
         override suspend fun loadIdentity(path: String): Result<Identity> = error("not used")
         override suspend fun saveIdentity(identity: Identity, path: String) = Result.success(Unit)
@@ -653,6 +691,9 @@ class BoundRnsBackendTest {
         ): Result<Destination> = error("not used")
         override suspend fun announceDestination(destination: Destination, appData: ByteArray?) = Result.success(Unit)
         override suspend fun triggerAutoAnnounce(displayName: String) = Result.success(Unit)
+        override fun recordNetworkChangeAnnounce(timestampMs: Long) {
+            networkChangeAnnounceEventsEmitter.tryEmit(timestampMs)
+        }
         override suspend fun sendPacket(destination: Destination, data: ByteArray, packetType: PacketType): Result<PacketReceipt> = error("not used")
         override fun observePackets() = kotlinx.coroutines.flow.emptyFlow<ReceivedPacket>()
         override suspend fun establishLink(destination: Destination): Result<Link> = error("not used")

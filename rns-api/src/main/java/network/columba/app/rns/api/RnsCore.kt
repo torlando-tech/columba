@@ -107,6 +107,22 @@ interface RnsCore {
      */
     suspend fun triggerAutoAnnounce(displayName: String): Result<Unit>
 
+    /**
+     * Live stream of successful service-side network-change announce timestamps
+     * (epoch milliseconds). Replay-0 observer semantics: events emitted before a
+     * collector subscribes are not replayed, so a stale timestamp cannot reset a
+     * newly started periodic timer. Only successful announces emit here.
+     */
+    val networkChangeAnnounceEvents: Flow<Long>
+
+    /**
+     * Record a successful network-change announce completion timestamp in the
+     * backend's live event stream. The `:reticulum` service announce owner calls
+     * this immediately after [triggerAutoAnnounce] succeeds and only then; failed
+     * announces must neither call this nor persist a timestamp.
+     */
+    fun recordNetworkChangeAnnounce(timestampMs: Long)
+
     // ==================== Packet operations ====================
 
     suspend fun sendPacket(

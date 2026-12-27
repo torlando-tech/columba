@@ -24,27 +24,12 @@ class ServiceSettingsAccessor(
         const val KEY_BLOCK_UNKNOWN_SENDERS = "block_unknown_senders"
         const val KEY_ALLOW_CALLS_FROM_CONTACTS_ONLY = "allow_calls_from_contacts_only"
         const val KEY_ALLOW_VOICE_CALLS = "allow_voice_calls"
-        const val KEY_NETWORK_CHANGE_ANNOUNCE_TIME = "network_change_announce_time"
         const val KEY_LAST_AUTO_ANNOUNCE_TIME = "last_auto_announce_time"
         const val KEY_LAST_NETWORK_STATUS = "last_network_status"
     }
 
     // Get fresh SharedPreferences each time to avoid caching issues across processes
     private fun getCrossProcessPrefs() = context.getSharedPreferences(CROSS_PROCESS_PREFS_NAME, Context.MODE_MULTI_PROCESS)
-
-    /**
-     * Save the network change announce timestamp.
-     * Called when a network topology change triggers an announce, signaling the main app's
-     * AutoAnnounceManager to reset its periodic timer.
-     *
-     * @param timestamp The timestamp in epoch milliseconds
-     */
-    fun saveNetworkChangeAnnounceTime(timestamp: Long) {
-        getCrossProcessPrefs()
-            .edit()
-            .putLong(KEY_NETWORK_CHANGE_ANNOUNCE_TIME, timestamp)
-            .apply()
-    }
 
     /**
      * Save the last auto-announce timestamp.

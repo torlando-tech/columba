@@ -51,30 +51,6 @@ class ServiceSettingsAccessorTest {
         prefs.edit().clear().apply()
     }
 
-    // ========== saveNetworkChangeAnnounceTime() Tests ==========
-
-    @Test
-    fun `saveNetworkChangeAnnounceTime writes timestamp to SharedPreferences`() {
-        val timestamp = 1234567890L
-
-        accessor.saveNetworkChangeAnnounceTime(timestamp)
-
-        val savedValue = prefs.getLong(ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME, -1L)
-        assertEquals(timestamp, savedValue)
-    }
-
-    @Test
-    fun `saveNetworkChangeAnnounceTime overwrites previous value`() {
-        val timestamp1 = 1000L
-        val timestamp2 = 2000L
-
-        accessor.saveNetworkChangeAnnounceTime(timestamp1)
-        accessor.saveNetworkChangeAnnounceTime(timestamp2)
-
-        val savedValue = prefs.getLong(ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME, -1L)
-        assertEquals(timestamp2, savedValue)
-    }
-
     // ========== saveLastAutoAnnounceTime() Tests ==========
 
     @Test
@@ -199,7 +175,6 @@ class ServiceSettingsAccessorTest {
         assertEquals("block_unknown_senders", ServiceSettingsAccessor.KEY_BLOCK_UNKNOWN_SENDERS)
         assertEquals("allow_calls_from_contacts_only", ServiceSettingsAccessor.KEY_ALLOW_CALLS_FROM_CONTACTS_ONLY)
         assertEquals("allow_voice_calls", ServiceSettingsAccessor.KEY_ALLOW_VOICE_CALLS)
-        assertEquals("network_change_announce_time", ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME)
         assertEquals("last_auto_announce_time", ServiceSettingsAccessor.KEY_LAST_AUTO_ANNOUNCE_TIME)
     }
 
@@ -207,14 +182,11 @@ class ServiceSettingsAccessorTest {
 
     @Test
     fun `multiple settings can be saved independently`() {
-        val networkTime = 111L
         val announceTime = 222L
 
-        accessor.saveNetworkChangeAnnounceTime(networkTime)
         accessor.saveLastAutoAnnounceTime(announceTime)
         prefs.edit().putBoolean(ServiceSettingsAccessor.KEY_BLOCK_UNKNOWN_SENDERS, true).apply()
 
-        assertEquals(networkTime, prefs.getLong(ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME, -1L))
         assertEquals(announceTime, prefs.getLong(ServiceSettingsAccessor.KEY_LAST_AUTO_ANNOUNCE_TIME, -1L))
         assertTrue(accessor.getBlockUnknownSenders())
     }

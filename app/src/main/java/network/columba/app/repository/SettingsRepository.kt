@@ -880,31 +880,6 @@ class SettingsRepository
             }
         }
 
-        /**
-         * Flow of the network change announce timestamp (epoch milliseconds).
-         * Used for cross-process signaling: when the service triggers an announce
-         * due to network topology change, it saves this timestamp, and the main app's
-         * AutoAnnounceManager observes this to reset its timer.
-         *
-         * Uses SharedPreferences for cross-process communication.
-         */
-        val networkChangeAnnounceTimeFlow: Flow<Long?> =
-            crossProcessLongFlow(ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME)
-
-        /**
-         * Save the network change announce timestamp.
-         * Writes to SharedPreferences for cross-process visibility.
-         *
-         * @param timestamp The timestamp in epoch milliseconds
-         */
-        @Suppress("RedundantSuspendModifier") // Keep suspend for API compatibility
-        suspend fun saveNetworkChangeAnnounceTime(timestamp: Long) {
-            getCrossProcessPrefs()
-                .edit()
-                .putLong(ServiceSettingsAccessor.KEY_NETWORK_CHANGE_ANNOUNCE_TIME, timestamp)
-                .apply()
-        }
-
         // Service status persistence
 
         /**

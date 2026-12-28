@@ -584,6 +584,15 @@ class NomadNetBrowserViewModel
                 return
             }
 
+            // Handle http(s) links — open in the system browser instead of treating
+            // the URL as a NomadNet path on the current node.
+            if (destination.startsWith("http://", ignoreCase = true) ||
+                destination.startsWith("https://", ignoreCase = true)
+            ) {
+                viewModelScope.launch { _navigationEvent.emit(NavigationEvent.OpenUrl(destination)) }
+                return
+            }
+
             // Save current page to history (with document for instant back-nav)
             pushCurrentPageToHistory()
 

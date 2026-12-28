@@ -126,6 +126,7 @@ fun NomadNetBrowserScreen(
     onBackClick: () -> Unit,
     onCloseSite: (() -> Unit)? = null,
     onOpenConversation: (String) -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
     // ---- state (collected from the :app ViewModels at the call site) ----
     browserState: BrowserState,
     formFields: Map<String, String>,
@@ -145,7 +146,7 @@ fun NomadNetBrowserScreen(
     partialStates: Map<String, PartialManager.PartialState>,
     /** Per-image render state (gates the bulk image menu items via its size). */
     imageStates: Map<String, PageImageState>,
-    /** The browser ViewModel's navigation events (lxmf@ links). */
+    /** The browser ViewModel's navigation events (lxmf@ links, http/https URLs). */
     navigationEvents: Flow<NavigationEvent>,
     // ---- actions (the call site forwards to the ViewModels) ----
     onLoadPage: (nodeHash: String, path: String, restoreSession: Boolean, requestData: String?) -> Unit,
@@ -210,11 +211,12 @@ fun NomadNetBrowserScreen(
         }
     }
 
-    // Collect navigation events (e.g., lxmf@ links)
+    // Collect navigation events (e.g., lxmf@ links, http/https URLs)
     LaunchedEffect(navigationEvents) {
         navigationEvents.collect { event ->
             when (event) {
                 is NavigationEvent.OpenConversation -> onOpenConversation(event.destinationHash)
+                is NavigationEvent.OpenUrl -> onOpenUrl(event.url)
             }
         }
     }

@@ -173,6 +173,7 @@ abstract class NomadNetBrowserScreenHarness {
         onCloseSite: (() -> Unit)? = null,
         onBackClick: () -> Unit = {},
         onOpenConversation: (String) -> Unit = {},
+        onOpenUrl: (String) -> Unit = {},
         // Layer-C wrappers (font scale, a themed host) around the screen.
         wrapper: @Composable (@Composable () -> Unit) -> Unit = { content -> content() },
         settleToIdle: Boolean = true,
@@ -182,7 +183,7 @@ abstract class NomadNetBrowserScreenHarness {
         }
         composeRule.setContent {
             wrapper {
-                RigScreen(destinationHash, onCloseSite, onBackClick, onOpenConversation)
+                RigScreen(destinationHash, onCloseSite, onBackClick, onOpenConversation, onOpenUrl)
             }
         }
         if (settleToIdle) {
@@ -199,6 +200,7 @@ abstract class NomadNetBrowserScreenHarness {
         onCloseSite: (() -> Unit)?,
         onBackClick: () -> Unit,
         onOpenConversation: (String) -> Unit,
+        onOpenUrl: (String) -> Unit,
     ) {
         val browserState by browserStateFlow.collectAsState()
         val formFields by formFieldsFlow.collectAsState()
@@ -221,6 +223,7 @@ abstract class NomadNetBrowserScreenHarness {
         onBackClick = onBackClick,
         onCloseSite = onCloseSite,
         onOpenConversation = onOpenConversation,
+        onOpenUrl = onOpenUrl,
         browserState = browserState,
         formFields = formFields,
         renderingMode = renderingMode,
@@ -249,10 +252,15 @@ abstract class NomadNetBrowserScreenHarness {
         onNavigateToUrl = { navigateToUrlCalls += it },
         onNavigateToLink = { destination, fieldNames ->
             navigateToLinkCalls += destination to fieldNames
-            // An lxmf destination never reaches the page loader: the ViewModel
-            // answers with a conversation navigation event instead.
+            // An lxmf or http(s) destination never reaches the page loader: the
+            // ViewModel answers with a navigation event instead.
             if (destination.startsWith("lxmf@")) {
                 navigationEventsList.value += NavigationEvent.OpenConversation(destination.removePrefix("lxmf@"))
+            } else if (
+                destination.startsWith("http://", ignoreCase = true) ||
+                    destination.startsWith("https://", ignoreCase = true)
+            ) {
+                navigationEventsList.value += NavigationEvent.OpenUrl(destination)
             }
         },
         onUpdateField = { name, value ->

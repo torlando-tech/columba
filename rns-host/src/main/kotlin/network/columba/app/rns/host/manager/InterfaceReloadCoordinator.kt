@@ -51,8 +51,6 @@ class InterfaceReloadCoordinator(
             if (skipped) return true
             return completedAtMs != null && !inFlight
         }
-
-        fun isOrdinarySkip(): Boolean = skipped && !canceled
     }
 
     data class Snapshot(
@@ -263,9 +261,10 @@ class InterfaceReloadCoordinator(
      * for its own callback.
      *
      * A same-transport replacement that inherited a preceding transport-change
-     * reload dependency may consume its own ordinary skip once pending and
-     * running reloads finish, even if that deferred skip replaced the preceding
-     * reload's unconsumed outcome in the coordinator.
+     * reload dependency may consume any fresh satisfying outcome for its own
+     * callback token once pending and running reloads finish: a completed
+     * replacement reload or its ordinary skip. Canceled, consumed, stale, or
+     * unfinished outcomes still cannot satisfy it.
      */
     fun settleAnnounce(
         networkToken: String,
@@ -277,13 +276,13 @@ class InterfaceReloadCoordinator(
         while (!settled) {
             val outcomeToConsume =
                 if (snapshot.clientBound && requiresInterfaceReload) snapshot.currentReload else null
-            val inheritedSkipOutcome =
+            val inheritedReplacementOutcome =
                 requiresInterfaceReload &&
                     callbackNetworkToken != networkToken &&
                     snapshot.currentToken == callbackNetworkToken &&
-                    outcomeToConsume?.isOrdinarySkip() == true
+                    outcomeToConsume?.hasSatisfyingOutcome() == true
             val outcomeOwnedByRequest =
-                snapshot.currentToken == networkToken || inheritedSkipOutcome
+                snapshot.currentToken == networkToken || inheritedReplacementOutcome
             val canCommit =
                 snapshot.inFlightReloadAttemptIds.isEmpty() &&
                     (!snapshot.clientBound ||

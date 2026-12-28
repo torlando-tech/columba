@@ -1092,6 +1092,139 @@ class NetworkChangeAnnounceHandlerTest {
         }
 
     @Test
+    fun sameTransportReplacementWithOnlyReplacementReload_announcesOnceAndClearsRequirement() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+            val replacementToken = "replacement-wifi-token"
+            val laterToken = "later-wifi-token"
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            handler.onNetworkChanged(replacementToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertTrue("Replacement inherits preceding reload requirement", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(replacementToken, 1L)
+            advanceUntilIdle()
+            assertTrue("Unfinished replacement reload must hold inherited wait", announcedNames.isEmpty())
+
+            coordinator.onReloadFinished(replacementToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+
+            handler.onNetworkChanged(laterToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun replacementReloadBeforeServiceCallback_satisfiesInheritedRequirement() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+            val replacementToken = "replacement-wifi-token"
+            val laterToken = "later-wifi-token"
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            assertTrue("Initial transport-change request waits for reload", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(replacementToken, 1L)
+            coordinator.onReloadFinished(replacementToken, 1L)
+            handler.onNetworkChanged(replacementToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+
+            handler.onNetworkChanged(laterToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun replacementReloadAfterPreReadinessA_satisfiesInheritedRequirement() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+            val replacementToken = "replacement-wifi-token"
+            val laterToken = "later-wifi-token"
+
+            networkStatus.value = NetworkStatus.INITIALIZING
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            advanceUntilIdle()
+            assertTrue("Pre-readiness transport-change request cannot announce", announcedNames.isEmpty())
+
+            networkStatus.value = NetworkStatus.READY
+            handler.onNetworkChanged(replacementToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertTrue("Replacement inherits pre-readiness reload requirement", announcedNames.isEmpty())
+
+            coordinator.onReloadStarted(replacementToken, 1L)
+            coordinator.onReloadFinished(replacementToken, 1L)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp), recordedTimestamps)
+
+            handler.onNetworkChanged(laterToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
+    fun consumedReplacementOutcome_doesNotSatisfyInheritedRequirementUntilFreshReload() =
+        runTest {
+            coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")
+            val coordinator = InterfaceReloadCoordinator()
+            coordinator.onClientBound()
+            val handler = handler(this, coordinator = coordinator)
+            val replacementToken = "replacement-wifi-token"
+            val laterToken = "later-wifi-token"
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            handler.onNetworkChanged(replacementToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            coordinator.onReloadStarted(replacementToken, 1L)
+            coordinator.onReloadFinished(replacementToken, 1L)
+            advanceUntilIdle()
+            assertEquals(listOf("Fresh Name"), announcedNames)
+
+            handler.onNetworkChanged(networkToken, requiresInterfaceReload = true)
+            runCurrent()
+            handler.onNetworkChanged(replacementToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertTrue("Consumed replacement outcome must not satisfy inherited wait", announcedNames.size == 1)
+
+            coordinator.onReloadStarted(replacementToken, 2L)
+            coordinator.onReloadFinished(replacementToken, 2L)
+            advanceUntilIdle()
+            assertEquals(listOf("Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp), recordedTimestamps)
+
+            handler.onNetworkChanged(laterToken, requiresInterfaceReload = false)
+            advanceUntilIdle()
+            assertEquals(listOf("Fresh Name", "Fresh Name", "Fresh Name"), announcedNames)
+            assertEquals(listOf(timestamp, timestamp, timestamp), recordedTimestamps)
+        }
+
+    @Test
     fun sameTransportReplacement_releasedByValidObserverSkipAndClearsRequirement() =
         runTest {
             coEvery { identityRepository.getIdentity(oldIdentityHash) } returns identity("Fresh Name")

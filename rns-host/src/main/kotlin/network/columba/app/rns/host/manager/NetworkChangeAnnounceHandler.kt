@@ -319,16 +319,16 @@ class NetworkChangeAnnounceHandler(
         return !futureUiWorkPending &&
             (!requiresInterfaceReload ||
                 hasCurrentReloadOutcome(networkToken) ||
-                hasInheritedReplacementSkipOutcome(networkToken, callbackNetworkToken))
+                hasInheritedReplacementOutcome(networkToken, callbackNetworkToken))
     }
 
-    private fun InterfaceReloadCoordinator.Snapshot.hasInheritedReplacementSkipOutcome(
+    private fun InterfaceReloadCoordinator.Snapshot.hasInheritedReplacementOutcome(
         reloadToken: String,
         callbackNetworkToken: String,
     ): Boolean {
         if (callbackNetworkToken == reloadToken || currentToken != callbackNetworkToken) return false
         val current = currentReload ?: return false
-        return current.isOrdinarySkip() && current.hasSatisfyingOutcome()
+        return current.hasSatisfyingOutcome()
     }
 
     private fun clearUnresolvedTransportReload(reloadToken: String, requestId: Long) {

@@ -199,6 +199,7 @@ import network.columba.app.ui.model.MessageUi
 import network.columba.app.ui.model.ThreadComposerPrefill
 import network.columba.app.viewmodel.ComposerSendResult
 import network.columba.app.viewmodel.MessagingScreenActions
+import network.columba.app.viewmodel.MessagingScreenFlows
 import network.columba.app.viewmodel.MessagingScreenState
 import network.columba.app.viewmodel.QualitySelectionState
 import network.columba.app.viewmodel.ReactionModeState
@@ -431,14 +432,9 @@ fun MessagingScreen(
     // ---- state (collected from :app ViewModels at the call site) ----
     state: MessagingScreenState = MessagingScreenState(),
     // ---- event flows (side effects stay in the screen; call site forwards the VM flows) ----
-    messages: Flow<PagingData<MessageUi>> = flowOf(PagingData.empty()),
-    manualSyncResult: Flow<SyncResult> = emptyFlow(),
-    contactToggleResult: Flow<ContactToggleResult> = emptyFlow(),
-    composerSendResult: Flow<ComposerSendResult> = emptyFlow(),
-    fileAttachmentError: Flow<UiMessage> = emptyFlow(),
-    sharedImageError: Flow<UiMessage> = emptyFlow(),
-    locationSharingMessage: Flow<UiMessage> = emptyFlow(),
-    threadComposerPrefill: Flow<ThreadComposerPrefill> = emptyFlow(),
+    // Grouped on purpose: with one parameter per flow R8 emitted bytecode that ART
+    // rejects (VerifyError on opening a chat). See MessagingScreenFlows.
+    flows: MessagingScreenFlows = MessagingScreenFlows(),
     // ---- actions (call site forwards to the MessagingViewModel) ----
     actions: MessagingScreenActions = MessagingScreenActions(),
     // Voice playback: VoiceMessagePlayer is :app-resident; the call site wraps
@@ -451,7 +447,7 @@ fun MessagingScreen(
     // the screen owns *when* it shows, the call site supplies *what* renders.
     interfaceImportDialog: @Composable (configText: String, onClose: () -> Unit) -> Unit = { _, _ -> },
 ) {
-    val pagingItems = messages.collectAsLazyPagingItems()
+    val pagingItems = flows.messages.collectAsLazyPagingItems()
     val peerActivity = state.peerActivity
     val currentConversationHash = state.currentConversationHash
     val conversationLinkState = state.conversationLinkState
@@ -519,7 +515,7 @@ fun MessagingScreen(
     // selection must be read through rememberUpdatedState.
     val currentSelectedThread by rememberUpdatedState(state.selectedThread)
     LaunchedEffect(Unit) {
-        threadComposerPrefill.collect { prefill ->
+        flows.threadComposerPrefill.collect { prefill ->
             // Bound to the target it was created for: a switch while the root
             // was persisting must not put the quote in another thread's draft.
             // The VM announces the new selection before emitting, so the event
@@ -727,7 +723,7 @@ fun MessagingScreen(
 
     // Observe manual sync results and show Toast
     LaunchedEffect(Unit) {
-        manualSyncResult.collect { result ->
+        flows.manualSyncResult.collect { result ->
             val message =
                 when (result) {
                     is SyncResult.Success ->
@@ -746,7 +742,7 @@ fun MessagingScreen(
 
     // Observe contact toggle results and show Toast
     LaunchedEffect(Unit) {
-        contactToggleResult.collect { result ->
+        flows.contactToggleResult.collect { result ->
             val message =
                 when (result) {
                     is ContactToggleResult.Added -> context.getString(R.string.messaging_saved_to_contacts, peerName)
@@ -760,14 +756,14 @@ fun MessagingScreen(
 
     // Observe file attachment errors and show Toast
     LaunchedEffect(Unit) {
-        fileAttachmentError.collect { message ->
+        flows.fileAttachmentError.collect { message ->
             Toast.makeText(context, message.resolve(context), Toast.LENGTH_SHORT).show()
         }
     }
 
     // Observe shared image compression errors and show Toast
     LaunchedEffect(Unit) {
-        sharedImageError.collect { message ->
+        flows.sharedImageError.collect { message ->
             Toast.makeText(context, message.resolve(context), Toast.LENGTH_SHORT).show()
         }
     }
@@ -777,7 +773,7 @@ fun MessagingScreen(
     // was already refused inside LocationSharingManager — this is purely
     // user feedback so the tap doesn't feel silently dropped.
     LaunchedEffect(Unit) {
-        locationSharingMessage.collect { message ->
+        flows.locationSharingMessage.collect { message ->
             Toast.makeText(context, message.resolve(context), Toast.LENGTH_LONG).show()
         }
     }
@@ -993,8 +989,8 @@ fun MessagingScreen(
     // send completing after a thread switch cannot clear the NEW target's
     // composer when both happen to hold the same text.
     val currentActiveThread by rememberUpdatedState(activeThread)
-    LaunchedEffect(destinationHash, composerSendResult) {
-        composerSendResult.collect { result ->
+    LaunchedEffect(destinationHash, flows.composerSendResult) {
+        flows.composerSendResult.collect { result ->
             val clearsComposer =
                 result.destinationHash == destinationHash &&
                     result.clearComposer &&

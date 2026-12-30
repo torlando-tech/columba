@@ -20,7 +20,9 @@ internal class ApplicationNotResponding(
 
 /**
  * Pure stall decision, kept free of Android types so thresholds are unit-testable. A tick is any
- * work the main looper completed; no tick movement while visible means the main thread is blocked.
+ * work the main looper completed; no tick movement while visible means the main thread is blocked,
+ * except when a foreground transition follows a long watchdog-cycle gap (a background process
+ * freeze).
  *
  * Caller contract: [cycle]'s `nowMillis` must come from the same clock domain the tick is
  * scheduled on — `uptimeMillis`, which pauses while the CPU is suspended. The production incident
@@ -37,6 +39,8 @@ internal class AnrStallTracker(
     private var lastTickAtMillis = 0L
     private var capturedAtMillis: Long? = null
     private var episodeCaptured = false
+    private var lastCycleAtMillis: Long? = null
+    private var lastVisible = false
 
     /** Returns the blocked duration when this cycle must capture, or null. */
     fun cycle(
@@ -44,6 +48,19 @@ internal class AnrStallTracker(
         nowMillis: Long,
         visible: Boolean,
     ): Long? {
+        val cycleGap = lastCycleAtMillis?.let { nowMillis - it }
+        val foregroundAfterGap =
+            visible && !lastVisible && cycleGap != null && cycleGap >= thresholdMillis
+        lastCycleAtMillis = nowMillis
+        lastVisible = visible
+        if (foregroundAfterGap) {
+            // A background process freeze advances uptime without running either thread.
+            // The unobserved gap cannot be attributed to a main-thread stall (COLUMBA-G0).
+            lastTick = tick
+            lastTickAtMillis = nowMillis
+            episodeCaptured = false
+            return null
+        }
         if (tick != lastTick) {
             lastTick = tick
             lastTickAtMillis = nowMillis

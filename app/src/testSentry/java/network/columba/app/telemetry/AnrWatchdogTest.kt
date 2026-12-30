@@ -26,6 +26,17 @@ class AnrWatchdogTest {
     }
 
     @Test
+    fun `process freeze gap is not reported as a main thread stall`() {
+        val tracker = AnrStallTracker(thresholdMillis = 5_000, rateLimitMillis = 0)
+        assertNull(tracker.cycle(1, 1_000, visible = false))
+        // The app was backgrounded and frozen; neither thread ran during the gap.
+        assertNull(tracker.cycle(1, 30_000, visible = true))
+        // Resume starts a fresh window; regular cycles then detect a real stall.
+        assertNull(tracker.cycle(1, 31_000, visible = true))
+        assertEquals(5_000L, tracker.cycle(1, 35_000, visible = true))
+    }
+
+    @Test
     fun `one capture per stall episode even while the block continues`() {
         val tracker = AnrStallTracker(thresholdMillis = 5_000, rateLimitMillis = 0)
         assertNull(tracker.cycle(7, 1_000, visible = true))

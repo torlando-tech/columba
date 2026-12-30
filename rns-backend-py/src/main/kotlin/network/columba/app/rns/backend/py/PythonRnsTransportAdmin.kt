@@ -2,6 +2,7 @@ package network.columba.app.rns.backend.py
 
 import android.util.Log
 import com.chaquo.python.PyObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -249,8 +250,7 @@ class PythonRnsTransportAdmin(
                     }
                     runtime.reorderAppliedInterfaces(configs.filter { it.enabled }.map { it.name })
                 } finally {
-                    runCatching { cleanupOrphanedInterfaces(runtime) }
-                        .onFailure { Log.w(TAG, "Orphaned interface cleanup failed after reload", it) }
+                    cleanupOrphanedInterfacesAfterReload(runtime)
                 }
 
                 val untouched = (desired.keys intersect running) - plan.toReload
@@ -566,6 +566,16 @@ class PythonRnsTransportAdmin(
     /** `RNS.Transport` — used statically by upstream RNS. */
     private fun transport(): PyObject =
         runtime.rnsModule["Transport"] ?: error("RNS.Transport not resolvable")
+
+    private fun cleanupOrphanedInterfacesAfterReload(runtime: PythonRnsRuntime) {
+        try {
+            cleanupOrphanedInterfaces(runtime)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Orphaned interface cleanup failed after reload", e)
+        }
+    }
 
     private fun readInterfaceStatsSnapshot(): InterfaceStatsSnapshot {
         val json =

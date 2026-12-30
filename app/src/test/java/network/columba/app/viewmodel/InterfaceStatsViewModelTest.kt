@@ -398,6 +398,72 @@ class InterfaceStatsViewModelTest {
         }
 
     @Test
+    fun `refreshStats converts direct RNS bit rates once`() =
+        runTest {
+            coEvery { interfaceRepository.getInterfaceByIdOnce(2L) } returns testTcpClientEntity
+            coEvery { reticulumProtocol.getInterfaceStats("Test TCP Client") } returns
+                mapOf(
+                    "online" to true,
+                    "rxb" to 100L,
+                    "txb" to 200L,
+                    "rxs" to 8000.0,
+                    "txs" to 4000.0,
+                    "rx_rate_available" to true,
+                    "tx_rate_available" to true,
+                    "observed_at_ms" to 1234L,
+                )
+
+            val viewModel = createViewModel(2L)
+            advanceTimeBy(1100)
+            viewModel.refreshStats()
+
+            val point = viewModel.state.value.trafficHistory.single()
+            assertEquals(1_000f, point.rxBytesPerSec)
+            assertEquals(500f, point.txBytesPerSec)
+            assertEquals(1234L, point.timestamp)
+        }
+
+    @Test
+    fun `refreshStats distinguishes measured zero from unsupported rates`() =
+        runTest {
+            coEvery { interfaceRepository.getInterfaceByIdOnce(2L) } returns testTcpClientEntity
+            coEvery { reticulumProtocol.getInterfaceStats("Test TCP Client") } returnsMany
+                listOf(
+                    mapOf(
+                        "online" to true,
+                        "rxb" to 100L,
+                        "txb" to 200L,
+                        "rxs" to 0.0,
+                        "txs" to 0.0,
+                        "rx_rate_available" to true,
+                        "tx_rate_available" to true,
+                        "observed_at_ms" to 1000L,
+                    ),
+                    mapOf(
+                        "online" to true,
+                        "rxb" to 100L,
+                        "txb" to 200L,
+                        "rxs" to 0.0,
+                        "txs" to 0.0,
+                        "rx_rate_available" to false,
+                        "tx_rate_available" to false,
+                        "observed_at_ms" to 2000L,
+                    ),
+                )
+
+            val viewModel = createViewModel(2L)
+            advanceTimeBy(1100)
+            viewModel.refreshStats()
+            viewModel.refreshStats()
+
+            val points = viewModel.state.value.trafficHistory
+            assertEquals(0f, points[0].rxBytesPerSec)
+            assertEquals(0f, points[0].txBytesPerSec)
+            assertNull(points[1].rxBytesPerSec)
+            assertNull(points[1].txBytesPerSec)
+        }
+
+    @Test
     fun `refreshStats updates RSSI for online RNode`() =
         runTest {
             coEvery { interfaceRepository.getInterfaceByIdOnce(1L) } returns testRNodeEntity

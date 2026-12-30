@@ -6,8 +6,8 @@ import org.junit.Test
 
 /**
  * Contract tests for [isOrphanedSubInterface] — the rule
- * `PythonRnsTransportAdmin.collectInterfaces()` uses to detach spawned
- * sub-interfaces whose parent interface is no longer live.
+ * `cleanupOrphanedInterfaces()` uses during embedded lifecycle operations to
+ * detach spawned sub-interfaces whose parent interface is no longer live.
  *
  * The failure mode it guards: after a hot-reload/teardown race, a spawned BLE
  * peer interface outlives its parent and shows up in the UI as an "online"

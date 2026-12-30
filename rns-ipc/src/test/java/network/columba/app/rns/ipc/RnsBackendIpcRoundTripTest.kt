@@ -302,6 +302,28 @@ class RnsBackendIpcRoundTripTest {
     }
 
     @Test
+    fun `interface stats optional rates and metadata round-trip across AIDL`() = runTest {
+        val (client, _) = buildClientAndServer()
+        advanceUntilIdle()
+        val expected =
+            mapOf(
+                "online" to true,
+                "rxb" to 100L,
+                "txb" to 200L,
+                "rxs" to 8000.0,
+                "txs" to 0.0,
+                "rx_rate_available" to true,
+                "tx_rate_available" to false,
+                "observed_at_ms" to 1234L,
+                "hash" to "owner-hash",
+            )
+        fake.transportAdminFake.statsResult = expected
+
+        assertEquals(expected, client.transportAdmin.getInterfaceStats("tcp"))
+        assertEquals(1, fake.transportAdminFake.statsCalls)
+    }
+
+    @Test
     fun `snapshot flow is lazy, replays before setup, and stops upstream after unsubscribe`() =
         runTest {
             val payload = """{"interfaces":[{"name":"mac","online":true}]}"""
@@ -953,7 +975,9 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
     var sharedInstanceAccessConfig: String? = null
     var batteryResult: Int = -1
     var snapshotResult: List<Map<String, Any>> = emptyList()
+    var statsResult: Map<String, Any>? = null
     var snapshotCalls = 0
+    var statsCalls = 0
     var debugInfoCalls = 0
     val rnodeAvailableState = MutableStateFlow(false)
     fun snapshotSubscriptions(): Int = interfaceSnapshots.subscriptionCount.value
@@ -989,7 +1013,10 @@ private class FakeRnsTransportAdmin : RnsTransportAdmin {
         return snapshotResult
     }
     override suspend fun getFailedInterfaces(): List<FailedInterface> = emptyList()
-    override suspend fun getInterfaceStats(interfaceName: String): Map<String, Any>? = null
+    override suspend fun getInterfaceStats(interfaceName: String): Map<String, Any>? {
+        statsCalls++
+        return statsResult
+    }
     override suspend fun reconnectRNodeInterface() {}
     override fun getRNodeRssi(): Int = -100
     override suspend fun getRNodeBattery(): Int = batteryResult

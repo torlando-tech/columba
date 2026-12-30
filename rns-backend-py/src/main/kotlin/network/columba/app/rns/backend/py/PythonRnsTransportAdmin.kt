@@ -91,7 +91,7 @@ class PythonRnsTransportAdmin(
     override val rnodeAvailableFlow: StateFlow<Boolean> = events.rnodeAvailable
 
     private val interfaceStatsReads = SingleFlight<String, Map<String, Any>?>()
-    private val snapshotReads = SingleFlight<Unit, List<Map<String, Any>>>()
+    private val snapshotReads = SingleFlight<Unit, InterfaceStatsSnapshot>()
     private val batteryReads = SingleFlight<Unit, Int>()
 
     /**
@@ -247,6 +247,8 @@ class PythonRnsTransportAdmin(
                     }
                 }
                 runtime.reorderAppliedInterfaces(configs.filter { it.enabled }.map { it.name })
+                runCatching { cleanupOrphanedInterfaces(runtime) }
+                    .onFailure { Log.w(TAG, "Orphaned interface cleanup failed after reload", it) }
 
                 val untouched = (desired.keys intersect running) - plan.toReload
                 Log.i(
@@ -438,22 +440,25 @@ class PythonRnsTransportAdmin(
             // jobs) are :rns-host peripheral-manager state, not this backend's —
             // the kotlin backend hardcodes them false too.
             val running = runtime.isRunning
-            val t = transport()
+            val snapshot = snapshotReads.run(Unit) { readInterfaceStatsSnapshot() }
+            val diagnostics = transportDiagnostics()
             linkedMapOf<String, Any>(
                 "backend" to "python-chaquopy",
                 "initialized" to running,
                 "reticulum_available" to running,
                 "storage_path" to (runtime.storagePath ?: ""),
                 "transport_enabled" to (
-                    runCatching {
-                        runtime.reticulumInstance?.callAttr("transport_enabled")
-                            ?.toJava(Boolean::class.javaObjectType)
-                    }.getOrNull() ?: false
+                    snapshot.transportEnabled
+                        ?: runCatching {
+                            runtime.reticulumInstance?.callAttr("transport_enabled")
+                                ?.toJava(Boolean::class.javaObjectType)
+                        }.getOrNull()
+                        ?: false
                 ),
-                "interfaces" to collectInterfaces(),
-                "path_table_size" to pyLen(t["path_table"]),
-                "announce_table_size" to pyLen(t["announce_table"]),
-                "link_table_size" to pyLen(t["link_table"]),
+                "interfaces" to snapshot.interfaces,
+                "path_table_size" to diagnostics.pathTableSize,
+                "announce_table_size" to diagnostics.announceTableSize,
+                "link_table_size" to diagnostics.linkTableSize,
                 // Host-side peripheral state — owned by :rns-host's managers, not
                 // the RNS backend. Hardcoded false/0 for parity with
                 // NativeRnsBackendImpl, which does the same.
@@ -470,8 +475,8 @@ class PythonRnsTransportAdmin(
 
     override suspend fun getInterfaceStatusSnapshot(): List<Map<String, Any>> =
         snapshotReads.run(Unit) {
-            pyCall { collectInterfaces() }
-        }
+            pyCall { readInterfaceStatsSnapshot() }
+        }.interfaces
 
     override suspend fun getFailedInterfaces(): List<FailedInterface> =
         pyCall {
@@ -486,18 +491,22 @@ class PythonRnsTransportAdmin(
     override suspend fun getInterfaceStats(interfaceName: String): Map<String, Any>? =
         interfaceStatsReads.run(interfaceName) {
             pyCall {
-                // Targeted lookup: read only interface names until a match (or
-                // local-display candidates) and then the three stats fields on
-                // that interface. Avoids the full per-interface field/option
-                // enumeration collectInterfaces() performs for every 1s UI poll.
-                // interfaceStatsFromSnapshot remains the parity reference for
-                // batch/full snapshots.
-                val json =
-                    runtime.eventBridge
-                        .callAttr("serialize_interface_stats", interfaceName)
-                        .takeIfNotNone()
-                        ?.toJava(String::class.javaObjectType)
-                targetedInterfaceStatsFromJson(interfaceName, json)
+                if (isSharedClientInstance()) {
+                    // A shared client must ask the owner once, then project the
+                    // selected row locally. snapshotReads coalesces this with
+                    // bulk status/diagnostic reads in the same generation.
+                    val snapshot = snapshotReads.run(Unit) { readInterfaceStatsSnapshot() }
+                    interfaceStatsFromSnapshot(snapshot.interfaces, interfaceName)
+                } else {
+                    // Embedded targeted reads stay narrow; the Python bridge
+                    // adds direct current_*_speed values only when populated.
+                    val json =
+                        runtime.eventBridge
+                            .callAttr("serialize_interface_stats", interfaceName)
+                            .takeIfNotNone()
+                            ?.toJava(String::class.javaObjectType)
+                    targetedInterfaceStatsFromJson(interfaceName, json)
+                }
             }
         }
 
@@ -555,6 +564,45 @@ class PythonRnsTransportAdmin(
     private fun transport(): PyObject =
         runtime.rnsModule["Transport"] ?: error("RNS.Transport not resolvable")
 
+    private fun readInterfaceStatsSnapshot(): InterfaceStatsSnapshot {
+        val json =
+            runtime.eventBridge
+                .callAttr("serialize_interface_stats_snapshot")
+                .takeIfNotNone()
+                ?.toJava(String::class.javaObjectType)
+        return parseInterfaceStatsSnapshot(json)
+            ?: error("Reticulum interface stats unavailable")
+    }
+
+    private fun transportDiagnostics(): TransportDiagnosticsSnapshot =
+        if (isSharedClientInstance()) {
+            readTransportDiagnosticsSnapshot()
+        } else {
+            val t = transport()
+            TransportDiagnosticsSnapshot(
+                pathTableSize = pyLen(t["path_table"]),
+                announceTableSize = pyLen(t["announce_table"]),
+                linkTableSize = pyLen(t["link_table"]),
+            )
+        }
+
+    private fun readTransportDiagnosticsSnapshot(): TransportDiagnosticsSnapshot {
+        val json =
+            runtime.eventBridge
+                .callAttr("serialize_transport_diagnostics")
+                .takeIfNotNone()
+                ?.toJava(String::class.javaObjectType)
+        return parseTransportDiagnosticsSnapshot(json)
+            ?: error("Reticulum transport diagnostics unavailable")
+    }
+
+    private fun isSharedClientInstance(): Boolean {
+        val instance = runtime.reticulumInstance ?: return false
+        return runCatching {
+            instance.get("is_connected_to_shared_instance")?.toJava(Boolean::class.javaObjectType)
+        }.getOrNull() != false
+    }
+
     /**
      * The set of names of user-managed interfaces currently live in
      * `RNS.Transport.interfaces`.
@@ -611,167 +659,46 @@ class PythonRnsTransportAdmin(
             }.getOrNull()
         } ?: 0
 
-    /**
-     * Identity of a live Python interface object (`id()`), so [collectInterfaces] tests
-     * `Transport.interfaces` membership the way Python's own `in` does — by object, not
-     * by configured `name`. A replacement interface reusing the same `[[section]]` name
-     * is a different object and must not keep the old parent's spawned children alive.
-     */
-    private fun pythonObjectId(obj: PyObject): Long? =
-        runCatching { runtime.python.builtins.callAttr("id", obj).toLong() }.getOrNull()
-
-    /**
-     * Enumerate `RNS.Transport.interfaces` into the same per-interface shape
-     * `NativeRnsBackendImpl.getDebugInfo()` emits, plus the optional Python
-     * runtime status reason and live RNode battery: `{name, type, online,
-     * parent_name, can_send, rx_bytes, tx_bytes, status_reason, battery?}`.
-     * `battery` is present only on a live `ColumbaRNodeInterface` with a valid
-     * 0-100 reading. `name` is the configured interface name (`interface.name` -
-     * the RNS config `[[section]]` header), matching `NativeRnsBackendImpl`'s
-     * `iface.name` and what the UI keys its online-status and battery overlays on
-     * (`InterfaceEntity.name`). Per-interface reads are wrapped so one malformed
-     * interface can't blank the whole list.
-     *
-     * Spawned sub-interfaces (AutoDiscovery peer interfaces, BLE peer interfaces)
-     * whose parent object is no longer in `RNS.Transport.interfaces` (checked by
-     * Python object identity, not by the configured name a replacement parent could
-     * reuse) are detached and torn down, then omitted: a sub-interface can only
-     * move traffic through its parent's driver/fragmenters, so with the parent gone
-     * it is dead weight that the UI would otherwise render as an "online" peer
-     * underneath an interface that is not running (the disabled-Bluetooth-LE-with-
-     * online-peers ghost state). Doing this on enumeration is also the self-heal for
-     * a detach race that leaves the children behind when their parent is torn down.
-     */
-    private fun collectInterfaces(): List<Map<String, Any>> =
-        runCatching {
-            val interfaces = transport()["interfaces"] ?: return emptyList()
-            val snapshot = runtime.python.builtins.callAttr("list", interfaces).asList()
-            val liveIds =
-                snapshot
-                    .mapNotNull { runCatching { pythonObjectId(it) }.getOrNull() }
-                    .toSet()
-            snapshot.mapNotNull { iface ->
-                runCatching {
-                    // `interface.name` is the configured name — the RNS config
-                    // `[[section]]` header — which is what the UI matches against
-                    // `InterfaceEntity.name` (the interface-management toggle rows
-                    // + `parentName` filtering) and what NativeRnsBackendImpl emits
-                    // as `iface.name`. `str(interface)` is the verbose
-                    // "TCPInterface[name/host:port]" form — keying on that left the
-                    // toggle rows all showing offline because the lookup missed.
-                    val rawName = iface["name"]?.toString() ?: iface.toString()
-                    val pyClassName = runCatching {
-                        runtime.python.builtins.callAttr("type", iface)["__name__"]?.toString()
-                    }.getOrNull().orEmpty()
-                    // Two upstream RNS classes need explicit relabelling for
-                    // the runtime UI: when `share_instance = yes` is in the
-                    // config, RNS spawns a `LocalServerInterface` whose
-                    // `name = "Reticulum"` and one `LocalClientInterface` per
-                    // connected app whose `name = <ephemeral_port>` (line
-                    // 374-375 of upstream LocalInterface.py renders both as
-                    // `LocalInterface[<port>]`). Both fields end up identical
-                    // in the row — "Reticulum / Reticulum" or "44910 / 44910"
-                    // — because `substringBefore("[")` doesn't touch the bare
-                    // names. Map them to human-meaningful labels here so the
-                    // UI doesn't need its own special-case branch.
-                    val (uiName, uiType) = labelLocalInterface(iface, pyClassName, rawName)
-                    val parentObj = runCatching {
-                        iface["parent_interface"]?.takeIf { it.toString() != "None" }
-                    }.getOrNull()
-                    val parentName = runCatching { parentObj?.get("name")?.toString() }.getOrNull()
-                    val parentId = runCatching { parentObj?.let { pythonObjectId(it) } }.getOrNull()
-                    if (isOrphanedSubInterface(parentId, liveIds)) {
-                        // Mirror the upstream AutoInterface parent teardown: detach()
-                        // stops traffic and, for classes whose detach() deregisters
-                        // (BLEPeerInterface), removes the child from Transport.interfaces;
-                        // teardown() is what deregisters AutoInterfacePeer children and is
-                        // safe only after detach() (it panics otherwise).
-                        val detached = runCatching { iface.callAttr("detach") }.isSuccess
-                        val tornDown = runCatching { iface.callAttr("teardown") }.isSuccess
-                        Log.w(
-                            TAG,
-                            "getDebugInfo: orphaned sub-interface $rawName (parent '$parentName' " +
-                                "not live) — detached=$detached tornDown=$tornDown",
-                        )
-                        return@mapNotNull null
-                    }
-                    val statusReason = runCatching {
-                        iface["status_reason"]
-                            ?.takeIf { it.toString() != "None" }
-                            ?.toString()
-                    }.getOrNull().orEmpty()
-                    linkedMapOf<String, Any>(
-                        "name" to uiName,
-                        "type" to uiType,
-                        "interface_class" to pyClassName,
-                        "is_rnode" to pyClassName.endsWith("RNodeInterface"),
-                        "online" to (iface["online"]?.toJava(Boolean::class.javaObjectType) ?: false),
-                        "parent_name" to (parentName ?: ""),
-                        "can_send" to (iface["OUT"]?.toJava(Boolean::class.javaObjectType) ?: false),
-                        "rx_bytes" to (iface["rxb"]?.toJava(Long::class.javaObjectType) ?: 0L),
-                        "tx_bytes" to (iface["txb"]?.toJava(Long::class.javaObjectType) ?: 0L),
-                        "status_reason" to statusReason,
-                    ).apply {
-                        // Battery belongs to a specific live ColumbaRNodeInterface.
-                        // Keep it on that interface's existing debug-info row so UI
-                        // cards cannot accidentally reuse the first RNode's reading.
-                        if (pyClassName == "ColumbaRNodeInterface") {
-                            runCatching {
-                                iface.callAttr("get_battery")
-                                    .takeIfNotNone()
-                                    ?.toJava(Int::class.javaObjectType)
-                            }.getOrNull()?.takeIf { it in 0..100 }?.let { put("battery", it) }
-                        }
-                    }
-                }.getOrElse {
-                    Log.w(TAG, "getDebugInfo: skipping an interface (attr read failed)", it)
-                    null
-                }
-            }.also { collected ->
-                Log.d(
-                    TAG,
-                    "getDebugInfo interfaces: " +
-                        collected.joinToString { "${it["name"]}=${if (it["online"] == true) "online" else "offline"}" },
-                )
-            }
-        }.getOrElse {
-            Log.w(TAG, "getDebugInfo: interface enumeration failed", it)
-            emptyList()
-        }
-
-    /**
-     * Produce a `(name, type)` pair for the runtime interface list shown on
-     * the Network Status screen. Default path (`else` branch) preserves
-     * the long-standing
-     * `name = interface.name`, `type = name.substringBefore("[")` derivation
-     * — which works for everything other than RNS's
-     * [`LocalServerInterface`](https://github.com/markqvist/Reticulum/blob/master/RNS/Interfaces/LocalInterface.py#L378)
-     * and [`LocalClientInterface`](https://github.com/markqvist/Reticulum/blob/master/RNS/Interfaces/LocalInterface.py#L62),
-     * whose `name` attributes collide with their type strings ("Reticulum"
-     * and an ephemeral client port respectively), leaving the UI row with
-     * two identical text lines.
-     *
-     * For those two classes we surface upstream's underlying socket
-     * coordinates instead — the server's bind port, the client's
-     * `target_ip:target_port` (AF_INET) or socket path (AF_UNIX). The type
-     * line becomes "Shared Instance (host)" / "Shared Instance (client)"
-     * so the row is self-explanatory without cross-referencing the
-     * Advanced settings toggle.
-     */
-    private fun labelLocalInterface(
-        iface: PyObject,
-        pyClassName: String,
-        rawName: String,
-    ): Pair<String, String> =
-        formatLocalInterfaceLabel(
-            pyClassName = pyClassName,
-            bindPort = runCatching { iface["bind_port"]?.toString() }.getOrNull(),
-            socketPath = runCatching { iface["socket_path"]?.toString() }.getOrNull(),
-            targetIp = runCatching { iface["target_ip"]?.toString() }.getOrNull(),
-            targetPort = runCatching { iface["target_port"]?.toString() }.getOrNull(),
-            rawName = rawName,
-        )
 }
+
+/**
+ * Detach and tear down spawned children whose parent object is no longer live.
+ * This is an explicit embedded-owner lifecycle operation, never a stats read.
+ * Shared clients and unknown owner state are skipped so local loopback
+ * interfaces can never be mistaken for the remote owner's children.
+ */
+internal fun cleanupOrphanedInterfaces(runtime: PythonRnsRuntime) {
+    val instance = runtime.reticulumInstance ?: return
+    val sharedClient =
+        runCatching {
+            instance.get("is_connected_to_shared_instance")?.toJava(Boolean::class.javaObjectType)
+        }.getOrNull()
+    if (sharedClient != false) return
+
+    val interfaces = runtime.rnsModule["Transport"]?.get("interfaces") ?: return
+    val snapshot = runtime.python.builtins.callAttr("list", interfaces).asList()
+    val liveIds = snapshot.mapNotNull { pythonObjectId(runtime, it) }.toSet()
+    for (iface in snapshot) {
+        val parent =
+            runCatching {
+                iface["parent_interface"]?.takeIf { it.toString() != "None" }
+            }.getOrNull()
+        val parentId = runCatching { parent?.let { pythonObjectId(runtime, it) } }.getOrNull()
+        if (!isOrphanedSubInterface(parentId, liveIds)) continue
+        val detached = runCatching { iface.callAttr("detach") }.isSuccess
+        val tornDown = runCatching { iface.callAttr("teardown") }.isSuccess
+        Log.w(
+            "PythonRnsTransportAdmin",
+            "Removed orphaned sub-interface (parent not live) — detached=$detached tornDown=$tornDown",
+        )
+    }
+}
+
+private fun pythonObjectId(
+    runtime: PythonRnsRuntime,
+    obj: PyObject,
+): Long? =
+    runCatching { runtime.python.builtins.callAttr("id", obj).toLong() }.getOrNull()
 
 /** Build an access config only from the live instance which actually owns the shared server. */
 internal fun sharedInstanceAccessConfig(instance: PyObject?): String? {
@@ -786,73 +713,11 @@ internal fun sharedInstanceAccessConfig(instance: PyObject?): String? {
     return formatSharedInstanceAccessConfig(isHost, rpcKey)
 }
 
-internal fun interfaceStatsFromSnapshot(
-    interfaces: List<Map<String, Any>>,
-    interfaceName: String,
-): Map<String, Any>? {
-    val match = interfaces.firstOrNull { it["name"] == interfaceName } ?: return null
-    return interfaceStatsFromSnapshotRow(match)
-}
-
-internal fun interfaceStatsFromSnapshotRow(row: Map<String, Any>): Map<String, Any> =
-    mapOf(
-        "online" to (row["online"] as? Boolean ?: false),
-        "rxb" to ((row["rx_bytes"] as? Number)?.toLong() ?: 0L),
-        "txb" to ((row["tx_bytes"] as? Number)?.toLong() ?: 0L),
-    )
-
-/**
- * Pure parser for event_bridge.serialize_interface_stats's ordered candidate
- * list. Mirrors interfaceStatsFromSnapshot: first matching display name wins,
- * local-interface aliases are resolved with the same [formatLocalInterfaceLabel]
- * as collectInterfaces, and malformed/absent candidates are skipped.
- */
-internal fun targetedInterfaceStatsFromJson(
-    interfaceName: String,
-    json: String?,
-): Map<String, Any>? {
-    if (json == null) return null
-    val matches = runCatching { JSONObject(json).optJSONArray("matches") }.getOrNull() ?: return null
-    return (0 until matches.length())
-        .asSequence()
-        .mapNotNull { matches.optJSONObject(it)?.targetedStatsFor(interfaceName) }
-        .firstOrNull()
-}
-
-private fun JSONObject.targetedStatsFor(interfaceName: String): Map<String, Any>? {
-    val className = nullableString("className")
-    val rawName = nullableString("rawName")
-    val stats = optJSONObject("stats")
-    if (className == null || rawName == null || stats == null) return null
-    val uiName =
-        if (className == "LocalServerInterface" || className == "LocalClientInterface") {
-            formatLocalInterfaceLabel(
-                pyClassName = className,
-                bindPort = nullableString("bind_port"),
-                socketPath = nullableString("socket_path"),
-                targetIp = nullableString("target_ip"),
-                targetPort = nullableString("target_port"),
-                rawName = rawName,
-            ).first
-        } else {
-            rawName
-        }
-    if (uiName != interfaceName) return null
-    return mapOf(
-        "online" to stats.optBoolean("online", false),
-        "rxb" to stats.optLong("rxb", 0L),
-        "txb" to stats.optLong("txb", 0L),
-    )
-}
-
-private fun JSONObject.nullableString(key: String): String? =
-    if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
-
 /**
  * True when [parentId] is not one of [liveInterfaceIds] — the child is live but the
  * interface object that owns its driver is gone, so it can neither send nor receive.
- * Such rows are detached and torn down by `collectInterfaces()` instead of being
- * surfaced to the UI as online peers.
+ * Such rows are detached and torn down by `cleanupOrphanedInterfaces()` during
+ * embedded lifecycle operations instead of being surfaced to the UI as online peers.
  */
 internal fun isOrphanedSubInterface(
     parentId: Long?,
@@ -872,7 +737,7 @@ internal fun formatSharedInstanceAccessConfig(isHosting: Boolean, rpcKey: ByteAr
 }
 
 /**
- * Pure label-formatting half of [PythonRnsTransportAdmin]'s `labelLocalInterface`,
+ * Pure label-formatting half of the local-interface snapshot labels.
  * split out from the `PyObject` attribute reads so it can be unit-tested without a
  * live Python runtime.
  *

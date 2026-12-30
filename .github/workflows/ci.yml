@@ -875,11 +875,11 @@ jobs:
     # Builds the minified pythonBackend RELEASE APK and asserts, against R8's own
     # mapping.txt, that the @Keep'd Python<->Kotlin bridge classes/methods survive
     # un-renamed. Chaquopy resolves them by name, so obfuscation would silently
-    # break the python flavor at runtime. ART separately checks both
-    # telemetry variants for invalid bytecode.
+    # break the python flavor at runtime. No emulator needed — checking the rename
+    # table is the canonical, deterministic way to verify keep rules.
     needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 45
 
     steps:
       - name: Checkout code
@@ -910,24 +910,17 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build both minified pythonBackend releases
-        # Only the Sentry Kotlin APK failed in #1655. Each flavor gets a
-        # separate R8 run. No signing or Sentry upload credentials are needed.
-        timeout-minutes: 50
-        run: >-
-          ./gradlew :app:assembleNoSentryPythonBackendRelease
-          :app:assembleSentryPythonBackendRelease --stacktrace --max-workers=2
+      - name: Build minified pythonBackend release (generates R8 mapping)
+        # noSentry + no SENTRY_AUTH_TOKEN keeps the Sentry mapping-upload path out;
+        # unsigned is fine — minification (and mapping.txt) happens regardless.
+        timeout-minutes: 40
+        run: ./gradlew :app:assembleNoSentryPythonBackendRelease --stacktrace --max-workers=2
 
       - name: Assert bridge classes/methods survived R8
         run: |
           python scripts/assert_bridges_kept.py \
             app/build/outputs/mapping/noSentryPythonBackendRelease/mapping.txt \
             --profile python
-
-      - name: Verify minified release bytecode on Android 12
-        uses: ./.github/actions/verify-art
-        with:
-          variants: noSentryPythonBackend sentryPythonBackend
 
       - name: Upload R8 mapping file
         # Only on failure — the mapping (~130 MB for the python flavor) is only
@@ -937,9 +930,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: r8-mapping-pythonBackend
-          path: |
-            app/build/outputs/mapping/noSentryPythonBackendRelease/mapping.txt
-            app/build/outputs/mapping/sentryPythonBackendRelease/mapping.txt
+          path: app/build/outputs/mapping/noSentryPythonBackendRelease/mapping.txt
           retention-days: 14
 
       - name: Cleanup emulator
@@ -961,7 +952,7 @@ jobs:
     # into the kotlinBackend flavor (rns-host/build.gradle.kts).
     needs: [l10n-locales, lint, validate-wrapper]
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 45
 
     steps:
       - name: Checkout code
@@ -984,24 +975,17 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build both minified kotlinBackend releases
-        # Only the Sentry Kotlin APK failed in #1655. Each flavor gets a
-        # separate R8 run. No signing or Sentry upload credentials are needed.
-        timeout-minutes: 50
-        run: >-
-          ./gradlew :app:assembleNoSentryKotlinBackendRelease
-          :app:assembleSentryKotlinBackendRelease --stacktrace --max-workers=2
+      - name: Build minified kotlinBackend release (generates R8 mapping)
+        # noSentry + no SENTRY_AUTH_TOKEN keeps the Sentry mapping-upload path out;
+        # unsigned is fine — minification (and mapping.txt) happens regardless.
+        timeout-minutes: 40
+        run: ./gradlew :app:assembleNoSentryKotlinBackendRelease --stacktrace --max-workers=2
 
       - name: Assert reflection-read fields survived R8 on their classes (release DEX)
         run: |
           mapping=$(find app/build/outputs/mapping/noSentryKotlinBackendRelease -name mapping.txt -print -quit)
           apk=$(find app/build/outputs/apk/noSentryKotlinBackend/release -name '*.apk' -print -quit)
           python3 scripts/assert_bridges_kept.py --profile kotlin "$mapping" --apk "$apk"
-
-      - name: Verify minified release bytecode on Android 12
-        uses: ./.github/actions/verify-art
-        with:
-          variants: noSentryKotlinBackend sentryKotlinBackend
 
       - name: Upload R8 mapping file
         # Only on failure — the mapping is only useful for debugging a gate
@@ -1011,9 +995,67 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: r8-mapping-kotlinBackend
-          path: |
-            app/build/outputs/mapping/noSentryKotlinBackendRelease/mapping.txt
-            app/build/outputs/mapping/sentryKotlinBackendRelease/mapping.txt
+          path: app/build/outputs/mapping/noSentryKotlinBackendRelease/mapping.txt
+          retention-days: 14
+
+  art-release-verification:
+    name: Verify Release Bytecode (Android 12 ART)
+    needs: [l10n-locales, lint, validate-wrapper]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          cache-read-only: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python build dependencies
+        run: pip install build
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # Each flavor gets a separate R8 run. Only the Sentry Kotlin APK
+      # failed ART verification in v2.4.17-beta (#1655).
+      - name: Build all four minified release variants
+        timeout-minutes: 60
+        run: >-
+          ./gradlew
+          :app:assembleSentryKotlinBackendRelease
+          :app:assembleNoSentryKotlinBackendRelease
+          :app:assembleSentryPythonBackendRelease
+          :app:assembleNoSentryPythonBackendRelease
+          --no-daemon --stacktrace --max-workers=2
+
+      - name: Verify minified release bytecode on Android 12
+        uses: ./.github/actions/verify-art
+        with:
+          variants: sentryKotlinBackend noSentryKotlinBackend sentryPythonBackend noSentryPythonBackend
+
+      - name: Upload R8 mappings for verifier diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: art-release-mappings
+          path: app/build/outputs/mapping/*BackendRelease/mapping.txt
           retention-days: 14
 
   instrumented-tests:

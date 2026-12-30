@@ -1066,18 +1066,21 @@ class PropagationNodeManagerTest {
     @Test
     fun `enableAutoSelect - selects nearest node`() =
         runTest {
-            // Given: Multiple propagation nodes available
+            // Given: Multiple propagation nodes available. Equal freshness so
+            // hop count decides (freshness is ranked before hops).
             val nearNode =
                 TestFactories.createAnnounce(
                     destinationHash = testDestHash,
                     peerName = "Near Node",
                     hops = 1,
+                    lastSeenTimestamp = 1_000L,
                 )
             val farNode =
                 TestFactories.createAnnounce(
                     destinationHash = testDestHash2,
                     peerName = "Far Node",
                     hops = 5,
+                    lastSeenTimestamp = 1_000L,
                 )
             every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns flowOf(listOf(farNode, nearNode))
             coEvery { announceRepository.getAnnounce(testDestHash) } returns nearNode

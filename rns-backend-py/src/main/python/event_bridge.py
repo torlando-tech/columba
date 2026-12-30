@@ -433,10 +433,15 @@ def _stats_project_row(row, iface):
     if class_name is None and iface is not None:
         class_name = type(iface).__name__
     raw_name = _stats_text(row.get("short_name")) or _stats_text(row.get("name")) or ""
+    display_type = class_name or ""
+    if class_name == "LocalServerInterface":
+        display_type = "Shared Instance (host)"
+    elif class_name == "LocalClientInterface":
+        display_type = "Shared Instance (client)"
     projected = {
         "name": _stats_display_name(row, iface),
         "short_name": raw_name,
-        "type": class_name or "",
+        "type": display_type,
         "interface_class": class_name or "",
         "is_rnode": bool(class_name and class_name.endswith("RNodeInterface")),
     }
@@ -642,7 +647,7 @@ def _stats_targeted_from_snapshot(snapshot, interface_name):
             if key in row:
                 stats[key] = row[key]
         match = {
-            "className": row.get("type", ""),
+            "className": row.get("interface_class") or row.get("type", ""),
             "rawName": row.get("short_name") or row.get("name") or "",
             "stats": stats,
         }

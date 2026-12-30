@@ -333,6 +333,36 @@ class InterfaceStatsSnapshotTests(unittest.TestCase):
 
         self.assertIn("error", result)
 
+    def test_local_rows_keep_legacy_display_types_and_targeted_class(self):
+        for class_name, display_type in (
+            ("LocalServerInterface", "Shared Instance (host)"),
+            ("LocalClientInterface", "Shared Instance (client)"),
+        ):
+            self.instance = FakeReticulumInstance(
+                {
+                    "interfaces": [
+                        {
+                            "hash": b"local-hash",
+                            "name": class_name + "[4242]",
+                            "short_name": "4242",
+                            "type": class_name,
+                            "status": True,
+                            "rxb": 1,
+                            "txb": 2,
+                        }
+                    ]
+                },
+                shared=True,
+            )
+
+            row = json.loads(self.module.serialize_interface_stats_snapshot())["interfaces"][0]
+
+            self.assertEqual(display_type, row["type"])
+            self.assertEqual(class_name, row["interface_class"])
+
+        targeted = json.loads(self.module.serialize_interface_stats("4242"))
+        self.assertEqual("LocalClientInterface", targeted["matches"][0]["className"])
+
 
 if __name__ == "__main__":
     unittest.main()

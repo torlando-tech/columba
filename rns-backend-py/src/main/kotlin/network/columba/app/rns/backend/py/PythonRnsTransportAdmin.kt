@@ -214,41 +214,44 @@ class PythonRnsTransportAdmin(
 
                 val plan = LiveReloadPlan.compute(running, desired, baseline)
 
-                // Rewrite the config BEFORE any attach/detach/reload so the live API
-                // reads the new [interfaces] block (the API re-reads
-                // <configdir>/config per call).
-                runtime.rewriteConfigForLiveReload(configs)
+                try {
+                    // Rewrite the config BEFORE any attach/detach/reload so the live API
+                    // reads the new [interfaces] block (the API re-reads
+                    // <configdir>/config per call).
+                    runtime.rewriteConfigForLiveReload(configs)
 
-                // Apply the diff, advancing the baseline per successful operation. A
-                // partial failure (one op succeeds, a later one fails and throws) must
-                // still have recorded the interfaces that DID apply - otherwise a
-                // later delete of one of them would have no name to detach and it
-                // would stay live invisibly. The throw on failure still surfaces
-                // Apply & Restart.
-                for (name in plan.toDetach) {
-                    if (callInterfaceOp(reticulum, "detach_interface", name)) {
-                        runtime.forgetAppliedInterface(name)
-                    } else {
-                        error("Hot-reload: detach_interface(\"$name\") failed; needs a restart to apply")
+                    // Apply the diff, advancing the baseline per successful operation. A
+                    // partial failure (one op succeeds, a later one fails and throws) must
+                    // still have recorded the interfaces that DID apply - otherwise a
+                    // later delete of one of them would have no name to detach and it
+                    // would stay live invisibly. The throw on failure still surfaces
+                    // Apply & Restart.
+                    for (name in plan.toDetach) {
+                        if (callInterfaceOp(reticulum, "detach_interface", name)) {
+                            runtime.forgetAppliedInterface(name)
+                        } else {
+                            error("Hot-reload: detach_interface(\"$name\") failed; needs a restart to apply")
+                        }
                     }
-                }
-                for (name in plan.toReload) {
-                    if (callInterfaceOp(reticulum, "reload_interface", name)) {
-                        runtime.upsertAppliedInterface(name, desired.getValue(name))
-                    } else {
-                        error("Hot-reload: reload_interface(\"$name\") failed; needs a restart to apply")
+                    for (name in plan.toReload) {
+                        if (callInterfaceOp(reticulum, "reload_interface", name)) {
+                            runtime.upsertAppliedInterface(name, desired.getValue(name))
+                        } else {
+                            error("Hot-reload: reload_interface(\"$name\") failed; needs a restart to apply")
+                        }
                     }
-                }
-                for (name in plan.toAttach) {
-                    if (callInterfaceOp(reticulum, "attach_interface", name)) {
-                        runtime.upsertAppliedInterface(name, desired.getValue(name))
-                    } else {
-                        error("Hot-reload: attach_interface(\"$name\") failed; needs a restart to apply")
+                    for (name in plan.toAttach) {
+                        if (callInterfaceOp(reticulum, "attach_interface", name)) {
+                            runtime.upsertAppliedInterface(name, desired.getValue(name))
+                        } else {
+                            error("Hot-reload: attach_interface(\"$name\") failed; needs a restart to apply")
+                        }
                     }
+                    runtime.reorderAppliedInterfaces(configs.filter { it.enabled }.map { it.name })
+                } finally {
+                    runCatching { cleanupOrphanedInterfaces(runtime) }
+                        .onFailure { Log.w(TAG, "Orphaned interface cleanup failed after reload", it) }
                 }
-                runtime.reorderAppliedInterfaces(configs.filter { it.enabled }.map { it.name })
-                runCatching { cleanupOrphanedInterfaces(runtime) }
-                    .onFailure { Log.w(TAG, "Orphaned interface cleanup failed after reload", it) }
 
                 val untouched = (desired.keys intersect running) - plan.toReload
                 Log.i(

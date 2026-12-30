@@ -382,28 +382,11 @@ class OnboardingViewModel
                     // can run for minutes. Same fix pattern as the rest of the
                     // applyInterfaceChanges callers in this branch.
                     Log.d(TAG, "Restarting service to apply onboarding settings...")
-                    interfaceConfigManager
-                        .applyInterfaceChanges(
-                            onServiceReady = {
-                                Log.d(TAG, "Service ready (Step 9) - dismissing onboarding spinner")
-                                _state.value =
-                                    _state.value.copy(
-                                        isSaving = false,
-                                        hasCompletedOnboarding = true,
-                                    )
-                            },
-                        ).onSuccess {
-                            Log.d(TAG, "Service restart fully complete (Step 12)")
-                        }.onFailure { error ->
-                            Log.w(TAG, "Failed to restart service (settings saved but may need manual restart)", error)
-                            hasWarnings = true
-                            // Failure path: still unblock UI so user isn't stuck.
-                            _state.value =
-                                _state.value.copy(
-                                    isSaving = false,
-                                    hasCompletedOnboarding = true,
-                                )
-                        }
+                    // The apply helper unblocks on failure and performs at most
+                    // one bounded TCP server rotation before retrying.
+                    if (applyOnboardingInterfaceChanges()) {
+                        hasWarnings = true
+                    }
 
                     if (hasWarnings) {
                         Log.w(TAG, "Onboarding completed with warnings - some settings may need manual configuration")
@@ -421,6 +404,86 @@ class OnboardingViewModel
                         )
                 }
             }
+        }
+
+        /**
+         * Apply onboarding interfaces and, after a failed apply with TCP selected,
+         * rotate once to a distinct community server before retrying. Returns true
+         * when the caller should retain the existing warning behavior.
+         */
+        private suspend fun applyOnboardingInterfaceChanges(): Boolean {
+            val onServiceReady: () -> Unit = {
+                Log.d(TAG, "Service ready (Step 9) - dismissing onboarding spinner")
+                _state.value =
+                    _state.value.copy(
+                        isSaving = false,
+                        hasCompletedOnboarding = true,
+                    )
+            }
+
+            val initialResult =
+                interfaceConfigManager.applyInterfaceChanges(onServiceReady = onServiceReady)
+            initialResult.onSuccess {
+                Log.d(TAG, "Service restart fully complete (Step 12)")
+            }
+            if (initialResult.isSuccess) return false
+
+            val error = initialResult.exceptionOrNull()
+            Log.w(TAG, "Failed to restart service (settings saved but may need manual restart)", error)
+            // Failure path: still unblock UI so user isn't stuck, even if both
+            // the rotation and the corrective apply fail.
+            _state.value =
+                _state.value.copy(
+                    isSaving = false,
+                    hasCompletedOnboarding = true,
+                )
+
+            if (_state.value.selectedInterfaces.contains(OnboardingInterfaceType.TCP) &&
+                rotateTcpInterfaceAfterApplyFailure()
+            ) {
+                interfaceConfigManager
+                    .applyInterfaceChanges(onServiceReady = onServiceReady)
+                    .onFailure { retryError ->
+                        Log.w(TAG, "Failed to apply rotated TCP interface settings", retryError)
+                    }
+            }
+            return true
+        }
+
+        /** Rotate the persisted TCP endpoint once, preserving its other settings. */
+        private suspend fun rotateTcpInterfaceAfterApplyFailure(): Boolean {
+            var rotated = false
+            try {
+                val tcpEntity =
+                    interfaceRepository.allInterfaceEntities.first()
+                        .firstOrNull { it.type == "TCPClient" }
+                val currentConfig =
+                    tcpEntity?.let { interfaceRepository.entityToConfig(it) } as? InterfaceConfig.TCPClient
+                if (tcpEntity != null && currentConfig != null) {
+                    // Exclude the failed community endpoint from the next choice;
+                    // custom endpoints do not consume the community-attempt budget.
+                    if (TcpCommunityServers.servers.any { it.host == currentConfig.targetHost }) {
+                        recordTcpServerAttempt(currentConfig.targetHost)
+                    }
+                    val server = nextCommunityServer()
+                    if (server != null) {
+                        val rotatedConfig =
+                            currentConfig.copy(
+                                name = server.name,
+                                enabled = true,
+                                targetHost = server.host,
+                                targetPort = server.port,
+                            )
+                        interfaceRepository.updateInterface(tcpEntity.id, rotatedConfig)
+                        recordTcpServerAttempt(server.host)
+                        rotated = true
+                        Log.d(TAG, "Rotated TCP interface to ${server.host}")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to rotate TCP interface after apply failure", e)
+            }
+            return rotated
         }
 
         /**

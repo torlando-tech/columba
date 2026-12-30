@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Badge
@@ -227,6 +229,14 @@ fun ChatsScreen(
     // QR code state
     var showQrBottomSheet by remember { mutableStateOf(false) }
     var showQrCodeDialog by remember { mutableStateOf(false) }
+
+    // A real conversation is proof that first-use guidance is no longer needed,
+    // including conversations arriving from other devices and the first send.
+    LaunchedEffect(chatsState.conversations, showFirstChatPanel) {
+        if (showFirstChatPanel && chatsState.conversations.isNotEmpty()) {
+            onFirstChatPanelAction()
+        }
+    }
 
     LaunchedEffect(callHistoryNavigation) {
         callHistoryNavigation.collect { destination ->
@@ -647,7 +657,10 @@ fun ChatsScreen(
                 // First use: extended FAB names the action (mockup `chats.png`).
                 // Collapses to the plain + once the panel is used.
                 ExtendedFloatingActionButton(
-                    onClick = onNewMessageClick,
+                    onClick = {
+                        onFirstChatPanelAction()
+                        onNewMessageClick()
+                    },
                     modifier =
                         Modifier
                             .align(Alignment.BottomEnd)
@@ -1431,7 +1444,8 @@ fun FirstChatPanel(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier,
+        modifier =
+            modifier.verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -1477,6 +1491,8 @@ fun FirstChatPanel(
                 )
             }
         }
+        // Keep the overlaid extended FAB from covering the last action.
+        Spacer(modifier = Modifier.height(fabClearance()))
     }
 }
 

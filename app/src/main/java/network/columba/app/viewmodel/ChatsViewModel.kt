@@ -30,6 +30,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -173,20 +174,14 @@ class ChatsViewModel
                     initialValue = false,
                 )
 
-        /** Whether the first-chat guidance panel has been used/dismissed. */
-        val firstChatPanelDismissed: StateFlow<Boolean> =
-            settingsRepository
-                .firstChatPanelDismissedFlow
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(5000L),
-                    initialValue = false,
-                )
+        /** Whether the first-chat guidance panel has been used for [identityHash]. */
+        fun firstChatPanelDismissedFlow(identityHash: String): Flow<Boolean> =
+            settingsRepository.firstChatPanelDismissedFlow(identityHash)
 
-        /** Mark the first-chat panel as used (any first-chat action). */
-        fun dismissFirstChatPanel() {
+        /** Mark the first-chat panel as used for [identityHash]. */
+        fun dismissFirstChatPanel(identityHash: String) {
             viewModelScope.launch {
-                settingsRepository.markFirstChatPanelDismissed()
+                settingsRepository.markFirstChatPanelDismissed(identityHash)
             }
         }
 

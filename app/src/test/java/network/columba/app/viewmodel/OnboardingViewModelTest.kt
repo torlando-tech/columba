@@ -911,6 +911,48 @@ class OnboardingViewModelTest {
             }
         }
 
+    @Test
+    fun `completeOnboarding rotates TCP and reapplies after connection failure`() =
+        runTest {
+            val existingTcp =
+                createInterfaceEntity(id = 1, type = "TCPClient", name = "rns.kin.earth")
+                    .copy(configJson = """{"target_host":"rns.kin.earth","target_port":4242}""")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(existingTcp))
+            every { mockInterfaceRepository.entityToConfig(existingTcp) } returns
+                InterfaceConfig.TCPClient(
+                    name = "rns.kin.earth",
+                    enabled = true,
+                    targetHost = "rns.kin.earth",
+                    targetPort = 4242,
+                )
+            coEvery { mockInterfaceRepository.updateInterface(any(), any()) } just Runs
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } returns Result.failure(IllegalStateException("connection failed"))
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            viewModel.toggleInterface(OnboardingInterfaceType.TCP)
+            advanceUntilIdle()
+
+            var callbackCalled = false
+            viewModel.completeOnboarding { callbackCalled = true }
+            advanceUntilIdle()
+
+            coVerify {
+                mockInterfaceRepository.updateInterface(
+                    1,
+                    match {
+                        it is InterfaceConfig.TCPClient &&
+                            it.targetHost == "rmap.world" &&
+                            it.targetPort == 4242 &&
+                            it.name == "rmap.world"
+                    },
+                )
+            }
+            coVerify(exactly = 2) { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            assertTrue(callbackCalled)
+            assertTrue(viewModel.state.value.tcpAttemptedHosts.containsAll(setOf("rns.kin.earth", "rmap.world")))
+        }
+
     // ========== TCP community server fallback (first-message plan §2) ==========
 
     @Test

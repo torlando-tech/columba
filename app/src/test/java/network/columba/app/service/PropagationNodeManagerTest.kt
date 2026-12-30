@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import network.columba.app.R
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.PreferredPropagationNodeEntity
+import network.columba.app.data.db.entity.RelayHealthEntity
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.IdentityRepository
@@ -4748,6 +4749,162 @@ class PropagationNodeManagerTest {
             runCurrent()
             assertNull(manager.lastSyncTimestamp.value)
             coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+            manager.stop()
+        }
+
+    @Test
+    fun `legacy auto relay failover advances after failure`() =
+        runTest {
+            val replacementHash = testDestHash2
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val failedAnnounce = TestFactories.createAnnounce(destinationHash = testDestHash, hops = 1)
+            val replacementAnnounce = TestFactories.createAnnounce(destinationHash = replacementHash, hops = 2)
+            every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
+                flowOf(listOf(failedAnnounce, replacementAnnounce))
+            // The failed relay is cooling down when recovery ranks the candidates.
+            coEvery { relayHealthRepository.getByIdentity(any()) } returns
+                listOf(
+                    RelayHealthEntity(
+                        identityHash = "",
+                        destinationHash = testDestHash,
+                        consecutiveFailures = 1,
+                        retryAfterMs = Long.MAX_VALUE,
+                    ),
+                )
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(
+                    PropagationState(
+                        state = 0xf0,
+                        stateName = "failed",
+                        progress = 0f,
+                        messagesReceived = 0,
+                    ),
+                )
+
+            manager.start()
+            manager.currentRelayState.test(timeout = 5.seconds) {
+                var state = awaitItem()
+                while (state is RelayLoadState.Loading) {
+                    state = awaitItem()
+                }
+                cancelAndConsumeRemainingEvents()
+            }
+            manager.triggerSync(silent = true)
+            runCurrent()
+            flushRelayUntilStable()
+
+            assertEquals(replacementHash, myRelayFlow.value?.destinationHash)
+            coVerify {
+                relayHealthRepository.recordFailure(any(), testDestHash, any(), any(), any(), false)
+            }
+            coVerify { contactRepository.setAsMyRelay(replacementHash, clearOther = true) }
+            manager.stop()
+        }
+
+    @Test
+    fun `idle while syncing does not verify health but complete does`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            val inFlight =
+                PropagationState(
+                    state = 1,
+                    stateName = "syncing",
+                    progress = 0.5f,
+                    messagesReceived = 0,
+                )
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(inFlight)
+
+            manager.start()
+            manager.currentRelayState.test(timeout = 5.seconds) {
+                var state = awaitItem()
+                while (state is RelayLoadState.Loading) {
+                    state = awaitItem()
+                }
+                cancelAndConsumeRemainingEvents()
+            }
+
+            manager.triggerSync(silent = true)
+            runCurrent()
+            assertTrue(manager.isSyncing.value)
+            propagationStateFlow.emit(
+                PropagationState(
+                    state = PropagationState.STATE_IDLE,
+                    stateName = "idle",
+                    progress = 0f,
+                    messagesReceived = 0,
+                ),
+            )
+            runCurrent()
+
+            // Bare idle keeps the existing completion bookkeeping, but is not proof of health.
+            assertFalse(manager.isSyncing.value)
+            assertTrue(manager.lastSyncTimestamp.value != null)
+            coVerify(exactly = 0) { relayHealthRepository.recordSuccess(any(), any(), any()) }
+
+            // A genuine STATE_COMPLETE terminal on the next attempt does verify health.
+            manager.triggerSync(silent = true)
+            runCurrent()
+            assertTrue(manager.isSyncing.value)
+            propagationStateFlow.emit(
+                PropagationState(
+                    state = PropagationState.STATE_COMPLETE,
+                    stateName = "complete",
+                    progress = 1f,
+                    messagesReceived = 0,
+                ),
+            )
+            runCurrent()
+
+            assertFalse(manager.isSyncing.value)
+            coVerify(exactly = 1) { relayHealthRepository.recordSuccess(any(), testDestHash, any()) }
+            manager.stop()
+        }
+
+    @Test
+    fun `periodic sync skips access denied relay`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            coEvery { relayHealthRepository.find(any(), testDestHash) } returns
+                RelayHealthEntity(
+                    identityHash = "",
+                    destinationHash = testDestHash,
+                    accessDenied = true,
+                )
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(
+                    PropagationState(
+                        state = PropagationState.STATE_COMPLETE,
+                        stateName = "complete",
+                        progress = 1f,
+                        messagesReceived = 0,
+                    ),
+                )
+
+            manager.start()
+            manager.currentRelay.test(timeout = 5.seconds) {
+                var relay = awaitItem()
+                while (relay == null) {
+                    relay = awaitItem()
+                }
+                manager.syncWithPropagationNode()
+
+                assertFalse(manager.isSyncing.value)
+                assertNull(manager.lastSyncTimestamp.value)
+                coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+                cancelAndConsumeRemainingEvents()
+            }
             manager.stop()
         }
 

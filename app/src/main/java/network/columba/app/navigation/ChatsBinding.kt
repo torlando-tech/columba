@@ -5,11 +5,13 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.flow.flowOf
 import network.columba.app.R
 import network.columba.app.Screen
 import network.columba.app.ui.screens.ChatsScreen
@@ -51,7 +53,13 @@ internal fun ChatsBinding(
     val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsStateWithLifecycle()
     val threadsEnabled by chatsViewModel.threadsEnabled.collectAsStateWithLifecycle()
     val expandedCards by chatsViewModel.expandedCards.collectAsStateWithLifecycle()
-    val firstChatPanelDismissed by chatsViewModel.firstChatPanelDismissed.collectAsStateWithLifecycle()
+    val identityUiState by identityViewModel.uiState.collectAsStateWithLifecycle()
+    val activeIdentityHash = (identityUiState as? IdentityUiState.Ready)?.identityHash
+    val firstChatPanelDismissedFlow =
+        remember(activeIdentityHash) {
+            activeIdentityHash?.let { chatsViewModel.firstChatPanelDismissedFlow(it) } ?: flowOf(false)
+        }
+    val firstChatPanelDismissed by firstChatPanelDismissedFlow.collectAsStateWithLifecycle(initialValue = false)
     val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
     val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
@@ -104,8 +112,12 @@ internal fun ChatsBinding(
         onNewMessageClick = {
             navController.navigate("new_message")
         },
-        showFirstChatPanel = !firstChatPanelDismissed,
-        onFirstChatPanelAction = chatsViewModel::dismissFirstChatPanel,
+        showFirstChatPanel = activeIdentityHash != null && !firstChatPanelDismissed,
+        onFirstChatPanelAction = {
+            activeIdentityHash?.let { hash ->
+                chatsViewModel.dismissFirstChatPanel(hash)
+            }
+        },
         onExploreNetwork = {
             navController.navigate(Screen.Contacts.route) {
                 popUpTo(navController.graph.startDestinationId) {
@@ -113,6 +125,12 @@ internal fun ChatsBinding(
                 }
                 launchSingleTop = true
                 restoreState = true
+            }
+            // Use the destination's SavedStateHandle as a one-shot tab request;
+            // ContactsBinding consumes it and selects the Network tab explicitly.
+            val contactsEntry = navController.currentBackStackEntry
+            if (contactsEntry?.destination?.route == Screen.Contacts.route) {
+                contactsEntry.savedStateHandle.set(OPEN_NETWORK_TAB_KEY, true)
             }
         },
         voiceOnly = voiceOnly,

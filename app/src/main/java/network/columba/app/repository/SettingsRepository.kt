@@ -129,7 +129,6 @@ class SettingsRepository
 
             // Onboarding preferences
             val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
-            val FIRST_CHAT_PANEL_DISMISSED = booleanPreferencesKey("first_chat_panel_dismissed")
             val NEEDS_IDENTITY_UNLOCK = booleanPreferencesKey("needs_identity_unlock")
 
             // One-time "import your current relay" affordance on the preferred-nodes screen.
@@ -683,23 +682,24 @@ class SettingsRepository
 
         /**
          * Flow tracking whether the first-chat guidance panel on Chats has been
-         * dismissed (or a first conversation started). Defaults to false, so the
-         * panel shows exactly once per identity's first use — deleting all chats
-         * later does not replay it.
+         * dismissed for [identityHash]. Each identity has an independent first-use
+         * state, keyed by its stable identity hash.
          */
-        val firstChatPanelDismissedFlow: Flow<Boolean> =
-            context.dataStore.data
-                .map { preferences ->
-                    preferences[PreferencesKeys.FIRST_CHAT_PANEL_DISMISSED] ?: false
-                }.distinctUntilChanged()
+        fun firstChatPanelDismissedFlow(identityHash: String): Flow<Boolean> {
+            val dismissedKey = booleanPreferencesKey("first_chat_panel_dismissed_$identityHash")
+            return context.dataStore.data
+                .map { preferences -> preferences[dismissedKey] ?: false }
+                .distinctUntilChanged()
+        }
 
         /**
-         * Mark the first-chat panel as used/dismissed. Called when the user
-         * takes any first-chat action (scan, enter address, share, explore).
+         * Mark the first-chat panel as used/dismissed for [identityHash]. Called
+         * when the user takes any first-chat action or starts a conversation.
          */
-        suspend fun markFirstChatPanelDismissed() {
+        suspend fun markFirstChatPanelDismissed(identityHash: String) {
+            val dismissedKey = booleanPreferencesKey("first_chat_panel_dismissed_$identityHash")
             context.dataStore.edit { preferences ->
-                preferences[PreferencesKeys.FIRST_CHAT_PANEL_DISMISSED] = true
+                preferences[dismissedKey] = true
             }
         }
 

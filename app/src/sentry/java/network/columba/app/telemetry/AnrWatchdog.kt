@@ -41,6 +41,7 @@ internal class AnrStallTracker(
     private var episodeCaptured = false
     private var lastCycleAtMillis: Long? = null
     private var lastVisible = false
+    private var freezeGapPending = false
 
     /** Returns the blocked duration when this cycle must capture, or null. */
     fun cycle(
@@ -49,23 +50,29 @@ internal class AnrStallTracker(
         visible: Boolean,
     ): Long? {
         val cycleGap = lastCycleAtMillis?.let { nowMillis - it }
-        val foregroundAfterGap =
-            visible && !lastVisible && cycleGap != null && cycleGap >= thresholdMillis
+        val longGap = cycleGap != null && cycleGap >= thresholdMillis
+        val foregroundAfterGap = visible && (freezeGapPending || (longGap && !lastVisible))
         lastCycleAtMillis = nowMillis
         lastVisible = visible
-        if (foregroundAfterGap) {
-            // A background process freeze advances uptime without running either thread.
-            // The unobserved gap cannot be attributed to a main-thread stall (COLUMBA-G0).
+        if (tick != lastTick) {
+            freezeGapPending = false
             lastTick = tick
             lastTickAtMillis = nowMillis
             episodeCaptured = false
             return null
         }
-        if (tick != lastTick) {
+        if (foregroundAfterGap) {
+            // A background process freeze advances uptime without running either thread.
+            // The unobserved gap cannot be attributed to a main-thread stall (COLUMBA-G0).
+            freezeGapPending = false
             lastTick = tick
             lastTickAtMillis = nowMillis
             episodeCaptured = false
             return null
+        }
+        if (longGap && !visible) {
+            // Background cycles must not forget the gap before foreground or tick progress.
+            freezeGapPending = true
         }
         if (!visible || episodeCaptured) return null
         val limited = capturedAtMillis?.let { nowMillis - it < rateLimitMillis } ?: false

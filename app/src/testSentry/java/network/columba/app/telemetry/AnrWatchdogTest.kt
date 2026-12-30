@@ -37,6 +37,14 @@ class AnrWatchdogTest {
     }
 
     @Test
+    fun `background thaw before foreground preserves the freeze gap`() {
+        val tracker = AnrStallTracker(thresholdMillis = 5_000, rateLimitMillis = 0)
+        assertNull(tracker.cycle(1, 1_000, visible = false))
+        assertNull(tracker.cycle(1, 30_000, visible = false))
+        assertNull(tracker.cycle(1, 30_500, visible = true))
+    }
+
+    @Test
     fun `one capture per stall episode even while the block continues`() {
         val tracker = AnrStallTracker(thresholdMillis = 5_000, rateLimitMillis = 0)
         assertNull(tracker.cycle(7, 1_000, visible = true))

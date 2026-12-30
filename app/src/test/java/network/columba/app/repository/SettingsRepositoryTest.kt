@@ -85,6 +85,18 @@ class SettingsRepositoryTest {
         assertEquals(mapOf("relay" to other), repository.automaticRelayHistory("other"))
     }
 
+    @Test
+    fun automaticRelayDeletion_survivesReopeningAndIsScopedToIdentityAndRow() = runTest {
+        repository.setPreferredRelayDeleted("a", "relay", 7L)
+        val reopened = SettingsRepository(context, mockCustomThemeRepository)
+        assertEquals(setOf("7:relay"), reopened.deletedPreferredRelays("a"))
+        assertEquals(emptySet<String>(), reopened.deletedPreferredRelays("b"))
+        reopened.setPreferredRelayDeleted("a", "relay", 8L)
+        assertEquals(setOf("8:relay"), repository.deletedPreferredRelays("a"))
+        reopened.setPreferredRelayDeleted("a", "relay", null)
+        assertEquals(emptySet<String>(), repository.deletedPreferredRelays("a"))
+    }
+
     @After
     fun tearDown() {
         Dispatchers.resetMain()

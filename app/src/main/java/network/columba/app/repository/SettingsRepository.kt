@@ -111,6 +111,22 @@ class SettingsRepository
         // All preference flows and edits share the same store, including in tests.
         private val Context.dataStore: DataStore<Preferences> get() = settingsStore
 
+        // The preferred list is shared. Deleting a contact only excludes that specific
+        // row for its owner. Removing and re-adding the node gives it a new row ID.
+        private fun deletedRelayKey(identity: String) = stringSetPreferencesKey("deleted_preferred_relays_v1_$identity")
+
+        internal suspend fun deletedPreferredRelays(identity: String): Set<String> =
+            settingsStore.data.first()[deletedRelayKey(identity)].orEmpty()
+
+        internal suspend fun setPreferredRelayDeleted(identity: String, hash: String, rowId: Long?) {
+            val key = deletedRelayKey(identity)
+            settingsStore.edit { prefs ->
+                val remaining = prefs[key].orEmpty().filterNot { it.endsWith(":$hash") }.toMutableSet()
+                if (rowId != null) remaining.add("$rowId:$hash")
+                if (remaining.isEmpty()) prefs.remove(key) else prefs[key] = remaining
+            }
+        }
+
         private val relayHistoryKey = stringSetPreferencesKey("automatic_relay_health_v1")
 
         internal suspend fun automaticRelayHistory(identity: String): Map<String, AutomaticRelayHealth> =

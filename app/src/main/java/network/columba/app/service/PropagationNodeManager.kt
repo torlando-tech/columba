@@ -653,13 +653,17 @@ class PropagationNodeManager
                     // would stay on a lower-priority relay forever. Schedule a re-evaluation for
                     // the moment the soonest-excluded relay's cooldown expires.
                     schedulePreferredRelayRecheck(now, excluded)
+                    val identity = contactRepository.activeIdentityHash() ?: return@collect
                     val selection = PreferredNodePolicy.resolve(
                         enabled.map { it.toPreferredNode() },
                         transport,
-                        unreachableHashes,
+                        unreachableHashes + deletedPreferredHashes(identity, enabled),
                     )
                     when (selection) {
-                        is PropagationNodeSelection.FromList -> applyPreferredRelay(selection.destinationHash)
+                        is PropagationNodeSelection.FromList -> applyPreferredRelay(identity, selection.destinationHash) {
+                            // A deletion can finish while this observer waits for the selection lock.
+                            selection.destinationHash !in deletedPreferredHashes(identity, enabled)
+                        }
                         // Non-empty list but nothing matched the transport (or all are
                         // unreachable) → legacy nearest. Pass the excluded set through so the
                         // automatic fallback can't immediately re-pick the relay we just
@@ -710,39 +714,25 @@ class PropagationNodeManager
                 restriction = networkRestriction.toNetworkRestriction(),
             )
 
-        /**
-         * Persist [destinationHash] as the active relay, creating the contact first if it
-         * is not already a contact. The `setAsMyRelay(clearOther = true)` write is idempotent
-         * and triggers `currentRelay` → `observeRelayChanges` → `syncRelayToPython`.
-         */
+        /** Contact creation and assignment share the same identity and Room transaction. */
         private suspend fun applyPreferredRelay(
+            identity: String,
             destinationHash: String,
-            canCommit: suspend () -> Boolean = { true },
+            canCommit: suspend () -> Boolean,
         ) {
-            relaySelectionMutex.withLock {
-                if (!canCommit()) return@withLock
-                if (!contactRepository.hasContact(destinationHash)) {
+            try {
+                relaySelectionMutex.withLock {
+                    val expected = currentRelayHashFromDb()
                     val node = preferredPropagationNodeRepository.findByHash(destinationHash)
-                    val announce = announceRepository.getAnnounce(destinationHash)
-                    val nodePublicKey = node?.publicKey
-                    val result =
-                        when {
-                            announce != null ->
-                                contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
-                            nodePublicKey != null ->
-                                contactRepository.addContactFromAnnounce(
-                                    destinationHash,
-                                    HexCodec.decodeChunkedPadded(nodePublicKey),
-                                )
-                            else -> contactRepository.addPendingContact(destinationHash, node?.displayName)
-                        }
-                    if (result.isFailure) {
-                        Log.e(TAG, "Failed to create contact for preferred relay: ${result.exceptionOrNull()?.message}")
-                        return@withLock
-                    }
+                    val key = announceRepository.getAnnounce(destinationHash)?.publicKey
+                        ?: node?.publicKey?.let { HexCodec.decodeChunkedPadded(it) }
+                    if (!canCommit()) return@withLock
+                    contactRepository.commitPreferredRelay(identity, expected, destinationHash, key, node?.displayName)
                 }
-                // Idempotent — skips the write if this hash is already the active relay.
-                contactRepository.setAsMyRelay(destinationHash, clearOther = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not apply preferred relay", e)
             }
         }
 
@@ -775,6 +765,15 @@ class PropagationNodeManager
             }
         }
 
+        private suspend fun deletedPreferredHashes(
+            identity: String,
+            enabled: List<PreferredPropagationNodeEntity>,
+        ): Set<String> {
+            if (enabled.isEmpty()) return emptySet()
+            val deleted = settingsRepository.deletedPreferredRelays(identity)
+            return enabled.filter { "${it.id}:${it.destinationHash}" in deleted }.map { it.destinationHash }.toSet()
+        }
+
         private fun preferredSelection(
             enabled: List<PreferredPropagationNodeEntity>,
             excluded: Set<String>,
@@ -796,7 +795,9 @@ class PropagationNodeManager
         private suspend fun automaticExclusions(excluded: Set<String> = emptySet()): Set<String>? {
             if (!settingsRepository.getAutoSelectPropagationNode()) return null
             val enabled = preferredPropagationNodeRepository.observeEnabled().first()
-            return when (preferredSelection(enabled, excluded)) {
+            val identity = contactRepository.activeIdentityHash() ?: return null
+            val deleted = deletedPreferredHashes(identity, enabled)
+            return when (preferredSelection(enabled, excluded + deleted)) {
                 is PropagationNodeSelection.FromList -> null
                 PropagationNodeSelection.LegacyAuto -> enabled.map { it.destinationHash }.toSet()
             }
@@ -938,6 +939,14 @@ class PropagationNodeManager
         suspend fun setManualRelay(destinationHash: String) {
             relaySelectionMutex.withLock {
                 setManualRelayLocked(destinationHash)
+            }
+        }
+
+        private suspend fun restoreDeletedPreference(hash: String) {
+            val identity = contactRepository.activeIdentityHash() ?: return
+            if (settingsRepository.deletedPreferredRelays(identity).any { it.endsWith(":$hash") }) {
+                settingsRepository.setPreferredRelayDeleted(identity, hash, null)
+                preferredRelayRecheck.value++
             }
         }
 
@@ -1092,6 +1101,7 @@ class PropagationNodeManager
 
                 // Ordered mode: append to the preferred list and let the policy writer resolve.
                 Log.i(TAG, "addPreferredRelay: appending to preferred list ${destinationHash.take(16)}")
+                restoreDeletedPreference(destinationHash)
                 val storedNode = preferredPropagationNodeRepository.findByHash(destinationHash)
                 val publicKeyHex =
                     storedNode?.publicKey
@@ -1164,7 +1174,11 @@ class PropagationNodeManager
             excludeHash: String? = null,
         ) {
             Log.i(TAG, "Relay deleted, autoSelectNew=$autoSelectNew")
+            val identity = contactRepository.activeIdentityHash() ?: return
             relaySelectionMutex.withLock {
+                if (contactRepository.activeIdentityHash() != identity) return
+                val row = preferredPropagationNodeRepository.observeEnabled().first().find { it.destinationHash == excludeHash }
+                if (row != null) settingsRepository.setPreferredRelayDeleted(identity, row.destinationHash, row.id)
                 settingsRepository.saveManualPropagationNode(null)
                 if (autoSelectNew) {
                     settingsRepository.saveAutoSelectPropagationNode(true)
@@ -1175,21 +1189,23 @@ class PropagationNodeManager
                 }
             }
 
-            if (autoSelectNew) selectAfterDeletion(setOfNotNull(excludeHash))
+            if (autoSelectNew) selectAfterDeletion(identity, setOfNotNull(excludeHash))
         }
 
         // Deleting a contact changes neither input to observePreferredNodes. Resolve
         // explicitly, excluding the deleted destination from both selection paths.
-        private suspend fun selectAfterDeletion(excluded: Set<String>) {
-            val identity = contactRepository.activeIdentityHash() ?: return
-            val enabled = preferredPropagationNodeRepository.observeEnabled().first()
-            val choice = preferredSelection(enabled, excluded)
+        private suspend fun selectAfterDeletion(identity: String, excluded: Set<String>) {
+            suspend fun currentChoice(): PropagationNodeSelection {
+                val enabled = preferredPropagationNodeRepository.observeEnabled().first()
+                return preferredSelection(enabled, excluded + deletedPreferredHashes(identity, enabled))
+            }
+            val choice = currentChoice()
             val stillOwned: suspend () -> Boolean = {
                 settingsRepository.getAutoSelectPropagationNode() && contactRepository.activeIdentityHash() == identity
             }
             when (choice) {
-                is PropagationNodeSelection.FromList -> applyPreferredRelay(choice.destinationHash) {
-                    stillOwned() && preferredSelection(preferredPropagationNodeRepository.observeEnabled().first(), excluded) == choice
+                is PropagationNodeSelection.FromList -> applyPreferredRelay(identity, choice.destinationHash) {
+                    stillOwned() && currentChoice() == choice
                 }
                 PropagationNodeSelection.LegacyAuto -> selectBestRelay(excluded, stillOwned)
             }

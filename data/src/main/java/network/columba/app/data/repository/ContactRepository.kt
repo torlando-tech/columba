@@ -588,12 +588,31 @@ class ContactRepository
         suspend fun clearAutomaticRelay(identity: String, expectedRelay: String) =
             contactDao.clearAutomaticRelay(identity, expectedRelay)
 
+        suspend fun commitPreferredRelay(
+            identity: String,
+            expectedRelay: String?,
+            destinationHash: String,
+            publicKey: ByteArray?,
+            nickname: String?,
+        ): Boolean = contactDao.commitRelay(
+            ContactEntity(
+                destinationHash = destinationHash.lowercase(),
+                identityHash = identity,
+                publicKey = publicKey,
+                customNickname = if (publicKey == null) nickname else null,
+                addedTimestamp = System.currentTimeMillis(),
+                addedVia = if (publicKey == null) "MANUAL_PENDING" else "ANNOUNCE",
+                status = if (publicKey == null) ContactStatus.PENDING_IDENTITY else ContactStatus.ACTIVE,
+            ),
+            expectedRelay,
+        )
+
         suspend fun commitAutomaticRelay(
             identity: String,
             expectedRelay: String?,
             destinationHash: String,
             publicKey: ByteArray,
-        ): Boolean = contactDao.commitAutomaticRelay(
+        ): Boolean = contactDao.commitRelay(
             ContactEntity(
                 destinationHash = destinationHash.lowercase(),
                 identityHash = identity,

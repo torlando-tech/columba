@@ -448,7 +448,7 @@ interface ContactDao {
 
     /** Compare and set the captured identity's relay without replacing an existing contact. */
     @Transaction
-    suspend fun commitAutomaticRelay(candidate: ContactEntity, expectedRelay: String?): Boolean {
+    suspend fun commitRelay(candidate: ContactEntity, expectedRelay: String?): Boolean {
         val identity = candidate.identityHash
         val current = getMyRelay(identity)?.destinationHash
         if (activeRelayIdentity() != identity || current != expectedRelay) return false

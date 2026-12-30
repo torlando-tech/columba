@@ -8,6 +8,7 @@ import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.PreferredPropagationNodeRepository
 import network.columba.app.viewmodel.UiMessage
+import network.columba.app.repository.AutomaticRelayHealth
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.NetworkRestriction
 import network.columba.app.rns.api.model.NetworkStatus
@@ -133,6 +134,11 @@ class PropagationNodeManagerTest {
         // Mock propagationStateFlow for sync completion observation
         every { rnsLxmf.propagationStateFlow } returns propagationStateFlow
         coEvery { rnsLxmf.getPropagationState() } returns Result.success(PropagationState.IDLE)
+
+        coEvery { contactRepository.activeIdentityHash() } returns "local"
+        coEvery { settingsRepository.automaticRelayHistory(any()) } returns emptyMap()
+        coEvery { settingsRepository.saveAutomaticRelayHealth(any()) } just Runs
+        coEvery { rnsLxmf.cancelMessageSync() } returns Result.success(Unit)
 
         // Default settings mocks
         coEvery { settingsRepository.getAutoSelectPropagationNode() } returns true
@@ -528,18 +534,11 @@ class PropagationNodeManagerTest {
                     isMyRelay = true,
                 )
 
-            // Wait for StateFlow to settle
-            manager.currentRelayState.test(timeout = 5.seconds) {
-                var state = awaitItem()
-                while (state is RelayLoadState.Loading) {
-                    state = awaitItem()
-                }
-                cancelAndConsumeRemainingEvents()
-            }
-
-            // Then: Should sync to Python layer
+            runCurrent()
             assertTrue("start() should complete successfully", result.isSuccess)
-            coVerify { rnsLxmf.setOutboundPropagationNode(any()) }
+            coVerify {
+                rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(testDestHash)) })
+            }
 
             manager.stop()
         }
@@ -1488,7 +1487,7 @@ class PropagationNodeManagerTest {
     fun `triggerSync - succeeds when relay loads within timeout`() =
         runTest(testDispatcher) {
             // Given: getMyRelayFlow that emits after a delay (simulates slow DB query)
-            val delayedRelayFlow = MutableSharedFlow<ContactEntity?>()
+            val delayedRelayFlow = MutableSharedFlow<ContactEntity?>(replay = 1)
             every { contactRepository.getMyRelayFlow() } returns delayedRelayFlow
 
             val slowManager =
@@ -1580,6 +1579,214 @@ class PropagationNodeManagerTest {
         }
 
     // ========== syncWithPropagationNode Tests ==========
+    private val completed = PropagationState(7, "complete", 1f, 0)
+    private val noPath = PropagationState(0xf0, "failed", 0f, 0)
+    private val inFlight = PropagationState(4, "request_sent", 0.1f, 0)
+
+    private inline fun withRunningManager(block: () -> Unit) {
+        manager.start()
+        try {
+            block()
+        } finally {
+            manager.stop()
+        }
+    }
+
+    private fun automaticRetrieval(vararg hashes: String): MutableMap<String, AutomaticRelayHealth> {
+        every { settingsRepository.autoRetrieveEnabledFlow } returns flowOf(true)
+        every { settingsRepository.retrievalIntervalSecondsFlow } returns flowOf(3600)
+        coEvery { settingsRepository.getAutoRetrieveEnabled() } returns true
+        val history = mutableMapOf<String, AutomaticRelayHealth>()
+        coEvery { settingsRepository.automaticRelayHistory("local") } answers { history.toMap() }
+        coEvery { settingsRepository.saveAutomaticRelayHealth(any()) } answers {
+            val entry = firstArg<AutomaticRelayHealth>()
+            history[entry.relay] = entry
+        }
+        val nodes = hashes.mapIndexed { index, hash -> TestFactories.createAnnounce(destinationHash = hash, hops = index + 1) }
+        every { announceRepository.getAnnouncesByTypes(any()) } returns MutableStateFlow(nodes)
+        return history
+    }
+
+    @Test
+    fun `automatic selection verifies next node immediately after no path and accepts empty completion`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(5_001)
+        }
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        assertTrue(history.getValue(testDestHash).paused(clock.millis()))
+        assertEquals("no_path", history.getValue(testDestHash).reason)
+        assertEquals(manager.lastSyncTimestamp.value, history.getValue(testDestHash2).succeeded)
+        assertTrue(manager.lastSyncTimestamp.value != null)
+        coVerify(exactly = 2) { rnsLxmf.requestMessagesFromPropagationNode() }
+        coVerify(exactly = 0) { preferredRepository.recordFailure(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `fresh install wakes on late relay announcement without waiting one hour`() = runTest {
+        automaticRetrieval()
+        val nodes = MutableStateFlow(emptyList<network.columba.app.data.repository.Announce>())
+        every { announceRepository.getAnnouncesByTypes(any()) } returns nodes
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(completed)
+        withRunningManager {
+            advanceTimeBy(10_000)
+            coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+            nodes.value = listOf(TestFactories.createAnnounce())
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            nodes.value = nodes.value + TestFactories.createAnnounce(destinationHash = testDestHash2)
+            advanceTimeBy(60_000)
+        }
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
+
+    @Test
+    fun `idle and replayed completion never verify a relay and timeout cancels before replacement`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        propagationStateFlow.emit(completed)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(inFlight), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(6_000)
+            assertNull(manager.lastSyncTimestamp.value)
+            coVerify(exactly = 0) { settingsRepository.saveLastSyncTimestamp(any()) }
+            advanceTimeBy(3_000)
+        }
+        assertEquals("timeout", history.getValue(testDestHash).reason)
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        coVerifyOrder {
+            rnsLxmf.requestMessagesFromPropagationNode()
+            rnsLxmf.cancelMessageSync()
+            rnsLxmf.requestMessagesFromPropagationNode()
+        }
+    }
+
+    @Test
+    fun `recovery checks at most three distinct relays in a cycle`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2, testDestHash3, "dd".repeat(16))
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(noPath)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        assertEquals(setOf(testDestHash, testDestHash2, testDestHash3), history.keys)
+        coVerify(exactly = 0) { contactRepository.addContactFromAnnounce(any(), any()) }
+        coVerify(exactly = 3) { rnsLxmf.requestMessagesFromPropagationNode() }
+        assertNull(manager.lastSyncTimestamp.value)
+    }
+
+    @Test
+    fun `relay cooldown survives restart and unknown hops never win a tie`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        history[testDestHash] = AutomaticRelayHealth.result("local", testDestHash, clock.millis(), null, noPath)
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        every { announceRepository.getAnnouncesByTypes(any()) } returns flowOf(
+            listOf(
+                TestFactories.createAnnounce(destinationHash = testDestHash, hops = 1),
+                TestFactories.createAnnounce(destinationHash = testDestHash2, hops = 4),
+                TestFactories.createAnnounce(destinationHash = testDestHash3, hops = 0),
+            ),
+        )
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(completed)
+        withRunningManager {
+            advanceTimeBy(6_000)
+        }
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
+
+    @Test
+    fun `denied access is skipped on schedule but an explicit successful check clears it`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(PropagationState(0xf4, "failed", 0f, 0)), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(5_001)
+            assertEquals("access_denied", history.getValue(testDestHash).reason)
+            manager.syncWithPropagationNode()
+            runCurrent()
+            coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+            manager.triggerSync()
+            runCurrent()
+            assertEquals(0, history.getValue(testDestHash).failures)
+        }
+    }
+
+    @Test
+    fun `cooldown wakes a stranded relay before the hourly interval`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returnsMany
+            listOf(Result.success(noPath), Result.success(completed))
+        withRunningManager {
+            advanceTimeBy(5_000 + AutomaticRelayHealth.COOLDOWN_MS)
+            coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+            advanceTimeBy(1)
+            assertEquals(0, history.getValue(testDestHash).failures)
+            coVerify(exactly = 2) { rnsLxmf.requestMessagesFromPropagationNode() }
+        }
+    }
+
+    @Test
+    fun `manual takeover during automatic trial preserves the new selection`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(inFlight)
+        coEvery { rnsLxmf.getPropagationState() } returns Result.success(completed)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        coEvery { settingsRepository.getAutoSelectPropagationNode() } returns false
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash2, isMyRelay = true)
+        advanceTimeBy(501)
+        assertTrue(history.isEmpty())
+        assertNull(manager.lastSyncTimestamp.value)
+        assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+        coVerify { rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(testDestHash2)) }) }
+    }
+
+    @Test
+    fun `identity change during trial discards completion without committing a relay`() = runTest {
+        val history = automaticRetrieval(testDestHash)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(inFlight)
+        coEvery { rnsLxmf.getPropagationState() } returns Result.success(completed)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        coEvery { contactRepository.activeIdentityHash() } returns "other"
+        advanceTimeBy(501)
+        assertTrue(history.isEmpty())
+        assertNull(manager.lastSyncTimestamp.value)
+        assertNull(myRelayFlow.value)
+    }
+
+    @Test
+    fun `manual assignment cannot be displaced by a failed sync`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        coEvery { settingsRepository.getAutoSelectPropagationNode() } returns false
+        myRelayFlow.value = TestFactories.createContactEntity(destinationHash = testDestHash, isMyRelay = true)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns Result.success(noPath)
+        manager.syncWithPropagationNode()
+        runCurrent()
+        assertTrue(history.isEmpty())
+        assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
+
+    @Test
+    fun `failed application and lost connectivity do not penalize a candidate`() = runTest {
+        val history = automaticRetrieval(testDestHash, testDestHash2)
+        coEvery { rnsLxmf.setOutboundPropagationNode(any()) } returns Result.failure(IllegalStateException("router not ready"))
+        manager.syncWithPropagationNode()
+        runCurrent()
+        coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+        coEvery { rnsLxmf.setOutboundPropagationNode(any()) } returns Result.success(Unit)
+        coEvery { rnsLxmf.requestMessagesFromPropagationNode() } answers {
+            networkStatusFlow.value = NetworkStatus.SHUTDOWN
+            Result.success(noPath)
+        }
+        manager.syncWithPropagationNode()
+        runCurrent()
+        assertTrue(history.isEmpty())
+        coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+    }
 
     @Test
     fun `syncWithPropagationNode - skips when network not ready`() =
@@ -1708,14 +1915,15 @@ class PropagationNodeManagerTest {
             every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
                 flowOf(listOf(node))
 
-            // When
-            val result = runCatching { manager.syncWithPropagationNode() }
-            advanceUntilIdle()
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(PropagationState(7, "complete", 1f, 0))
+            manager.syncWithPropagationNode()
+            runCurrent()
 
-            // Then: Should try auto-select, but NOT call requestMessages (returns early after selecting)
-            assertTrue("syncWithPropagationNode() should complete successfully", result.isSuccess)
+            // Check the newly applied relay in this cycle, even with the default hourly interval.
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
             coVerify { contactRepository.setAsMyRelay(testDestHash, clearOther = true) }
-            coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+            coVerify(exactly = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
         }
 
     @Test
@@ -1827,7 +2035,8 @@ class PropagationNodeManagerTest {
                     progress = 1.0f,
                     messagesReceived = 0,
                 )
-            propagationStateFlow.emit(completeState)
+            coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+            advanceTimeBy(500)
             testScheduler.runCurrent()
 
             // Then: Should save timestamp to settings repository
@@ -1997,7 +2206,8 @@ class PropagationNodeManagerTest {
                         progress = 1.0f,
                         messagesReceived = 3,
                     )
-                propagationStateFlow.emit(completeState)
+                coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+                advanceTimeBy(500)
                 testScheduler.runCurrent()
 
                 // Then: Should emit Success with messages count
@@ -2309,7 +2519,8 @@ class PropagationNodeManagerTest {
                     progress = 1.0f,
                     messagesReceived = 0,
                 )
-            propagationStateFlow.emit(completeState)
+            coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+            advanceTimeBy(500)
             testScheduler.runCurrent()
 
             // Then: Should save timestamp to settings repository
@@ -2993,7 +3204,8 @@ class PropagationNodeManagerTest {
                         progress = 1.0f,
                         messagesReceived = 5,
                     )
-                propagationStateFlow.emit(completeState)
+                coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+                advanceTimeBy(500)
                 testScheduler.runCurrent()
 
                 // Then: syncProgress should be Complete
@@ -3055,7 +3267,8 @@ class PropagationNodeManagerTest {
                         progress = 1.0f,
                         messagesReceived = 0,
                     )
-                propagationStateFlow.emit(completeState)
+                coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+                advanceTimeBy(500)
                 testScheduler.runCurrent()
 
                 // Then: syncProgress should go straight to Idle (not Complete)
@@ -3113,7 +3326,8 @@ class PropagationNodeManagerTest {
                     progress = 1.0f,
                     messagesReceived = 3,
                 )
-            propagationStateFlow.emit(completeState)
+            coEvery { rnsLxmf.getPropagationState() } returns Result.success(completeState)
+            advanceTimeBy(500)
             testScheduler.runCurrent()
 
             // Verify Complete state

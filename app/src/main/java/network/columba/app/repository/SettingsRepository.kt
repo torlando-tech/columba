@@ -111,6 +111,25 @@ class SettingsRepository
         // All preference flows and edits share the same store, including in tests.
         private val Context.dataStore: DataStore<Preferences> get() = settingsStore
 
+        private val relayHistoryKey = stringSetPreferencesKey("automatic_relay_health_v1")
+
+        internal suspend fun automaticRelayHistory(identity: String): Map<String, AutomaticRelayHealth> =
+            settingsStore.data.first()[relayHistoryKey].orEmpty()
+                .mapNotNull(AutomaticRelayHealth::decode)
+                .filter { it.identity == identity }
+                .associateBy { it.relay }
+
+        internal suspend fun saveAutomaticRelayHealth(record: AutomaticRelayHealth) {
+            settingsStore.edit { prefs ->
+                val others = prefs[relayHistoryKey].orEmpty()
+                    .mapNotNull(AutomaticRelayHealth::decode)
+                    .filterNot { it.identity == record.identity && it.relay == record.relay }
+                    .sortedByDescending { it.attempted }
+                    .take(AutomaticRelayHealth.MAX_RECORDS - 1)
+                prefs[relayHistoryKey] = others.mapTo(mutableSetOf(record.encode())) { it.encode() }
+            }
+        }
+
         private object PreferencesKeys {
             // Notification preferences
             val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")

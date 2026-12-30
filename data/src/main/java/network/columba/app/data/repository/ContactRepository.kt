@@ -583,6 +583,8 @@ class ContactRepository
 
         // ========== PROPAGATION NODE RELAY MANAGEMENT ==========
 
+        suspend fun activeIdentityHash(): String? = localIdentityDao.getActiveIdentitySync()?.identityHash
+
         /**
          * Set a contact as the user's propagation node relay.
          * Clears any existing relay first (only one relay per identity).

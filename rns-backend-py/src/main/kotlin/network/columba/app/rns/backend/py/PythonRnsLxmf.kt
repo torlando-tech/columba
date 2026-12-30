@@ -720,6 +720,13 @@ class PythonRnsLxmf(
             } ?: runtime.localIdentity
                 ?: throw RnsException(RnsError.BackendNotReady)
 
+            // A request may return before LXMF advances its state. Clear the prior terminal
+            // result first so this request cannot inherit a cached count or failure.
+            val previous = router["propagation_transfer_state"]?.toJava(Int::class.javaObjectType)
+            if (previous != null && previous >= PropagationState.STATE_COMPLETE) {
+                router.callAttr("acknowledge_sync_completion", true)
+            }
+
             // LXMRouter.request_messages_from_propagation_node(identity, max_messages).
             // max_messages == 0 (PR_ALL_MESSAGES) means "all"; the contract's
             // default of 256 is passed through verbatim.
@@ -769,11 +776,7 @@ class PythonRnsLxmf(
             propagationPollJob = null
             val router = runtime.lxmRouter
             if (router != null) {
-                try {
-                    router.callAttr("cancel_propagation_node_requests")
-                } catch (e: Exception) {
-                    Log.w(TAG, "cancel_propagation_node_requests raised: ${e.message}")
-                }
+                router.callAttr("cancel_propagation_node_requests")
             }
             _propagationStateFlow.tryEmit(PropagationState.IDLE)
             Log.i(TAG, "Cancelled propagation sync")
@@ -820,12 +823,13 @@ class PythonRnsLxmf(
         // propagation_transfer_last_result is None until a transfer completes,
         // then it's the received-message count (or 0 on a clean empty sync).
         val lastResult = router["propagation_transfer_last_result"]
-            ?.toJava(Int::class.javaObjectType) ?: 0
+            ?.toJava(Int::class.javaObjectType)
+        val confirmed = confirmedPropagationState(stateCode, lastResult)
         return PropagationState(
-            state = stateCode,
-            stateName = propagationStateName(stateCode),
+            state = confirmed,
+            stateName = propagationStateName(confirmed),
             progress = progress,
-            messagesReceived = lastResult,
+            messagesReceived = lastResult ?: 0,
         )
     }
 
@@ -936,3 +940,11 @@ class PythonRnsLxmf(
         return Identity(hash = hash, publicKey = pub, privateKey = prv)
     }
 }
+
+// LXMF writes COMPLETE before the count. Keep polling during that window.
+internal fun confirmedPropagationState(stateCode: Int, lastResult: Int?): Int =
+    if (stateCode == PropagationState.STATE_COMPLETE && lastResult == null) {
+        PropagationState.STATE_RESPONSE_RECEIVED
+    } else {
+        stateCode
+    }

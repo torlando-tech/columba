@@ -664,7 +664,7 @@ class PropagationNodeManager
                         // unreachable) → legacy nearest. Pass the excluded set through so the
                         // automatic fallback can't immediately re-pick the relay we just
                         // marked unreachable (that would bypass the cooldown).
-                        PropagationNodeSelection.LegacyAuto -> selectBestRelay(excludeHashes = unreachableHashes)
+                        PropagationNodeSelection.LegacyAuto -> selectBestRelay()
                     }
                 }
         }
@@ -758,11 +758,39 @@ class PropagationNodeManager
          */
         private suspend fun selectBestRelay(
             excludeHashes: Set<String> = emptySet(),
-            history: Map<String, AutomaticRelayHealth> = emptyMap(),
             canCommitSelection: suspend () -> Boolean = { true },
         ): String? {
-            val candidate = bestCandidate(excludeHashes, history) ?: return null
-            return commitCandidate(candidate, canCommitSelection)
+            val identity = contactRepository.activeIdentityHash() ?: return null
+            val expected = currentRelayHashFromDb()
+            val excluded = automaticExclusions() ?: return null
+            val history = settingsRepository.automaticRelayHistory(identity)
+            return bestCandidate(excludeHashes + excluded, history)?.let { candidate ->
+                commitCandidate(identity, expected, candidate) {
+                    canCommitSelection() && automaticExclusions() == excluded
+                }
+            }
+        }
+
+        // Null means manual or preferred selection owns the router. When the preferred
+        // policy falls back, none of the transport-incompatible or cooling nodes may
+        // re-enter through the announce list.
+        private suspend fun automaticExclusions(): Set<String>? {
+            if (!settingsRepository.getAutoSelectPropagationNode()) return null
+            val enabled = preferredPropagationNodeRepository.observeEnabled().first()
+            if (enabled.isEmpty()) return emptySet()
+            val now = nowMs()
+            val unreachable = enabled.filter {
+                preferredPropagationNodeRepository.isCurrentlyUnreachable(it, now, unreachableCooldownMs)
+            }.map { it.destinationHash }.toSet()
+            val selection = PreferredNodePolicy.resolve(
+                enabled.map { it.toPreferredNode() },
+                transportObserver.currentTransport.value,
+                unreachable,
+            )
+            return when (selection) {
+                is PropagationNodeSelection.FromList -> null
+                PropagationNodeSelection.LegacyAuto -> enabled.map { it.destinationHash }.toSet()
+            }
         }
 
         private suspend fun bestCandidate(
@@ -774,25 +802,20 @@ class PropagationNodeManager
             return AutomaticRelayHealth.choose(candidates, history, nowMs())
         }
 
-        private suspend fun commitCandidate(nearest: Announce, canCommitSelection: suspend () -> Boolean): String? {
-            return relaySelectionMutex.withLock {
-                if (!canCommitSelection()) {
-                    Log.i(TAG, "Auto-select skipped: relay ownership changed before commit")
-                    return@withLock null
-                }
-                Log.i(TAG, "Auto-selecting relay: ${nearest.destinationHash.take(12)} at ${nearest.hops} hops")
-
-                if (!contactRepository.hasContact(nearest.destinationHash)) {
-                    val result = contactRepository.addContactFromAnnounce(nearest.destinationHash, nearest.publicKey)
-                    if (result.isFailure) {
-                        Log.e(TAG, "Failed to create contact for auto-selected relay: ${result.exceptionOrNull()?.message}")
-                        return@withLock null
-                    }
-                }
-                // Idempotent — skips write if already set (COLUMBA-3 defense-in-depth)
-                contactRepository.setAsMyRelay(nearest.destinationHash, clearOther = true)
-                nearest.destinationHash
-            }
+        private suspend fun commitCandidate(
+            identity: String,
+            expected: String?,
+            candidate: Announce,
+            canCommitSelection: suspend () -> Boolean,
+        ): String? = relaySelectionMutex.withLock {
+            if (!canCommitSelection()) return@withLock null
+            val committed = contactRepository.commitAutomaticRelay(
+                identity,
+                expected,
+                candidate.destinationHash,
+                candidate.publicKey,
+            )
+            candidate.destinationHash.takeIf { committed }
         }
 
         /** Read the active relay hash fresh from the repository flow, bypassing stateIn caching. */
@@ -826,7 +849,6 @@ class PropagationNodeManager
         private suspend fun reconcileLegacyAutoSelection() {
             if (!settingsRepository.getAutoSelectPropagationNode() || !preferredListEmptyNow()) return
             val identity = contactRepository.activeIdentityHash() ?: return
-            val history = settingsRepository.automaticRelayHistory(identity)
             val existingRelayHash = currentRelayHashFromDb()
             if (existingRelayHash != null) {
                 val existingAnnounce = announceRepository.getAnnounce(existingRelayHash)
@@ -850,7 +872,7 @@ class PropagationNodeManager
             val guard: suspend () -> Boolean = {
                 contactRepository.activeIdentityHash() == identity && legacyAutoSelectionStillOwned(existingRelayHash)
             }
-            val selected = selectBestRelay(history = history, canCommitSelection = guard)
+            val selected = selectBestRelay(canCommitSelection = guard)
             if (selected == null) {
                 relaySelectionMutex.withLock {
                     if (!guard()) {
@@ -859,7 +881,7 @@ class PropagationNodeManager
                     }
                     if (existingRelayHash != null) {
                         Log.i(TAG, "No eligible relay candidates; clearing ineligible relay ${existingRelayHash.take(12)}")
-                        contactRepository.clearMyRelay()
+                        contactRepository.clearAutomaticRelay(identity, existingRelayHash)
                     }
                 }
             }
@@ -871,9 +893,11 @@ class PropagationNodeManager
          * The guard prevents a concurrent manual selection or list refill from being overwritten.
          */
         private suspend fun resolveLegacyAfterPreferredListEmptied() {
+            val identity = contactRepository.activeIdentityHash() ?: return
             val existingRelayHash = currentRelayHashFromDb()
             val guard: suspend () -> Boolean = {
-                settingsRepository.getAutoSelectPropagationNode() &&
+                contactRepository.activeIdentityHash() == identity &&
+                    settingsRepository.getAutoSelectPropagationNode() &&
                     preferredListEmptyNow() &&
                     currentRelayHashFromDb() == existingRelayHash
             }
@@ -889,7 +913,7 @@ class PropagationNodeManager
                             TAG,
                             "No eligible relay replacement; clearing removed relay ${existingRelayHash.take(12)}",
                         )
-                        contactRepository.clearMyRelay()
+                        contactRepository.clearAutomaticRelay(identity, existingRelayHash)
                     }
                 }
             }
@@ -1257,17 +1281,19 @@ class PropagationNodeManager
         private suspend fun strandedRelayHistory(): Map<String, AutomaticRelayHealth>? {
             val current = currentRelayHashFromDb()
             val identity = contactRepository.activeIdentityHash()
-            if (identity == null || !legacyAutoSelectionStillOwned(current)) return null
+            if (identity == null) return null
+            val excluded = automaticExclusions() ?: return null
             val history = settingsRepository.automaticRelayHistory(identity)
-            return history.takeIf { current == null || it[current]?.paused(nowMs()) == true }
+            return history.takeIf { current == null || current in excluded || it[current]?.paused(nowMs()) == true }
         }
 
         // Observe only while stranded. Unsubscribe before selection writes to avoid Room feedback.
         private suspend fun awaitNewCandidate(history: Map<String, AutomaticRelayHealth>): Boolean {
+            val excluded = automaticExclusions() ?: return false
             var firstSnapshot = true
             val found = announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")).firstOrNull { candidates ->
                 val available = candidates.any {
-                    history[it.destinationHash]?.paused(nowMs()) != true &&
+                    it.destinationHash !in excluded && history[it.destinationHash]?.paused(nowMs()) != true &&
                         AppDataParser.isPropagationNodeAutoSelectable(it.appData)
                 }
                 // An already available candidate means the prior round exhausted its budget
@@ -1321,9 +1347,10 @@ class PropagationNodeManager
             val identity = contactRepository.activeIdentityHash() ?: return SyncResult.NoRelay
             val current = currentRelayHashFromDb()
             if (expected != null && expected != current) return SyncResult.NoRelay
+            val excluded = automaticExclusions()
             return when {
-                legacyAutoSelectionStillOwned(current) && (current == null || !preferredPropagationNodeRepository.contains(current)) ->
-                    recoverAutomaticRelay(identity, current, scheduled)
+                excluded != null && (excluded.isNotEmpty() || current == null || !preferredPropagationNodeRepository.contains(current)) ->
+                    recoverAutomaticRelay(identity, current, scheduled, excluded)
                 current == null -> SyncResult.NoRelay
                 else -> {
                     val state = requestAndPoll(current, identity)
@@ -1337,27 +1364,33 @@ class PropagationNodeManager
             }
         }
 
-        private suspend fun ownsAutomaticRelay(identity: String, hash: String?): Boolean =
+        private suspend fun ownsAutomaticRelay(identity: String, hash: String?, excluded: Set<String>): Boolean =
             rnsCore.networkStatus.value is NetworkStatus.READY &&
                 contactRepository.activeIdentityHash() == identity &&
-                legacyAutoSelectionStillOwned(hash)
+                currentRelayHashFromDb() == hash && automaticExclusions() == excluded
 
         private suspend fun canAttemptRelay(count: Int, scheduled: Boolean): Boolean =
             count == 0 || (scheduled && count < AutomaticRelayHealth.MAX_ATTEMPTS && settingsRepository.getAutoRetrieveEnabled())
 
-        private suspend fun recoverAutomaticRelay(identity: String, initial: String?, scheduled: Boolean): SyncResult {
+        private suspend fun recoverAutomaticRelay(
+            identity: String,
+            initial: String?,
+            scheduled: Boolean,
+            excluded: Set<String>,
+        ): SyncResult {
             val tried = mutableSetOf<String>()
             var result: SyncResult = SyncResult.NoRelay
-            while (canAttemptRelay(tried.size, scheduled) && ownsAutomaticRelay(identity, initial)) {
+            while (canAttemptRelay(tried.size, scheduled) && ownsAutomaticRelay(identity, initial, excluded)) {
                 val history = settingsRepository.automaticRelayHistory(identity)
-                val useCurrent = initial != null && tried.isEmpty() && (!scheduled || history[initial]?.paused(nowMs()) != true)
-                val candidate = if (useCurrent) null else bestCandidate(tried, history) ?: break
+                val useCurrent = initial != null && initial !in excluded && tried.isEmpty() &&
+                    (!scheduled || history[initial]?.paused(nowMs()) != true)
+                val candidate = if (useCurrent) null else bestCandidate(tried + excluded, history) ?: break
                 val hash = candidate?.destinationHash ?: requireNotNull(initial)
                 tried.add(hash)
-                val state = requestAndPoll(hash, identity, initial, candidate)
+                val state = requestAndPoll(hash, identity, initial, candidate, excluded)
                 currentCoroutineContext().ensureActive()
                 val success = state?.stateName == "complete"
-                if (!ownsAutomaticRelay(identity, if (success) hash else initial)) {
+                if (!ownsAutomaticRelay(identity, if (success) hash else initial, excluded)) {
                     return SyncResult.Error(UiMessage.Text(R.string.propagation_relay_config_unavailable))
                 }
                 settingsRepository.saveAutomaticRelayHealth(
@@ -1378,14 +1411,17 @@ class PropagationNodeManager
             identity: String,
             expected: String? = hash,
             candidate: Announce? = null,
+            excluded: Set<String>? = null,
         ): PropagationState? = routerMutex.withLock {
             check(contactRepository.activeIdentityHash() == identity && currentRelayHashFromDb() == expected)
-            if (candidate != null) check(ownsAutomaticRelay(identity, expected))
+            if (excluded != null) check(ownsAutomaticRelay(identity, expected, excluded))
             rnsLxmf.setOutboundPropagationNode(HexCodec.decodeChunkedPadded(hash)).getOrThrow()
             try {
                 val state = runTransfer()
                 if (candidate != null && state?.stateName == "complete") {
-                    checkNotNull(commitCandidate(candidate) { ownsAutomaticRelay(identity, expected) })
+                    checkNotNull(commitCandidate(identity, expected, candidate) {
+                        ownsAutomaticRelay(identity, expected, requireNotNull(excluded))
+                    })
                 }
                 state
             } finally {

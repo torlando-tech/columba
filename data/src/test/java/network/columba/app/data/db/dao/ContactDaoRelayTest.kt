@@ -85,6 +85,40 @@ class ContactDaoRelayTest {
         status = ContactStatus.ACTIVE,
     )
 
+    @Test
+    fun commitAutomaticRelay_rejectsSwitchedIdentityAndStaleSelection() = runTest {
+        localIdentityDao.insert(createTestIdentity("a"))
+        localIdentityDao.insert(createTestIdentity("b").copy(isActive = false))
+        contactDao.insertContact(createTestContact("old", "a", isMyRelay = true))
+        contactDao.insertContact(createTestContact("other", "b", isMyRelay = true))
+        val candidate = createTestContact("trial", "a")
+        localIdentityDao.setActive("b")
+        assertFalse(contactDao.commitAutomaticRelay(candidate, "old"))
+        contactDao.clearAutomaticRelay("a", "old")
+        assertEquals("other", contactDao.getMyRelay("b")?.destinationHash)
+        assertEquals(null, contactDao.getContact("trial", "b"))
+        localIdentityDao.setActive("a")
+        assertFalse(contactDao.commitAutomaticRelay(candidate, null))
+        assertEquals("old", contactDao.getMyRelay("a")?.destinationHash)
+        assertEquals(null, contactDao.getContact("trial", "a"))
+        assertTrue(contactDao.commitAutomaticRelay(candidate, "old"))
+        contactDao.clearAutomaticRelay("a", "old")
+        assertEquals("trial", contactDao.getMyRelay("a")?.destinationHash)
+        contactDao.clearAutomaticRelay("a", "trial")
+        assertEquals(null, contactDao.getMyRelay("a"))
+        assertFalse(requireNotNull(contactDao.getContact("old", "a")).isMyRelay)
+    }
+
+    @Test
+    fun commitAutomaticRelay_preservesContactDetails() = runTest {
+        localIdentityDao.insert(createTestIdentity("a"))
+        contactDao.insertContact(createTestContact("trial", "a", isPinned = true))
+        assertTrue(contactDao.commitAutomaticRelay(createTestContact("trial", "a").copy(customNickname = null), null))
+        val relay = requireNotNull(contactDao.getMyRelay("a"))
+        assertTrue(relay.isPinned)
+        assertEquals("Test Contact", relay.customNickname)
+    }
+
     // ========== setAsMyRelay Tests ==========
 
     @Test

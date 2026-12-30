@@ -585,6 +585,25 @@ class ContactRepository
 
         suspend fun activeIdentityHash(): String? = localIdentityDao.getActiveIdentitySync()?.identityHash
 
+        suspend fun clearAutomaticRelay(identity: String, expectedRelay: String) =
+            contactDao.clearAutomaticRelay(identity, expectedRelay)
+
+        suspend fun commitAutomaticRelay(
+            identity: String,
+            expectedRelay: String?,
+            destinationHash: String,
+            publicKey: ByteArray,
+        ): Boolean = contactDao.commitAutomaticRelay(
+            ContactEntity(
+                destinationHash = destinationHash.lowercase(),
+                identityHash = identity,
+                publicKey = publicKey,
+                addedTimestamp = System.currentTimeMillis(),
+                addedVia = "ANNOUNCE",
+            ),
+            expectedRelay,
+        )
+
         /**
          * Set a contact as the user's propagation node relay.
          * Clears any existing relay first (only one relay per identity).

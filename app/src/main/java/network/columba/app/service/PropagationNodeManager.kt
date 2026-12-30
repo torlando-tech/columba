@@ -942,20 +942,25 @@ class PropagationNodeManager
             }
         }
 
-        private suspend fun restoreDeletedPreference(hash: String) {
-            val identity = contactRepository.activeIdentityHash() ?: return
-            if (settingsRepository.deletedPreferredRelays(identity).any { it.endsWith(":$hash") }) {
-                settingsRepository.setPreferredRelayDeleted(identity, hash, null)
-                preferredRelayRecheck.value++
-            }
+        private suspend fun restoreDeletedPreference(hash: String): Boolean {
+            val identity = contactRepository.activeIdentityHash() ?: return false
+            if (settingsRepository.deletedPreferredRelays(identity).none { it.endsWith(":$hash") }) return false
+            settingsRepository.setPreferredRelayDeleted(identity, hash, null)
+            return true
+        }
+
+        private suspend fun saveManualSelection(destinationHash: String) {
+            // Set active now bypasses priority order. Restore eligibility for the next
+            // policy evaluation without immediately replacing this manual choice.
+            restoreDeletedPreference(destinationHash)
+            settingsRepository.saveAutoSelectPropagationNode(false)
+            settingsRepository.saveManualPropagationNode(destinationHash)
         }
 
         private suspend fun setManualRelayLocked(destinationHash: String) {
             Log.i(TAG, "User manually selected relay: ${destinationHash.take(16)}")
 
-            // Disable auto-select and save manual selection
-            settingsRepository.saveAutoSelectPropagationNode(false)
-            settingsRepository.saveManualPropagationNode(destinationHash)
+            saveManualSelection(destinationHash)
 
             // Update contacts - add if needed and mark as relay.
             //
@@ -1037,9 +1042,7 @@ class PropagationNodeManager
             relaySelectionMutex.withLock {
                 Log.i(TAG, "User manually entered relay hash: $destinationHash")
 
-                // Disable auto-select and save manual selection
-                settingsRepository.saveAutoSelectPropagationNode(false)
-                settingsRepository.saveManualPropagationNode(destinationHash)
+                saveManualSelection(destinationHash)
 
                 // Add contact if it doesn't exist
                 // addPendingContact handles both cases:
@@ -1101,7 +1104,7 @@ class PropagationNodeManager
 
                 // Ordered mode: append to the preferred list and let the policy writer resolve.
                 Log.i(TAG, "addPreferredRelay: appending to preferred list ${destinationHash.take(16)}")
-                restoreDeletedPreference(destinationHash)
+                if (restoreDeletedPreference(destinationHash)) preferredRelayRecheck.value++
                 val storedNode = preferredPropagationNodeRepository.findByHash(destinationHash)
                 val publicKeyHex =
                     storedNode?.publicKey

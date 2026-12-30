@@ -1302,6 +1302,45 @@ class PropagationNodeManagerTest {
     }
 
     @Test
+    fun `set active now restores deleted preferred relay across transport change and restart`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"), preferredNode(testDestHash2, "ANY"))
+        coEvery { preferredRepository.count() } returns 2
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            myRelayFlow.value = null
+            manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            manager.setManualRelay(testDestHash)
+            transportFlow.value = CurrentTransport.CELLULAR
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        }
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+        }
+    }
+
+    @Test
+    fun `manual hash selection clears only the selected marker and does not immediately rerun priority order`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"), preferredNode(testDestHash2, "ANY"))
+        coEvery { preferredRepository.count() } returns 2
+        coEvery { contactRepository.hasContact(testDestHash2) } returns true
+        settingsRepository.setPreferredRelayDeleted("local", testDestHash2, 0)
+        settingsRepository.setPreferredRelayDeleted("local", testDestHash3, 3)
+        settingsRepository.setPreferredRelayDeleted("other", testDestHash2, 0)
+        withRunningManager {
+            runCurrent()
+            manager.setManualRelayByHash(testDestHash2, null)
+            runCurrent()
+            assertEquals(testDestHash2, myRelayFlow.value?.destinationHash)
+            assertEquals(setOf("3:$testDestHash3"), settingsRepository.deletedPreferredRelays("local"))
+            assertEquals(setOf("0:$testDestHash2"), settingsRepository.deletedPreferredRelays("other"))
+        }
+    }
+
+    @Test
     fun `deletion falls back to announces when only the deleted preferred node matches`() = runTest {
         preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"), preferredNode(testDestHash2, "ANY"))
         every { preferredRepository.isCurrentlyUnreachable(any(), any(), any()) } answers {

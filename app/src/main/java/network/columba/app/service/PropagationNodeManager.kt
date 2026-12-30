@@ -715,8 +715,12 @@ class PropagationNodeManager
          * is not already a contact. The `setAsMyRelay(clearOther = true)` write is idempotent
          * and triggers `currentRelay` → `observeRelayChanges` → `syncRelayToPython`.
          */
-        private suspend fun applyPreferredRelay(destinationHash: String) {
+        private suspend fun applyPreferredRelay(
+            destinationHash: String,
+            canCommit: suspend () -> Boolean = { true },
+        ) {
             relaySelectionMutex.withLock {
+                if (!canCommit()) return@withLock
                 if (!contactRepository.hasContact(destinationHash)) {
                     val node = preferredPropagationNodeRepository.findByHash(destinationHash)
                     val announce = announceRepository.getAnnounce(destinationHash)
@@ -762,32 +766,37 @@ class PropagationNodeManager
         ): String? {
             val identity = contactRepository.activeIdentityHash() ?: return null
             val expected = currentRelayHashFromDb()
-            val excluded = automaticExclusions() ?: return null
+            val excluded = automaticExclusions(excludeHashes) ?: return null
             val history = settingsRepository.automaticRelayHistory(identity)
             return bestCandidate(excludeHashes + excluded, history)?.let { candidate ->
                 commitCandidate(identity, expected, candidate) {
-                    canCommitSelection() && automaticExclusions() == excluded
+                    canCommitSelection() && automaticExclusions(excludeHashes) == excluded
                 }
             }
+        }
+
+        private fun preferredSelection(
+            enabled: List<PreferredPropagationNodeEntity>,
+            excluded: Set<String>,
+        ): PropagationNodeSelection {
+            val now = nowMs()
+            val unreachable = enabled.filter {
+                preferredPropagationNodeRepository.isCurrentlyUnreachable(it, now, unreachableCooldownMs)
+            }.map { it.destinationHash }.toSet()
+            return PreferredNodePolicy.resolve(
+                enabled.map { it.toPreferredNode() },
+                transportObserver.currentTransport.value,
+                unreachable + excluded,
+            )
         }
 
         // Null means manual or preferred selection owns the router. When the preferred
         // policy falls back, none of the transport-incompatible or cooling nodes may
         // re-enter through the announce list.
-        private suspend fun automaticExclusions(): Set<String>? {
+        private suspend fun automaticExclusions(excluded: Set<String> = emptySet()): Set<String>? {
             if (!settingsRepository.getAutoSelectPropagationNode()) return null
             val enabled = preferredPropagationNodeRepository.observeEnabled().first()
-            if (enabled.isEmpty()) return emptySet()
-            val now = nowMs()
-            val unreachable = enabled.filter {
-                preferredPropagationNodeRepository.isCurrentlyUnreachable(it, now, unreachableCooldownMs)
-            }.map { it.destinationHash }.toSet()
-            val selection = PreferredNodePolicy.resolve(
-                enabled.map { it.toPreferredNode() },
-                transportObserver.currentTransport.value,
-                unreachable,
-            )
-            return when (selection) {
+            return when (preferredSelection(enabled, excluded)) {
                 is PropagationNodeSelection.FromList -> null
                 PropagationNodeSelection.LegacyAuto -> enabled.map { it.destinationHash }.toSet()
             }
@@ -1166,11 +1175,23 @@ class PropagationNodeManager
                 }
             }
 
-            if (autoSelectNew) {
-                selectBestRelay(
-                    excludeHashes = excludeHash?.let { setOf(it) } ?: emptySet(),
-                    canCommitSelection = { settingsRepository.getAutoSelectPropagationNode() },
-                )
+            if (autoSelectNew) selectAfterDeletion(setOfNotNull(excludeHash))
+        }
+
+        // Deleting a contact changes neither input to observePreferredNodes. Resolve
+        // explicitly, excluding the deleted destination from both selection paths.
+        private suspend fun selectAfterDeletion(excluded: Set<String>) {
+            val identity = contactRepository.activeIdentityHash() ?: return
+            val enabled = preferredPropagationNodeRepository.observeEnabled().first()
+            val choice = preferredSelection(enabled, excluded)
+            val stillOwned: suspend () -> Boolean = {
+                settingsRepository.getAutoSelectPropagationNode() && contactRepository.activeIdentityHash() == identity
+            }
+            when (choice) {
+                is PropagationNodeSelection.FromList -> applyPreferredRelay(choice.destinationHash) {
+                    stillOwned() && preferredSelection(preferredPropagationNodeRepository.observeEnabled().first(), excluded) == choice
+                }
+                PropagationNodeSelection.LegacyAuto -> selectBestRelay(excluded, stillOwned)
             }
         }
 

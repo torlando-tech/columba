@@ -1261,6 +1261,45 @@ class PropagationNodeManagerTest {
         }
 
     @Test
+    fun `deletion reapplies unchanged preferred policy and skips deleted and incompatible nodes`() = runTest {
+        preferredListFlow.value = listOf(
+            preferredNode(testDestHash, "ANY"),
+            preferredNode(testDestHash2, "CELLULAR_ONLY"),
+            preferredNode(testDestHash3, "WIFI_ONLY"),
+        )
+        coEvery { preferredRepository.count() } returns 3
+        withRunningManager {
+            runCurrent()
+            assertEquals(testDestHash, myRelayFlow.value?.destinationHash)
+            myRelayFlow.value = null
+            manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+            runCurrent()
+            assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+            coVerify(exactly = 1) { contactRepository.setAsMyRelay(testDestHash, clearOther = true) }
+            coVerify { rnsLxmf.setOutboundPropagationNode(match { it != null && it.contentEquals(relayBytes(testDestHash3)) }) }
+        }
+    }
+
+    @Test
+    fun `deletion falls back to announces when only the deleted preferred node matches`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash, "ANY"), preferredNode(testDestHash2, "ANY"))
+        every { preferredRepository.isCurrentlyUnreachable(any(), any(), any()) } answers {
+            firstArg<PreferredPropagationNodeEntity>().destinationHash == testDestHash2
+        }
+        automaticRetrieval(testDestHash, testDestHash2, testDestHash3)
+        manager.onRelayDeleted(autoSelectNew = true, excludeHash = testDestHash)
+        assertEquals(testDestHash3, myRelayFlow.value?.destinationHash)
+    }
+
+    @Test
+    fun `remove only leaves relay unset even with matching preferred nodes`() = runTest {
+        preferredListFlow.value = listOf(preferredNode(testDestHash2, "ANY"))
+        manager.onRelayDeleted(autoSelectNew = false, excludeHash = testDestHash)
+        assertNull(myRelayFlow.value)
+        coVerify(exactly = 0) { contactRepository.setAsMyRelay(any(), any()) }
+    }
+
+    @Test
     fun `onRelayDeleted - autoSelectNew true excludes deleted hash`() =
         runTest {
             // Given: Two propagation nodes - one is the deleted relay

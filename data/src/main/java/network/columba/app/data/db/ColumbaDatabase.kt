@@ -20,6 +20,7 @@ import network.columba.app.data.db.dao.PeerIconDao
 import network.columba.app.data.db.dao.PeerIdentityDao
 import network.columba.app.data.db.dao.PendingDeliveryStatusDao
 import network.columba.app.data.db.dao.PreferredPropagationNodeDao
+import network.columba.app.data.db.dao.RelayHealthDao
 import network.columba.app.data.db.dao.ReceivedLocationDao
 import network.columba.app.data.db.dao.RmspServerDao
 import network.columba.app.data.db.dao.CallHistoryDao
@@ -44,6 +45,7 @@ import network.columba.app.data.db.entity.PeerIconEntity
 import network.columba.app.data.db.entity.PeerIdentityEntity
 import network.columba.app.data.db.entity.PendingDeliveryStatusEntity
 import network.columba.app.data.db.entity.PreferredPropagationNodeEntity
+import network.columba.app.data.db.entity.RelayHealthEntity
 import network.columba.app.data.db.entity.ReceivedLocationEntity
 import network.columba.app.data.db.entity.RmspServerEntity
 import network.columba.app.data.db.entity.SignatureEvidenceChunkEntity
@@ -74,8 +76,9 @@ import network.columba.app.data.db.entity.ThreadEntity
         PendingDeliveryStatusEntity::class,
         PreferredPropagationNodeEntity::class,
         ThreadEntity::class,
+        RelayHealthEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 // Room DB facade: one accessor per DAO; count grows with every new table, not complexity.
@@ -709,6 +712,40 @@ abstract class ColumbaDatabase : RoomDatabase() {
         val MIGRATION_14_15: Migration = PeerSenderMigration
 
         /**
+         * v15 → v16: per-identity propagation-node health records
+         * (`relay_health`). One row per (identity, node) tracking attempts,
+         * verified successes, failure streaks, and retry windows so legacy
+         * auto-selected relays get the same failure memory preferred nodes
+         * already had. Empty table on upgrade — existing auto assignments are
+         * unverified until a fresh retrieval completes.
+         */
+        val MIGRATION_15_16: Migration =
+            object : Migration(15, 16) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `relay_health` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`identityHash` TEXT NOT NULL, " +
+                            "`destinationHash` TEXT NOT NULL, " +
+                            "`lastAttemptAt` INTEGER, " +
+                            "`lastSuccessAt` INTEGER, " +
+                            "`consecutiveFailures` INTEGER NOT NULL, " +
+                            "`lastFailureReason` TEXT, " +
+                            "`retryAfterMs` INTEGER, " +
+                            "`accessDenied` INTEGER NOT NULL)",
+                    )
+                    db.execSQL(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS `index_relay_health_identityHash_destinationHash` " +
+                            "ON `relay_health` (`identityHash`, `destinationHash`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_relay_health_lastSuccessAt` " +
+                            "ON `relay_health` (`lastSuccessAt`)",
+                    )
+                }
+            }
+
+        /**
          * Every supported migration route, including the two historical v11/v12 lineages.
          *
          * **Both** processes install this whole array: [DatabaseModule]
@@ -737,6 +774,7 @@ abstract class ColumbaDatabase : RoomDatabase() {
                 MIGRATION_12_13,
                 MIGRATION_13_14,
                 MIGRATION_14_15,
+                MIGRATION_15_16,
             )
 
         /**
@@ -805,4 +843,5 @@ abstract class ColumbaDatabase : RoomDatabase() {
 
     abstract fun preferredPropagationNodeDao(): PreferredPropagationNodeDao
     abstract fun threadDao(): ThreadDao
+    abstract fun relayHealthDao(): RelayHealthDao
 }

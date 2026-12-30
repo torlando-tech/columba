@@ -51,6 +51,7 @@ internal fun ChatsBinding(
     val isTransportEnabled by chatsViewModel.isTransportEnabled.collectAsStateWithLifecycle()
     val threadsEnabled by chatsViewModel.threadsEnabled.collectAsStateWithLifecycle()
     val expandedCards by chatsViewModel.expandedCards.collectAsStateWithLifecycle()
+    val firstChatPanelDismissed by chatsViewModel.firstChatPanelDismissed.collectAsStateWithLifecycle()
     val pendingSharedText by sharedTextViewModel.sharedText.collectAsStateWithLifecycle()
     val pendingSharedImages by sharedImageViewModel.sharedImages.collectAsStateWithLifecycle()
 
@@ -102,6 +103,17 @@ internal fun ChatsBinding(
         },
         onNewMessageClick = {
             navController.navigate("new_message")
+        },
+        showFirstChatPanel = !firstChatPanelDismissed,
+        onFirstChatPanelAction = chatsViewModel::dismissFirstChatPanel,
+        onExploreNetwork = {
+            navController.navigate(Screen.Contacts.route) {
+                popUpTo(navController.graph.startDestinationId) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
         },
         voiceOnly = voiceOnly,
         chatsState = chatsState,

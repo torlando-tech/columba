@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import network.columba.app.R
 import network.columba.app.data.model.NotificationPrivacyLevel
+import network.columba.app.data.model.TcpCommunityServer
 import network.columba.app.data.model.TcpCommunityServers
 import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.notifications.NotificationHelper
@@ -50,6 +51,29 @@ class OnboardingViewModel
         companion object {
             private const val TAG = "OnboardingViewModel"
             const val DEFAULT_DISPLAY_NAME = "Anonymous Peer"
+            /** Bounded set of distinct community servers tried before giving up. */
+            const val MAX_TCP_SERVER_ATTEMPTS = 3
+        }
+
+        /**
+         * Record that a community TCP server was attempted, so a failed first
+         * endpoint can be followed by the next distinct suitable server
+         * instead of retrying the same one.
+         */
+        fun recordTcpServerAttempt(host: String) {
+            _state.value = _state.value.copy(tcpAttemptedHosts = _state.value.tcpAttemptedHosts + host)
+        }
+
+        /**
+         * The next distinct community server not yet attempted, bounded to
+         * [MAX_TCP_SERVER_ATTEMPTS] distinct servers. Null when the bounded
+         * set is exhausted — the caller then continues offline with the
+         * other selected interfaces.
+         */
+        fun nextCommunityServer(): TcpCommunityServer? {
+            val attempted = _state.value.tcpAttemptedHosts
+            if (attempted.size >= MAX_TCP_SERVER_ATTEMPTS) return null
+            return TcpCommunityServers.servers.firstOrNull { it.host !in attempted }
         }
 
         private val _state = MutableStateFlow(OnboardingState())
@@ -454,16 +478,20 @@ class OnboardingViewModel
                                         enabled = true,
                                     )
                                 OnboardingInterfaceType.TCP -> {
-                                    val defaultServer = TcpCommunityServers.servers.firstOrNull()
-                                    if (defaultServer != null) {
+                                    // First distinct suitable server; failed attempts
+                                    // advance to the next one (bounded), never
+                                    // re-trying the same endpoint.
+                                    val server = nextCommunityServer()
+                                    if (server != null) {
+                                        recordTcpServerAttempt(server.host)
                                         InterfaceConfig.TCPClient(
-                                            name = defaultServer.name,
+                                            name = server.name,
                                             enabled = true,
-                                            targetHost = defaultServer.host,
-                                            targetPort = defaultServer.port,
+                                            targetHost = server.host,
+                                            targetPort = server.port,
                                         )
                                     } else {
-                                        Log.w(TAG, "No default TCP server available")
+                                        Log.w(TAG, "No community TCP server available (attempts exhausted); continuing offline")
                                         null
                                     }
                                 }

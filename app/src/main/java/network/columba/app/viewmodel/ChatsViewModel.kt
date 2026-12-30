@@ -173,6 +173,23 @@ class ChatsViewModel
                     initialValue = false,
                 )
 
+        /** Whether the first-chat guidance panel has been used/dismissed. */
+        val firstChatPanelDismissed: StateFlow<Boolean> =
+            settingsRepository
+                .firstChatPanelDismissedFlow
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000L),
+                    initialValue = false,
+                )
+
+        /** Mark the first-chat panel as used (any first-chat action). */
+        fun dismissFirstChatPanel() {
+            viewModelScope.launch {
+                settingsRepository.markFirstChatPanelDismissed()
+            }
+        }
+
         /** Peer hashes whose card is expanded (per-card local preference). */
         val expandedCards: StateFlow<Set<String>> =
             settingsRepository

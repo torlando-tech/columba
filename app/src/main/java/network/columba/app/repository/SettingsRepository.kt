@@ -129,6 +129,7 @@ class SettingsRepository
 
             // Onboarding preferences
             val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+            val FIRST_CHAT_PANEL_DISMISSED = booleanPreferencesKey("first_chat_panel_dismissed")
             val NEEDS_IDENTITY_UNLOCK = booleanPreferencesKey("needs_identity_unlock")
 
             // One-time "import your current relay" affordance on the preferred-nodes screen.
@@ -679,6 +680,28 @@ class SettingsRepository
                 .map { preferences ->
                     preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] ?: false
                 }.distinctUntilChanged()
+
+        /**
+         * Flow tracking whether the first-chat guidance panel on Chats has been
+         * dismissed (or a first conversation started). Defaults to false, so the
+         * panel shows exactly once per identity's first use — deleting all chats
+         * later does not replay it.
+         */
+        val firstChatPanelDismissedFlow: Flow<Boolean> =
+            context.dataStore.data
+                .map { preferences ->
+                    preferences[PreferencesKeys.FIRST_CHAT_PANEL_DISMISSED] ?: false
+                }.distinctUntilChanged()
+
+        /**
+         * Mark the first-chat panel as used/dismissed. Called when the user
+         * takes any first-chat action (scan, enter address, share, explore).
+         */
+        suspend fun markFirstChatPanelDismissed() {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.FIRST_CHAT_PANEL_DISMISSED] = true
+            }
+        }
 
         /**
          * Mark that the user has completed onboarding.

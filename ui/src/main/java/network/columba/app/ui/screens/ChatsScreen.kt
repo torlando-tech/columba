@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -51,6 +53,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -132,6 +135,12 @@ fun ChatsScreen(
     onNavigateToQrScanner: () -> Unit = {},
     onNewCallClick: () -> Unit = {},
     onNewMessageClick: () -> Unit = {},
+    // First-chat guidance (first-message plan §3): shown only for the active
+    // identity's first-use Text state after loading. Any panel action marks
+    // the panel used so it never replays after chats are deleted.
+    showFirstChatPanel: Boolean = false,
+    onFirstChatPanelAction: () -> Unit = {},
+    onExploreNetwork: () -> Unit = {},
     // Dedicated phone-tab mode: renders the Voice view directly, without the
     // Text|Voice segment selector (see NavTab.VOICE / AppDestination.VOICE_CALLS).
     voiceOnly: Boolean = false,
@@ -426,6 +435,30 @@ fun ChatsScreen(
                             .padding(paddingValues),
                 )
             }
+            !chatsState.isLoading && chatsState.conversations.isEmpty() && showFirstChatPanel -> {
+                FirstChatPanel(
+                    onScanQrCode = {
+                        onFirstChatPanelAction()
+                        onNavigateToQrScanner()
+                    },
+                    onEnterAddress = {
+                        onFirstChatPanelAction()
+                        onNewMessageClick()
+                    },
+                    onShareMyAddress = {
+                        onFirstChatPanelAction()
+                        showQrCodeDialog = true
+                    },
+                    onExploreNetwork = {
+                        onFirstChatPanelAction()
+                        onExploreNetwork()
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues),
+                )
+            }
             !chatsState.isLoading && chatsState.conversations.isEmpty() -> {
                 EmptyChatsState(
                     modifier =
@@ -610,23 +643,43 @@ fun ChatsScreen(
         }
         }
 
-            FloatingActionButton(
-                onClick = if (isVoiceSegment) onNewCallClick else onNewMessageClick,
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(paddingValues)
-                        // FAB clearance only: the NavHost inset ends at the
-                        // bottom bar's top edge.
-                        .padding(end = 16.dp, bottom = 16.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription =
-                        stringResource(
-                            if (isVoiceSegment) R.string.new_call_title else R.string.new_message_title,
-                        ),
+            if (showFirstChatPanel && !isVoiceSegment) {
+                // First use: extended FAB names the action (mockup `chats.png`).
+                // Collapses to the plain + once the panel is used.
+                ExtendedFloatingActionButton(
+                    onClick = onNewMessageClick,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(paddingValues)
+                            .padding(end = 16.dp, bottom = 16.dp),
+                    text = { Text(stringResource(R.string.new_message_title)) },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                        )
+                    },
                 )
+            } else {
+                FloatingActionButton(
+                    onClick = if (isVoiceSegment) onNewCallClick else onNewMessageClick,
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(paddingValues)
+                            // FAB clearance only: the NavHost inset ends at the
+                            // bottom bar's top edge.
+                            .padding(end = 16.dp, bottom = 16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription =
+                            stringResource(
+                                if (isVoiceSegment) R.string.new_call_title else R.string.new_message_title,
+                            ),
+                    )
+                }
             }
         }
 
@@ -1358,6 +1411,98 @@ fun LoadingConversationsState(modifier: Modifier = Modifier) {
             text = stringResource(R.string.chats_loading_conversations),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * First-chat guidance panel (first-message plan §3, mockup `chats.png`).
+ * Shown only for the active identity's first-use Text state after loading,
+ * when there are no conversations yet. Routes: scan → QR scanner, enter
+ * address → New message, share → active identity's address sheet, explore →
+ * Contacts → Network. All actions work offline.
+ */
+@Composable
+fun FirstChatPanel(
+    onScanQrCode: () -> Unit,
+    onEnterAddress: () -> Unit,
+    onShareMyAddress: () -> Unit,
+    onExploreNetwork: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.first_chat_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.first_chat_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Column {
+                FirstChatActionRow(
+                    icon = Icons.Default.QrCode2,
+                    labelRes = R.string.first_chat_scan_qr,
+                    onClick = onScanQrCode,
+                )
+                HorizontalDivider()
+                FirstChatActionRow(
+                    icon = Icons.Default.Chat,
+                    labelRes = R.string.first_chat_enter_address,
+                    onClick = onEnterAddress,
+                )
+                HorizontalDivider()
+                FirstChatActionRow(
+                    icon = Icons.Default.Share,
+                    labelRes = R.string.first_chat_share_address,
+                    onClick = onShareMyAddress,
+                )
+                HorizontalDivider()
+                FirstChatActionRow(
+                    icon = Icons.Default.Explore,
+                    labelRes = R.string.first_chat_explore_network,
+                    onClick = onExploreNetwork,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirstChatActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    labelRes: Int,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = stringResource(labelRes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

@@ -6,7 +6,10 @@ import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.PreferredPropagationNodeEntity
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.ContactRepository
+import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.data.repository.PreferredPropagationNodeRepository
+import network.columba.app.data.repository.RelayHealthRepository
+import network.columba.app.data.db.entity.RelayHealthEntity
 import network.columba.app.di.ApplicationScope
 import network.columba.app.di.DefaultDispatcher
 import network.columba.app.repository.SettingsRepository
@@ -92,6 +95,8 @@ class PropagationNodeManager
         private val rnsCore: RnsCore,
         private val rnsLxmf: RnsLxmf,
         private val preferredPropagationNodeRepository: PreferredPropagationNodeRepository,
+        private val relayHealthRepository: RelayHealthRepository,
+        private val identityRepository: IdentityRepository,
         private val transportObserver: InterfaceTransportObserver,
         @ApplicationScope private val scope: CoroutineScope,
         @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
@@ -103,6 +108,86 @@ class PropagationNodeManager
 
         /** Epoch millis now, via the injectable clock (defaults to real time). */
         private fun nowMs(): Long = timeProvider.millis()
+
+        /**
+         * Active identity hash for health-record scoping. Empty string when no
+         * identity is active yet (fresh install before identity creation).
+         */
+        private suspend fun activeIdentityHash(): String =
+            identityRepository.getActiveIdentitySync()?.identityHash ?: ""
+
+        /**
+         * Record a verified success for [destinationHash]: a fresh completed
+         * retrieval (including zero new messages). This is the only evidence
+         * that makes a node *verified* — bare idle, cached results, and
+         * cancellations never reach here.
+         */
+        private suspend fun recordHealthSuccess(destinationHash: String?) {
+            val hash = destinationHash ?: return
+            try {
+                relayHealthRepository.recordSuccess(activeIdentityHash(), hash, nowMs())
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to record relay health success for $hash", e)
+            }
+        }
+
+        /**
+         * Record a failure for [destinationHash] with bounded backoff. Access
+         * denial excludes the node until an explicit retry (no automatic
+         * failover); other failures cool down for the unreachable cooldown,
+         * growing with the consecutive-failure streak (capped at 4×).
+         */
+        private suspend fun recordHealthFailure(destinationHash: String?, state: PropagationState) {
+            val hash = destinationHash ?: return
+            try {
+                val identity = activeIdentityHash()
+                val explanation = PropagationFailureReason.explanation(state)
+                val accessDenied = explanation.reason == PropagationFailureReason.Reason.ACCESS_DENIED
+                val streak = (relayHealthRepository.find(identity, hash)?.consecutiveFailures ?: 0) + 1
+                val retryAfter =
+                    if (accessDenied) {
+                        null
+                    } else {
+                        nowMs() + unreachableCooldownMs * minOf(streak, 4).toLong()
+                    }
+                relayHealthRepository.recordFailure(
+                    identityHash = identity,
+                    destinationHash = hash,
+                    reasonToken = explanation.storageToken(),
+                    timestamp = nowMs(),
+                    retryAfterMs = retryAfter,
+                    accessDenied = accessDenied,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to record relay health failure for $hash", e)
+            }
+        }
+
+        /** Record a retrieval attempt against [destinationHash] (attempt only, no verdict). */
+        private suspend fun recordHealthAttempt(destinationHash: String?) {
+            val hash = destinationHash ?: return
+            try {
+                relayHealthRepository.recordAttempt(activeIdentityHash(), hash, nowMs())
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to record relay health attempt for $hash", e)
+            }
+        }
+
+        /** Health record for a node under the active identity, or null. */
+        suspend fun relayHealth(destinationHash: String): RelayHealthEntity? =
+            relayHealthRepository.find(activeIdentityHash(), destinationHash)
+
+        /** Destination hash of the most recently verified relay, or null. */
+        suspend fun lastVerifiedRelayHash(): String? =
+            relayHealthRepository.lastVerified(activeIdentityHash())?.destinationHash
+
+        /**
+         * Clear an access-denied exclusion after an explicit user retry, so
+         * the node can be attempted again.
+         */
+        suspend fun retryAccessDeniedRelay(destinationHash: String) {
+            relayHealthRepository.clearAccessDenied(activeIdentityHash(), destinationHash)
+        }
 
         /**
          * Build RelayInfo from a contact entity and auto-select setting.
@@ -373,21 +458,39 @@ class PropagationNodeManager
         }
 
         /**
-         * Observe relay changes from database and sync to Python layer.
-         * This is the reactive replacement for restoreLastRelay().
+         * Hash of the relay the immediate first check already ran for. A relay
+         * change re-arms it; the same relay re-emitting (distinctUntilChanged
+         * already dedupes) never re-triggers.
          */
+        private var lastImmediateCheckHash: String? = null
+
         private suspend fun observeRelayChanges() {
             // Use distinctUntilChanged to only update Python when relay actually changes
             currentRelay
                 .map { it?.destinationHash }
                 .distinctUntilChanged()
                 .collect { destinationHash ->
-                    syncRelayToPython(destinationHash)
+                    val applied = syncRelayToPython(destinationHash)
                     // Once the new relay is active in the Python layer, re-drive the operation
                     // that failed against the previous (now-unreachable) relay, if there is
                     // one pending. No-op when the relay did not change away from the failed
                     // relay or no retry is pending.
                     firePendingRelayRetryIfDue(destinationHash)
+                    // Immediate first check: with auto-retrieve enabled, run one real
+                    // retrieval as soon as a newly applied relay is confirmed in the
+                    // router, instead of waiting for the next periodic cycle (up to an
+                    // hour). Bounded to one attempt per relay apply; the normal
+                    // interval resumes afterwards. Disabled auto-retrieve never
+                    // triggers this.
+                    if (applied && destinationHash != null && destinationHash != lastImmediateCheckHash) {
+                        lastImmediateCheckHash = destinationHash
+                        if (settingsRepository.getAutoRetrieveEnabled() && !_isSyncing.value) {
+                            Log.d(TAG, "Immediate first check for newly applied relay ${destinationHash.take(16)}")
+                            scope.launch { executeSync(manual = false) }
+                        }
+                    } else if (destinationHash == null) {
+                        lastImmediateCheckHash = null
+                    }
                 }
         }
 
@@ -396,7 +499,12 @@ class PropagationNodeManager
          * Python may not be initialized when PropagationNodeManager starts early,
          * so we retry with backoff until successful.
          */
-        private suspend fun syncRelayToPython(destinationHash: String?) {
+        /**
+         * Sync relay to Python with retry logic. Returns true when the router
+         * confirmed the configuration (a successful `setOutboundPropagationNode`
+         * confirms configuration only — not verified retrieval health).
+         */
+        private suspend fun syncRelayToPython(destinationHash: String?): Boolean {
             val maxRetries = 10
             val baseDelayMs = 500L
 
@@ -415,7 +523,7 @@ class PropagationNodeManager
                     } else {
                         Log.i(TAG, "Python layer cleared - no relay configured")
                     }
-                    return
+                    return true
                 }
 
                 val error = result.exceptionOrNull()?.message ?: "Unknown error"
@@ -427,6 +535,7 @@ class PropagationNodeManager
                     Log.e(TAG, "Failed to sync relay to Python after $maxRetries attempts: $error")
                 }
             }
+            return false
         }
 
         /**
@@ -513,6 +622,7 @@ class PropagationNodeManager
                     // next in the list (no-op when the relay is not a preferred node), and
                     // retry this sync on the new relay automatically.
                     recordSyncFailureAndScheduleRetry(state)
+                    recordHealthFailure(activeSyncRelayHash, state)
                     if (_isManualSync) {
                         _manualSyncResult.emit(
                             SyncResult.Error(
@@ -573,6 +683,9 @@ class PropagationNodeManager
                 // concurrent sync can't make us clear a different relay's failure. No-op for
                 // non-preferred relays.
                 clearRelayFailureOnSuccess(activeHash)
+                // Fresh completion (including zero new messages) verifies the relay
+                // for every mode — preferred and legacy auto alike.
+                recordHealthSuccess(activeHash)
 
                 // Emit result for UI only if manually triggered
                 if (_isManualSync) {
@@ -610,6 +723,9 @@ class PropagationNodeManager
                 // automatically. This reuses an event LXMF already emitted — no new network
                 // activity.
                 recordSyncFailureAndScheduleRetry(state)
+                // Health record for every mode (legacy auto included); access denial
+                // excludes until explicit retry instead of failing over.
+                recordHealthFailure(activeSyncRelayHash, state)
 
                 // Emit error for UI only if manually triggered
                 if (_isManualSync) {
@@ -634,7 +750,13 @@ class PropagationNodeManager
             val activeHash = activeSyncRelayHash ?: return
             // Only retry (and only record) for an *unreachable* relay failure — a generic
             // "failed" that is not a no-path/no-link condition is not a reason to fail over.
-            if (!PropagationFailureReason.isUnreachable(state)) return
+            // Access denial is a policy exclusion, not a failover: the node stays
+            // excluded until an explicit retry or policy change. The health record
+            // (recordHealthFailure) carries the exclusion; do not record a
+            // cooldown failure or queue a retry here.
+            val isAccessDenied =
+                PropagationFailureReason.explanation(state).reason == PropagationFailureReason.Reason.ACCESS_DENIED
+            if (!PropagationFailureReason.isUnreachable(state) || isAccessDenied) return
             if (!preferredPropagationNodeRepository.contains(activeHash)) return
             // Register the retry *before* the DB write: recordUnreachableOn's write can emit on
             // the preferred-list observer and drive firePendingRelayRetryIfDue from another
@@ -848,7 +970,16 @@ class PropagationNodeManager
                         enabled.filter {
                             preferredPropagationNodeRepository.isCurrentlyUnreachable(it, now, unreachableCooldownMs)
                         }
-                    val unreachableHashes = excluded.map { it.destinationHash }.toSet()
+                    val unreachableHashes = excluded.map { it.destinationHash }.toSet().toMutableSet()
+                    // Health records also exclude preferred nodes: access-denied
+                    // (until explicit retry) and cooling-down failures recorded
+                    // for legacy attempts against the same node.
+                    val identity = activeIdentityHash()
+                    enabled.forEach { node ->
+                        if (relayHealthRepository.isExcluded(identity, node.destinationHash, now)) {
+                            unreachableHashes.add(node.destinationHash)
+                        }
+                    }
                     if (unreachableHashes.isNotEmpty()) {
                         Log.i(TAG, "Preferred relay(s) currently unreachable, failing over: $unreachableHashes")
                     }
@@ -978,7 +1109,31 @@ class PropagationNodeManager
             val eligibleCandidates =
                 candidates.filter { AppDataParser.isPropagationNodeAutoSelectable(it.appData) }
             val rejectedCount = candidates.size - eligibleCandidates.size
-            val nearest = eligibleCandidates.minByOrNull { it.hops }
+            // Health-aware ranking: exclude candidates cooling down or access-denied
+            // for this identity, then prefer recent verified success, then announce
+            // freshness, then known hop count (unknown hops never outrank a known
+            // short route), with a deterministic hash tie-break.
+            val identity = activeIdentityHash()
+            val healthByHash = relayHealthRepository.getByIdentity(identity).associateBy { it.destinationHash }
+            val ranked =
+                eligibleCandidates
+                    .filter { candidate ->
+                        val record = healthByHash[candidate.destinationHash]
+                        val retryAfter = record?.retryAfterMs
+                        when {
+                            record == null -> true
+                            record.accessDenied -> false
+                            retryAfter != null && nowMs() < retryAfter -> false
+                            else -> true
+                        }
+                    }.sortedWith(
+                        compareByDescending<network.columba.app.data.repository.Announce> {
+                            healthByHash[it.destinationHash]?.lastSuccessAt ?: Long.MIN_VALUE
+                        }.thenByDescending { it.lastSeenTimestamp }
+                            .thenBy { if (it.hops < 0) Int.MAX_VALUE else it.hops }
+                            .thenBy { it.destinationHash },
+                    )
+            val nearest = ranked.firstOrNull()
 
             if (nearest == null) {
                 Log.d(
@@ -1387,9 +1542,16 @@ class PropagationNodeManager
                 propagationNodes.filter { node ->
                     node.destinationHash !in excludeHashes
                 }
+            val identity = activeIdentityHash()
+            val healthByHash = relayHealthRepository.getByIdentity(identity).associateBy { it.destinationHash }
             val availableNodes =
                 nonExcluded.filter { node ->
-                    AppDataParser.isPropagationNodeAutoSelectable(node.appData)
+                    AppDataParser.isPropagationNodeAutoSelectable(node.appData) &&
+                        healthByHash[node.destinationHash]?.let { record ->
+                            val retryAfter = record.retryAfterMs
+                            !record.accessDenied &&
+                                (retryAfter == null || nowMs() >= retryAfter)
+                        } != false
                 }
             val rejectedCount = nonExcluded.size - availableNodes.size
 
@@ -1540,6 +1702,7 @@ class PropagationNodeManager
             // this (not currentRelay, which can be switched mid-sync by the recheck timer or a
             // transport flip) so a failure is attributed to the relay that actually synced.
             activeSyncRelayHash = currentRelay.value?.destinationHash
+            recordHealthAttempt(activeSyncRelayHash)
 
             val timeoutJob = launchSyncTimeoutWatchdog()
 
@@ -1624,6 +1787,7 @@ class PropagationNodeManager
                     // polled terminal, so an immediate "failed" response also fails over and
                     // re-drives rather than leaving the user to request retrieval again.
                     recordSyncFailureAndScheduleRetry(propState)
+                    recordHealthFailure(activeSyncRelayHash, propState)
                     if (_isManualSync) {
                         _manualSyncResult.emit(SyncResult.Error(UiMessage.Text(R.string.propagation_node_not_reachable)))
                         _isManualSync = false

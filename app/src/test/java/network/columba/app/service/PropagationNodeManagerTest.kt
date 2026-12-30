@@ -6,7 +6,9 @@ import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.PreferredPropagationNodeEntity
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.ContactRepository
+import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.data.repository.PreferredPropagationNodeRepository
+import network.columba.app.data.repository.RelayHealthRepository
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.NetworkRestriction
@@ -47,6 +49,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -90,6 +93,8 @@ class PropagationNodeManagerTest {
     private lateinit var rnsCore: RnsCore
     private lateinit var rnsLxmf: RnsLxmf
     private lateinit var preferredRepository: PreferredPropagationNodeRepository
+    private lateinit var relayHealthRepository: RelayHealthRepository
+    private lateinit var identityRepository: IdentityRepository
     private lateinit var transportObserver: InterfaceTransportObserver
     private lateinit var manager: PropagationNodeManager
     private lateinit var myRelayFlow: MutableStateFlow<ContactEntity?>
@@ -116,7 +121,10 @@ class PropagationNodeManagerTest {
         rnsCore = mockk()
         rnsLxmf = mockk()
         preferredRepository = mockk()
+        relayHealthRepository = mockk()
+        identityRepository = mockk()
         transportObserver = mockk()
+        stubRelayHealthDefaults()
 
         // Initialize mutable flows for reactive testing
         myRelayFlow = MutableStateFlow<ContactEntity?>(null)
@@ -201,6 +209,8 @@ class PropagationNodeManagerTest {
                 rnsCore = rnsCore,
                     rnsLxmf = rnsLxmf,
                 preferredPropagationNodeRepository = preferredRepository,
+                relayHealthRepository = relayHealthRepository,
+                identityRepository = identityRepository,
                 transportObserver = transportObserver,
                 scope = testScope.backgroundScope,
                 defaultDispatcher = testDispatcher,
@@ -624,18 +634,22 @@ class PropagationNodeManagerTest {
     @Test
     fun `selectBestRelay - picks nearest by hop count`() =
         runTest {
-            // Given: Multiple propagation nodes with different hop counts
+            // Given: Multiple propagation nodes with different hop counts.
+            // Equal freshness so hop count decides (freshness is ranked before
+            // hops, so wall-clock defaults would make this test flaky).
             val nearNode =
                 TestFactories.createAnnounce(
                     destinationHash = testDestHash,
                     peerName = "Near Node",
                     hops = 1,
+                    lastSeenTimestamp = 1_000L,
                 )
             val farNode =
                 TestFactories.createAnnounce(
                     destinationHash = testDestHash2,
                     peerName = "Far Node",
                     hops = 5,
+                    lastSeenTimestamp = 1_000L,
                 )
             every { announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")) } returns
                 flowOf(listOf(farNode, nearNode))
@@ -1396,6 +1410,8 @@ class PropagationNodeManagerTest {
                     rnsCore = rnsCore,
                     rnsLxmf = rnsLxmf,
                     preferredPropagationNodeRepository = preferredRepository,
+                    relayHealthRepository = relayHealthRepository,
+                    identityRepository = identityRepository,
                     transportObserver = transportObserver,
                     scope = backgroundScope,
                     defaultDispatcher = testDispatcher,
@@ -1449,6 +1465,8 @@ class PropagationNodeManagerTest {
                     rnsCore = rnsCore,
                     rnsLxmf = rnsLxmf,
                     preferredPropagationNodeRepository = preferredRepository,
+                    relayHealthRepository = relayHealthRepository,
+                    identityRepository = identityRepository,
                     transportObserver = transportObserver,
                     scope = backgroundScope,
                     defaultDispatcher = testDispatcher,
@@ -1499,6 +1517,8 @@ class PropagationNodeManagerTest {
                     rnsCore = rnsCore,
                     rnsLxmf = rnsLxmf,
                     preferredPropagationNodeRepository = preferredRepository,
+                    relayHealthRepository = relayHealthRepository,
+                    identityRepository = identityRepository,
                     transportObserver = transportObserver,
                     scope = backgroundScope,
                     defaultDispatcher = testDispatcher,
@@ -2851,6 +2871,8 @@ class PropagationNodeManagerTest {
                     rnsCore = rnsCore,
                     rnsLxmf = rnsLxmf,
                     preferredPropagationNodeRepository = preferredRepository,
+                    relayHealthRepository = relayHealthRepository,
+                    identityRepository = identityRepository,
                     transportObserver = transportObserver,
                     scope = testScope.backgroundScope,
                     defaultDispatcher = testDispatcher,
@@ -2893,6 +2915,8 @@ class PropagationNodeManagerTest {
                     rnsCore = rnsCore,
                     rnsLxmf = rnsLxmf,
                     preferredPropagationNodeRepository = preferredRepository,
+                    relayHealthRepository = relayHealthRepository,
+                    identityRepository = identityRepository,
                     transportObserver = transportObserver,
                     scope = testScope.backgroundScope,
                     defaultDispatcher = testDispatcher,
@@ -2932,6 +2956,8 @@ class PropagationNodeManagerTest {
                     rnsCore = rnsCore,
                     rnsLxmf = rnsLxmf,
                     preferredPropagationNodeRepository = preferredRepository,
+                    relayHealthRepository = relayHealthRepository,
+                    identityRepository = identityRepository,
                     transportObserver = transportObserver,
                     scope = testScope.backgroundScope,
                     defaultDispatcher = testDispatcher,
@@ -4538,6 +4564,201 @@ class PropagationNodeManagerTest {
             coVerify(exactly = 0) { contactRepository.hasContact(any()) }
         }
 
+    // ========== Relay health (first-message plan P0) ==========
+
+    @Test
+    fun `sync complete with zero messages verifies relay health`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            manager.start()
+            manager.currentRelayState.test(timeout = 5.seconds) {
+                var state = awaitItem()
+                while (state is RelayLoadState.Loading) {
+                    state = awaitItem()
+                }
+                cancelAndConsumeRemainingEvents()
+            }
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(
+                    PropagationState(
+                        state = PropagationState.STATE_COMPLETE,
+                        stateName = "complete",
+                        progress = 1f,
+                        messagesReceived = 0,
+                    ),
+                )
+            manager.triggerSync(silent = true)
+            advanceUntilIdle()
+            // Fresh completion (even with zero messages) is verified evidence.
+            assertTrue(manager.lastSyncTimestamp.value != null)
+            coVerify { relayHealthRepository.recordSuccess(any(), testDestHash, any()) }
+            manager.stop()
+        }
+
+    @Test
+    fun `access denied failure records health exclusion without preferred failover`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            manager.start()
+            manager.currentRelayState.test(timeout = 5.seconds) {
+                var state = awaitItem()
+                while (state is RelayLoadState.Loading) {
+                    state = awaitItem()
+                }
+                cancelAndConsumeRemainingEvents()
+            }
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(
+                    PropagationState(
+                        state = 0xf4,
+                        stateName = "failed",
+                        progress = 0f,
+                        messagesReceived = 0,
+                    ),
+                )
+            manager.triggerSync(silent = true)
+            advanceUntilIdle()
+            // Access denial is a policy exclusion, not a failover: health records
+            // it with accessDenied=true and no retry window, and the preferred
+            // failure path is not taken.
+            assertFalse(manager.isSyncing.value)
+            coVerify {
+                relayHealthRepository.recordFailure(
+                    any(),
+                    testDestHash,
+                    any(),
+                    any(),
+                    null,
+                    true,
+                )
+            }
+            coVerify(exactly = 0) { preferredRepository.recordFailure(any(), any(), any(), any()) }
+            manager.stop()
+        }
+
+    @Test
+    fun `no-path failure records health with retry window for legacy relay`() =
+        runTest {
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            manager.start()
+            manager.currentRelayState.test(timeout = 5.seconds) {
+                var state = awaitItem()
+                while (state is RelayLoadState.Loading) {
+                    state = awaitItem()
+                }
+                cancelAndConsumeRemainingEvents()
+            }
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(
+                    PropagationState(
+                        state = 0xf0,
+                        stateName = "failed",
+                        progress = 0f,
+                        messagesReceived = 0,
+                    ),
+                )
+            manager.triggerSync(silent = true)
+            advanceUntilIdle()
+            // Legacy (non-preferred) relays now get failure memory too.
+            assertFalse(manager.isSyncing.value)
+            coVerify {
+                relayHealthRepository.recordFailure(
+                    any(),
+                    testDestHash,
+                    any(),
+                    any(),
+                    any(),
+                    false,
+                )
+            }
+            manager.stop()
+        }
+
+    @Test
+    fun `newly applied relay gets immediate first check when auto-retrieve enabled`() =
+        runTest {
+            coEvery { settingsRepository.getAutoRetrieveEnabled() } returns true
+            coEvery { rnsLxmf.requestMessagesFromPropagationNode() } returns
+                Result.success(
+                    PropagationState(
+                        state = PropagationState.STATE_COMPLETE,
+                        stateName = "complete",
+                        progress = 1f,
+                        messagesReceived = 0,
+                    ),
+                )
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            manager.start()
+            manager.currentRelay.test(timeout = 5.seconds) {
+                var relay = awaitItem()
+                while (relay == null) {
+                    relay = awaitItem()
+                }
+                cancelAndConsumeRemainingEvents()
+            }
+            // Bounded advance: enough for observeRelayChanges + the immediate
+            // check, well before the periodic sync's initial 5s delay.
+            advanceTimeBy(1_000)
+            runCurrent()
+            // One immediate check, not waiting for the periodic interval.
+            assertTrue(manager.lastSyncTimestamp.value != null)
+            coVerify(atLeast = 1) { rnsLxmf.requestMessagesFromPropagationNode() }
+            manager.stop()
+        }
+
+    @Test
+    fun `no immediate check when auto-retrieve disabled`() =
+        runTest {
+            coEvery { settingsRepository.getAutoRetrieveEnabled() } returns false
+            myRelayFlow.value =
+                TestFactories.createContactEntity(
+                    destinationHash = testDestHash,
+                    isMyRelay = true,
+                )
+            manager.start()
+            manager.currentRelay.test(timeout = 5.seconds) {
+                var relay = awaitItem()
+                while (relay == null) {
+                    relay = awaitItem()
+                }
+                cancelAndConsumeRemainingEvents()
+            }
+            // Bounded advance: before the periodic sync's initial 5s delay,
+            // so only the immediate-check path could have fired.
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertNull(manager.lastSyncTimestamp.value)
+            coVerify(exactly = 0) { rnsLxmf.requestMessagesFromPropagationNode() }
+            manager.stop()
+        }
+
+    private fun stubRelayHealthDefaults() {
+        // Default health stubs: no records, nothing excluded.
+        coEvery { relayHealthRepository.getByIdentity(any()) } returns emptyList()
+        coEvery { relayHealthRepository.find(any(), any()) } returns null
+        coEvery { relayHealthRepository.isExcluded(any(), any(), any()) } returns false
+        coEvery { relayHealthRepository.recordAttempt(any(), any(), any()) } returns Unit
+        coEvery { relayHealthRepository.recordSuccess(any(), any(), any()) } returns Unit
+        coEvery { relayHealthRepository.recordFailure(any(), any(), any(), any(), any(), any()) } returns Unit
+        coEvery { relayHealthRepository.lastVerified(any()) } returns null
+        coEvery { identityRepository.getActiveIdentitySync() } returns null
+    }
 }
 
 /**

@@ -910,4 +910,33 @@ class OnboardingViewModelTest {
                 assertFalse(finalState.isSaving)
             }
         }
+
+    // ========== TCP community server fallback (first-message plan §2) ==========
+
+    @Test
+    fun `nextCommunityServer returns first server initially`() =
+        runTest {
+            val viewModel = createViewModel()
+            assertEquals("rns.kin.earth", viewModel.nextCommunityServer()?.host)
+        }
+
+    @Test
+    fun `nextCommunityServer advances to next distinct server after attempt`() =
+        runTest {
+            val viewModel = createViewModel()
+            viewModel.recordTcpServerAttempt("rns.kin.earth")
+            assertEquals("rmap.world", viewModel.nextCommunityServer()?.host)
+            viewModel.recordTcpServerAttempt("rmap.world")
+            assertEquals("193.193.182.147", viewModel.nextCommunityServer()?.host)
+        }
+
+    @Test
+    fun `nextCommunityServer returns null after bounded attempts`() =
+        runTest {
+            val viewModel = createViewModel()
+            repeat(OnboardingViewModel.MAX_TCP_SERVER_ATTEMPTS) {
+                viewModel.nextCommunityServer()?.let { viewModel.recordTcpServerAttempt(it.host) }
+            }
+            assertEquals(null, viewModel.nextCommunityServer())
+        }
 }

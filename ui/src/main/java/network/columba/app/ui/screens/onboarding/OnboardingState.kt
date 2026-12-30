@@ -23,4 +23,6 @@ data class OnboardingState(
     val error: UiMessage? = null,
     val blePermissionsGranted: Boolean = false,
     val blePermissionsDenied: Boolean = false,
+    /** Hosts of community TCP servers already attempted during this onboarding run. */
+    val tcpAttemptedHosts: Set<String> = emptySet(),
 )

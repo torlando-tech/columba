@@ -412,6 +412,12 @@
     <string name="chats_loading_conversations">Loading conversations...</string>
     <string name="chats_empty_title">No conversations yet</string>
     <string name="chats_empty_body">Messages from peers will appear here</string>
+    <string name="first_chat_title">Start your first chat</string>
+    <string name="first_chat_body">Exchange addresses with someone you know.</string>
+    <string name="first_chat_scan_qr">Scan their QR code</string>
+    <string name="first_chat_enter_address">Enter an address</string>
+    <string name="first_chat_share_address">Share my address</string>
+    <string name="first_chat_explore_network">Explore the network</string>
     <string name="chats_now">Now</string>
     <string name="blocked_users_title">Blocked Users</string>
     <string name="blocked_users_empty">No blocked users</string>

@@ -70,6 +70,11 @@ jobs:
             --no-daemon --stacktrace
           echo "✓ Release APKs built successfully"
 
+      - name: Verify minified release bytecode on Android 12
+        uses: ./.github/actions/verify-art
+        with:
+          variants: noSentryPythonBackend sentryPythonBackend noSentryKotlinBackend sentryKotlinBackend
+
       - name: Build Release AAB (Play Store)
         # Reuses compiled classes/resources from the assemble step above, so
         # this is fast (~1m) despite the multi-flavor project. Only the

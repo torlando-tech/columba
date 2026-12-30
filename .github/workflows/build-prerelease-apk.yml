@@ -54,6 +54,11 @@ jobs:
         # {python,kotlin}Backend, each with ABI splits + universal.
         run: ./gradlew assembleRelease --stacktrace
 
+      - name: Verify minified release bytecode on Android 12
+        uses: ./.github/actions/verify-art
+        with:
+          variants: noSentryPythonBackend sentryPythonBackend noSentryKotlinBackend sentryKotlinBackend
+
       - name: Extract signing certificate fingerprints
         id: cert
         env:

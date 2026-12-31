@@ -29,6 +29,7 @@ import network.columba.app.ui.util.FileAttachment
 import network.columba.app.viewmodel.ComposerSendResult
 import network.columba.app.viewmodel.ContactToggleResult
 import network.columba.app.viewmodel.MessagingScreenActions
+import network.columba.app.viewmodel.MessagingScreenFlows
 import network.columba.app.viewmodel.MessagingScreenState
 import network.columba.app.viewmodel.QualitySelectionState
 import network.columba.app.viewmodel.ReactionModeState
@@ -238,14 +239,17 @@ class MessagingScreenFixture {
             initialThreadId = initialThreadId,
             initialThreadTitle = initialThreadTitle,
             state = state,
-            messages = messages,
-            manualSyncResult = manualSyncResult,
-            contactToggleResult = contactToggleResult,
-            composerSendResult = composerSendResult,
-            fileAttachmentError = fileAttachmentError,
-            sharedImageError = sharedImageError,
-            locationSharingMessage = locationSharingMessage,
-            threadComposerPrefill = threadComposerPrefill,
+            flows =
+                MessagingScreenFlows(
+                    messages = messages,
+                    manualSyncResult = manualSyncResult,
+                    contactToggleResult = contactToggleResult,
+                    composerSendResult = composerSendResult,
+                    fileAttachmentError = fileAttachmentError,
+                    sharedImageError = sharedImageError,
+                    locationSharingMessage = locationSharingMessage,
+                    threadComposerPrefill = threadComposerPrefill,
+                ),
             actions =
                 MessagingScreenActions(
                     onConversationVisible = { destinationHash ->

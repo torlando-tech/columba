@@ -45,15 +45,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.launch
 import network.columba.app.ui.R
 import network.columba.app.ui.components.BlePermissionBottomSheet
+import network.columba.app.ui.components.ScrollableAlertDialog
 import network.columba.app.ui.screens.onboarding.pages.CompletePage
 import network.columba.app.ui.screens.onboarding.pages.ConnectivityPage
 import network.columba.app.ui.screens.onboarding.pages.CrashReportingPage
 import network.columba.app.ui.screens.onboarding.pages.IdentityPage
 import network.columba.app.ui.screens.onboarding.pages.PermissionsPage
 import network.columba.app.ui.screens.onboarding.pages.WelcomePage
-import kotlinx.coroutines.launch
 
 /**
  * Main onboarding screen with horizontal pager for multi-step setup.
@@ -102,7 +103,11 @@ fun OnboardingPagerScreen(
     onCrashReportingToggle: (Boolean) -> Unit,
     onStartMessaging: (hasLoRaSelected: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    checkingEndpoint: String? = null,
+    connectionPrompt: ConnectionPrompt? = null,
+    onConnectionChoice: (Boolean) -> Unit = {},
 ) {
+    connectionPrompt?.let { ConnectionDialog(it, onConnectionChoice) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -263,6 +268,7 @@ fun OnboardingPagerScreen(
                                 notificationsEnabled = notificationsGranted,
                                 batteryOptimizationExempt = batteryOptimizationExempt,
                                 isSaving = isSaving,
+                                checkingEndpoint = checkingEndpoint,
                                 onStartMessaging = {
                                     onStartMessaging(selectedInterfaces.contains(OnboardingInterfaceType.RNODE))
                                 },
@@ -363,4 +369,37 @@ private fun PageIndicator(
             )
         }
     }
+}
+
+@Composable
+internal fun ConnectionDialog(
+    prompt: ConnectionPrompt,
+    answer: (Boolean) -> Unit,
+) {
+    val next = prompt.alternative
+    ScrollableAlertDialog(
+        onDismissRequest = { answer(false) },
+        title = {
+            Text(stringResource(if (prompt.endpoint == null) R.string.onboarding_apply_warning else R.string.onboarding_tcp_unconfirmed))
+        },
+        text = {
+            Text(
+                when {
+                    prompt.endpoint == null -> stringResource(R.string.onboarding_apply_warning_detail)
+                    next == null -> stringResource(R.string.onboarding_tcp_continue, prompt.endpoint)
+                    else -> stringResource(R.string.onboarding_tcp_offer, prompt.endpoint, next)
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { answer(next != null) }) {
+                Text(stringResource(if (next == null) R.string.onboarding_continue else R.string.onboarding_try_next))
+            }
+        },
+        dismissButton = {
+            if (next != null) {
+                TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.onboarding_continue)) }
+            }
+        },
+    )
 }

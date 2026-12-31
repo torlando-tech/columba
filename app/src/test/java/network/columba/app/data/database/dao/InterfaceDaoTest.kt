@@ -4,11 +4,14 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import network.columba.app.data.database.InterfaceDatabase
-import network.columba.app.data.database.entity.InterfaceEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import network.columba.app.data.database.InterfaceDatabase
+import network.columba.app.data.database.entity.InterfaceEntity
+import network.columba.app.repository.InterfaceRepository
+import network.columba.app.rns.api.model.InterfaceConfig
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -53,6 +56,44 @@ class InterfaceDaoTest {
     fun teardown() {
         database.close()
     }
+
+    @Test
+    fun freshInstallDoesNotConnectToPublicTcpBeforeOptIn() =
+        runTest {
+            val fresh =
+                Room
+                    .inMemoryDatabaseBuilder(context, InterfaceDatabase::class.java)
+                    .addCallback(InterfaceDatabase.Callback(context, { database }, backgroundScope))
+                    .allowMainThreadQueries()
+                    .build()
+            try {
+                val types =
+                    fresh
+                        .interfaceDao()
+                        .getAllInterfaces()
+                        .first()
+                        .map { it.type }
+                assertTrue("AutoInterface" in types)
+                assertFalse("TCPClient" in types)
+            } finally {
+                fresh.close()
+            }
+        }
+
+    @Test
+    fun onboardingReplacementPreservesConcurrentEdits() =
+        runTest {
+            val repository = InterfaceRepository(interfaceDao)
+            val first = InterfaceConfig.TCPClient(name = "First", targetHost = "one.example", targetPort = 4242)
+            val second = first.copy(name = "Second", targetHost = "two.example")
+            val id = repository.insertInterface(first)
+            assertTrue(repository.replaceOnboardingTcp(id, first, second))
+            assertFalse(repository.replaceOnboardingTcp(id, first, second))
+            repository.updateInterface(id, second.copy(targetPort = 12345))
+            assertFalse(repository.replaceOnboardingTcp(id, second, first))
+            val saved = repository.entityToConfig(requireNotNull(interfaceDao.getInterfaceByIdOnce(id)))
+            assertEquals(12345, (saved as InterfaceConfig.TCPClient).targetPort)
+        }
 
     // ========== AndroidBLE Tests ==========
 

@@ -23,6 +23,14 @@ data class OnboardingState(
     val error: UiMessage? = null,
     val blePermissionsGranted: Boolean = false,
     val blePermissionsDenied: Boolean = false,
-    /** Hosts of community TCP servers already attempted during this onboarding run. */
+    val connectionPrompt: ConnectionPrompt? = null,
+    val checkingEndpoint: String? = null,
     val tcpAttemptedHosts: Set<String> = emptySet(),
+)
+
+/** A null endpoint means the service could not apply the configuration. */
+@Immutable
+data class ConnectionPrompt(
+    val endpoint: String?,
+    val alternative: String? = null,
 )

@@ -2259,6 +2259,14 @@
     <string name="onboarding_iface_ble_name">Bluetooth LE</string>
     <string name="onboarding_iface_ble_desc">Connect directly to nearby devices</string>
     <string name="onboarding_iface_ble_secondary">Requires Bluetooth permissions</string>
+    <string name="onboarding_server_choice">Uses your saved server or %1$s. Columba will ask before trying another public server.</string>
+    <string name="onboarding_checking_server">Checking %1$s…</string>
+    <string name="onboarding_apply_warning">Setup needs attention</string>
+    <string name="onboarding_apply_warning_detail">Some settings could not be saved or applied. You can continue to Chats and review your settings later.</string>
+    <string name="onboarding_tcp_unconfirmed">Connection unconfirmed</string>
+    <string name="onboarding_tcp_offer">Columba could not confirm a connection to %1$s. Try the public server %2$s instead? You can also continue to Chats and keep your current server.</string>
+    <string name="onboarding_tcp_continue">Columba could not confirm a connection to %1$s. You can continue to Chats and check the connection later in Manage Interfaces.</string>
+    <string name="onboarding_try_next">Try next server</string>
     <string name="onboarding_iface_tcp_name">Internet (TCP)</string>
     <string name="onboarding_iface_tcp_desc">Connect to the global Reticulum network</string>
     <string name="onboarding_iface_tcp_secondary">Requires internet connection</string>

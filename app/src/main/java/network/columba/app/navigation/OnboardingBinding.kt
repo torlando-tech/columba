@@ -5,19 +5,21 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.flow.receiveAsFlow
 import network.columba.app.BuildConfig
 import network.columba.app.R
 import network.columba.app.Screen
-import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.ui.components.NotificationPrivacyChooser
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceType
 import network.columba.app.ui.screens.onboarding.OnboardingPagerScreen
+import network.columba.app.ui.screens.settings.dialogs.IdentityQrCodeDialog
 import network.columba.app.util.BatteryOptimizationManager
 import network.columba.app.util.getBlePermissions
 import network.columba.app.viewmodel.IdentityUiState
@@ -31,9 +33,7 @@ import network.columba.app.viewmodel.OnboardingViewModel
  * notification-privacy chooser slots, exposing one bundled call.
  */
 @Composable
-internal fun OnboardingBinding(
-    navController: NavHostController,
-) {
+internal fun OnboardingBinding(navController: NavHostController) {
     val onboardingViewModel: OnboardingViewModel = hiltViewModel()
     val identityViewModel: IdentityViewModel = hiltViewModel()
     val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
@@ -52,6 +52,9 @@ internal fun OnboardingBinding(
             navController.navigate("rnode_wizard")
         }
     }
+    LaunchedEffect(onboardingViewModel, navController) {
+        onboardingViewModel.completed.receiveAsFlow().collect { handleOnboardingComplete(it) }
+    }
     val blePermissionsLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions(),
@@ -69,6 +72,9 @@ internal fun OnboardingBinding(
         currentPage = onboardingState.currentPage,
         isLoading = onboardingState.isLoading,
         isSaving = onboardingState.isSaving,
+        checkingEndpoint = onboardingState.checkingEndpoint,
+        connectionPrompt = onboardingState.connectionPrompt,
+        onConnectionChoice = onboardingViewModel::answerConnectionPrompt,
         displayName = onboardingState.displayName,
         selectedInterfaces = onboardingState.selectedInterfaces,
         blePermissionsGranted = onboardingState.blePermissionsGranted,
@@ -91,11 +97,12 @@ internal fun OnboardingBinding(
                 onRetry = identityViewModel::retry,
                 onDismiss = onDismiss,
                 onShareClick = {
-                    val shareText = context.getString(
-                        R.string.onboarding_complete_share_text,
-                        onboardingState.displayName.ifEmpty { anonymousPeer },
-                        qrCodeData,
-                    )
+                    val shareText =
+                        context.getString(
+                            R.string.onboarding_complete_share_text,
+                            onboardingState.displayName.ifEmpty { anonymousPeer },
+                            qrCodeData,
+                        )
                     val sendIntent =
                         Intent().apply {
                             action = Intent.ACTION_SEND
@@ -118,7 +125,7 @@ internal fun OnboardingBinding(
             )
         },
         onSkip = {
-            onboardingViewModel.skipOnboarding { handleOnboardingComplete(false) }
+            onboardingViewModel.skipOnboarding { onboardingViewModel.completed.trySend(false) }
         },
         onCheckInitialBatteryState = {
             onboardingViewModel.checkBatteryOptimizationStatus(context)
@@ -149,7 +156,7 @@ internal fun OnboardingBinding(
         onCrashReportingToggle = onboardingViewModel::setCrashReportingEnabled,
         onStartMessaging = { hasLoRaSelected ->
             onboardingViewModel.completeOnboarding {
-                handleOnboardingComplete(hasLoRaSelected)
+                onboardingViewModel.completed.trySend(hasLoRaSelected)
             }
         },
         onOnboardingComplete = handleOnboardingComplete,

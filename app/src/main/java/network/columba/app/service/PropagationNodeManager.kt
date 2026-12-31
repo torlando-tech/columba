@@ -522,36 +522,51 @@ class PropagationNodeManager
             return settingsRepository.getAutoRetrieveEnabled()
         }
 
-        /** Wait out a busy sync, then start one bounded immediate retrieval for [destinationHash]. */
+        /**
+         * Wait out a busy sync, then start one bounded immediate retrieval for
+         * [destinationHash]. The waiter and the retrieval run on separate jobs: a
+         * relay change cancels the waiter, but a retrieval that already started must
+         * keep running so its finally block always clears _isSyncing.
+         */
         private fun scheduleImmediateCheck(destinationHash: String) {
             pendingImmediateCheckHash = destinationHash
             immediateCheckJob =
                 scope.launch {
-                    val retrievalStarted =
+                    val notBusy =
                         withTimeoutOrNull(syncTimeoutMs + 1_000L) {
-                            var started = false
-                            while (!started) {
-                                if (!_isSyncing.value) {
-                                    started =
-                                        executeSync(
-                                            manual = false,
-                                            onStarted = {
-                                                // Consume only for this relay and only when retrieval starts.
-                                                if (pendingImmediateCheckHash == destinationHash) {
-                                                    lastImmediateCheckHash = destinationHash
-                                                    pendingImmediateCheckHash = null
-                                                }
-                                            },
-                                        )
-                                }
-                                if (!started) {
-                                    delay(500)
-                                }
-                            }
-                            started
+                            _isSyncing.first { !it }
+                            true
                         }
-                    if (retrievalStarted != true && pendingImmediateCheckHash == destinationHash) {
+                    if (notBusy != true) {
+                        // Busy for longer than the bound: abandon the one-shot check.
+                        if (pendingImmediateCheckHash == destinationHash) {
+                            pendingImmediateCheckHash = null
+                        }
+                        return@launch
+                    }
+                    if (pendingImmediateCheckHash != destinationHash) return@launch
+                    if (!settingsRepository.getAutoRetrieveEnabled()) {
+                        // Automatic retrieval was turned off while waiting.
                         pendingImmediateCheckHash = null
+                        return@launch
+                    }
+                    immediateCheckJob = null
+                    scope.launch {
+                        val started =
+                            executeSync(
+                                manual = false,
+                                onStarted = {
+                                    // Consume only for this relay and only when retrieval starts.
+                                    if (pendingImmediateCheckHash == destinationHash) {
+                                        lastImmediateCheckHash = destinationHash
+                                        pendingImmediateCheckHash = null
+                                    }
+                                },
+                            )
+                        if (!started && pendingImmediateCheckHash == destinationHash) {
+                            // Another sync won the race; re-wait instead of dropping the check.
+                            scheduleImmediateCheck(destinationHash)
+                        }
                     }
                 }
         }

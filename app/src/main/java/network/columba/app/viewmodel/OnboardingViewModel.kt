@@ -459,12 +459,15 @@ class OnboardingViewModel
                         .firstOrNull { it.type == "TCPClient" }
                 val currentConfig =
                     tcpEntity?.let { interfaceRepository.entityToConfig(it) } as? InterfaceConfig.TCPClient
-                if (tcpEntity != null && currentConfig != null) {
-                    // Exclude the failed community endpoint from the next choice;
-                    // custom endpoints do not consume the community-attempt budget.
-                    if (TcpCommunityServers.servers.any { it.host == currentConfig.targetHost }) {
-                        recordTcpServerAttempt(currentConfig.targetHost)
-                    }
+                // Only endpoints this onboarding flow manages (community servers) may
+                // rotate. A saved private/custom endpoint must survive any apply
+                // failure — an unrelated startup failure must never send the user's
+                // connection to a public community server.
+                val isCommunityEndpoint =
+                    currentConfig != null &&
+                        TcpCommunityServers.servers.any { it.host == currentConfig.targetHost }
+                if (tcpEntity != null && isCommunityEndpoint && currentConfig != null) {
+                    recordTcpServerAttempt(currentConfig.targetHost)
                     val server = nextCommunityServer()
                     if (server != null) {
                         val rotatedConfig =

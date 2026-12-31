@@ -953,6 +953,37 @@ class OnboardingViewModelTest {
             assertTrue(viewModel.state.value.tcpAttemptedHosts.containsAll(setOf("rns.kin.earth", "rmap.world")))
         }
 
+    @Test
+    fun `completeOnboarding keeps custom TCP endpoint when apply fails`() =
+        runTest {
+            val customTcp =
+                createInterfaceEntity(id = 1, type = "TCPClient", name = "Home relay")
+                    .copy(configJson = """{"target_host":"192.168.1.50","target_port":4242}""")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(customTcp))
+            every { mockInterfaceRepository.entityToConfig(customTcp) } returns
+                InterfaceConfig.TCPClient(
+                    name = "Home relay",
+                    enabled = true,
+                    targetHost = "192.168.1.50",
+                    targetPort = 4242,
+                )
+            coEvery { mockInterfaceRepository.updateInterface(any(), any()) } just Runs
+            coEvery { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) } returns Result.failure(IllegalStateException("startup failed"))
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            viewModel.toggleInterface(OnboardingInterfaceType.TCP)
+            advanceUntilIdle()
+
+            viewModel.completeOnboarding { }
+            advanceUntilIdle()
+
+            // A non-community endpoint is never rotated to a public server.
+            coVerify(exactly = 0) { mockInterfaceRepository.updateInterface(any(), any()) }
+            coVerify(exactly = 1) { mockInterfaceConfigManager.applyInterfaceChanges(any(), any()) }
+            assertTrue(viewModel.state.value.hasCompletedOnboarding)
+        }
+
     // ========== TCP community server fallback (first-message plan §2) ==========
 
     @Test

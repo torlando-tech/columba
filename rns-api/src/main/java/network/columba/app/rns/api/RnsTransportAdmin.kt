@@ -151,7 +151,7 @@ interface RnsTransportAdmin {
      * separate "absent" branch.
      *
      * Unlike [getRNodeRssi] this is `suspend` and performs a live fetch on
-     * every call (the Python backend reads the current value off the live
+     * every call (both backends read the current value off the live
      * RNode interface), not a cached bind-time snapshot.
      */
     suspend fun getRNodeBattery(): Int
@@ -162,8 +162,7 @@ interface RnsTransportAdmin {
      * reconnect transitions and detach/removal). Battery pollers subscribe to
      * this and start/stop without calling [getRNodeBattery] to decide whether
      * to poll; an absent battery reading (-1) while available means "unknown
-     * firmware value", not absent hardware. Kotlin native reports false because
-     * [BackendCapabilities.InterfaceCaps.rnodeBatteryReporting] is UNSUPPORTED.
+     * firmware value", not absent hardware.
      */
     val rnodeAvailableFlow: StateFlow<Boolean>
 

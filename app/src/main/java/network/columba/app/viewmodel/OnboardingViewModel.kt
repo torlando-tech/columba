@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -93,6 +94,7 @@ class OnboardingViewModel
             private const val STATE_ATTEMPTED_HOSTS = "onboarding_tcp_attempted_hosts"
             private const val STATE_CREATED_TCP_ID = "onboarding_created_tcp_id"
             private const val STATE_CREATED_TCP_CONFIG = "onboarding_created_tcp_config"
+            private const val STATE_OFFLINE_TCP_APPLY_PENDING = "onboarding_offline_tcp_apply_pending"
         }
 
         /**
@@ -119,9 +121,12 @@ class OnboardingViewModel
         private val _state = MutableStateFlow(OnboardingState())
         val state: StateFlow<OnboardingState> = _state.asStateFlow()
         internal val presentation = PresentationLifetime()
+        private val statusRefreshRequests = Channel<Unit>(Channel.CONFLATED)
         private var onboardingCreatedTcpId: Long? = savedStateHandle.get<Long>(STATE_CREATED_TCP_ID)
         private var onboardingCreatedTcpConfig: String? =
             savedStateHandle.get<String>(STATE_CREATED_TCP_CONFIG)
+        private var offlineTcpApplyPending: Boolean =
+            savedStateHandle.get<Boolean>(STATE_OFFLINE_TCP_APPLY_PENDING) ?: false
 
         /**
          * True when the active identity's Keystore-wrapped key blob survived a
@@ -284,10 +289,15 @@ class OnboardingViewModel
                 }
             }
             viewModelScope.launch {
+                statusRefreshRequests.receiveAsFlow().collect {
+                    refreshInterfaceStatuses()
+                }
+            }
+            viewModelScope.launch {
                 presentation.repeatWhileVisible {
                     while (isActive) {
                         delay(STATUS_REFRESH_INTERVAL_MS)
-                        if (_state.value.verificationPending) refreshInterfaceStatuses()
+                        if (_state.value.verificationPending) statusRefreshRequests.trySend(Unit)
                     }
                 }
             }
@@ -789,16 +799,24 @@ class OnboardingViewModel
                 interfaceRepository.allInterfaceEntities
                     .first()
                     .filter { it.type == "TCPClient" && it.enabled }
-            if (enabledTcp.isEmpty()) return
+            if (enabledTcp.isEmpty() && !offlineTcpApplyPending) return
+            // A read-only shared client can still exit offline without changing its interfaces.
+            if (_state.value.interfacesReadOnly && !offlineTcpApplyPending) return
             if (!interfacesWritable) {
                 error("Cannot disable TCP without confirmed interface write access")
             }
+            if (enabledTcp.isNotEmpty()) {
+                // Keep the apply pending across failures and recreation. The rows may already be
+                // disabled when the service restart fails, so the next attempt must not skip it.
+                setOfflineTcpApplyPending(true)
+                enabledTcp.forEach { interfaceRepository.toggleInterfaceEnabled(it.id, false) }
+            }
             // Apply the persisted disablement to the live backend as well as the database.
-            enabledTcp.forEach { interfaceRepository.toggleInterfaceEnabled(it.id, false) }
             val applied = interfaceConfigManager.applyForOnboarding()
             if (applied.isFailure) {
                 error("Failed to apply offline interface changes: ${applied.exceptionOrNull()}")
             }
+            setOfflineTcpApplyPending(false)
         }
 
         private suspend fun persistPrivacyChoices() {
@@ -907,6 +925,12 @@ class OnboardingViewModel
         private val interfacesWritable: Boolean
             get() = _state.value.sharedInstanceOwnershipResolved && !_state.value.interfacesReadOnly
 
+        private fun setOfflineTcpApplyPending(pending: Boolean) {
+            if (offlineTcpApplyPending == pending) return
+            offlineTcpApplyPending = pending
+            savedStateHandle[STATE_OFFLINE_TCP_APPLY_PENDING] = pending
+        }
+
         fun answerConnectionPrompt(tryNext: Boolean) {
             choices.answer(tryNext)
         }
@@ -916,12 +940,13 @@ class OnboardingViewModel
             setup: InterfaceSetup,
             hasWarnings: Boolean,
         ): Boolean {
-            if (!interfacesWritable) return true
+            if (!interfacesWritable) return false
             var tcp = setup.tcp
             repeat(MAX_TCP_SERVER_ATTEMPTS) {
                 val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
                 _state.value = _state.value.copy(checkingEndpoint = endpoint)
                 val applied = interfaceConfigManager.applyForOnboarding()
+                if (applied.isSuccess) setOfflineTcpApplyPending(false)
                 if (applied.isFailure || hasWarnings) {
                     // A restart or snapshot failure says nothing about the remote endpoint.
                     choices.ask(ConnectionPrompt(null))

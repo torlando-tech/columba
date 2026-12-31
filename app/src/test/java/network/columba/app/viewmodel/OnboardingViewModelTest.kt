@@ -1349,6 +1349,103 @@ class OnboardingViewModelTest {
         }
 
     @Test
+    fun `complete onboarding while ownership is unresolved leaves a retry`() =
+        runTest {
+            val ownershipRelease = CompletableDeferred<Unit>()
+            coEvery { transportAdmin.isSharedInstanceAvailable() } coAnswers {
+                ownershipRelease.await()
+                true
+            }
+            val vm = createViewModel()
+            runCurrent()
+            var completions = 0
+
+            try {
+                vm.completeOnboarding { completions++ }
+                runCurrent()
+
+                assertFalse(vm.state.value.isSaving)
+                assertFalse(vm.state.value.hasCompletedOnboarding)
+                assertFalse(vm.state.value.verification.configured)
+                assertEquals(0, completions)
+                coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
+                coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+            } finally {
+                ownershipRelease.complete(Unit)
+                runCurrent()
+            }
+        }
+
+    @Test
+    fun `offline finish leaves read only interfaces untouched`() =
+        runTest {
+            coEvery { transportAdmin.isSharedInstanceAvailable() } returns true
+            coEvery { transportAdmin.isHostingSharedInstance() } returns false
+            val saved = createInterfaceEntity(42, "TCPClient", "Home relay")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(saved))
+            val vm = createViewModel()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.interfacesReadOnly)
+            var completions = 0
+
+            vm.finishOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(1, completions)
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+            coVerify(exactly = 0) { mockInterfaceRepository.toggleInterfaceEnabled(any(), any()) }
+            coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
+        }
+
+    @Test
+    fun `offline finish retries a failed live apply`() =
+        runTest {
+            val saved = createInterfaceEntity(42, "TCPClient", "Home relay")
+            val entities = MutableStateFlow(listOf(saved))
+            every { mockInterfaceRepository.allInterfaceEntities } returns entities
+            coEvery { mockInterfaceRepository.toggleInterfaceEnabled(42, false) } answers {
+                entities.value =
+                    entities.value.map { entity ->
+                        if (entity.id == 42L) entity.copy(enabled = false) else entity
+                    }
+            }
+            coEvery { mockSettingsRepository.hasCompletedOnboardingFlow } returns MutableStateFlow(true)
+            savedStateHandle =
+                androidx.lifecycle.SavedStateHandle().apply {
+                    set("onboarding_verification_pending", true)
+                    set("onboarding_verification_configured", true)
+                }
+            var applyCalls = 0
+            coEvery { mockInterfaceConfigManager.applyForOnboarding() } answers {
+                applyCalls++
+                if (applyCalls == 1) {
+                    Result.failure(IllegalStateException("apply failed"))
+                } else {
+                    Result.success(Unit)
+                }
+            }
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.editConnections()
+            vm.toggleInterface(OnboardingInterfaceType.TCP)
+            var completions = 0
+
+            vm.finishOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(1, applyCalls)
+            assertEquals(0, completions)
+            assertFalse(vm.state.value.isSaving)
+
+            vm.finishOnboarding { completions++ }
+            advanceUntilIdle()
+
+            assertEquals(2, applyCalls)
+            assertEquals(1, completions)
+            coVerify(exactly = 1) { mockInterfaceRepository.toggleInterfaceEnabled(42, false) }
+        }
+
+    @Test
     fun `rnode hardware availability is observed`() =
         runTest {
             val vm = createViewModel()

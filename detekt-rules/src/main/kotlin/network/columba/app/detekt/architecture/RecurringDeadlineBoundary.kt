@@ -55,15 +55,7 @@ internal object RecurringDeadlineBoundary {
     private val waits = setOf("delay", "withTimeout", "withTimeoutOrNull")
     private val timeoutWaits = setOf("withTimeout", "withTimeoutOrNull")
     private val guaranteedSuspendCalls =
-        setOf(
-            "awaitCancellation",
-            "collect",
-            "collectLatest",
-            "awaitChangeAfter",
-            "suspendCancellableCoroutine",
-            // Live IPC can remain pending until the timeout cancels it.
-            "getInterfaceStats",
-        )
+        setOf("awaitCancellation", "collect", "collectLatest", "awaitChangeAfter", "suspendCancellableCoroutine")
     private val positiveSelectors = setOf("minutes", "inWholeMilliseconds", "millis", "toMillis")
     private val approvedPath =
         Regex("^domain/src/[^/]+/kotlin/network/columba/app/domain/scheduling/.*\\.kt$")

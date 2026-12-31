@@ -29,7 +29,6 @@ import network.columba.app.data.db.dao.PeerActivityDao
 import network.columba.app.data.db.dao.PeerIconDao
 import network.columba.app.data.db.dao.PeerIdentityDao
 import network.columba.app.data.db.dao.PreferredPropagationNodeDao
-import network.columba.app.data.db.dao.RelayHealthDao
 import network.columba.app.data.db.dao.ReceivedLocationDao
 import network.columba.app.data.db.dao.RmspServerDao
 import network.columba.app.data.db.dao.ThreadDao
@@ -165,9 +164,6 @@ object DatabaseModule {
     @Provides
     fun providePreferredPropagationNodeDao(database: ColumbaDatabase): PreferredPropagationNodeDao =
         database.preferredPropagationNodeDao()
-
-    @Provides
-    fun provideRelayHealthDao(database: ColumbaDatabase): RelayHealthDao = database.relayHealthDao()
 
     @Provides
     fun provideCustomThemeDao(database: ColumbaDatabase): CustomThemeDao = database.customThemeDao()

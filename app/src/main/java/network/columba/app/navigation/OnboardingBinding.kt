@@ -37,6 +37,7 @@ internal fun OnboardingBinding(navController: NavHostController) {
     val onboardingViewModel: OnboardingViewModel = hiltViewModel()
     val identityViewModel: IdentityViewModel = hiltViewModel()
     val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
+    onboardingViewModel.presentation.Bind()
     val identityUiState by identityViewModel.uiState.collectAsStateWithLifecycle()
     val readyIdentity = identityUiState as? IdentityUiState.Ready
     val identityHash = readyIdentity?.identityHash
@@ -79,7 +80,16 @@ internal fun OnboardingBinding(navController: NavHostController) {
         interfacesReadOnly = onboardingState.interfacesReadOnly,
         verification = onboardingState.verification,
         onConfigureRNode = { navController.navigate("rnode_wizard?fromOnboarding=true") },
-        onConfigureTcp = { navController.navigate("tcp_client_wizard?fromOnboarding=true") },
+        onConfigureTcp = {
+            val interfaceId = onboardingState.tcpInterfaceId
+            val route =
+                if (interfaceId == null) {
+                    "tcp_client_wizard?fromOnboarding=true"
+                } else {
+                    "tcp_client_wizard?interfaceId=$interfaceId&fromOnboarding=true"
+                }
+            navController.navigate(route)
+        },
         onRetryVerification = onboardingViewModel::retryConnectionVerification,
         onEditConnections = onboardingViewModel::editConnections,
         onAnnounce = onboardingViewModel::announceNow,

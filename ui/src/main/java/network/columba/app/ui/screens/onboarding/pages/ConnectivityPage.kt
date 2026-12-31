@@ -203,7 +203,7 @@ fun ConnectivityPage(
 
             Button(
                 onClick = onContinue,
-                enabled = controlsEnabled,
+                enabled = !isSaving,
                 modifier =
                     Modifier
                         .weight(1f)

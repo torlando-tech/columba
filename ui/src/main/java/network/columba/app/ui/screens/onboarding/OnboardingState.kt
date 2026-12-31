@@ -27,6 +27,7 @@ data class OnboardingState(
     val checkingEndpoint: String? = null,
     val tcpAttemptedHosts: Set<String> = emptySet(),
     val tcpEndpoint: String? = null,
+    val tcpInterfaceId: Long? = null,
     val verificationPending: Boolean = false,
     val interfacesReadOnly: Boolean = false,
     val verification: OnboardingVerificationStatus = OnboardingVerificationStatus(),

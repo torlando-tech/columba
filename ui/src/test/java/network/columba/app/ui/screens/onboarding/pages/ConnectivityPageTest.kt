@@ -2,6 +2,7 @@ package network.columba.app.ui.screens.onboarding.pages
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -846,6 +847,24 @@ class ConnectivityPageTest {
         assertEquals(OnboardingInterfaceType.BLE, toggledInterfaces[1])
         assertEquals(OnboardingInterfaceType.TCP, toggledInterfaces[2])
         assertEquals(OnboardingInterfaceType.RNODE, toggledInterfaces[3])
+    }
+
+    @Test
+    fun readOnly_sharedClient_canContinueWithoutEditingConnections() {
+        composeTestRule.setContent {
+            ConnectivityPage(
+                selectedInterfaces = setOf(OnboardingInterfaceType.TCP),
+                onInterfaceToggle = {},
+                blePermissionsGranted = false,
+                blePermissionsDenied = false,
+                onBack = {},
+                onContinue = {},
+                interfacesReadOnly = true,
+            )
+        }
+
+        composeTestRule.onNodeWithText("Continue").performScrollTo().assertIsEnabled()
+        composeTestRule.onNodeWithText("Edit server or private network").assertDoesNotExist()
     }
 
     @Test

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import network.columba.app.R
@@ -38,6 +39,7 @@ import network.columba.app.rns.api.model.NetworkStatus
 import network.columba.app.rns.api.model.PropagationState
 import network.columba.app.rns.api.model.toJsonString
 import network.columba.app.service.InterfaceConfigManager
+import network.columba.app.service.PropagationFailureReason
 import network.columba.app.ui.screens.onboarding.ConnectionPrompt
 import network.columba.app.ui.screens.onboarding.OnboardingConnectionStatus
 import network.columba.app.ui.screens.onboarding.OnboardingInterfaceStatus
@@ -79,6 +81,7 @@ class OnboardingViewModel
             /** Bounded set of distinct community servers tried before giving up. */
             const val MAX_TCP_SERVER_ATTEMPTS = 3
 
+            private const val STATUS_REFRESH_INTERVAL_MS = 5_000L
             private const val STATE_PAGE = "onboarding_page"
             private const val STATE_NAME = "onboarding_display_name"
             private const val STATE_INTERFACES = "onboarding_selected_interfaces"
@@ -111,6 +114,7 @@ class OnboardingViewModel
 
         private val _state = MutableStateFlow(OnboardingState())
         val state: StateFlow<OnboardingState> = _state.asStateFlow()
+        internal val presentation = PresentationLifetime()
         private var onboardingCreatedTcpId: Long? = savedStateHandle.get<Long>(STATE_CREATED_TCP_ID)
         private var onboardingCreatedTcpConfig: String? =
             savedStateHandle.get<String>(STATE_CREATED_TCP_CONFIG)
@@ -204,13 +208,17 @@ class OnboardingViewModel
                         _state.value.copy(
                             verification = _state.value.verification.copy(serviceReady = status == NetworkStatus.READY),
                         )
+                    if (status == NetworkStatus.READY && _state.value.verificationPending) {
+                        refreshInterfaceStatuses()
+                    }
                 }
             }
             viewModelScope.launch {
                 onboardingValueOrNull { rnsLxmf.propagationStateFlow }?.collect { propagation ->
                     val retrieval =
                         when {
-                            propagation.stateName.contains("fail", ignoreCase = true) ->
+                            PropagationFailureReason.isUnreachable(propagation) ||
+                                propagation.stateName.contains("fail", ignoreCase = true) ->
                                 OnboardingRetrievalStatus.UNAVAILABLE
                             propagation.state == PropagationState.STATE_COMPLETE ->
                                 OnboardingRetrievalStatus.VERIFIED
@@ -234,6 +242,14 @@ class OnboardingViewModel
             viewModelScope.launch {
                 onboardingValueOrNull { transportAdmin.interfaceStatusChanged }?.collect {
                     refreshInterfaceStatuses()
+                }
+            }
+            viewModelScope.launch {
+                presentation.repeatWhileVisible {
+                    while (isActive) {
+                        delay(STATUS_REFRESH_INTERVAL_MS)
+                        if (_state.value.verificationPending) refreshInterfaceStatuses()
+                    }
                 }
             }
             viewModelScope.launch {
@@ -369,13 +385,12 @@ class OnboardingViewModel
                                 } else {
                                     setOf(OnboardingInterfaceType.AUTO)
                                 }
+                        val tcpEntity = entities.firstOrNull { it.type == "TCPClient" }
                         val tcp =
-                            entities
-                                .firstOrNull { it.type == "TCPClient" }
-                                ?.let { entity ->
-                                    onboardingValueOrNull { interfaceRepository.entityToConfig(entity) }
-                                        as? InterfaceConfig.TCPClient
-                                }
+                            tcpEntity?.let { entity ->
+                                onboardingValueOrNull { interfaceRepository.entityToConfig(entity) }
+                                    as? InterfaceConfig.TCPClient
+                            }
                         val proposedEndpoint =
                             tcp?.let { "${it.targetHost}:${it.targetPort}" }
                                 ?: _state.value.tcpEndpoint
@@ -389,6 +404,7 @@ class OnboardingViewModel
                                 displayName = savedStateHandle.get<String>(STATE_NAME) ?: _state.value.displayName,
                                 selectedInterfaces = selected,
                                 tcpEndpoint = proposedEndpoint,
+                                tcpInterfaceId = tcpEntity?.id,
                                 isSaving = false,
                                 connectionPrompt = null,
                                 checkingEndpoint = null,
@@ -466,6 +482,8 @@ class OnboardingViewModel
 
         /** Return to connection choices without losing the saved verification attempt. */
         fun editConnections() {
+            if (_state.value.isSaving) return
+            submitted = false
             updateProgress {
                 it.copy(
                     verification = it.verification.copy(configured = false, warning = null),
@@ -476,6 +494,8 @@ class OnboardingViewModel
 
         /** Retry an interrupted or unconfirmed setup explicitly; never on recreation. */
         fun retryConnectionVerification() {
+            if (_state.value.isSaving) return
+            submitted = false
             updateProgress {
                 it.copy(
                     verification = it.verification.copy(configured = false, warning = null),
@@ -511,6 +531,8 @@ class OnboardingViewModel
             viewModelScope.launch {
                 try {
                     if (!_state.value.hasCompletedOnboarding) {
+                        persistDisplayName()
+                        persistPrivacyChoices()
                         settingsRepository.markOnboardingCompleted()
                     }
                     updateProgress {
@@ -660,18 +682,20 @@ class OnboardingViewModel
         fun refreshInterfaceChoices() {
             viewModelScope.launch {
                 try {
-                    val tcp =
+                    val tcpEntity =
                         interfaceRepository
                             .allInterfaceEntities
                             .first()
                             .firstOrNull { it.type == "TCPClient" }
-                            ?.let { entity ->
-                                onboardingValueOrNull { interfaceRepository.entityToConfig(entity) }
-                                    as? InterfaceConfig.TCPClient
-                            }
+                    val tcp =
+                        tcpEntity?.let { entity ->
+                            onboardingValueOrNull { interfaceRepository.entityToConfig(entity) }
+                                as? InterfaceConfig.TCPClient
+                        }
                     _state.value =
                         _state.value.copy(
                             tcpEndpoint = tcp?.let { "${it.targetHost}:${it.targetPort}" },
+                            tcpInterfaceId = tcpEntity?.id,
                         )
                     refreshInterfaceStatuses()
                 } catch (cancelled: CancellationException) {
@@ -680,6 +704,41 @@ class OnboardingViewModel
                     Log.w(TAG, "Could not refresh interface choices", e)
                 }
             }
+        }
+
+        private suspend fun persistDisplayName(): Boolean {
+            var hasWarnings = false
+            val nameToSave =
+                _state.value.displayName.trim().ifEmpty {
+                    DEFAULT_DISPLAY_NAME
+                }
+            val activeIdentity = identityRepository.getActiveIdentitySync()
+            if (activeIdentity != null) {
+                identityRepository
+                    .updateDisplayName(activeIdentity.identityHash, nameToSave)
+                    .onSuccess {
+                        Log.d(TAG, "Display name set to: $nameToSave")
+                    }.onFailure { error ->
+                        Log.e(TAG, "Failed to update display name", error)
+                        hasWarnings = true
+                    }
+            } else {
+                Log.w(TAG, "No active identity found - display name will be set when identity is created")
+            }
+            return hasWarnings
+        }
+
+        private suspend fun persistPrivacyChoices() {
+            // Skip the write when the stored level never loaded: the default in state
+            // would silently re-enable message previews the user had turned off.
+            if (privacyLevelLoaded) {
+                notificationHelper.setMessagePrivacyLevel(_state.value.notificationPrivacyLevel)
+            }
+            val crashReportingEnabled = _state.value.crashReportingEnabled
+            crashReportManager.updateCrashReportingConsent(crashReportingEnabled) { granted ->
+                settingsRepository.setCrashReportingConsent(granted)
+            }
+            settingsRepository.markCrashReportingPromptSeen()
         }
 
         /**
@@ -704,50 +763,13 @@ class OnboardingViewModel
             }
             viewModelScope.launch {
                 try {
-                    var hasWarnings = false
-
-                    val nameToSave =
-                        _state.value.displayName.trim().ifEmpty {
-                            DEFAULT_DISPLAY_NAME
-                        }
-
-                    // Update display name in database
-                    val activeIdentity = identityRepository.getActiveIdentitySync()
-                    if (activeIdentity != null) {
-                        identityRepository
-                            .updateDisplayName(activeIdentity.identityHash, nameToSave)
-                            .onSuccess {
-                                Log.d(TAG, "Display name set to: $nameToSave")
-                            }.onFailure { error ->
-                                Log.e(TAG, "Failed to update display name", error)
-                                hasWarnings = true
-                            }
-                    } else {
-                        Log.w(TAG, "No active identity found - display name will be set when identity is created")
-                    }
+                    var hasWarnings = persistDisplayName()
 
                     // Create selected interfaces
                     val setup = createSelectedInterfaces()
                     if (!setup.success) hasWarnings = true
 
-                    // Persist the message privacy choice. If onboarding is being re-run and
-                    // the level got stricter, drop message notifications already in the
-                    // shade — they were built with the previous level. Skip the write when the
-                    // stored level never loaded: the default in state would silently re-enable
-                    // message previews the user had turned off.
-                    if (privacyLevelLoaded) {
-                        notificationHelper.setMessagePrivacyLevel(_state.value.notificationPrivacyLevel)
-                    }
-
-                    // Persist the crash-reporting opt-in choice. Writes the DataStore source
-                    // of truth + the synchronous startup mirror, and activates reporting
-                    // immediately (no restart). Mark the one-time update prompt seen since
-                    // the user has now made an explicit choice during onboarding.
-                    val crashReportingEnabled = _state.value.crashReportingEnabled
-                    crashReportManager.updateCrashReportingConsent(crashReportingEnabled) { granted ->
-                        settingsRepository.setCrashReportingConsent(granted)
-                    }
-                    settingsRepository.markCrashReportingPromptSeen()
+                    persistPrivacyChoices()
 
                     applyOnboardingInterfaceChanges(setup, hasWarnings)
                     refreshInterfaceStatuses()
@@ -916,6 +938,7 @@ class OnboardingViewModel
                             createdTcpId = id
                             onboardingCreatedTcpId = id
                             onboardingCreatedTcpConfig = config.toJsonString()
+                            _state.value = _state.value.copy(tcpInterfaceId = id)
                             recordTcpServerAttempt(config.targetHost)
                         }
                     }

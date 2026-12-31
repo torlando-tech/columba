@@ -34,6 +34,7 @@ internal class PeerSearchScreenHarness(
                         PeerSearchScreen(
                             uiState = uiState,
                             strings = PEER_SEARCH_MESSAGE_STRINGS,
+                            messageActions = MessageSearchActions({}, {}, {}),
                             onBackClick = { },
                             onQueryChange = { },
                             onPeerSelected = { },
@@ -85,6 +86,7 @@ internal class PeerSearchScreenHarness(
                         PeerSearchScreen(
                             uiState = uiState,
                             strings = PEER_SEARCH_MESSAGE_STRINGS,
+                            messageActions = MessageSearchActions({}, {}, {}),
                             onBackClick = { },
                             onQueryChange = { },
                             onPeerSelected = { peerSelections += it },
@@ -122,7 +124,7 @@ internal val PEER_SEARCH_MESSAGE_STRINGS =
     PeerSearchStrings(
         title = R.string.new_message_title,
         fieldPlaceholder = R.string.new_message_field_placeholder,
-        fieldHint = R.string.peer_search_field_hint,
+        fieldHint = R.string.new_message_address_hint,
         matchesLabel = R.string.new_message_announces_matches,
         noMatchesTitle = R.string.new_message_no_announces,
         badgeIdentity = R.string.new_message_badge_identity,

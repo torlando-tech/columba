@@ -36,6 +36,7 @@ sealed interface PeerSearchQueryState {
     data class HashNotFound(
         val hash: String,
         val networkSearched: Boolean,
+        val timedOut: Boolean = false,
     ) : PeerSearchQueryState
 
     /** Bounded network path request in flight. */
@@ -49,6 +50,7 @@ sealed interface PeerSearchQueryState {
     data class NetworkRequestFailed(
         val hash: String,
         val message: String?,
+        val timedOut: Boolean = false,
     ) : PeerSearchQueryState
 }
 

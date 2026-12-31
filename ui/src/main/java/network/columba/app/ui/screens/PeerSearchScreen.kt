@@ -9,24 +9,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -34,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +75,7 @@ fun PeerSearchScreen(
     onScanQrClick: (() -> Unit)? = null,
     onMatchSelected: ((Announce) -> Unit)? = null,
     onCallAnyway: (() -> Unit)? = null,
+    messageActions: MessageSearchActions? = null,
     recentsSlot: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -152,6 +159,7 @@ fun PeerSearchScreen(
             // Recents sit below the field and vanish once the query is non-empty,
             // so typing reveals results without the redial list competing.
             if (uiState.query.isEmpty()) {
+                messageActions?.let { MessageEntryActions(it, onScanQrClick) }
                 recentsSlot()
             }
 
@@ -161,13 +169,19 @@ fun PeerSearchScreen(
                 is PeerSearchQueryState.NameMatches -> {
                     if (state.announces.isEmpty()) {
                         SearchNoResultsState(
-                            titleRes = strings.noMatchesTitle,
+                            titleRes =
+                                if (messageActions != null && looksLikeAddress(uiState.query)) {
+                                    R.string.new_message_invalid_address
+                                } else {
+                                    strings.noMatchesTitle
+                                },
                             query = uiState.query,
                             onClearSearch = { onQueryChange("") },
                             modifier = Modifier.weight(1f),
                             footer = {
                                 PeerSearchReachabilityHelp(
                                     connectedInterfaces = uiState.connectedInterfaces,
+                                    onConnections = messageActions?.onConnections,
                                     strings = strings,
                                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
                                 )
@@ -183,7 +197,13 @@ fun PeerSearchScreen(
                             state.announces.forEach { announce ->
                                 PeerSearchPreviewRow(
                                     announce = announce,
-                                    onClick = { onMatchSelected?.invoke(announce) ?: onPeerSelected(announce) },
+                                    onClick = {
+                                        when {
+                                            onMatchSelected != null -> onMatchSelected(announce)
+                                            messageActions != null -> onQueryChange(announce.destinationHash)
+                                            else -> onPeerSelected(announce)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -197,6 +217,7 @@ fun PeerSearchScreen(
                         identityHash = state.identityHash,
                         lxmfAnnounce = state.lxmfAnnounce,
                         strings = strings,
+                        confirmAddress = messageActions != null,
                         onPrimaryAction = { onPeerSelected(state.announce) },
                     )
                 }
@@ -214,7 +235,7 @@ fun PeerSearchScreen(
                             Text(stringResource(strings.notFoundTitle))
                             if (state.networkSearched) {
                                 Text(
-                                    text = stringResource(strings.notFoundAfterNetwork),
+                                    text = stringResource(if (state.timedOut) R.string.new_message_timeout else strings.notFoundAfterNetwork),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -223,7 +244,7 @@ fun PeerSearchScreen(
                                 onClick = { onSearchNetwork(state.hash) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(stringResource(strings.searchNetwork))
+                                Text(stringResource(if (messageActions != null && state.networkSearched) strings.tryAgain else strings.searchNetwork))
                             }
                             val callAnywayLabel = strings.callAnyway
                             if (onCallAnyway != null && callAnywayLabel != null) {
@@ -239,6 +260,7 @@ fun PeerSearchScreen(
                     PeerSearchReachabilityHelp(
                         connectedInterfaces = uiState.connectedInterfaces,
                         strings = strings,
+                        onConnections = messageActions?.onConnections,
                     )
                 }
 
@@ -262,7 +284,7 @@ fun PeerSearchScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(stringResource(strings.networkFailedTitle))
+                            Text(stringResource(if (state.timedOut) R.string.new_message_timeout else strings.networkFailedTitle))
                             state.message?.let {
                                 Text(
                                     text = it,
@@ -281,6 +303,7 @@ fun PeerSearchScreen(
                     PeerSearchReachabilityHelp(
                         connectedInterfaces = uiState.connectedInterfaces,
                         strings = strings,
+                        onConnections = messageActions?.onConnections,
                     )
                 }
             }
@@ -375,6 +398,7 @@ private fun announceSubtitle(
 @Composable
 private fun PeerSearchReachabilityHelp(
     connectedInterfaces: List<PeerSearchConnectedInterface>?,
+    onConnections: (() -> Unit)? = null,
     strings: PeerSearchStrings,
     modifier: Modifier = Modifier,
 ) {
@@ -401,6 +425,9 @@ private fun PeerSearchReachabilityHelp(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (onConnections != null) {
+            TextButton(onClick = onConnections) { Text(stringResource(R.string.new_message_check_connections)) }
+        }
     }
 }
 
@@ -411,6 +438,7 @@ private fun PeerSearchResolvedCard(
     identityHash: String?,
     lxmfAnnounce: Announce?,
     strings: PeerSearchStrings,
+    confirmAddress: Boolean,
     onPrimaryAction: () -> Unit,
 ) {
     val isIdentity = kind == PeerSearchHashKind.IDENTITY_HASH
@@ -477,6 +505,12 @@ private fun PeerSearchResolvedCard(
                     )
                 }
             }
+            if (confirmAddress) {
+                Text(stringResource(R.string.new_message_verify_address), style = MaterialTheme.typography.bodyMedium)
+                SelectionContainer {
+                    Text(announce.destinationHash, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                }
+            }
             Button(onClick = onPrimaryAction, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(strings.primaryAction))
             }
@@ -501,5 +535,41 @@ private fun resolvedPeerName(
         stringResource(fallbackFormat, excerpt.uppercase(Locale.ROOT))
     } else {
         excerpt
+    }
+}
+
+private fun looksLikeAddress(query: String): Boolean {
+    val compact = query.trim().replace(" ", "")
+    return compact.length >= 16 && compact.count { it.digitToIntOrNull(16) != null } >= compact.length - 2
+}
+
+@Composable
+private fun MessageEntryActions(
+    actions: MessageSearchActions,
+    onScan: (() -> Unit)?,
+) {
+    Text(stringResource(R.string.new_message_ways), style = MaterialTheme.typography.labelLarge)
+    Surface(shape = MaterialTheme.shapes.large, tonalElevation = 2.dp) {
+        Column {
+            if (onScan != null) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.first_chat_scan_qr)) },
+                    leadingContent = { Icon(Icons.Default.QrCode2, null) },
+                    modifier = Modifier.clickable(onClick = onScan),
+                )
+            }
+            actions.onShare?.let { share ->
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.first_chat_share_address)) },
+                    leadingContent = { Icon(Icons.Default.Share, null) },
+                    modifier = Modifier.clickable(onClick = share),
+                )
+            }
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.contacts_tab_my_contacts_title)) },
+                leadingContent = { Icon(Icons.Default.Contacts, null) },
+                modifier = Modifier.clickable(onClick = actions.onContacts),
+            )
+        }
     }
 }

@@ -37,13 +37,13 @@ class PeerSearchScreenSemanticsTest {
 
     @Test
     fun idle_matchesSemanticsSnapshot() {
-        render(PeerSearchUiState())
+        render(PeerSearchUiState(), messageActions = MessageSearchActions({}, {}, {}))
         val tree = tree()
         assertTreeHasContent(
             tree,
             resText(R.string.new_message_title),
             resText(R.string.new_message_field_placeholder),
-            resText(R.string.peer_search_field_hint),
+            resText(R.string.new_message_address_hint),
         )
         assertTreeLacksContent(
             tree,
@@ -79,7 +79,7 @@ class PeerSearchScreenSemanticsTest {
         )
         assertTreeLacksContent(
             tree,
-            resText(R.string.peer_search_field_hint),
+            resText(R.string.new_message_address_hint),
             resText(R.string.new_message_start_conversation),
             resText(R.string.new_message_no_announces),
             resText(R.string.new_message_reachability_help),
@@ -113,7 +113,7 @@ class PeerSearchScreenSemanticsTest {
         assertTreeLacksContent(
             tree,
             ANNOUNCE.peerName,
-            resText(R.string.peer_search_field_hint),
+            resText(R.string.new_message_address_hint),
             resText(R.string.new_message_start_conversation),
             resText(R.string.new_message_connected_interfaces_unavailable),
             resText(R.string.new_message_no_connected_interfaces),
@@ -169,6 +169,7 @@ class PeerSearchScreenSemanticsTest {
                 query = ANNOUNCE.destinationHash,
                 queryState = PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, ANNOUNCE),
             ),
+            messageActions = MessageSearchActions({}, {}, {}),
         )
         val tree = tree()
         assertTreeHasContent(
@@ -540,11 +541,12 @@ class PeerSearchScreenSemanticsTest {
         )
     }
 
-    private fun render(uiState: PeerSearchUiState) {
+    private fun render(uiState: PeerSearchUiState, messageActions: MessageSearchActions? = null) {
         composeRule.setContent {
             MaterialTheme {
                 PeerSearchScreen(
                     uiState = uiState,
+                    messageActions = messageActions,
                     strings = PEER_SEARCH_MESSAGE_STRINGS,
                     onBackClick = { },
                     onQueryChange = { },

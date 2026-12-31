@@ -6,10 +6,12 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import network.columba.app.data.repository.Announce
@@ -139,7 +141,7 @@ class PeerSearchScreenTest {
     fun idle_showsFieldAndHintWithoutRows() {
         renderAndRecord(PeerSearchUiState())
         composeRule.onNodeWithText(resText(R.string.new_message_field_placeholder)).assertIsDisplayed()
-        composeRule.onNodeWithText(resText(R.string.peer_search_field_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(resText(R.string.new_message_address_hint)).assertIsDisplayed()
         composeRule.onNodeWithText(firstPeer.peerName).assertDoesNotExist()
     }
 
@@ -256,12 +258,68 @@ class PeerSearchScreenTest {
         composeRule.onNodeWithText(resText(R.string.new_message_reachability_help)).assertDoesNotExist()
     }
 
-    private fun renderAndRecord(uiState: PeerSearchUiState): MutableList<Callback> {
+    @Test
+    fun idleMessageShortcutsAreAvailableOffline() {
+        var shared = 0
+        var contacts = 0
+        val actions = MessageSearchActions({ contacts++ }, {}, { shared++ })
+        val calls = renderAndRecord(PeerSearchUiState(), actions)
+        composeRule.onNodeWithText(resText(R.string.first_chat_scan_qr)).performScrollTo().performClick()
+        composeRule.onNodeWithText(resText(R.string.first_chat_share_address)).performScrollTo().performClick()
+        composeRule.onNodeWithText(resText(R.string.contacts_tab_my_contacts_title)).performScrollTo().performClick()
+        assertCalls(listOf(Callback.ScanQr), calls)
+        assertTrue(shared == 1 && contacts == 1)
+    }
+
+    @Test
+    fun messageNameMatchRequestsConfirmationBeforeNavigation() {
+        val state = PeerSearchUiState("peer", PeerSearchQueryState.NameMatches(listOf(firstPeer)))
+        val calls = renderAndRecord(state, MessageSearchActions({}, {}, null))
+        composeRule.onNodeWithText(firstPeer.peerName).performClick()
+        assertCalls(listOf(Callback.QueryChanged(firstPeer.destinationHash)), calls)
+    }
+
+    @Test
+    fun resolvedMessageShowsFullAddressBeforeStartingConversation() {
+        val state = PeerSearchUiState(firstPeer.destinationHash, PeerSearchQueryState.HashResolved(PeerSearchHashKind.DESTINATION_HASH, firstPeer))
+        val calls = renderAndRecord(state, MessageSearchActions({}, {}, null))
+        composeRule.onNode(hasText(firstPeer.destinationHash) and !hasSetTextAction()).performScrollTo().assertIsDisplayed()
+        assertTrue(calls.isEmpty())
+        composeRule.onNodeWithText(resText(R.string.new_message_start_conversation)).performScrollTo().performClick()
+        assertCalls(listOf(Callback.PeerSelected(firstPeer)), calls)
+    }
+
+    @Test
+    fun malformedAddressOffersCorrectionWithoutNetworkLookup() {
+        val state = PeerSearchUiState("a".repeat(31), PeerSearchQueryState.NameMatches(emptyList()))
+        val calls = renderAndRecord(state, MessageSearchActions({}, {}, null))
+        composeRule.onNodeWithText(resText(R.string.new_message_invalid_address)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_search_network)).assertDoesNotExist()
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun timeoutKeepsAddressForExplicitRetryAndConnectionCheck() {
+        var checks = 0
+        val state = PeerSearchUiState(UNKNOWN_HASH, PeerSearchQueryState.HashNotFound(UNKNOWN_HASH, true, timedOut = true))
+        val calls = renderAndRecord(state, MessageSearchActions({}, { checks++ }, null))
+        composeRule.onNodeWithText(resText(R.string.new_message_timeout)).assertExists()
+        composeRule.onNodeWithText(resText(R.string.new_message_check_connections)).performScrollTo().performClick()
+        composeRule.onNodeWithText(resText(R.string.new_message_try_again)).performScrollTo().performClick()
+        assertTrue(checks == 1)
+        assertCalls(listOf(Callback.NetworkSearch(UNKNOWN_HASH)), calls)
+    }
+
+    private fun renderAndRecord(
+        uiState: PeerSearchUiState,
+        actions: MessageSearchActions? = null,
+    ): MutableList<Callback> {
         val calls = mutableListOf<Callback>()
         composeRule.setContent {
             MaterialTheme {
                 PeerSearchScreen(
                     uiState = uiState,
+                    messageActions = actions,
                     strings = PEER_SEARCH_MESSAGE_STRINGS,
                     onBackClick = { calls += Callback.Back },
                     onQueryChange = { calls += Callback.QueryChanged(it) },

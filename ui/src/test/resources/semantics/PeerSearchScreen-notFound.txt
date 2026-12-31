@@ -31,7 +31,7 @@ Node
     |  | IsContainer = 'true'
     |  | Shape = 'RoundedCornerShape(topStart = CornerSize(size = 16.0.dp), topEnd = CornerSize(size = 16.0.dp), bottomEnd = CornerSize(size = 16.0.dp), bottomStart = CornerSize(size = 16.0.dp))'
     |  |  |-Node
-    |  |  | Text = '[No announce found for this hash]'
+    |  |  | Text = '[No match yet]'
     |  |  | Actions = [ClearTextSubstitution, GetTextLayoutResult, SetTextSubstitution, ShowTextSubstitution]
     |  |  |-Node
     |  |    Focused = 'false'

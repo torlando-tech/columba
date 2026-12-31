@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
@@ -26,8 +27,10 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import network.columba.app.data.db.entity.LocalIdentityEntity
 import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
+import network.columba.app.data.repository.IdentityRepository
 import network.columba.app.rns.api.RnsCore
 import network.columba.app.rns.api.RnsTransportAdmin
 import network.columba.app.util.LxstDestination
@@ -52,6 +55,7 @@ class NewMessageViewModelTest {
     private val interfaceStatusSnapshotFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val interfaceStatusChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
+    private val active = MutableStateFlow<LocalIdentityEntity?>(null)
     private val identityHash = "ab".repeat(16)
     private val destinationHash = "cd".repeat(16)
 
@@ -65,7 +69,9 @@ class NewMessageViewModelTest {
         every { transportAdmin.interfaceStatusSnapshotFlow } returns interfaceStatusSnapshotFlow.asSharedFlow()
         every { transportAdmin.interfaceStatusChanged } returns interfaceStatusChanged.asSharedFlow()
         coEvery { transportAdmin.getInterfaceStatusSnapshot() } returns emptyList()
-        viewModel = NewMessageViewModel(announceRepository, rnsCore, transportAdmin)
+        val identities = mockk<IdentityRepository>()
+        every { identities.activeIdentity } returns active
+        viewModel = NewMessageViewModel(announceRepository, rnsCore, transportAdmin, identities)
     }
 
     @After
@@ -91,6 +97,32 @@ class NewMessageViewModelTest {
     )
 
     private fun deliveryDestination(identityHashHex: String): String = LxstDestination.deliveryDestinationHashFromNormalizedIdentity(identityHashHex)
+
+    @Test
+    fun `switching saved identity clears pending lookup and replaces the offline share address`() =
+        runTest {
+            val first = LocalIdentityEntity(identityHash, "One", destinationHash, "", createdTimestamp = 1, lastUsedTimestamp = 1, isActive = true)
+            active.value = first
+            runCurrent()
+            assertEquals(destinationHash, viewModel.address.value)
+            coEvery { announceRepository.findAnnounceByDestinationHashAndAspect(destinationHash, "lxmf.delivery") } returns null
+            coEvery { announceRepository.findAnnounceByIdentityHash(destinationHash, "lxmf.delivery") } returns null
+            coEvery { rnsCore.requestPath(any()) } coAnswers { awaitCancellation() }
+            every { announceRepository.getAnnounceFlowByAspect(any(), "lxmf.delivery") } returns emptyFlow<Announce>()
+            viewModel.onQueryChange(destinationHash)
+            advanceUntilIdle()
+            viewModel.searchNetwork(destinationHash)
+            runCurrent()
+            assertEquals(PeerSearchQueryState.NetworkRequesting, viewModel.uiState.value.queryState)
+
+            active.value = first.copy(identityHash = "12".repeat(16), destinationHash = "34".repeat(16))
+            advanceUntilIdle()
+            assertEquals("34".repeat(16), viewModel.address.value)
+            assertEquals(PeerSearchUiState(), viewModel.uiState.value)
+            active.value = null
+            advanceUntilIdle()
+            assertNull(viewModel.address.value)
+        }
 
     @Test
     fun `queryBelowMinimum_staysIdle`() =
@@ -255,7 +287,7 @@ class NewMessageViewModelTest {
             runCurrent()
 
             assertEquals(
-                PeerSearchQueryState.NetworkRequestFailed(destinationHash, null),
+                PeerSearchQueryState.NetworkRequestFailed(destinationHash, null, timedOut = true),
                 viewModel.uiState.value.queryState,
             )
             assertNull(viewModel.uiState.value.connectedInterfaces)
@@ -721,7 +753,7 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.NetworkRequestFailed(destinationHash, null),
+                PeerSearchQueryState.NetworkRequestFailed(destinationHash, null, timedOut = true),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -777,7 +809,7 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = true),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = true, timedOut = true),
                 viewModel.uiState.value.queryState,
             )
         }
@@ -802,7 +834,7 @@ class NewMessageViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = true),
+                PeerSearchQueryState.HashNotFound(destinationHash, networkSearched = true, timedOut = true),
                 viewModel.uiState.value.queryState,
             )
         }

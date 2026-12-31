@@ -79,8 +79,12 @@ internal fun OnboardingBinding(navController: NavHostController) {
         tcpEndpoint = onboardingState.tcpEndpoint,
         interfacesReadOnly = onboardingState.interfacesReadOnly,
         verification = onboardingState.verification,
-        onConfigureRNode = { navController.navigate("rnode_wizard?fromOnboarding=true") },
+        onConfigureRNode = {
+            onboardingViewModel.editConnections()
+            navController.navigate("rnode_wizard?fromOnboarding=true")
+        },
         onConfigureTcp = {
+            onboardingViewModel.editConnections()
             val interfaceId = onboardingState.tcpInterfaceId
             val route =
                 if (interfaceId == null) {

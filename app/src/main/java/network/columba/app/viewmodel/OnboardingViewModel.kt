@@ -86,6 +86,9 @@ class OnboardingViewModel
             private const val STATE_NAME = "onboarding_display_name"
             private const val STATE_INTERFACES = "onboarding_selected_interfaces"
             private const val STATE_PENDING = "onboarding_verification_pending"
+            private const val STATE_CONFIGURED = "onboarding_verification_configured"
+            private const val STATE_NOTIFICATION_PRIVACY = "onboarding_notification_privacy"
+            private const val STATE_CRASH_REPORTING = "onboarding_crash_reporting"
             private const val STATE_ATTEMPTED_HOSTS = "onboarding_tcp_attempted_hosts"
             private const val STATE_CREATED_TCP_ID = "onboarding_created_tcp_id"
             private const val STATE_CREATED_TCP_CONFIG = "onboarding_created_tcp_config"
@@ -165,15 +168,31 @@ class OnboardingViewModel
                 ?.mapNotNull { onboardingValueOrNull { OnboardingInterfaceType.valueOf(it) } }
                 ?.toSet()
                 ?.let { _state.value = _state.value.copy(selectedInterfaces = it) }
+            val savedPrivacy = savedNotificationPrivacy()
             _state.value =
                 _state.value.copy(
                     currentPage = savedStateHandle.get<Int>(STATE_PAGE) ?: _state.value.currentPage,
                     displayName = savedStateHandle.get<String>(STATE_NAME) ?: _state.value.displayName,
+                    notificationPrivacyLevel = savedPrivacy ?: _state.value.notificationPrivacyLevel,
+                    crashReportingEnabled =
+                        savedStateHandle.get<Boolean>(STATE_CRASH_REPORTING)
+                            ?: _state.value.crashReportingEnabled,
                     verificationPending = savedStateHandle.get<Boolean>(STATE_PENDING) ?: false,
+                    verification =
+                        _state.value.verification.copy(
+                            configured = savedStateHandle.get<Boolean>(STATE_CONFIGURED) ?: false,
+                        ),
                     tcpAttemptedHosts =
                         savedStateHandle.get<List<String>>(STATE_ATTEMPTED_HOSTS).orEmpty().toSet(),
                 )
         }
+
+        private fun savedNotificationPrivacy(): NotificationPrivacyLevel? =
+            savedStateHandle.get<String>(STATE_NOTIFICATION_PRIVACY)
+                ?.let { onboardingValueOrNull { NotificationPrivacyLevel.valueOf(it) } }
+
+        private fun savedVerificationConfigured(): Boolean? =
+            savedStateHandle.get<Boolean>(STATE_CONFIGURED)
 
         private fun persistProgress() {
             val state = _state.value
@@ -181,6 +200,7 @@ class OnboardingViewModel
             savedStateHandle[STATE_NAME] = state.displayName
             savedStateHandle[STATE_INTERFACES] = state.selectedInterfaces.map { it.name }
             savedStateHandle[STATE_PENDING] = state.verificationPending
+            savedStateHandle[STATE_CONFIGURED] = state.verification.configured
             savedStateHandle[STATE_ATTEMPTED_HOSTS] = state.tcpAttemptedHosts.toList()
             savedStateHandle[STATE_CREATED_TCP_ID] = onboardingCreatedTcpId
             savedStateHandle[STATE_CREATED_TCP_CONFIG] = onboardingCreatedTcpConfig
@@ -228,6 +248,24 @@ class OnboardingViewModel
                         }
                     _state.value =
                         _state.value.copy(verification = _state.value.verification.copy(retrieval = retrieval))
+                }
+            }
+            viewModelScope.launch {
+                onboardingValueOrNull { transportAdmin.rnodeAvailableFlow }?.collect { available ->
+                    _state.value =
+                        _state.value.copy(
+                            verification =
+                                _state.value.verification.copy(
+                                    interfaces =
+                                        _state.value.verification.interfaces.map { interfaceStatus ->
+                                            if (interfaceStatus.type == OnboardingInterfaceType.RNODE) {
+                                                interfaceStatus.copy(hardwareAttached = available)
+                                            } else {
+                                                interfaceStatus
+                                            }
+                                        },
+                                ),
+                        )
                 }
             }
             viewModelScope.launch {
@@ -359,10 +397,10 @@ class OnboardingViewModel
             viewModelScope.launch {
                 try {
                     val hasCompleted = settingsRepository.hasCompletedOnboardingFlow.first()
-                    // Load the persisted level so re-running onboarding starts from the
-                    // user's current choice instead of silently resetting it.
+                    // Prefer an explicit saved choice over the repository default after recreation.
                     val privacyLevel = settingsRepository.notificationPrivacyLevelFlow.first()
                     val pending = _state.value.verificationPending
+                    val savedPrivacy = savedNotificationPrivacy()
                     if (!hasCompleted || pending) {
                         val entities = interfaceRepository.allInterfaceEntities.first()
                         val savedSelection = savedStateHandle.get<List<String>>(STATE_INTERFACES)
@@ -410,7 +448,7 @@ class OnboardingViewModel
                                 checkingEndpoint = null,
                                 verification =
                                     _state.value.verification.copy(
-                                        configured = pending && hasCompleted,
+                                        configured = pending && (savedVerificationConfigured() ?: hasCompleted),
                                         warning =
                                             if (pending && !hasCompleted) {
                                                 UiMessage.Text(network.columba.app.ui.R.string.onboarding_setup_interrupted)
@@ -424,9 +462,9 @@ class OnboardingViewModel
                         _state.value.copy(
                             isLoading = false,
                             hasCompletedOnboarding = hasCompleted,
-                            notificationPrivacyLevel = privacyLevel,
+                            notificationPrivacyLevel = savedPrivacy ?: privacyLevel,
                         )
-                    privacyLevelLoaded = true
+                    privacyLevelLoaded = savedPrivacy != null || privacyLevelLoaded
                     persistProgress()
                     Log.d(TAG, "Onboarding status checked: hasCompleted=$hasCompleted, privacyLevel=${privacyLevel.name}")
                 } catch (e: Exception) {
@@ -455,6 +493,7 @@ class OnboardingViewModel
          * completes (see [completeOnboarding]).
          */
         fun setCrashReportingEnabled(enabled: Boolean) {
+            savedStateHandle[STATE_CRASH_REPORTING] = enabled
             _state.value = _state.value.copy(crashReportingEnabled = enabled)
         }
 
@@ -463,6 +502,7 @@ class OnboardingViewModel
          * (see [completeOnboarding]).
          */
         fun setNotificationPrivacyLevel(level: NotificationPrivacyLevel) {
+            savedStateHandle[STATE_NOTIFICATION_PRIVACY] = level.name
             _state.value = _state.value.copy(notificationPrivacyLevel = level)
             privacyLevelLoaded = true
         }
@@ -477,7 +517,13 @@ class OnboardingViewModel
             } else {
                 currentSelection.add(interfaceType)
             }
-            updateProgress { it.copy(selectedInterfaces = currentSelection) }
+            updateProgress {
+                it.copy(
+                    selectedInterfaces = currentSelection,
+                    connectionPrompt = null,
+                    verification = it.verification.copy(configured = false, warning = null),
+                )
+            }
         }
 
         /** Return to connection choices without losing the saved verification attempt. */
@@ -486,6 +532,7 @@ class OnboardingViewModel
             submitted = false
             updateProgress {
                 it.copy(
+                    verificationPending = true,
                     verification = it.verification.copy(configured = false, warning = null),
                     connectionPrompt = null,
                 )
@@ -530,9 +577,10 @@ class OnboardingViewModel
             updateProgress { it.copy(isSaving = true) }
             viewModelScope.launch {
                 try {
+                    persistDisplayName()
+                    persistPrivacyChoices()
+                    disableUnselectedTcpInterfaces()
                     if (!_state.value.hasCompletedOnboarding) {
-                        persistDisplayName()
-                        persistPrivacyChoices()
                         settingsRepository.markOnboardingCompleted()
                     }
                     updateProgress {
@@ -728,6 +776,18 @@ class OnboardingViewModel
             return hasWarnings
         }
 
+        private suspend fun disableUnselectedTcpInterfaces() {
+            if (_state.value.interfacesReadOnly ||
+                OnboardingInterfaceType.TCP in _state.value.selectedInterfaces
+            ) return
+            // Offline continuation must not leave an explicitly unchecked server enabled.
+            // This is a local consent fix; do not restart the service or query its stats.
+            interfaceRepository.allInterfaceEntities
+                .first()
+                .filter { it.type == "TCPClient" && it.enabled }
+                .forEach { interfaceRepository.toggleInterfaceEnabled(it.id, false) }
+        }
+
         private suspend fun persistPrivacyChoices() {
             // Skip the write when the stored level never loaded: the default in state
             // would silently re-enable message previews the user had turned off.
@@ -771,7 +831,21 @@ class OnboardingViewModel
 
                     persistPrivacyChoices()
 
-                    applyOnboardingInterfaceChanges(setup, hasWarnings)
+                    if (!applyOnboardingInterfaceChanges(setup, hasWarnings)) {
+                        updateProgress {
+                            it.copy(
+                                isSaving = false,
+                                checkingEndpoint = null,
+                                verificationPending = true,
+                                verification =
+                                    it.verification.copy(
+                                        configured = false,
+                                        warning = UiMessage.Text(network.columba.app.ui.R.string.onboarding_setup_interrupted),
+                                    ),
+                            )
+                        }
+                        return@launch
+                    }
                     refreshInterfaceStatuses()
                     settingsRepository.markOnboardingCompleted()
                     submitted = true
@@ -825,8 +899,8 @@ class OnboardingViewModel
         private suspend fun applyOnboardingInterfaceChanges(
             setup: InterfaceSetup,
             hasWarnings: Boolean,
-        ) {
-            if (_state.value.interfacesReadOnly) return
+        ): Boolean {
+            if (_state.value.interfacesReadOnly) return true
             var tcp = setup.tcp
             repeat(MAX_TCP_SERVER_ATTEMPTS) {
                 val endpoint = tcp?.let { config -> "${config.targetHost}:${config.targetPort}" }
@@ -835,11 +909,12 @@ class OnboardingViewModel
                 if (applied.isFailure || hasWarnings) {
                     // A restart or snapshot failure says nothing about the remote endpoint.
                     choices.ask(ConnectionPrompt(null))
-                    return
+                    return false
                 }
-                val current = tcp ?: return
-                tcp = nextTcpAttempt(current, setup.createdTcpId) ?: return
+                val current = tcp ?: return true
+                tcp = nextTcpAttempt(current, setup.createdTcpId) ?: return true
             }
+            return true
         }
 
         private suspend fun nextTcpAttempt(
@@ -968,6 +1043,7 @@ class OnboardingViewModel
             updateProgress { it.copy(isSaving = true, verificationPending = false) }
             viewModelScope.launch {
                 try {
+                    val readOnly = _state.value.interfacesReadOnly
                     // Set default display name
                     val activeIdentity = identityRepository.getActiveIdentitySync()
                     if (activeIdentity != null) {
@@ -980,17 +1056,19 @@ class OnboardingViewModel
                             }
                     }
 
-                    // Create only AutoInterface for skip (safe default)
-                    val existingInterfaces = interfaceRepository.allInterfaces.first()
-                    val hasAutoInterface = existingInterfaces.any { it is InterfaceConfig.AutoInterface }
-                    if (!hasAutoInterface) {
-                        interfaceRepository.insertInterface(
-                            InterfaceConfig.AutoInterface(
-                                name = "Local WiFi",
-                                enabled = true,
-                            ),
-                        )
-                        Log.d(TAG, "Created default AutoInterface for skip")
+                    // Create only AutoInterface for skip (safe default), unless another app owns it.
+                    if (!readOnly) {
+                        val existingInterfaces = interfaceRepository.allInterfaces.first()
+                        val hasAutoInterface = existingInterfaces.any { it is InterfaceConfig.AutoInterface }
+                        if (!hasAutoInterface) {
+                            interfaceRepository.insertInterface(
+                                InterfaceConfig.AutoInterface(
+                                    name = "Local WiFi",
+                                    enabled = true,
+                                ),
+                            )
+                            Log.d(TAG, "Created default AutoInterface for skip")
+                        }
                     }
 
                     // Persist the message privacy choice. Skip is a reachable exit from the
@@ -1018,18 +1096,20 @@ class OnboardingViewModel
 
                     // Apply interface changes in background (service restart takes 8-12 seconds)
                     // User sees "Loading conversations..." while this completes
-                    Log.d(TAG, "Applying interface changes in background...")
-                    interfaceConfigManager
-                        .applyInterfaceChanges()
-                        .onSuccess {
-                            Log.d(TAG, "Service restarted with default settings")
-                        }.onFailure { error ->
-                            Log.w(
-                                TAG,
-                                "Failed to restart service (settings saved but may need manual restart)",
-                                error,
-                            )
-                        }
+                    if (!readOnly) {
+                        Log.d(TAG, "Applying interface changes in background...")
+                        interfaceConfigManager
+                            .applyInterfaceChanges()
+                            .onSuccess {
+                                Log.d(TAG, "Service restarted with default settings")
+                            }.onFailure { error ->
+                                Log.w(
+                                    TAG,
+                                    "Failed to restart service (settings saved but may need manual restart)",
+                                    error,
+                                )
+                            }
+                    }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error skipping onboarding", e)
                     _state.value =

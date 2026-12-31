@@ -65,6 +65,7 @@ class OnboardingViewModelTest {
     private lateinit var mockRnsLxmf: network.columba.app.rns.api.RnsLxmf
     private lateinit var savedStateHandle: androidx.lifecycle.SavedStateHandle
     private lateinit var propagationFlow: MutableStateFlow<PropagationState>
+    private lateinit var rnodeAvailableFlow: MutableStateFlow<Boolean>
     private val testDispatcher = StandardTestDispatcher()
 
     @Before
@@ -81,11 +82,13 @@ class OnboardingViewModelTest {
         mockRnsLxmf = mockk()
         savedStateHandle = androidx.lifecycle.SavedStateHandle()
         propagationFlow = MutableStateFlow(PropagationState.IDLE)
+        rnodeAvailableFlow = MutableStateFlow(false)
         every { mockRnsCore.networkStatus } returns
             MutableStateFlow(network.columba.app.rns.api.model.NetworkStatus.READY)
         every { mockRnsCore.observeAnnounces() } returns emptyFlow()
         every { mockRnsLxmf.propagationStateFlow } returns propagationFlow
         every { transportAdmin.interfaceStatusChanged } returns MutableSharedFlow()
+        every { transportAdmin.rnodeAvailableFlow } returns rnodeAvailableFlow
         every { transportAdmin.getBleConnectionDetails() } returns "[]"
         coEvery { transportAdmin.isSharedInstanceAvailable() } returns false
         coEvery { transportAdmin.isHostingSharedInstance() } returns false
@@ -1042,7 +1045,10 @@ class OnboardingViewModelTest {
             advanceUntilIdle()
             coVerify(exactly = 1) { mockInterfaceConfigManager.applyForOnboarding() }
             coVerify(exactly = 0) { mockInterfaceRepository.replaceOnboardingTcp(any(), any(), any()) }
-            assertTrue(vm.state.value.hasCompletedOnboarding)
+            assertFalse(vm.state.value.hasCompletedOnboarding)
+            assertFalse(vm.state.value.isSaving)
+            assertFalse(vm.state.value.verification.configured)
+            coVerify(exactly = 0) { transportAdmin.getInterfaceStats(any()) }
         }
 
     @Test
@@ -1232,6 +1238,92 @@ class OnboardingViewModelTest {
 
             assertEquals(1, completions)
             assertFalse(vm.state.value.verificationPending)
+        }
+
+    @Test
+    fun `offline finish disables unselected saved TCP without applying`() =
+        runTest {
+            val saved = createInterfaceEntity(42, "TCPClient", "Home relay")
+            every { mockInterfaceRepository.allInterfaceEntities } returns MutableStateFlow(listOf(saved))
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            vm.finishOnboarding { }
+            advanceUntilIdle()
+
+            coVerify { mockInterfaceRepository.toggleInterfaceEnabled(42, false) }
+            coVerify(exactly = 0) { mockInterfaceConfigManager.applyForOnboarding() }
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+        }
+
+    @Test
+    fun `recreation restores privacy and crash reporting choices`() =
+        runTest {
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.setNotificationPrivacyLevel(NotificationPrivacyLevel.NONE)
+            vm.setCrashReportingEnabled(true)
+
+            coEvery { mockSettingsRepository.notificationPrivacyLevelFlow } returns MutableStateFlow(NotificationPrivacyLevel.FULL)
+            val recreated = createViewModel()
+            advanceUntilIdle()
+
+            assertEquals(NotificationPrivacyLevel.NONE, recreated.state.value.notificationPrivacyLevel)
+            assertTrue(recreated.state.value.crashReportingEnabled)
+        }
+
+    @Test
+    fun `edited connections remain unconfigured after recreation`() =
+        runTest {
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.completeOnboarding { }
+            advanceUntilIdle()
+            vm.editConnections()
+
+            coEvery { mockSettingsRepository.hasCompletedOnboardingFlow } returns MutableStateFlow(true)
+            val recreated = createViewModel()
+            advanceUntilIdle()
+
+            assertFalse(recreated.state.value.verification.configured)
+        }
+
+    @Test
+    fun `skip respects shared instance read only mode`() =
+        runTest {
+            coEvery { transportAdmin.isSharedInstanceAvailable() } returns true
+            coEvery { transportAdmin.isHostingSharedInstance() } returns false
+            every { mockInterfaceRepository.allInterfaces } returns MutableStateFlow(emptyList())
+            val vm = createViewModel()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.interfacesReadOnly)
+
+            vm.skipOnboarding { }
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { mockInterfaceRepository.insertInterface(any()) }
+            coVerify(exactly = 0) { mockInterfaceConfigManager.applyInterfaceChanges() }
+            assertTrue(vm.state.value.hasCompletedOnboarding)
+        }
+
+    @Test
+    fun `rnode hardware availability is observed`() =
+        runTest {
+            val vm = createViewModel()
+            advanceUntilIdle()
+            vm.toggleInterface(OnboardingInterfaceType.RNODE)
+            vm.completeOnboarding { }
+            advanceUntilIdle()
+
+            rnodeAvailableFlow.value = true
+            advanceUntilIdle()
+
+            assertEquals(
+                true,
+                vm.state.value.verification.interfaces
+                    .single { it.type == OnboardingInterfaceType.RNODE }
+                    .hardwareAttached,
+            )
         }
 
     @Test

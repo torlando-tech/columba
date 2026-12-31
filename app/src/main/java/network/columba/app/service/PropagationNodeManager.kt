@@ -4,11 +4,13 @@ import android.util.Log
 import network.columba.app.R
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.PreferredPropagationNodeEntity
+import network.columba.app.data.repository.Announce
 import network.columba.app.data.repository.AnnounceRepository
 import network.columba.app.data.repository.ContactRepository
 import network.columba.app.data.repository.PreferredPropagationNodeRepository
 import network.columba.app.di.ApplicationScope
 import network.columba.app.di.DefaultDispatcher
+import network.columba.app.repository.AutomaticRelayHealth
 import network.columba.app.repository.SettingsRepository
 import network.columba.app.rns.api.model.NetworkStatus
 import network.columba.app.rns.api.model.NetworkRestriction
@@ -26,11 +28,21 @@ import network.columba.app.telemetry.MemoryDiagnosticCounter
 import network.columba.app.telemetry.MemoryDiagnostics
 import network.columba.app.util.HexUtils.toHexString
 import network.columba.app.domain.util.HexCodec
+import network.columba.app.domain.scheduling.ExpiryDeadlineWorker
+import network.columba.app.domain.scheduling.ExpiryScheduleState
+import network.columba.app.domain.scheduling.WakeupGate
+import network.columba.app.domain.scheduling.WALL_CLOCK_RECHECK_BOUND_MS
 import network.columba.app.viewmodel.UiMessage
 import network.columba.app.viewmodel.toUiMessage
 import java.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -172,13 +185,8 @@ class PropagationNodeManager
         private val _isSyncing = MutableStateFlow(false)
         val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
-        private val syncFinalized =
-            java.util.concurrent.atomic
-                .AtomicBoolean(false)
-
-        // Kept so a new sync can cancel a still-delaying poll loop from the previous sync
-        // before it wakes up and starts observing the new sync's flags.
-        private var activePollJob: kotlinx.coroutines.Job? = null
+        private val routerMutex = Mutex()
+        @Volatile private var retrievalJob: Job? = null
 
         private val _lastSyncTimestamp = MutableStateFlow<Long?>(null)
         val lastSyncTimestamp: StateFlow<Long?> = _lastSyncTimestamp.asStateFlow()
@@ -191,10 +199,6 @@ class PropagationNodeManager
         private val _syncProgress = MutableStateFlow<SyncProgress>(SyncProgress.Idle)
         val syncProgress: StateFlow<SyncProgress> = _syncProgress.asStateFlow()
 
-        // Track whether current sync was manually triggered (for toast display)
-        private var _isManualSync = false
-
-        // Timeout for sync operation (5 minutes for large transfers)
         private val syncTimeoutMs = 5 * 60 * 1000L
 
         /**
@@ -208,7 +212,6 @@ class PropagationNodeManager
 
         private var syncJob: Job? = null
         private var settingsObserverJob: Job? = null
-        private var propagationStateObserverJob: Job? = null
 
         private var relayObserverJob: Job? = null
 
@@ -231,16 +234,6 @@ class PropagationNodeManager
         // startup one-shot already ran and the periodic auto-select only fires when
         // currentRelay is null, so without this the removed node would stay selected.
         private var preferredListActive = false
-
-        /**
-         * The destination hash of the relay that *started* the in-flight sync, captured at
-         * [executeSync] start. The sync's failure/success terminals must record/clear that
-         * relay's state, not whatever [currentRelay] happens to be when the terminal fires:
-         * the recheck timer (or a transport flip) can switch the active relay mid-sync, in
-         * which case keying off [currentRelay] would attribute B's failure to A. Null when no
-         * sync is in flight.
-         */
-        private var activeSyncRelayHash: String? = null
 
         /**
          * The operations to re-drive automatically once the writer fails over to a *different*
@@ -332,21 +325,20 @@ class PropagationNodeManager
                     observeRelayChanges()
                 }
 
-            // Observe settings changes to restart sync with new interval
-            settingsObserverJob =
-                scope.launch {
-                    settingsRepository.retrievalIntervalSecondsFlow.collect { _ ->
-                        // Restart periodic sync when interval changes
-                        Log.d(TAG, "Restarting periodic sync with new settings")
-                        startPeriodicSync()
+            // Restart the timer on re-enable and on a new ready service, not only on interval changes.
+            settingsObserverJob = scope.launch {
+                combine(
+                    settingsRepository.retrievalIntervalSecondsFlow,
+                    settingsRepository.autoRetrieveEnabledFlow,
+                    rnsCore.networkStatus,
+                ) { interval, enabled, status -> interval to (enabled && status is NetworkStatus.READY) }
+                    .distinctUntilChanged()
+                    .collect { (interval, ready) ->
+                        syncJob?.cancel()
+                        if (rnsCore.networkStatus.value !is NetworkStatus.READY) retrievalJob?.cancel()
+                        if (ready) startPeriodicSync(interval)
                     }
-                }
-
-            // Observe propagation state changes for real-time sync progress
-            propagationStateObserverJob =
-                scope.launch {
-                    observePropagationStateChanges()
-                }
+            }
 
             // Observe preferred-node list + transport, resolving the active relay (Ticket 03).
             // Active only when the list is non-empty; empty list leaves legacy auto in charge.
@@ -354,9 +346,6 @@ class PropagationNodeManager
                 scope.launch {
                     observePreferredNodes()
                 }
-
-            // Start periodic sync with propagation node
-            startPeriodicSync()
 
             // One-shot auto-select on startup (legacy path). Skipped when the preferred list
             // is non-empty — the writer above owns relay selection in ordered mode, so this
@@ -382,7 +371,7 @@ class PropagationNodeManager
                 .map { it?.destinationHash }
                 .distinctUntilChanged()
                 .collect { destinationHash ->
-                    syncRelayToPython(destinationHash)
+                    if (!syncRelayToPython(destinationHash)) return@collect
                     // Once the new relay is active in the Python layer, re-drive the operation
                     // that failed against the previous (now-unreachable) relay, if there is
                     // one pending. No-op when the relay did not change away from the failed
@@ -396,18 +385,15 @@ class PropagationNodeManager
          * Python may not be initialized when PropagationNodeManager starts early,
          * so we retry with backoff until successful.
          */
-        private suspend fun syncRelayToPython(destinationHash: String?) {
+        private suspend fun syncRelayToPython(destinationHash: String?): Boolean {
             val maxRetries = 10
             val baseDelayMs = 500L
 
             for (attempt in 1..maxRetries) {
-                val result =
-                    if (destinationHash != null) {
-                        val destHashBytes = HexCodec.decodeChunkedPadded(destinationHash)
-                        rnsLxmf.setOutboundPropagationNode(destHashBytes)
-                    } else {
-                        rnsLxmf.setOutboundPropagationNode(null)
-                    }
+                val result = routerMutex.withLock {
+                    if (currentRelayHashFromDb() != destinationHash) return false
+                    rnsLxmf.setOutboundPropagationNode(destinationHash?.let { HexCodec.decodeChunkedPadded(it) })
+                }
 
                 if (result.isSuccess) {
                     if (destinationHash != null) {
@@ -415,7 +401,7 @@ class PropagationNodeManager
                     } else {
                         Log.i(TAG, "Python layer cleared - no relay configured")
                     }
-                    return
+                    return true
                 }
 
                 val error = result.exceptionOrNull()?.message ?: "Unknown error"
@@ -427,196 +413,7 @@ class PropagationNodeManager
                     Log.e(TAG, "Failed to sync relay to Python after $maxRetries attempts: $error")
                 }
             }
-        }
-
-        /**
-         * Observe propagation state changes from the LXMF seam.
-         * Updates syncProgress flow for UI and handles completion/error states.
-         */
-        private suspend fun observePropagationStateChanges() {
-            rnsLxmf.propagationStateFlow.collect { state ->
-                Log.d(TAG, "Propagation state update: ${state.stateName} (${state.state})")
-
-                when (state.state) {
-                    PropagationState.STATE_IDLE -> {
-                        if (_isSyncing.value) {
-                            // LXMF returned to IDLE during active sync — sync completed
-                            // (possibly with 0 messages, or COMPLETE was missed by heartbeat)
-                            Log.d(TAG, "IDLE observed while syncing — treating as completion")
-                            handleSyncComplete(state.messagesReceived)
-                        } else {
-                            _syncProgress.value = SyncProgress.Idle
-                        }
-                    }
-                    PropagationState.STATE_PATH_REQUESTED,
-                    PropagationState.STATE_LINK_ESTABLISHING,
-                    PropagationState.STATE_LINK_ESTABLISHED,
-                    PropagationState.STATE_REQUEST_SENT,
-                    -> {
-                        _syncProgress.value = SyncProgress.InProgress(state.stateName, state.progress)
-                    }
-                    PropagationState.STATE_RECEIVING -> {
-                        _syncProgress.value = SyncProgress.InProgress("Downloading", state.progress)
-                    }
-                    PropagationState.STATE_COMPLETE -> {
-                        handleSyncComplete(state.messagesReceived)
-                    }
-                    else -> {
-                        // Error states (0xf0 - 0xf4)
-                        if (state.state >= 0xf0) {
-                            handleSyncError(state)
-                        }
-                    }
-                }
-            }
-        }
-
-        /**
-         * Poll LXMRouter propagation state until it reaches a terminal state.
-         * Used on the native path where propagationStateFlow doesn't emit.
-         */
-        private suspend fun pollForSyncCompletion(timeoutJob: kotlinx.coroutines.Job) {
-            val pollInterval = 500L
-            // Poll for the full sync timeout rather than a hardcoded 60s. The previous 120-poll
-            // cap left up to syncTimeoutMs - 60s of dead time where _isSyncing stayed true and
-            // _syncProgress was frozen at the last InProgress snapshot, so the user saw a stuck
-            // spinner for minutes before the watchdog fired.
-            val maxPolls = (syncTimeoutMs / pollInterval).toInt().coerceAtLeast(1)
-            for (i in 0 until maxPolls) {
-                kotlinx.coroutines.delay(pollInterval)
-                if (!_isSyncing.value) return
-
-                val state = rnsLxmf.getPropagationState().getOrNull()
-                if (state != null) {
-                    _syncProgress.value = SyncProgress.InProgress(state.stateName, state.progress)
-                    if (handlePollResult(state, timeoutJob)) return
-                }
-            }
-        }
-
-        private suspend fun handlePollResult(
-            state: network.columba.app.rns.api.model.PropagationState,
-            timeoutJob: kotlinx.coroutines.Job,
-        ): Boolean =
-            when {
-                state.stateName == "complete" || state.stateName == "idle" -> {
-                    timeoutJob.cancel()
-                    handleSyncComplete(state.messagesReceived)
-                    true
-                }
-                state.stateName in listOf("failed", "no_link", "no_path") -> {
-                    if (!syncFinalized.compareAndSet(false, true)) return true
-                    timeoutJob.cancel()
-                    _isSyncing.value = false
-                    _syncProgress.value = SyncProgress.Idle
-                    // Record *why* the relay was unreachable so the writer fails over to the
-                    // next in the list (no-op when the relay is not a preferred node), and
-                    // retry this sync on the new relay automatically.
-                    recordSyncFailureAndScheduleRetry(state)
-                    if (_isManualSync) {
-                        _manualSyncResult.emit(
-                            SyncResult.Error(
-                                UiMessage.Text(
-                                    R.string.propagation_sync_failed_state,
-                                    listOf(state.stateName),
-                                ),
-                            ),
-                        )
-                        _isManualSync = false
-                    }
-                    true
-                }
-                else -> false
-            }
-
-        /**
-         * Handle successful sync completion.
-         */
-        private suspend fun handleSyncComplete(messagesReceived: Int) {
-            if (!syncFinalized.compareAndSet(false, true)) return
-            // Capture the relay that started this sync *before* we open the sync gate below
-            // (_isSyncing = false). Once the gate is open a concurrent executeSync may start and
-            // overwrite the shared activeSyncRelayHash var, and the saveLastSyncTimestamp write
-            // suspends in the meantime — so the recovery clear must key off this local, not the
-            // live var, or it could clear a different relay's recorded failure.
-            val activeHash = activeSyncRelayHash
-            if (_isSyncing.value) {
-                Log.d(TAG, "Sync complete: $messagesReceived messages received (manual=$_isManualSync)")
-                _isSyncing.value = false
-
-                // Only show Complete if messages were actually downloaded
-                // Otherwise go straight to Idle (no "Download complete" for empty syncs)
-                if (messagesReceived > 0) {
-                    _syncProgress.value = SyncProgress.Complete
-
-                    // Delayed reset to Idle - gives Room time to propagate DB changes
-                    // so pending file notification doesn't flash "Tap to fetch" before disappearing
-                    scope.launch {
-                        delay(2000)
-                        if (_syncProgress.value == SyncProgress.Complete) {
-                            _syncProgress.value = SyncProgress.Idle
-                        }
-                    }
-                } else {
-                    _syncProgress.value = SyncProgress.Idle
-                }
-
-                // Update last sync timestamp
-                val timestamp = System.currentTimeMillis()
-                _lastSyncTimestamp.value = timestamp
-                settingsRepository.saveLastSyncTimestamp(timestamp)
-
-                // A successful sync to the active relay is proof it is reachable again — clear
-                // any recorded failure so a previously-failing relay is re-eligible immediately
-                // instead of waiting out the unreachable cooldown. Keyed off the hash captured at
-                // the top of this handler (not the live var), so a mid-sync relay switch or a
-                // concurrent sync can't make us clear a different relay's failure. No-op for
-                // non-preferred relays.
-                clearRelayFailureOnSuccess(activeHash)
-
-                // Emit result for UI only if manually triggered
-                if (_isManualSync) {
-                    _manualSyncResult.emit(SyncResult.Success(messagesReceived))
-                    _isManualSync = false
-                }
-            }
-        }
-
-        /**
-         * Handle sync error states.
-         */
-        private suspend fun handleSyncError(state: PropagationState) {
-            if (_isSyncing.value) {
-                val errorMsg: UiMessage =
-                    when (state.state) {
-                        0xf0 -> UiMessage.Text(R.string.prop_fail_no_path)
-                        0xf1 -> UiMessage.Text(R.string.prop_fail_connection)
-                        0xf2 -> UiMessage.Text(R.string.prop_fail_transfer)
-                        0xf3 -> UiMessage.Text(R.string.prop_fail_identity_not_received)
-                        0xf4 -> UiMessage.Text(R.string.prop_fail_access_denied)
-                        else -> UiMessage.Text(
-                            R.string.propagation_sync_unknown_error_state,
-                            listOf(state.state),
-                        )
-                    }
-                Log.w(TAG, "Sync error: state=${state.state} name=${state.stateName} (manual=$_isManualSync)")
-                syncFinalized.set(true)
-                _isSyncing.value = false
-                _syncProgress.value = SyncProgress.Idle
-
-                // If the active relay is a *preferred* node and LXMF reported it unreachable,
-                // record *why* (code + explanation + timestamp) so the relay writer can fail
-                // over to the next in the list, and retry this sync on the new relay
-                // automatically. This reuses an event LXMF already emitted — no new network
-                // activity.
-                recordSyncFailureAndScheduleRetry(state)
-
-                // Emit error for UI only if manually triggered
-                if (_isManualSync) {
-                    _manualSyncResult.emit(SyncResult.Error(errorMsg, state.state))
-                    _isManualSync = false
-                }
-            }
+            return false
         }
 
         /**
@@ -630,8 +427,7 @@ class PropagationNodeManager
          * retry fires only when the active relay has changed away from the one that failed
          * (see [firePendingRelayRetryIfDue]).
          */
-        private suspend fun recordSyncFailureAndScheduleRetry(state: PropagationState) {
-            val activeHash = activeSyncRelayHash ?: return
+        private suspend fun recordSyncFailureAndScheduleRetry(activeHash: String, state: PropagationState) {
             // Only retry (and only record) for an *unreachable* relay failure — a generic
             // "failed" that is not a no-path/no-link condition is not a reason to fail over.
             if (!PropagationFailureReason.isUnreachable(state)) return
@@ -649,7 +445,7 @@ class PropagationNodeManager
 
         /**
          * Record [state] as an unreachable failure on [destinationHash]. Shared by the sync
-         * terminals (which key off [activeSyncRelayHash]) and [reportRelayUnreachable] (which
+         * terminals (which key off the captured relay) and [reportRelayUnreachable] (which
          * keys off whatever relay the caller — a send or a sync — was using). No-op when the
          * relay is not in the preferred list.
          */
@@ -702,7 +498,7 @@ class PropagationNodeManager
          * failed.
          *
          * [destinationHash] is the relay the operation was actually using. It is required for a
-         * *send* because a send must NOT be attributed to [activeSyncRelayHash] — that variable
+         * *send* because a send must NOT be attributed to the captured relay — that variable
          * is sync-specific and lingers from the last sync, so after "sync on A, switch to B,
          * send on B fails" it would wrongly blame A. The send path passes the relay it was
          * routing through (the active relay at failure time); a null falls back to the current
@@ -777,13 +573,13 @@ class PropagationNodeManager
             recheckJob = null
             syncJob?.cancel()
             settingsObserverJob?.cancel()
-            propagationStateObserverJob?.cancel()
+            retrievalJob?.cancel()
             startupSelectJob?.cancel()
             relayObserverJob = null
             preferredObserverJob = null
             syncJob = null
             settingsObserverJob = null
-            propagationStateObserverJob = null
+            retrievalJob = null
             startupSelectJob = null
             // Drop any pending retries so a stale operation is not re-driven after a stop.
             synchronized(retryQueueLock) {
@@ -796,7 +592,7 @@ class PropagationNodeManager
          * current transport and runs the pure [PreferredNodePolicy] ladder. When the policy
          * resolves to a list node, the contact is ensured to exist and marked as the active
          * relay (`isMyRelay`); when it falls through to [PropagationNodeSelection.LegacyAuto],
-         * the existing nearest-by-hops auto-selection is used.
+         * the existing automatic selection policy is used.
          *
          * This is the *only* thing that decides who `isMyRelay` points to when the preferred
          * list is non-empty. The rest of the pipeline (`currentRelay` →
@@ -857,18 +653,22 @@ class PropagationNodeManager
                     // would stay on a lower-priority relay forever. Schedule a re-evaluation for
                     // the moment the soonest-excluded relay's cooldown expires.
                     schedulePreferredRelayRecheck(now, excluded)
+                    val identity = contactRepository.activeIdentityHash() ?: return@collect
                     val selection = PreferredNodePolicy.resolve(
                         enabled.map { it.toPreferredNode() },
                         transport,
-                        unreachableHashes,
+                        unreachableHashes + deletedPreferredHashes(identity, enabled),
                     )
                     when (selection) {
-                        is PropagationNodeSelection.FromList -> applyPreferredRelay(selection.destinationHash)
+                        is PropagationNodeSelection.FromList -> applyPreferredRelay(identity, selection.destinationHash) {
+                            // A deletion can finish while this observer waits for the selection lock.
+                            selection.destinationHash !in deletedPreferredHashes(identity, enabled)
+                        }
                         // Non-empty list but nothing matched the transport (or all are
                         // unreachable) → legacy nearest. Pass the excluded set through so the
-                        // nearest-by-hops fallback can't immediately re-pick the relay we just
+                        // automatic fallback can't immediately re-pick the relay we just
                         // marked unreachable (that would bypass the cooldown).
-                        PropagationNodeSelection.LegacyAuto -> selectBestRelay(excludeHashes = unreachableHashes)
+                        PropagationNodeSelection.LegacyAuto -> selectBestRelay()
                     }
                 }
         }
@@ -914,35 +714,25 @@ class PropagationNodeManager
                 restriction = networkRestriction.toNetworkRestriction(),
             )
 
-        /**
-         * Persist [destinationHash] as the active relay, creating the contact first if it
-         * is not already a contact. The `setAsMyRelay(clearOther = true)` write is idempotent
-         * and triggers `currentRelay` → `observeRelayChanges` → `syncRelayToPython`.
-         */
-        private suspend fun applyPreferredRelay(destinationHash: String) {
-            relaySelectionMutex.withLock {
-                if (!contactRepository.hasContact(destinationHash)) {
+        /** Contact creation and assignment share the same identity and Room transaction. */
+        private suspend fun applyPreferredRelay(
+            identity: String,
+            destinationHash: String,
+            canCommit: suspend () -> Boolean,
+        ) {
+            try {
+                relaySelectionMutex.withLock {
+                    val expected = currentRelayHashFromDb()
                     val node = preferredPropagationNodeRepository.findByHash(destinationHash)
-                    val announce = announceRepository.getAnnounce(destinationHash)
-                    val nodePublicKey = node?.publicKey
-                    val result =
-                        when {
-                            announce != null ->
-                                contactRepository.addContactFromAnnounce(destinationHash, announce.publicKey)
-                            nodePublicKey != null ->
-                                contactRepository.addContactFromAnnounce(
-                                    destinationHash,
-                                    HexCodec.decodeChunkedPadded(nodePublicKey),
-                                )
-                            else -> contactRepository.addPendingContact(destinationHash, node?.displayName)
-                        }
-                    if (result.isFailure) {
-                        Log.e(TAG, "Failed to create contact for preferred relay: ${result.exceptionOrNull()?.message}")
-                        return@withLock
-                    }
+                    val key = announceRepository.getAnnounce(destinationHash)?.publicKey
+                        ?: node?.publicKey?.let { HexCodec.decodeChunkedPadded(it) }
+                    if (!canCommit()) return@withLock
+                    contactRepository.commitPreferredRelay(identity, expected, destinationHash, key, node?.displayName)
                 }
-                // Idempotent — skips the write if this hash is already the active relay.
-                contactRepository.setAsMyRelay(destinationHash, clearOther = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not apply preferred relay", e)
             }
         }
 
@@ -952,11 +742,11 @@ class PropagationNodeManager
          *
          * Autonomous selection is restricted to announce appData carrying the LXMF 1.3.0+
          * `lxmd` metadata contract. Exclusions are applied first, then eligibility is filtered,
-         * and the minimum-hop eligible candidate wins. When no eligible candidate remains, no
+         * then health, freshness and known hops determine the winner. When no eligible candidate remains, no
          * relay is written.
          *
          * @param excludeHashes Optional hashes to exclude (e.g., just-deleted relay, or the
-         *   relays the preferred-list writer just marked unreachable). The nearest-by-hops
+         *   relays the preferred-list writer just marked unreachable). The automatic
          *   fallback must not re-pick a relay that is currently excluded.
          * @return The destination hash written as relay, or null when none was selected.
          */
@@ -964,52 +754,78 @@ class PropagationNodeManager
             excludeHashes: Set<String> = emptySet(),
             canCommitSelection: suspend () -> Boolean = { true },
         ): String? {
-            val propagationNodes =
-                announceRepository
-                    .getAnnouncesByTypes(listOf("PROPAGATION_NODE"))
-                    .first()
-
-            val candidates =
-                if (excludeHashes.isNotEmpty()) {
-                    propagationNodes.filter { it.destinationHash !in excludeHashes }
-                } else {
-                    propagationNodes
+            val identity = contactRepository.activeIdentityHash() ?: return null
+            val expected = currentRelayHashFromDb()
+            val excluded = automaticExclusions(excludeHashes) ?: return null
+            val history = settingsRepository.automaticRelayHistory(identity)
+            return bestCandidate(excludeHashes + excluded, history)?.let { candidate ->
+                commitCandidate(identity, expected, candidate) {
+                    canCommitSelection() && automaticExclusions(excludeHashes) == excluded
                 }
-            val eligibleCandidates =
-                candidates.filter { AppDataParser.isPropagationNodeAutoSelectable(it.appData) }
-            val rejectedCount = candidates.size - eligibleCandidates.size
-            val nearest = eligibleCandidates.minByOrNull { it.hops }
-
-            if (nearest == null) {
-                Log.d(
-                    TAG,
-                    "No eligible propagation nodes available for auto-selection (rejected $rejectedCount/${candidates.size} " +
-                        "candidates: require legacy flag false, lxmd metadata, version >= " +
-                        "${VersionComparator.MIN_PROPAGATION_NODE_VERSION})",
-                )
-                return null
             }
+        }
 
-            return relaySelectionMutex.withLock {
-                if (!canCommitSelection()) {
-                    Log.i(TAG, "Auto-select skipped: relay ownership changed before commit")
-                    return@withLock null
-                }
-                Log.i(TAG, "Auto-selecting relay: ${nearest.destinationHash.take(12)} at ${nearest.hops} hops")
-                if (rejectedCount > 0) {
-                    Log.i(TAG, "Auto-select ignored $rejectedCount ineligible propagation node announces")
-                }
-                if (!contactRepository.hasContact(nearest.destinationHash)) {
-                    val result = contactRepository.addContactFromAnnounce(nearest.destinationHash, nearest.publicKey)
-                    if (result.isFailure) {
-                        Log.e(TAG, "Failed to create contact for auto-selected relay: ${result.exceptionOrNull()?.message}")
-                        return@withLock null
-                    }
-                }
-                // Idempotent — skips write if already set (COLUMBA-3 defense-in-depth)
-                contactRepository.setAsMyRelay(nearest.destinationHash, clearOther = true)
-                nearest.destinationHash
+        private suspend fun deletedPreferredHashes(
+            identity: String,
+            enabled: List<PreferredPropagationNodeEntity>,
+        ): Set<String> {
+            if (enabled.isEmpty()) return emptySet()
+            val deleted = settingsRepository.deletedPreferredRelays(identity)
+            return enabled.filter { "${it.id}:${it.destinationHash}" in deleted }.map { it.destinationHash }.toSet()
+        }
+
+        private fun preferredSelection(
+            enabled: List<PreferredPropagationNodeEntity>,
+            excluded: Set<String>,
+        ): PropagationNodeSelection {
+            val now = nowMs()
+            val unreachable = enabled.filter {
+                preferredPropagationNodeRepository.isCurrentlyUnreachable(it, now, unreachableCooldownMs)
+            }.map { it.destinationHash }.toSet()
+            return PreferredNodePolicy.resolve(
+                enabled.map { it.toPreferredNode() },
+                transportObserver.currentTransport.value,
+                unreachable + excluded,
+            )
+        }
+
+        // Null means manual or preferred selection owns the router. When the preferred
+        // policy falls back, none of the transport-incompatible or cooling nodes may
+        // re-enter through the announce list.
+        private suspend fun automaticExclusions(excluded: Set<String> = emptySet()): Set<String>? {
+            if (!settingsRepository.getAutoSelectPropagationNode()) return null
+            val enabled = preferredPropagationNodeRepository.observeEnabled().first()
+            val identity = contactRepository.activeIdentityHash() ?: return null
+            val deleted = deletedPreferredHashes(identity, enabled)
+            return when (preferredSelection(enabled, excluded + deleted)) {
+                is PropagationNodeSelection.FromList -> null
+                PropagationNodeSelection.LegacyAuto -> enabled.map { it.destinationHash }.toSet()
             }
+        }
+
+        private suspend fun bestCandidate(
+            excluded: Set<String>,
+            history: Map<String, AutomaticRelayHealth>,
+        ): Announce? {
+            val candidates = announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")).first()
+                .filter { it.destinationHash !in excluded && AppDataParser.isPropagationNodeAutoSelectable(it.appData) }
+            return AutomaticRelayHealth.choose(candidates, history, nowMs())
+        }
+
+        private suspend fun commitCandidate(
+            identity: String,
+            expected: String?,
+            candidate: Announce,
+            canCommitSelection: suspend () -> Boolean,
+        ): String? = relaySelectionMutex.withLock {
+            if (!canCommitSelection()) return@withLock null
+            val committed = contactRepository.commitAutomaticRelay(
+                identity,
+                expected,
+                candidate.destinationHash,
+                candidate.publicKey,
+            )
+            candidate.destinationHash.takeIf { committed }
         }
 
         /** Read the active relay hash fresh from the repository flow, bypassing stateIn caching. */
@@ -1041,14 +857,8 @@ class PropagationNodeManager
          * both writes against ownership changes that land during the announce read phase.
          */
         private suspend fun reconcileLegacyAutoSelection() {
-            if (!settingsRepository.getAutoSelectPropagationNode()) {
-                Log.i(TAG, "Legacy reconciliation skipped: auto-select disabled")
-                return
-            }
-            if (!preferredListEmptyNow()) {
-                Log.i(TAG, "Legacy reconciliation skipped: preferred list non-empty")
-                return
-            }
+            if (!settingsRepository.getAutoSelectPropagationNode() || !preferredListEmptyNow()) return
+            val identity = contactRepository.activeIdentityHash() ?: return
             val existingRelayHash = currentRelayHashFromDb()
             if (existingRelayHash != null) {
                 val existingAnnounce = announceRepository.getAnnounce(existingRelayHash)
@@ -1069,7 +879,9 @@ class PropagationNodeManager
                         "version=${eligibility.version})",
                 )
             }
-            val guard: suspend () -> Boolean = { legacyAutoSelectionStillOwned(existingRelayHash) }
+            val guard: suspend () -> Boolean = {
+                contactRepository.activeIdentityHash() == identity && legacyAutoSelectionStillOwned(existingRelayHash)
+            }
             val selected = selectBestRelay(canCommitSelection = guard)
             if (selected == null) {
                 relaySelectionMutex.withLock {
@@ -1079,7 +891,7 @@ class PropagationNodeManager
                     }
                     if (existingRelayHash != null) {
                         Log.i(TAG, "No eligible relay candidates; clearing ineligible relay ${existingRelayHash.take(12)}")
-                        contactRepository.clearMyRelay()
+                        contactRepository.clearAutomaticRelay(identity, existingRelayHash)
                     }
                 }
             }
@@ -1091,9 +903,11 @@ class PropagationNodeManager
          * The guard prevents a concurrent manual selection or list refill from being overwritten.
          */
         private suspend fun resolveLegacyAfterPreferredListEmptied() {
+            val identity = contactRepository.activeIdentityHash() ?: return
             val existingRelayHash = currentRelayHashFromDb()
             val guard: suspend () -> Boolean = {
-                settingsRepository.getAutoSelectPropagationNode() &&
+                contactRepository.activeIdentityHash() == identity &&
+                    settingsRepository.getAutoSelectPropagationNode() &&
                     preferredListEmptyNow() &&
                     currentRelayHashFromDb() == existingRelayHash
             }
@@ -1109,7 +923,7 @@ class PropagationNodeManager
                             TAG,
                             "No eligible relay replacement; clearing removed relay ${existingRelayHash.take(12)}",
                         )
-                        contactRepository.clearMyRelay()
+                        contactRepository.clearAutomaticRelay(identity, existingRelayHash)
                     }
                 }
             }
@@ -1128,12 +942,25 @@ class PropagationNodeManager
             }
         }
 
+        private suspend fun restoreDeletedPreference(hash: String): Boolean {
+            val identity = contactRepository.activeIdentityHash() ?: return false
+            if (settingsRepository.deletedPreferredRelays(identity).none { it.endsWith(":$hash") }) return false
+            settingsRepository.setPreferredRelayDeleted(identity, hash, null)
+            return true
+        }
+
+        private suspend fun saveManualSelection(destinationHash: String) {
+            // Set active now bypasses priority order. Restore eligibility for the next
+            // policy evaluation without immediately replacing this manual choice.
+            restoreDeletedPreference(destinationHash)
+            settingsRepository.saveAutoSelectPropagationNode(false)
+            settingsRepository.saveManualPropagationNode(destinationHash)
+        }
+
         private suspend fun setManualRelayLocked(destinationHash: String) {
             Log.i(TAG, "User manually selected relay: ${destinationHash.take(16)}")
 
-            // Disable auto-select and save manual selection
-            settingsRepository.saveAutoSelectPropagationNode(false)
-            settingsRepository.saveManualPropagationNode(destinationHash)
+            saveManualSelection(destinationHash)
 
             // Update contacts - add if needed and mark as relay.
             //
@@ -1161,14 +988,14 @@ class PropagationNodeManager
          *
          * **Ordered mode (non-empty preferred list):** the transport-aware policy writer
          * already owns the active relay and re-resolves from the list + transport on every
-         * emission. We must NOT bypass it with `selectBestRelay()` (nearest-by-hops) here —
+         * emission. We must NOT bypass it with `selectBestRelay()` (automatic) here —
          * that would replace a working transport-specific preferred node with an unrelated
          * nearest relay (and the writer would then only re-correct on the next list/transport
          * emission, causing a flap). Enabling auto-select in this mode simply restores the
          * writer's authority by leaving it in place.
          *
          * **Legacy mode (empty preferred list):** the writer is idle, so fall back to the
-         * classic immediate nearest-by-hops selection.
+         * immediate automatic selection.
          */
         suspend fun enableAutoSelect() {
             Log.i(TAG, "Enabling auto-select for propagation node")
@@ -1215,9 +1042,7 @@ class PropagationNodeManager
             relaySelectionMutex.withLock {
                 Log.i(TAG, "User manually entered relay hash: $destinationHash")
 
-                // Disable auto-select and save manual selection
-                settingsRepository.saveAutoSelectPropagationNode(false)
-                settingsRepository.saveManualPropagationNode(destinationHash)
+                saveManualSelection(destinationHash)
 
                 // Add contact if it doesn't exist
                 // addPendingContact handles both cases:
@@ -1279,6 +1104,7 @@ class PropagationNodeManager
 
                 // Ordered mode: append to the preferred list and let the policy writer resolve.
                 Log.i(TAG, "addPreferredRelay: appending to preferred list ${destinationHash.take(16)}")
+                if (restoreDeletedPreference(destinationHash)) preferredRelayRecheck.value++
                 val storedNode = preferredPropagationNodeRepository.findByHash(destinationHash)
                 val publicKeyHex =
                     storedNode?.publicKey
@@ -1351,7 +1177,11 @@ class PropagationNodeManager
             excludeHash: String? = null,
         ) {
             Log.i(TAG, "Relay deleted, autoSelectNew=$autoSelectNew")
+            val identity = contactRepository.activeIdentityHash() ?: return
             relaySelectionMutex.withLock {
+                if (contactRepository.activeIdentityHash() != identity) return
+                val row = preferredPropagationNodeRepository.observeEnabled().first().find { it.destinationHash == excludeHash }
+                if (row != null) settingsRepository.setPreferredRelayDeleted(identity, row.destinationHash, row.id)
                 settingsRepository.saveManualPropagationNode(null)
                 if (autoSelectNew) {
                     settingsRepository.saveAutoSelectPropagationNode(true)
@@ -1362,11 +1192,25 @@ class PropagationNodeManager
                 }
             }
 
-            if (autoSelectNew) {
-                selectBestRelay(
-                    excludeHashes = excludeHash?.let { setOf(it) } ?: emptySet(),
-                    canCommitSelection = { settingsRepository.getAutoSelectPropagationNode() },
-                )
+            if (autoSelectNew) selectAfterDeletion(identity, setOfNotNull(excludeHash))
+        }
+
+        // Deleting a contact changes neither input to observePreferredNodes. Resolve
+        // explicitly, excluding the deleted destination from both selection paths.
+        private suspend fun selectAfterDeletion(identity: String, excluded: Set<String>) {
+            suspend fun currentChoice(): PropagationNodeSelection {
+                val enabled = preferredPropagationNodeRepository.observeEnabled().first()
+                return preferredSelection(enabled, excluded + deletedPreferredHashes(identity, enabled))
+            }
+            val choice = currentChoice()
+            val stillOwned: suspend () -> Boolean = {
+                settingsRepository.getAutoSelectPropagationNode() && contactRepository.activeIdentityHash() == identity
+            }
+            when (choice) {
+                is PropagationNodeSelection.FromList -> applyPreferredRelay(identity, choice.destinationHash) {
+                    stillOwned() && currentChoice() == choice
+                }
+                PropagationNodeSelection.LegacyAuto -> selectBestRelay(excluded, stillOwned)
             }
         }
 
@@ -1420,7 +1264,6 @@ class PropagationNodeManager
             }
         }
 
-
         /**
          * Map a stored `networkRestriction` string (the `NetworkRestriction` enum NAME) to the
          * enum, defaulting to [NetworkRestriction.ANY] for any unrecognized/legacy value so a
@@ -1436,126 +1279,249 @@ class PropagationNodeManager
          * This downloads messages that were sent via propagation.
          * Respects the autoRetrieveEnabled setting and uses configurable interval.
          */
-        private fun startPeriodicSync() {
-            syncJob?.cancel()
-            syncJob =
-                scope.launch {
-                    // Initial delay to let things settle
-                    kotlinx.coroutines.delay(5_000)
-
-                    while (true) {
-                        // Check if auto-retrieve is enabled
-                        val autoRetrieveEnabled = settingsRepository.getAutoRetrieveEnabled()
-                        if (autoRetrieveEnabled) {
-                            try {
+        private fun startPeriodicSync(intervalSeconds: Int) {
+            syncJob = scope.launch {
+                val interval = (intervalSeconds * 1_000L).coerceAtLeast(1_000L)
+                val wakeup = WakeupGate()
+                // ExpiryDeadlineWorker uses a strict end < now boundary.
+                val due = java.util.concurrent.atomic.AtomicLong(nowMs() + 5_000L)
+                var discovery: Job? = null
+                ExpiryDeadlineWorker(timeProvider, wakeup, WALL_CLOCK_RECHECK_BOUND_MS).run(
+                    readState = { ExpiryScheduleState(due.get() - 1, nowMs()) },
+                    execute = {
+                        discovery?.cancelAndJoin()
+                        try {
+                            if (settingsRepository.getAutoRetrieveEnabled()) {
                                 syncWithPropagationNode()
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Error during propagation sync", e)
+                                retrievalJob?.join()
                             }
+                            due.set(nowMs() + interval)
+                            val stranded = strandedRelayHistory()
+                            if (stranded != null) {
+                                val now = nowMs()
+                                val retry = stranded.values.filter { it.paused(now) }.minOfOrNull { it.retryAt }
+                                if (retry != null) due.set(minOf(due.get(), retry))
+                                discovery = launch {
+                                    if (!awaitNewCandidate(stranded)) return@launch
+                                    due.set(nowMs())
+                                    wakeup.signal()
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not schedule relay check", e)
+                            due.set(nowMs() + interval)
                         }
-
-                        // Get configurable interval from settings
-                        val intervalSeconds = settingsRepository.getRetrievalIntervalSeconds()
-                        val intervalMs = (intervalSeconds * 1000L).coerceAtLeast(1_000L)
-                        kotlinx.coroutines.delay(intervalMs)
-                    }
-                }
+                    },
+                )
+            }
         }
 
-        /**
-         * Periodic/automatic sync trigger. Runs the shared [executeSync] engine with the
-         * periodic profile: it is gated on RNS being READY (the periodic path may fire during
-         * shutdown) and resolves the relay from the current value rather than blocking on it.
-         * If no relay is configured and auto-select is enabled it selects one first (the
-         * fresh-install case) and defers to the next cycle.
-         *
-         * The completion/error bookkeeping lives entirely in the engine, so the periodic and
-         * manual triggers share one code path (see [executeSync]).
-         */
+        private suspend fun strandedRelayHistory(): Map<String, AutomaticRelayHealth>? {
+            val current = currentRelayHashFromDb()
+            val identity = contactRepository.activeIdentityHash()
+            if (identity == null) return null
+            val excluded = automaticExclusions() ?: return null
+            val history = settingsRepository.automaticRelayHistory(identity)
+            return history.takeIf { current == null || current in excluded || it[current]?.paused(nowMs()) == true }
+        }
+
+        // Observe only while stranded. Unsubscribe before selection writes to avoid Room feedback.
+        private suspend fun awaitNewCandidate(history: Map<String, AutomaticRelayHealth>): Boolean {
+            val excluded = automaticExclusions() ?: return false
+            var firstSnapshot = true
+            val found = announceRepository.getAnnouncesByTypes(listOf("PROPAGATION_NODE")).firstOrNull { candidates ->
+                val available = candidates.any {
+                    it.destinationHash !in excluded && history[it.destinationHash]?.paused(nowMs()) != true &&
+                        AppDataParser.isPropagationNodeAutoSelectable(it.appData)
+                }
+                // An already available candidate means the prior round exhausted its budget
+                // or the router was unavailable. Avoid a tight retry loop on the same snapshot.
+                if (firstSnapshot && available) delay(30_000L)
+                firstSnapshot = false
+                available
+            }
+            return found != null
+        }
+
+        /** Manual and scheduled triggers share one bounded, manager-owned retrieval. */
         suspend fun syncWithPropagationNode() {
-            // Don't sync if network is not ready (e.g., during shutdown)
-            if (rnsCore.networkStatus.value !is NetworkStatus.READY) {
-                Log.d(TAG, "Network not ready, skipping sync")
-                return
-            }
-
-            val relay = currentRelay.value
-            if (relay == null) {
-                // Try auto-select if enabled (handles fresh install where announces arrived after startup)
-                val isAutoSelect = settingsRepository.getAutoSelectPropagationNode()
-                if (isAutoSelect) {
-                    selectBestRelay(
-                        canCommitSelection = {
-                            settingsRepository.getAutoSelectPropagationNode() && currentRelayHashFromDb() == null
-                        },
-                    )
-                }
-                return // next sync cycle will use the newly selected relay
-            }
-
-            Log.d(TAG, "📡 Periodic sync with propagation node: ${relay.destinationHash.take(16)}")
-            executeSync(manual = false)
+            if (rnsCore.networkStatus.value !is NetworkStatus.READY) return
+            executeSync(manual = false, scheduled = true)
         }
 
-        /**
-         * Manual sync trigger (pull-to-refresh / explicit user action). Runs the shared
-         * [executeSync] engine with the manual profile: it waits (up to a short timeout) for
-         * the relay state to load, and emits a [SyncResult] to [manualSyncResult] for UI
-         * notification unless [silent].
-         *
-         * @param silent If true, does not emit to manualSyncResult (no toast shown)
-         */
         suspend fun triggerSync(silent: Boolean = false) {
             val relay = awaitRelayOrEmitError(silent) ?: return
-            Log.d(TAG, "📡 Manual sync with propagation node: ${relay.destinationHash.take(16)} (silent=$silent)")
-            executeSync(manual = !silent)
+            executeSync(manual = !silent, scheduled = false, expected = relay.destinationHash)
+        }
+
+        private fun executeSync(manual: Boolean, scheduled: Boolean, expected: String? = null) {
+            if (!_isSyncing.compareAndSet(false, true)) return
+            _syncProgress.value = SyncProgress.Starting
+            val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                var preferredFailure: Pair<String, PropagationState>? = null
+                val result = try {
+                    retrieve(scheduled, expected) { hash, state -> preferredFailure = hash to state }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    Log.w(TAG, "Propagation retrieval failed", e)
+                    SyncResult.Error(e.toUiMessage(R.string.error_unknown))
+                } finally {
+                    if (_syncProgress.value !is SyncProgress.Complete) _syncProgress.value = SyncProgress.Idle
+                    _isSyncing.value = false
+                }
+                // The preferred writer can immediately start a new retrieval on its replacement.
+                preferredFailure?.let { (hash, state) -> recordSyncFailureAndScheduleRetry(hash, state) }
+                if (manual) _manualSyncResult.emit(result)
+            }
+            retrievalJob = job
+        }
+
+        private suspend fun retrieve(
+            scheduled: Boolean,
+            expected: String?,
+            preferredFailure: (String, PropagationState) -> Unit,
+        ): SyncResult {
+            val identity = contactRepository.activeIdentityHash() ?: return SyncResult.NoRelay
+            val current = currentRelayHashFromDb()
+            if (expected != null && expected != current) return SyncResult.NoRelay
+            val excluded = automaticExclusions()
+            return when {
+                excluded != null && (excluded.isNotEmpty() || current == null || !preferredPropagationNodeRepository.contains(current)) ->
+                    recoverAutomaticRelay(identity, current, scheduled, excluded)
+                current == null -> SyncResult.NoRelay
+                else -> {
+                    val state = requestAndPoll(current, identity)
+                    when {
+                        contactRepository.activeIdentityHash() != identity -> SyncResult.NoRelay
+                        state == null -> SyncResult.Timeout
+                        state.stateName == "complete" -> completeSync(current, state.messagesReceived)
+                        else -> syncFailure(state).also { preferredFailure(current, state) }
+                    }
+                }
+            }
+        }
+
+        private suspend fun ownsAutomaticRelay(identity: String, hash: String?, excluded: Set<String>): Boolean =
+            rnsCore.networkStatus.value is NetworkStatus.READY &&
+                contactRepository.activeIdentityHash() == identity &&
+                currentRelayHashFromDb() == hash && automaticExclusions() == excluded
+
+        private suspend fun canAttemptRelay(count: Int, scheduled: Boolean): Boolean =
+            count == 0 || (scheduled && count < AutomaticRelayHealth.MAX_ATTEMPTS && settingsRepository.getAutoRetrieveEnabled())
+
+        private suspend fun recoverAutomaticRelay(
+            identity: String,
+            initial: String?,
+            scheduled: Boolean,
+            excluded: Set<String>,
+        ): SyncResult {
+            val tried = mutableSetOf<String>()
+            var result: SyncResult = SyncResult.NoRelay
+            while (canAttemptRelay(tried.size, scheduled) && ownsAutomaticRelay(identity, initial, excluded)) {
+                val history = settingsRepository.automaticRelayHistory(identity)
+                val useCurrent = initial != null && initial !in excluded && tried.isEmpty() &&
+                    (!scheduled || history[initial]?.paused(nowMs()) != true)
+                val candidate = if (useCurrent) null else bestCandidate(tried + excluded, history) ?: break
+                val hash = candidate?.destinationHash ?: requireNotNull(initial)
+                tried.add(hash)
+                val state = requestAndPoll(hash, identity, initial, candidate, excluded)
+                currentCoroutineContext().ensureActive()
+                val success = state?.stateName == "complete"
+                if (!ownsAutomaticRelay(identity, if (success) hash else initial, excluded)) {
+                    return SyncResult.Error(UiMessage.Text(R.string.propagation_relay_config_unavailable))
+                }
+                settingsRepository.saveAutomaticRelayHealth(
+                    AutomaticRelayHealth.result(identity, hash, nowMs(), history[hash], state),
+                )
+                if (state?.stateName == "complete") return completeSync(hash, state.messagesReceived)
+                result = if (state == null) SyncResult.Timeout else syncFailure(state)
+            }
+            return result
         }
 
         /**
-         * The single sync engine shared by both the periodic ([syncWithPropagationNode]) and
-         * manual ([triggerSync]) triggers. The two triggers only differ in *how* they resolve
-         * the relay and whether a UI [SyncResult] is emitted — the request, timeout watchdog,
-         * and every completion/error bookkeeping path (including the unreachable-relay failure
-         * record and the recovery clear) live here exactly once.
-         *
-         * @param manual When true, [PropagationNodeManager._isManualSync] is set for this sync so
-         *   the terminal handlers emit a UI result; when false (periodic), no result is emitted
-         *   and completion is surfaced only through the progress/last-sync state.
+         * Keep the observer from changing the router during a trial. Persist a replacement
+         * contact only after a confirmed retrieval. On failure restore the latest DB choice.
          */
-        private suspend fun executeSync(manual: Boolean) {
-            if (_isSyncing.value) {
-                Log.d(TAG, "Sync already in progress, skipping")
-                return
-            }
-
-            // Cancel any still-alive poll loop from a previous sync so it can't wake up
-            // mid-delay and start observing this sync's _isSyncing flag.
-            activePollJob?.cancel()
-            activePollJob = null
-            syncFinalized.set(false)
-            _isSyncing.value = true
-            _isManualSync = manual
-            _syncProgress.value = SyncProgress.Starting
-            // Capture the relay that starts this sync. The failure/success terminals key off
-            // this (not currentRelay, which can be switched mid-sync by the recheck timer or a
-            // transport flip) so a failure is attributed to the relay that actually synced.
-            activeSyncRelayHash = currentRelay.value?.destinationHash
-
-            val timeoutJob = launchSyncTimeoutWatchdog()
-
+        private suspend fun requestAndPoll(
+            hash: String,
+            identity: String,
+            expected: String? = hash,
+            candidate: Announce? = null,
+            excluded: Set<String>? = null,
+        ): PropagationState? = routerMutex.withLock {
+            check(contactRepository.activeIdentityHash() == identity && currentRelayHashFromDb() == expected)
+            if (excluded != null) check(ownsAutomaticRelay(identity, expected, excluded))
+            rnsLxmf.setOutboundPropagationNode(HexCodec.decodeChunkedPadded(hash)).getOrThrow()
             try {
-                val result = rnsLxmf.requestMessagesFromPropagationNode()
-                result
-                    .onSuccess { propState ->
-                        handleSyncRequestSuccess(propState, timeoutJob)
-                    }.onFailure { error ->
-                        Log.w(TAG, "Sync request failed: ${error.message}")
-                        resetSyncOnFailure(timeoutJob, error.toUiMessage(R.string.error_unknown))
+                val state = runTransfer()
+                if (candidate != null && state?.stateName == "complete") {
+                    checkNotNull(commitCandidate(identity, expected, candidate) {
+                        ownsAutomaticRelay(identity, expected, requireNotNull(excluded))
+                    })
+                }
+                state
+            } finally {
+                if (candidate != null) withContext(NonCancellable) {
+                    val selected = currentRelayHashFromDb()
+                    if (selected != hash && contactRepository.activeIdentityHash() == identity) {
+                        rnsLxmf.setOutboundPropagationNode(selected?.let { HexCodec.decodeChunkedPadded(it) }).getOrThrow()
                     }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error during sync", e)
-                resetSyncOnFailure(timeoutJob, e.toUiMessage(R.string.error_unknown))
+                }
             }
+        }
+
+        // Shared progress replays terminal states without an attempt ID. Only use fresh reads.
+        private suspend fun runTransfer(): PropagationState? {
+            var terminal: PropagationState? = null
+            try {
+                terminal = withTimeoutOrNull(syncTimeoutMs) {
+                    pollUntilTerminal(rnsLxmf.requestMessagesFromPropagationNode().getOrThrow())
+                }
+                return terminal
+            } finally {
+                if (terminal == null) withContext(NonCancellable) {
+                    rnsLxmf.cancelMessageSync().getOrThrow()
+                }
+            }
+        }
+
+        private suspend fun pollUntilTerminal(initial: PropagationState): PropagationState? {
+            var idlePolls = 0
+            var state = initial
+            while (state.stateName != "complete" && !PropagationFailureReason.isUnreachable(state)) {
+                // LXMF resets to idle after cancellation or link cleanup. Allow a short
+                // startup grace period but never translate an idle snapshot into success.
+                idlePolls = if (state.state == PropagationState.STATE_IDLE) idlePolls + 1 else 0
+                if (idlePolls > 6) return null
+                _syncProgress.value = SyncProgress.InProgress(state.stateName, state.progress)
+                delay(500L)
+                state = rnsLxmf.getPropagationState().getOrThrow()
+            }
+            return state
+        }
+
+        private suspend fun completeSync(hash: String, received: Int): SyncResult {
+            if (received > 0) {
+                _syncProgress.value = SyncProgress.Complete
+                scope.launch {
+                    delay(2_000)
+                    _syncProgress.compareAndSet(SyncProgress.Complete, SyncProgress.Idle)
+                }
+            }
+            val timestamp = nowMs()
+            _lastSyncTimestamp.value = timestamp
+            settingsRepository.saveLastSyncTimestamp(timestamp)
+            clearRelayFailureOnSuccess(hash)
+            return SyncResult.Success(received)
+        }
+
+        private fun syncFailure(state: PropagationState): SyncResult.Error {
+            val explanation = PropagationFailureReason.explanation(state)
+            return SyncResult.Error(UiMessage.Text(explanation.reason.messageResource(), explanation.args), state.state)
         }
 
         private suspend fun awaitRelayOrEmitError(silent: Boolean): RelayInfo? {
@@ -1576,79 +1542,5 @@ class PropagationNodeManager
                 if (!silent) _manualSyncResult.emit(SyncResult.NoRelay)
             }
             return relay
-        }
-
-        private fun launchSyncTimeoutWatchdog(): Job =
-            scope.launch {
-                delay(syncTimeoutMs)
-                if (_isSyncing.value) {
-                    Log.w(TAG, "Sync timed out after ${syncTimeoutMs / 1000} seconds")
-                    // Finalize before clearing _isSyncing so an orphaned pollForSyncCompletion
-                    // loop can't race the next sync, observe the new sync's _isSyncing=true,
-                    // call handleSyncComplete, and prematurely finish the new sync.
-                    syncFinalized.set(true)
-                    _isSyncing.value = false
-                    _syncProgress.value = SyncProgress.Idle
-                    if (_isManualSync) {
-                        _manualSyncResult.emit(SyncResult.Timeout)
-                        _isManualSync = false
-                    }
-                }
-            }
-
-        private suspend fun handleSyncRequestSuccess(
-            propState: PropagationState,
-            timeoutJob: Job,
-        ) {
-            Log.d(TAG, "Sync initiated: state=${propState.stateName}")
-            when (propState.stateName) {
-                "complete" -> {
-                    timeoutJob.cancel()
-                    // Run completion bookkeeping (updates _lastSyncTimestamp, clears a
-                    // recorded failure so a recovered relay is re-eligible, and emits success
-                    // to _manualSyncResult when appropriate). Clearing _isSyncing without
-                    // calling this left the "Last synced" display stale on instant-complete.
-                    handleSyncComplete(propState.messagesReceived)
-                }
-                "failed" -> {
-                    timeoutJob.cancel()
-                    // Match the finalization discipline used everywhere else so a stale
-                    // propagationStateFlow "complete" can't later pass the CAS in
-                    // handleSyncComplete and consume the next sync's finalizer.
-                    syncFinalized.set(true)
-                    _isSyncing.value = false
-                    _syncProgress.value = SyncProgress.Idle
-                    // Record *why* the relay was unreachable so the writer fails over to the
-                    // next in the list (no-op when the relay is not a preferred node), and
-                    // retry this sync on the new relay automatically — the same path as the
-                    // polled terminal, so an immediate "failed" response also fails over and
-                    // re-drives rather than leaving the user to request retrieval again.
-                    recordSyncFailureAndScheduleRetry(propState)
-                    if (_isManualSync) {
-                        _manualSyncResult.emit(SyncResult.Error(UiMessage.Text(R.string.propagation_node_not_reachable)))
-                        _isManualSync = false
-                    }
-                }
-                else -> {
-                    activePollJob =
-                        scope.launch {
-                            pollForSyncCompletion(timeoutJob)
-                        }
-                }
-            }
-        }
-
-        private suspend fun resetSyncOnFailure(
-            timeoutJob: Job,
-            errorMessage: UiMessage,
-        ) {
-            timeoutJob.cancel()
-            syncFinalized.set(true)
-            _isSyncing.value = false
-            _syncProgress.value = SyncProgress.Idle
-            if (_isManualSync) {
-                _manualSyncResult.emit(SyncResult.Error(errorMessage))
-                _isManualSync = false
-            }
         }
     }

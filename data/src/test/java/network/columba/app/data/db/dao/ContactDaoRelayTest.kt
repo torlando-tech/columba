@@ -8,6 +8,7 @@ import network.columba.app.data.db.ColumbaDatabase
 import network.columba.app.data.db.entity.ContactEntity
 import network.columba.app.data.db.entity.ContactStatus
 import network.columba.app.data.db.entity.LocalIdentityEntity
+import network.columba.app.data.repository.ContactRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -84,6 +85,57 @@ class ContactDaoRelayTest {
         isMyRelay = isMyRelay,
         status = ContactStatus.ACTIVE,
     )
+
+    @Test
+    fun commitRelay_rejectsSwitchedIdentityAndStaleSelection() = runTest {
+        localIdentityDao.insert(createTestIdentity("a"))
+        localIdentityDao.insert(createTestIdentity("b").copy(isActive = false))
+        contactDao.insertContact(createTestContact("old", "a", isMyRelay = true))
+        contactDao.insertContact(createTestContact("other", "b", isMyRelay = true))
+        val candidate = createTestContact("trial", "a")
+        localIdentityDao.setActive("b")
+        assertFalse(contactDao.commitRelay(candidate, "old"))
+        contactDao.clearAutomaticRelay("a", "old")
+        assertEquals("other", contactDao.getMyRelay("b")?.destinationHash)
+        assertEquals(null, contactDao.getContact("trial", "b"))
+        localIdentityDao.setActive("a")
+        assertFalse(contactDao.commitRelay(candidate, null))
+        assertEquals("old", contactDao.getMyRelay("a")?.destinationHash)
+        assertEquals(null, contactDao.getContact("trial", "a"))
+        assertTrue(contactDao.commitRelay(candidate, "old"))
+        contactDao.clearAutomaticRelay("a", "old")
+        assertEquals("trial", contactDao.getMyRelay("a")?.destinationHash)
+        contactDao.clearAutomaticRelay("a", "trial")
+        assertEquals(null, contactDao.getMyRelay("a"))
+        assertFalse(requireNotNull(contactDao.getContact("old", "a")).isMyRelay)
+    }
+
+    @Test
+    fun preferredRelayCommit_cannotWriteAcrossIdentitiesEvenWhenBothHaveNoRelay() = runTest {
+        val repository = ContactRepository(contactDao, localIdentityDao, database.announceDao())
+        localIdentityDao.insert(createTestIdentity("a"))
+        localIdentityDao.insert(createTestIdentity("b").copy(isActive = false))
+        localIdentityDao.setActive("b")
+        assertFalse(repository.commitPreferredRelay("a", null, "relay", byteArrayOf(1), null))
+        assertEquals(null, contactDao.getContact("relay", "a"))
+        assertEquals(null, contactDao.getContact("relay", "b"))
+        assertTrue(repository.commitPreferredRelay("b", null, "relay", null, "by hash"))
+        val relay = requireNotNull(contactDao.getMyRelay("b"))
+        assertEquals(ContactStatus.PENDING_IDENTITY, relay.status)
+        assertEquals("by hash", relay.customNickname)
+        assertFalse(repository.commitPreferredRelay("a", null, "other", null, "stale"))
+        assertEquals("relay", contactDao.getMyRelay("b")?.destinationHash)
+    }
+
+    @Test
+    fun commitRelay_preservesContactDetails() = runTest {
+        localIdentityDao.insert(createTestIdentity("a"))
+        contactDao.insertContact(createTestContact("trial", "a", isPinned = true))
+        assertTrue(contactDao.commitRelay(createTestContact("trial", "a").copy(customNickname = null), null))
+        val relay = requireNotNull(contactDao.getMyRelay("a"))
+        assertTrue(relay.isPinned)
+        assertEquals("Test Contact", relay.customNickname)
+    }
 
     // ========== setAsMyRelay Tests ==========
 
